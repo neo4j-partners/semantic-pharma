@@ -95,22 +95,14 @@ sandwright builds and tests code offline. Everything live, sealed or approval-ga
 
 ## Operator commands
 
-The user runs these in order. Each block stands alone: it moves to the right folder and sets the profile itself, so you can paste it into any terminal. Agents run on the shared EC2 host, `sandwright-agent-host`, with 7 at once. Step 1 waits for your decision on cost, and step 2 waits for ledz's next merge.
+The user runs these in order. Each block stands alone: it moves to the right folder and sets the profile itself, so you can paste it into any terminal. Agents run on the shared EC2 host, `sandwright-agent-host`, with 7 at once. Step 1 is done. Step 2 waits for ledz's next merge.
 
-### 1. Resize the EC2 host
+### 1. Resize the EC2 host: done 2026-12-09
 
-ledz confirmed that sandwright doesn't store the instance type and needs no `ec2 setup` afterward. The images, Docker, gVisor and the idle stop all carry over. An `m7i.2xlarge` holds 4 boxes of 2 CPUs and 4 GB. An `m7i.4xlarge` holds 7, at about $0.81 an hour instead of $0.40 while it runs.
-
-The type changes only while the instance is stopped. Check its type and state:
+The user approved the resize, and the host is now an `m7i.4xlarge`: 16 vCPUs and 64 GB, enough for 7 boxes of 2 CPUs and 4 GB. It runs at about $0.81 an hour instead of $0.40, and the idle stop still shuts it down. ledz confirmed that sandwright doesn't store the instance type and needs no `ec2 setup` afterward. Doctor in step 8 checks the host's room. To check the type:
 
 ```bash
 aws ec2 describe-instances --region us-west-2 --instance-ids i-0b2bb894666b9ea01 --query 'Reservations[0].Instances[0].[InstanceType,State.Name]' --output text
-```
-
-When the output ends in `stopped`, change the type:
-
-```bash
-aws ec2 modify-instance-attribute --region us-west-2 --instance-id i-0b2bb894666b9ea01 --instance-type Value=m7i.4xlarge
 ```
 
 ### 2. Push `b3` and cut `next` from it
