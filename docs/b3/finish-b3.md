@@ -93,6 +93,158 @@ sandwright builds and tests code offline. Everything live, sealed or approval-ga
    Doctor must name `.env.semantic-pharma.github` as the App's source.
 9. [ ] **Commit the task files** in `tasks/` with `orchestrator commit-tasks`, then run `orchestrator tasks` to validate them. Run `preflight` on each before its first run.
 
+## Operator commands
+
+The user runs these in order. Each block stands alone: it moves to the right folder and sets the profile itself, so you can paste it into any terminal. Agents run on the shared EC2 host, `sandwright-agent-host`, with 7 at once. Step 1 waits for your decision on cost, and step 2 waits for ledz's next merge.
+
+### 1. Resize the EC2 host
+
+ledz confirmed that sandwright doesn't store the instance type and needs no `ec2 setup` afterward. The images, Docker, gVisor and the idle stop all carry over. An `m7i.2xlarge` holds 4 boxes of 2 CPUs and 4 GB. An `m7i.4xlarge` holds 7, at about $0.81 an hour instead of $0.40 while it runs.
+
+The type changes only while the instance is stopped. Check its type and state:
+
+```bash
+aws ec2 describe-instances --region us-west-2 --instance-ids i-0b2bb894666b9ea01 --query 'Reservations[0].Instances[0].[InstanceType,State.Name]' --output text
+```
+
+When the output ends in `stopped`, change the type:
+
+```bash
+aws ec2 modify-instance-attribute --region us-west-2 --instance-id i-0b2bb894666b9ea01 --instance-type Value=m7i.4xlarge
+```
+
+### 2. Push `b3` and cut `next` from it
+
+This step waits for ledz's next merge.
+
+```bash
+cd ~/projects/neo4j-field/semantic-pharma-b3
+git push origin b3
+git push origin b3:refs/heads/next
+```
+
+### 3. Update sandwright and preview init
+
+```bash
+cd ~/projects/personal/sandwright
+git pull
+uv sync
+uv run orchestrator init semantic-pharma --project-dir ~/projects/neo4j-field/semantic-pharma-b3 --dry-run < /dev/null
+```
+
+### 4. Run init
+
+`init` shows its plan and waits for you to type `yes`.
+
+```bash
+cd ~/projects/personal/sandwright
+uv run orchestrator init semantic-pharma --project-dir ~/projects/neo4j-field/semantic-pharma-b3
+```
+
+### 5. Add the EC2 settings and 7 runs at once
+
+The profile file accepts these keys, so they reach only this project. `WORKER` stays unset, so other projects keep their default. `MAX_PARALLEL` counts every project's runs together, so a run in another project takes one of the 7.
+
+```bash
+cd ~/projects/personal/sandwright
+cat >> .env.semantic-pharma <<'EOF'
+MAX_PARALLEL=7
+EC2_HOST=sandwright-agent-host
+EC2_INSTANCE_ID=i-0b2bb894666b9ea01
+AWS_REGION=us-west-2
+EC2_CPU=2
+EC2_MEMORY_GB=4
+EC2_IDLE_STOP_MIN=30
+EOF
+```
+
+### 6. Check the GitHub App
+
+The output must list `neo4j-partners/semantic-pharma`.
+
+```bash
+cd ~/projects/personal/sandwright
+export SUPERVISOR_PROFILE=semantic-pharma
+uv run python -m orchestrator.github_app < /dev/null
+```
+
+### 7. Merge `orchestrator.toml`
+
+Merge it with the settings in setup step 7, through the PR flow that ledz's next merge sets up. This step has no single command.
+
+### 8. Build the images and run doctor
+
+The publish step still runs in local Docker, so the local image is built too. The EC2 build starts the instance and takes several minutes the first time. Doctor must name `.env.semantic-pharma.github` as the App's source. On EC2 it warns if the host can't hold 7 boxes.
+
+```bash
+cd ~/projects/personal/sandwright
+export SUPERVISOR_PROFILE=semantic-pharma
+uv run orchestrator build-image < /dev/null
+uv run orchestrator build-image --worker ec2 < /dev/null
+uv run orchestrator doctor --baseline < /dev/null
+uv run orchestrator doctor --worker ec2 < /dev/null
+uv run orchestrator doctor --worker ec2 --baseline < /dev/null
+```
+
+### 9. Commit and check the tasks
+
+```bash
+cd ~/projects/personal/sandwright
+export SUPERVISOR_PROFILE=semantic-pharma
+uv run orchestrator commit-tasks FB-01 FB-02 FB-03 FB-04 FB-05 FB-06 FB-07 FB-08 FB-09 < /dev/null
+uv run orchestrator tasks < /dev/null
+uv run orchestrator preflight FB-01 FB-02 FB-03 FB-04 FB-05 FB-06 FB-07 FB-09 < /dev/null
+```
+
+### 10. First EC2 run, with no PR
+
+This runs the smallest task once. Check its row in `runs/semantic-pharma/runs.csv` before the batch.
+
+```bash
+cd ~/projects/personal/sandwright
+export SUPERVISOR_PROFILE=semantic-pharma
+uv run orchestrator run FB-06 --worker ec2 --no-pr < /dev/null
+```
+
+### 11. Run the first round on EC2
+
+The supervisor is an interactive session. It starts the 7 tasks that share no files, and starts FB-05 once FB-01 to FB-04 are merged. FB-08 waits for your R6 go.
+
+```bash
+cd ~/projects/personal/sandwright
+export SUPERVISOR_PROFILE=semantic-pharma
+uv run orchestrator supervise --worker ec2 FB-01 FB-02 FB-03 FB-04 FB-06 FB-07 FB-09 FB-05
+```
+
+While the round runs, check the host's disk from a second terminal. Seven checkouts and their virtual environments share a 100 GB disk. If it gets tight, grow the volume.
+
+```bash
+ssh sandwright-agent-host df -h / < /dev/null
+```
+
+### 12. Merge a green PR into `next`
+
+Merge each PR after it goes green and the lane reviewer and seq have reviewed it. A PR that touches a sensitive path needs your approval on GitHub first. Set `TASK` to the task's id.
+
+```bash
+cd ~/projects/personal/sandwright
+export SUPERVISOR_PROFILE=semantic-pharma
+TASK=FB-06
+uv run orchestrator merge "$TASK" --check < /dev/null
+uv run orchestrator merge "$TASK" < /dev/null
+```
+
+### 13. Bring `next` into `b3`
+
+Run this once the round is merged. Full gates then run once on the `b3` tip.
+
+```bash
+cd ~/projects/neo4j-field/semantic-pharma-b3
+git fetch origin
+git merge --ff-only origin/next
+git push origin b3
+```
+
 ## Tasks
 
 The drafts are in `tasks/` on the `b3` worktree, not yet committed. All nine parse with sandwright's task parser. Each one names its exact files, forbids live calls and any pool access, and keeps `scripts/live/guard.py` off limits. CLAUDE.md's rules reach the agents through the repo.
