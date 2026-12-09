@@ -21,7 +21,10 @@ Tests use fake executors. Cover an equal P1 pair, a P1 pair whose key sets match
 - Never read, guess at or ask about the B3 question pool or its answers. Use a made-up question for P1.
 - Don't change `scripts/live/guard.py`, `src/` or `eval/`. If you need a change there, stop and say so in `open_questions`.
 
+## How to test
+Run tests with `bash scripts/box_pytest.sh <test files>`, not plain `uv run pytest`. The B3 harness expects the repo at `~/projects/neo4j-field/semantic-pharma-b3`, so the script copies `/work` there and runs pytest in the copy. In `/work` itself, 7 files in `tests/scripts/` fail on the path alone. Edit files in `/work` only; each run makes a fresh copy. `bash scripts/box_pytest.sh` with no arguments runs the full suite.
+
 ## Done when
-- `uv run pytest tests/scripts/test_live_r5_equality_p1_p7.py` passes with zero skipped.
+- `bash scripts/box_pytest.sh tests/scripts/test_live_r5_equality_p1_p7.py` passes with zero skipped.
 - `uv run ruff check`, `uv run ruff format --check` and `uv run mypy` pass.
 - Only the two allowed paths changed.

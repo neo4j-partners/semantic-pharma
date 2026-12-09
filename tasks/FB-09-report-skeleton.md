@@ -21,6 +21,9 @@ Every number is `TBD`. Every table has its columns and row labels, with `TBD` ce
 - Never read, guess at or ask about the B3 question pool, its answers or any run results.
 - No em dashes. One claim per sentence.
 
+## How to test
+Run tests with `bash scripts/box_pytest.sh <test files>`, not plain `uv run pytest`. The B3 harness expects the repo at `~/projects/neo4j-field/semantic-pharma-b3`, so the script copies `/work` there and runs pytest in the copy. In `/work` itself, 7 files in `tests/scripts/` fail on the path alone. Edit files in `/work` only; each run makes a fresh copy. `bash scripts/box_pytest.sh` with no arguments runs the full suite.
+
 ## Done when
 - `docs/b3/b3-report.md` exists, covers every R8 item above, and holds no number other than section numbers, arm counts and dates from `b3-improved.md`.
 - Only `docs/b3/b3-report.md` changed.

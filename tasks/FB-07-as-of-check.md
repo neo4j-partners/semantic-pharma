@@ -20,7 +20,10 @@ Tests cover all dates equal, one date different, a question with no as-of date, 
 - You have no network, credentials, sealed folder or run results.
 - Never read, guess at or ask about the B3 question pool or its answers. Fixtures use made-up questions only.
 
+## How to test
+Run tests with `bash scripts/box_pytest.sh <test files>`, not plain `uv run pytest`. The B3 harness expects the repo at `~/projects/neo4j-field/semantic-pharma-b3`, so the script copies `/work` there and runs pytest in the copy. In `/work` itself, 7 files in `tests/scripts/` fail on the path alone. Edit files in `/work` only; each run makes a fresh copy. `bash scripts/box_pytest.sh` with no arguments runs the full suite.
+
 ## Done when
-- `uv run pytest tests/scripts/test_b3_as_of_check.py` passes with zero skipped.
+- `bash scripts/box_pytest.sh tests/scripts/test_b3_as_of_check.py` passes with zero skipped.
 - `uv run ruff check`, `uv run ruff format --check` and `uv run mypy` pass.
 - Only the two allowed paths changed.

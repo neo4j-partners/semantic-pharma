@@ -17,7 +17,10 @@ Then re-pin. `RUNTIME_LAYER` in `tests/pharma_eval/test_supply_demo_fence.py` pi
 - Don't change `scripts/live/guard.py` or `eval/config/`.
 - This task runs only after the driver's go for R6. Don't start it before.
 
+## How to test
+Run tests with `bash scripts/box_pytest.sh <test files>`, not plain `uv run pytest`. The B3 harness expects the repo at `~/projects/neo4j-field/semantic-pharma-b3`, so the script copies `/work` there and runs pytest in the copy. In `/work` itself, 7 files in `tests/scripts/` fail on the path alone. Edit files in `/work` only; each run makes a fresh copy. `bash scripts/box_pytest.sh` with no arguments runs the full suite.
+
 ## Done when
-- `uv run pytest tests/pharma_eval/test_supply_demo_fence.py tests/pharma_eval/test_b3_arms.py tests/pharma_eval/test_arm_runtime_inputs.py` passes with zero skipped.
+- `bash scripts/box_pytest.sh tests/pharma_eval/test_supply_demo_fence.py tests/pharma_eval/test_b3_arms.py tests/pharma_eval/test_arm_runtime_inputs.py` passes with zero skipped.
 - `uv run ruff check`, `uv run ruff format --check` and `uv run mypy` pass.
 - Only allowed paths changed.
