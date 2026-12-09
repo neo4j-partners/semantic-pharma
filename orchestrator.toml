@@ -1,0 +1,43 @@
+# sandwright's settings for this project: docs/b3/finish-b3.md has the plan.
+# Agents can never change this file.
+
+base = "next"
+id_prefix = "FB"
+
+# Agents may not change these. orchestrator.toml, .env*, .github/workflows/
+# and .mergify.yml are always protected.
+protected_paths = [
+  ".github/",
+  ".claude/",
+  "CLAUDE.md",
+  ".mcp.json",
+  "scripts/live/guard.py",
+  "tests/scripts/test_b2_guard.py",
+  "docs/b3/b3-improved.md",
+  "docs/b3/preregistration*.md",
+  "docs/b3/approval.md",
+  "contracts/",
+  "tasks/",
+]
+
+[tests]
+# pyproject's addopts already leaves out the Docker tests.
+command = ["uv", "run", "pytest", "-q", "-p", "no:cacheprovider", "--junitxml=/out/junit.xml"]
+# CI's Offline checks job runs the suite on every PR and is the verdict.
+rerun = false
+
+[agent]
+# The full suite runs quietly for several minutes in a 2-CPU box.
+silence_min = 20
+
+[merge]
+# A change here moves pins or needs seq's M8 rerun, so a person approves it.
+sensitive_paths = [
+  "src/pharma_semantic/",
+  "semantic/",
+  "eval/config/",
+  "eval/plans/",
+  "scripts/live/",
+  "pyproject.toml",
+  "uv.lock",
+]
