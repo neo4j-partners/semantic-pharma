@@ -9,6 +9,9 @@ allowed_paths: [tests/pharma_infra/test_dbx_grants.py]
 ## Goal
 In `tests/pharma_infra/test_dbx_grants.py`, add `(ENV, True)` to `MODES`. This pins the semantic-only grant set under the default catalog names too, which was seq's parked NIT. If the new case fails, don't change `src/`. Report what failed in `open_questions`.
 
+## How to test
+Run tests with `bash scripts/box_pytest.sh <test files>`, not plain `uv run pytest`. The B3 harness expects the repo at `~/projects/neo4j-field/semantic-pharma-b3`, so the script copies `/work` there and runs pytest in the copy. In `/work` itself, 7 files in `tests/scripts/` fail on the path alone. Edit files in `/work` only; each run makes a fresh copy. `bash scripts/box_pytest.sh` with no arguments runs the full suite.
+
 ## Done when
-- `uv run pytest tests/pharma_infra/test_dbx_grants.py` passes with zero skipped, and the parametrized `test_grants_every_role` shows four cases.
+- `bash scripts/box_pytest.sh tests/pharma_infra/test_dbx_grants.py` passes with zero skipped, and the parametrized `test_grants_every_role` shows four cases.
 - Only `tests/pharma_infra/test_dbx_grants.py` changed.

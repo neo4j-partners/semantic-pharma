@@ -30,7 +30,10 @@ Tests fake every live client and the `pharma-bench` subprocess. Cover a clean pa
 - Don't change `scripts/live/guard.py`. The driver writes the guard patch that opens this command, and the user applies it.
 - Every subprocess call has a timeout, and stdin is `subprocess.DEVNULL`.
 
+## How to test
+Run tests with `bash scripts/box_pytest.sh <test files>`, not plain `uv run pytest`. The B3 harness expects the repo at `~/projects/neo4j-field/semantic-pharma-b3`, so the script copies `/work` there and runs pytest in the copy. In `/work` itself, 7 files in `tests/scripts/` fail on the path alone. Edit files in `/work` only; each run makes a fresh copy. `bash scripts/box_pytest.sh` with no arguments runs the full suite.
+
 ## Done when
-- `uv run pytest tests/scripts/test_live_r5.py` passes with zero skipped.
+- `bash scripts/box_pytest.sh tests/scripts/test_live_r5.py` passes with zero skipped.
 - `uv run ruff check`, `uv run ruff format --check` and `uv run mypy` pass.
 - Only the two allowed paths changed.

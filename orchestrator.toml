@@ -18,11 +18,14 @@ protected_paths = [
   "docs/b3/approval.md",
   "contracts/",
   "tasks/",
+  "scripts/box_pytest.sh",
 ]
 
 [tests]
-# pyproject's addopts already leaves out the Docker tests.
-command = ["uv", "run", "pytest", "-q", "-p", "no:cacheprovider", "--junitxml=/out/junit.xml"]
+# The B3 harness names ~/projects/neo4j-field/semantic-pharma-b3, so the script
+# copies /work there and runs pytest in the copy. pyproject's addopts already
+# leaves out the Docker tests.
+command = ["bash", "scripts/box_pytest.sh", "-q", "-p", "no:cacheprovider", "--junitxml=/out/junit.xml"]
 # CI's Offline checks job runs the suite on every PR and is the verdict.
 rerun = false
 

@@ -2415,6 +2415,7 @@ dependencies = [
     { name = "python-dotenv" },
     { name = "pyyaml" },
     { name = "requests" },
+    { name = "sqlglot" },
 ]
 
 [package.dev-dependencies]
@@ -2428,7 +2429,6 @@ dev = [
     { name = "pytest" },
     { name = "pytest-socket" },
     { name = "ruff" },
-    { name = "sqlglot" },
     { name = "types-jsonschema" },
     { name = "types-pyyaml" },
 ]
@@ -2460,6 +2460,7 @@ requires-dist = [
     { name = "python-dotenv", specifier = ">=1.2.4" },
     { name = "pyyaml" },
     { name = "requests", specifier = ">=2.34.2" },
+    { name = "sqlglot", specifier = ">=30.35.0" },
 ]
 
 [package.metadata.requires-dev]
@@ -2473,7 +2474,6 @@ dev = [
     { name = "pytest" },
     { name = "pytest-socket", specifier = ">=0.8.1" },
     { name = "ruff" },
-    { name = "sqlglot", specifier = ">=30.35.0" },
     { name = "types-jsonschema", specifier = ">=4.26.0.20261006" },
     { name = "types-pyyaml" },
 ]
