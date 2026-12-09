@@ -29,6 +29,7 @@ dependencies = [
     "python-dotenv>=1.2.4",
     "pyyaml",
     "requests>=2.34.2",
+    "sqlglot>=30.35.0",
 ]
 
 [project.scripts]
@@ -53,7 +54,6 @@ dev = [
     "pytest",
     "pytest-socket>=0.8.1",
     "ruff",
-    "sqlglot>=30.35.0",
     "types-jsonschema>=4.26.0.20261006",
     "types-pyyaml",
 ]
@@ -350,6 +350,10 @@ known_first_party = [
 extend_exclude = ["qualification", "scripts"]
 
 [tool.deptry.per_rule_ignores]
+DEP001 = [
+    # The hooks in .claude/hooks import their sibling guard_rules.py by path.
+    "guard_rules",
+]
 DEP003 = [
     # pydantic defines ErrorDetails only in pydantic_core and pins its version.
     "pydantic_core",
