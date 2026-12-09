@@ -2,7 +2,7 @@
 name = "semantic-pharma"
 version = "0.1.0"
 description = "Databricks semantic layer versus Neo4j knowledge layer comparison over two-platform pharma data"
-requires-python = ">=3.13,<3.14"
+requires-python = ">=3.13,<3.15"
 dependencies = [
     "anthropic",
     "azure-core>=1.41.0",
