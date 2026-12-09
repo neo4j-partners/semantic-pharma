@@ -4,7 +4,7 @@
 
 **Current B3 plan:** [`docs/b3/b3-improved.md` on branch `b3`](https://github.com/neo4j-partners/semantic-pharma/blob/b3/docs/b3/b3-improved.md). Its "Current status and next steps, 2026-12-07" section and its phase checklists are the source of truth.
 
-**sandwright version:** ledz reports sandwright ready at `main` `44a39d2` on `github.com/retroryan/sandwright`, with D86, the per-profile GitHub App, merged. `init` waits for ledz's next merge, which changes `init`. That merge enforces protected paths on the integration branch, stops branch-filtered CI jobs from becoming required checks, and adds a doctor check that the base branch exists.
+**sandwright version:** `main` at `99ae547` on `github.com/retroryan/sandwright`. It has D86, the per-profile GitHub App, and ledz's merge for init: `orchestrator.toml` is read as untrusted input, init requires only CI jobs that run on PRs into `next`, and doctor checks that `next` exists.
 
 ## Where B3 stands
 
@@ -69,20 +69,14 @@ sandwright builds and tests code offline. Everything live, sealed or approval-ga
 2. [x] **The `neo4j-partners` repo:** `b3` is pushed there. The user has admin. `pyproject.toml` and `uv.lock` are at the root.
 3. [x] **Per-project GitHub App:** The user wrote `.env.semantic-pharma.github` at sandwright's root, mode 600, with App `6138702` and installation `190985712`. No agent reads or writes it. sandwright's D86 reads it for this profile only.
 4. [x] **CI after merges into `next`:** `ci.yml` runs on pull requests and on push to `main` and `next`, from `80ae2b52`. `orchestrator merge` reads the checks on the tip of `next` and refuses a merge when they failed or were cancelled. Without the push run, a broken `next` would keep taking merges. `b3.yml` runs on push only, so it posts no checks on agent PRs.
-5. [ ] **Cut `next` from `b3`, then run init** from `~/projects/personal/sandwright`, after ledz's next merge. Run `init --dry-run` first and show the user its plan. The user runs the real `init`, which waits for `yes`:
-
-   ```bash
-   uv run orchestrator init semantic-pharma --project-dir ~/projects/neo4j-field/semantic-pharma-b3 --dry-run < /dev/null
-   export SUPERVISOR_PROFILE=semantic-pharma
-   ```
-
+5. [ ] **Cut `next` from `b3`, then run init:** sandwright is at `99ae547`, ledz's merge for init. Operator commands 2 to 4 below have the commands. `next` must exist before init runs, or init cuts it from `main`, which lacks B3's work.
 6. [ ] **Check the App:** `SUPERVISOR_PROFILE=semantic-pharma uv run python -m orchestrator.github_app` must list `neo4j-partners/semantic-pharma`. It needs the profile file that `init` writes.
-7. [ ] **Write `orchestrator.toml`:** Start from `examples/orchestrator.toml`, and merge it through the PR flow that ledz's next merge sets up:
-   - `base = "next"`, with `next` cut from `b3`.
-   - `id_prefix = "FB"`.
-   - `[tests] command` runs `uv run pytest -m "not docker"` and writes JUnit to `/out/junit.xml`. It must deselect every test that needs Docker, Databricks or Aura, because a skip fails the run.
-   - `protected_paths` adds `.claude/`, `CLAUDE.md`, the guard hook and its tests, `scripts/live/guard.py`, `docs/b3/b3-improved.md`, `docs/b3/preregistration*.md`, `docs/b3/approval.md`, `contracts/` and the tasks folder.
-   - `sensitive_paths` adds `src/pharma_semantic/`, `semantic/`, `eval/config/`, `eval/plans/` and `scripts/live/`. A change there moves pins or triggers seq's M8 rerun, so the user approves it on GitHub.
+7. [x] **Write `orchestrator.toml`:** It is committed on `b3` in `20e58936`, so `next` gets it when it is cut. init leaves an existing file alone, so no setup PR into `main` and no merge of `main` into `next` are needed. `main` holds 211 commits that `b3` lacks, and that merge would bring them into B3. The file sets:
+   - `base = "next"` and `id_prefix = "FB"`.
+   - `[tests] command` runs `uv run pytest -q -p no:cacheprovider --junitxml=/out/junit.xml`. pyproject's `addopts` already leaves out the Docker tests. `rerun = false`, since CI's `Offline checks` job runs the suite on every PR.
+   - `[agent] silence_min = 20`, since the suite runs quietly for several minutes.
+   - `protected_paths`: `.github/`, `.claude/`, `CLAUDE.md`, `.mcp.json`, `scripts/live/guard.py`, its test `tests/scripts/test_b2_guard.py`, `docs/b3/b3-improved.md`, `docs/b3/preregistration*.md`, `docs/b3/approval.md`, `contracts/` and `tasks/`.
+   - `[merge] sensitive_paths`: `src/pharma_semantic/`, `semantic/`, `eval/config/`, `eval/plans/`, `scripts/live/`, `pyproject.toml` and `uv.lock`. A change there moves pins, triggers seq's M8 rerun or changes the agent image, so the user approves it on GitHub.
 8. [ ] **Build and check:**
 
    ```bash
@@ -91,11 +85,11 @@ sandwright builds and tests code offline. Everything live, sealed or approval-ga
    ```
 
    Doctor must name `.env.semantic-pharma.github` as the App's source.
-9. [ ] **Commit the task files** in `tasks/` with `orchestrator commit-tasks`, then run `orchestrator tasks` to validate them. Run `preflight` on each before its first run.
+9. [ ] **Commit the task files** on `b3` before `next` is cut, then run `orchestrator tasks` to validate them. Run `preflight` on each before its first run.
 
 ## Operator commands
 
-The user runs these in order. Each block stands alone: it moves to the right folder and sets the profile itself, so you can paste it into any terminal. Agents run on the shared EC2 host, `sandwright-agent-host`, with 7 at once. Step 1 is done. Step 2 waits for ledz's next merge.
+The user runs these in order. Each block stands alone: it moves to the right folder and sets the profile itself, so you can paste it into any terminal. Agents run on the shared EC2 host, `sandwright-agent-host`, with 7 at once. Step 1 is done. ledz's merge for init is in, at sandwright `99ae547`.
 
 ### 1. Resize the EC2 host: done 2026-12-09
 
@@ -105,32 +99,35 @@ The user approved the resize, and the host is now an `m7i.4xlarge`: 16 vCPUs and
 aws ec2 describe-instances --region us-west-2 --instance-ids i-0b2bb894666b9ea01 --query 'Reservations[0].Instances[0].[InstanceType,State.Name]' --output text
 ```
 
-### 2. Push `b3` and cut `next` from it
+### 2. Commit the tasks, push `b3` and cut `next` from it
 
-This step waits for ledz's next merge.
+init needs a clean checkout, so the task drafts are committed first. `next` must exist before init, or init cuts it from `main`. `git status --short` must print nothing before the pushes.
 
 ```bash
 cd ~/projects/neo4j-field/semantic-pharma-b3
+git add tasks
+git commit -m "Tasks FB-01 to FB-09 for sandwright"
+git status --short
 git push origin b3
 git push origin b3:refs/heads/next
 ```
 
-### 3. Update sandwright and preview init
+### 3. Preview init
+
+The answers are in `runs/semantic-pharma/setup/answers.toml` in sandwright: base `next`, prefix `FB`, required check `Offline checks`, egress `log`, and the same paths as `orchestrator.toml`. The plan must show `ok` for `orchestrator.toml` and for branch `next`. It lists CI on pushes to `next` as yours, which `80ae2b52` already did.
 
 ```bash
 cd ~/projects/personal/sandwright
-git pull
-uv sync
-uv run orchestrator init semantic-pharma --project-dir ~/projects/neo4j-field/semantic-pharma-b3 --dry-run < /dev/null
+uv run orchestrator init semantic-pharma --project-dir ~/projects/neo4j-field/semantic-pharma-b3 --answers runs/semantic-pharma/setup/answers.toml --dry-run < /dev/null
 ```
 
 ### 4. Run init
 
-`init` shows its plan and waits for you to type `yes`.
+init writes the profile file and adds the two rulesets and the two labels. It shows its plan and waits for you to type `yes`.
 
 ```bash
 cd ~/projects/personal/sandwright
-uv run orchestrator init semantic-pharma --project-dir ~/projects/neo4j-field/semantic-pharma-b3
+uv run orchestrator init semantic-pharma --project-dir ~/projects/neo4j-field/semantic-pharma-b3 --answers runs/semantic-pharma/setup/answers.toml
 ```
 
 ### 5. Add the EC2 settings and 7 runs at once
@@ -160,9 +157,15 @@ export SUPERVISOR_PROFILE=semantic-pharma
 uv run python -m orchestrator.github_app < /dev/null
 ```
 
-### 7. Merge `orchestrator.toml`
+### 7. Check that `next` has `orchestrator.toml`
 
-Merge it with the settings in setup step 7, through the PR flow that ledz's next merge sets up. This step has no single command.
+The file came with `b3`, so there is nothing to merge. The first line must be the comment that names `docs/b3/finish-b3.md`.
+
+```bash
+cd ~/projects/neo4j-field/semantic-pharma-b3
+git fetch origin
+git show origin/next:orchestrator.toml
+```
 
 ### 8. Build the images and run doctor
 
@@ -178,12 +181,13 @@ uv run orchestrator doctor --worker ec2 < /dev/null
 uv run orchestrator doctor --worker ec2 --baseline < /dev/null
 ```
 
-### 9. Commit and check the tasks
+### 9. Check the tasks
+
+The task files came with `b3`, so `commit-tasks` isn't needed.
 
 ```bash
 cd ~/projects/personal/sandwright
 export SUPERVISOR_PROFILE=semantic-pharma
-uv run orchestrator commit-tasks FB-01 FB-02 FB-03 FB-04 FB-05 FB-06 FB-07 FB-08 FB-09 < /dev/null
 uv run orchestrator tasks < /dev/null
 uv run orchestrator preflight FB-01 FB-02 FB-03 FB-04 FB-05 FB-06 FB-07 FB-09 < /dev/null
 ```
@@ -239,7 +243,7 @@ git push origin b3
 
 ## Tasks
 
-The drafts are in `tasks/` on the `b3` worktree, not yet committed. All nine parse with sandwright's task parser. Each one names its exact files, forbids live calls and any pool access, and keeps `scripts/live/guard.py` off limits. CLAUDE.md's rules reach the agents through the repo.
+The drafts are in `tasks/` on the `b3` worktree. Operator step 2 commits them. All nine parse with sandwright's task parser. Each one names its exact files, forbids live calls and any pool access, and keeps `scripts/live/guard.py` off limits. CLAUDE.md's rules reach the agents through the repo.
 
 | Id | Task | Size | Depends on | Files |
 |---|---|---|---|---|
@@ -264,7 +268,7 @@ After each PR goes green, the local reviewer session and seq review it. Then `or
 
 ## Run order
 
-1. **Setup:** Steps 5 to 9 above.
+1. **Setup:** Operator commands 2 to 10 above.
 2. **R5 code:** Run FB-01, FB-02, FB-03, FB-04, FB-06, FB-07 and FB-09 in parallel. They share no files. Then run FB-05. Merge each into `next`, then `next` into `b3`. Full gates run once on the `b3` tip.
 3. **R5 guard patch:** The driver writes the patch that opens exactly `scripts/live/r5.py`. The user applies and commits it.
 4. **R5 run:** The driver fills the smoke plan's ids, writes the calls file and runs R5 from a tip that seq's M8 covers. Any tool error becomes a new sandwright task under Decision 9, and each fix moves its pins in the open. The driver stops and reports.
