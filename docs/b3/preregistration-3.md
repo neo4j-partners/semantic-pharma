@@ -121,8 +121,8 @@ Two families, on Sonnet, on `lenient_strict`. No other row has a p-value.
 - **No early stop:** Results never change the plan, the questions or the layers.
 - **Raw logs:** As in 2.3, archived in the git-ignored `runs-local/` area and never committed.
 - **Block order:** W, K, D and N run first, then G's block. Each block and each resume needs the user's own go, under the user's cap.
-- **Before G's block:** G's live space hash is compared with `d428dfd1`. A mismatch means G's block does not start.
-- **Batch close:** G's live space hash and D's snapshot, `571d233f`, are compared again. A mismatch flags the runs since the last check that matched, and the report says so.
+- **Before G's block:** The lead runs `uv run python scripts/live/genie_hash.py`, which reads G's live space once and compares its hash with `d428dfd1`. It writes nothing and calls no model. A FAIL line means G's block does not start.
+- **Batch close:** The lead runs `genie_hash.py` again. The lead also reads `layer_snapshot` from D's run records, an offline file read with no live call, and compares it with `571d233f`. A mismatch in either flags the runs since the last check that matched, and the report says so.
 
 ### The dry run
 
