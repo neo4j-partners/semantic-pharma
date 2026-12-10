@@ -12,6 +12,7 @@ Each runbook is a list of numbered steps. Every step has one code block that you
 | [neo4j-aura.md](neo4j-aura.md) | Create the Aura instances and build the arm N graph. | Yes |
 | [run-eval.md](run-eval.md) | Run the pilot and the scored batch, then score and report. | Yes |
 | [teardown.md](teardown.md) | Stop the bill at the end of a day, or delete every cloud resource. | Stops cost |
+| [sandwright.md](sandwright.md) | Run coding tasks in parallel agent boxes with sandwright, from task file to merge. | Yes |
 
 ## Order for a full run
 
