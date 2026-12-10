@@ -34,7 +34,8 @@ BENCH = {
     "PHARMA_GENIE_SPACE_ID": "bench-genie",
 }
 RENAMED = {**ENV, "PHARMA_DBX_SEMANTIC_CATALOG": "benchmark_layer"}
-MODES = [(ENV, False), (BENCH, False), (BENCH, True)]  # (env, semantic_only)
+# (env, semantic_only)
+MODES = [(ENV, False), (ENV, True), (BENCH, False), (BENCH, True)]
 REPO = Path(__file__).resolve().parents[2]
 FIXTURES = REPO / "tests" / "pharma_semantic_shared" / "fixtures"
 READER = re.compile(r"CREATE (?:OR REPLACE )?(FUNCTION|VIEW) ([\w.]+)")
