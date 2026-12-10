@@ -16,7 +16,7 @@ depends_on: [SF-003, SF-004, SF-005, SF-007, SF-008]
 
 ## Goal
 Build steps 5.1 and 5.2 of `snowflake.md`.
-- Wire Snowflake into the run. No earlier task does this. In `cli.py`, `open_runner` opens one `snowflake_backend` per role from SF-005, with SF-004's `SnowflakeEndpoint`. `run_needs` asks for the Snowflake names on a Snowflake run.
+- Wire Snowflake into the run. No earlier task does this. In `cli.py`, `open_runner` opens one `snowflake_backend` per role from SF-005, with SF-004's `SnowflakeEndpoint`. `run_needs` asks for the Snowflake names on a Snowflake run. A Snowflake run skips `require_env` for the Genie space id and passes `""` as `genie_space_id` to `check_manifest`, so its manifest is frozen with `""`. Keep this change inside `cli.py`: `manifest.py` does not change. A Databricks run keeps today's check.
 - Add the command `pharma-eval snowflake-preflight`, registered in `cli_options.py` and `cli.py`. Give it `--env-file` only if its sibling commands take it. It exits 2 through `run_main`. It signs in as each role and checks `CURRENT_ROLE()`. It compares row counts with `data/manifest.json`, leaving out the VG views. It checks the mask and the row filter from step 0.3.
 - Add a check that compares `eval/config/tables.snowflake.json` from SF-007 with the live `INFORMATION_SCHEMA.COLUMNS`.
 - Build it against recorded fixtures only. The operator runs it live later, in step 5.4.
@@ -28,6 +28,7 @@ Build steps 5.1 and 5.2 of `snowflake.md`.
 
 ## Done when
 - Step 5.1: A recorded fixture passes. A changed row count or a missing policy stops the preflight with exit 2. A Snowflake run with a fake connection opens one backend per role, uses the Snowflake catalog, and stops before any paid call when a Snowflake name is unset.
+- A Snowflake run needs no Genie space id. A Databricks run still does.
 - Step 5.2: A missing table, a missing column or a changed type stops the preflight and names it.
 
 ## Rules
