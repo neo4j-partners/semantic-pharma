@@ -18,14 +18,14 @@ allowed_paths: [scripts/live/r5.py, scripts/live/r5_probes.py, scripts/live/r5_e
 2. **Client-build errors:** Any error while `_live` builds its clients prints a traceback today. That covers `require_env`, the backend, the catalog, the Neo4j wiring and the Genie client. A connection error's text can carry a host or URI. Catch errors around the client build, print one line, `r5 refused: client setup failed: <error type>`, and exit 2. Print only the type, never the message. Errors raised inside a step are still handled by `run_r5`.
 
 3. **Keyed P7:** P7 runs once per warehouse set and principal, with no key. Add one keyed P7 call per warehouse set and principal, after the unkeyed one.
-   - Take the key from the unkeyed direct result's first row, its `key_value` column. `REFERENCE_COLUMNS` in `src/pharma_semantic/shared/reference_sql.py` names it.
-   - Call D and N with `{"set_name": <set>, "key": <key>}`. Run the direct statement with the keyed parameters from `reference_input(...).parameters()`. Compare the three results by the same rule as the unkeyed call.
-   - When the unkeyed direct result refused or had no rows, the keyed check fails with the reason `no key to test`.
+   - Some principals are rightly refused under contract 3.8, so the key can't come from each principal's own result. For each warehouse set, take the key from the first principal, in role order, whose unkeyed direct result has rows. Use the first row after the M2 sort, its `key_value` column. `REFERENCE_COLUMNS` in `src/pharma_semantic/shared/reference_sql.py` names it. Run that one key under every principal.
+   - Call D and N with `{"set_name": <set>, "key": <key>}`. Run the direct statement with the keyed parameters from `reference_input(...).parameters()`. Compare the three results by the same rule as the unkeyed call, so matching refusals are equal.
+   - Fail with the reason `no key to test` only when no principal's unkeyed direct result has a row for that set.
    - Add a `keyed: bool` field to `EqualityResult`, and add `keyed` to the check name in `r5.py` when it is true. Never print the key, in a name or a reason.
 
 4. **P7's reason:** When N's result has no `meta.sql` entry, the reason becomes `N failed before its statement ran`. Add a unit test where the warehouse refuses N's statement for a principal. The fake warehouse stamps the statement, appends a failed stamp to `meta.sql` and raises, as `Warehouse.run` in `src/pharma_semantic/neo4j/tool_warehouse.py` does. The test shows the failed stamp in `meta.sql`, and an equal result when D and the direct run both refuse.
 
-5. **The Genie read:** A Genie read error inside `run_probes` raises and hides the short-name and NULL probe results. Catch the read error inside `genie_probe` and return one failed probe, `genie read-back`, whose reason is `read failed: <error type>`. Print only the type.
+5. **The Genie read:** A Genie read error inside `run_probes` raises and hides the short-name and NULL probe results. Catch the read error inside `genie_probe` and return one failed probe, `genie read-back`, whose reason is `read failed: <error type>`. Print only the type. Also drop the 8-hex digest prefix from the mismatch reason: it becomes `read-back hash differs`.
 
 6. **A wiring test:** No test runs `r5.py`'s closures against the real modules, so a signature mismatch would first show in a paid live run.
    - Split `_live` so one function takes the executors, the direct runner, the Genie reader, the roles and the names, and returns `R5Steps`. `_live` builds the live clients, then calls it.
@@ -54,9 +54,10 @@ A credential scan checks every PR. Fixtures use obvious fakes, such as `fake-tok
 Add a test for each item:
 - A missing ledger, an invalid ledger, and a ledger whose total plus the plan cap is over the cap each refuse with exit 2.
 - A client-build error prints one line with the type only and exits 2.
-- The keyed P7 call passes on matching fakes and fails on a mismatch. With no unkeyed row it fails with `no key to test`. The key never appears in the output.
+- The keyed P7 call passes on matching fakes and fails on a mismatch. With one principal refused and another holding rows, every principal's keyed check runs on that key and the refused one compares equal by the refusal rule. With no principal holding a row it fails with `no key to test`. The key never appears in the output.
 - The refused-N case in item 4.
 - A Genie read error returns one failed probe, and the short-name and NULL results still come back.
+- A read-back hash mismatch prints `read-back hash differs` and no hex digest.
 - The wiring test in item 6.
 
 ## Done when

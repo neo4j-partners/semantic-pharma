@@ -17,7 +17,7 @@ Read `plan.py`, `runner.py` and `bench.py` first, then `src/pharma_eval/agent/in
 
 3. **Workers 1 is today's runner:** At `workers: 1`, `run_all` runs in the calling thread, exactly as now: the same order, the same records and the same files. Use the pool only above 1.
 
-4. **G stays at 1:** Genie has a per-workspace rate limit, and a throttled Genie call would read as a G tool error. In a phase with `workers` above 1, at most one G run is in flight at any time. Other arms' runs go on while a G run waits. `eval/plans/b3-g.yaml` is not yours, and it keeps `workers: 1`.
+4. **G stays at 1:** Genie has a per-workspace rate limit, and a throttled Genie call would read as a G tool error. In a phase with `workers` above 1, at most one G run is in flight at any time. A worker whose next run is G blocks until no G run is in flight. It never runs that question's later arms first, so the seeded arm order holds. Other workers' runs go on while it waits. `eval/plans/b3-g.yaml` is not yours, and it keeps `workers: 1`.
 
 5. **One writer:** Only the calling thread appends to `runs.jsonl` and calls `on_record`, in the order runs finish. A worker thread may write its own attempt's transcript and raw log, whose names are unique per attempt.
 
@@ -28,6 +28,7 @@ Read `plan.py`, `runner.py` and `bench.py` first, then `src/pharma_eval/agent/in
 8. **The load stop:** At `workers` above 1, a SQL timeout or a rate-limit refusal stops the block.
    - **Detect by type:** Every SQL timeout starts as a `SqlTimeoutError` in `SqlBackend.classify`. Every rate-limit refusal is an HTTP 429 in the error's cause chain, on SQL, Genie or the model client. Detect each by type or status, never by free message text. Add `is_rate_limit(exc)` to `infra.py` next to `is_infra_failure`. If `LLMError` carries no status, add it in `llm.py`. For SQL timeouts, either count them in the backend per run, or match one module constant for the timeout message in the tool envelopes. Say which you chose in the PR.
    - **Never scored:** At `workers` above 1, a run with a SQL timeout or a rate-limit refusal gets `infra_error` set, starting `load stop: `, and is not retried. Scoring already leaves infra errors out.
+   - **Outside the infra budget:** A `load stop: ` record counts toward none of `plan.infra_stop`'s total limit, its in-a-row count, or run exhaustion. One load event can write up to 3 such records, and they must not use up the section's infra budget or stop the `--workers 1` rerun at once. Pre-registration 3 states this rule.
    - **The stop:** No new run starts, in-flight runs finish and are written, as in item 6. `pharma-bench run` prints `load stop: <arm> <sql timeout | rate limit> at workers <n>; rerun with --workers 1 after the user's go` last, and exits `EXIT_INFRA`.
    - **Nothing drops to 1 automatically:** Add `--workers N` to `pharma-bench run`. It may only lower the phase's count. A higher value refuses with a `ConfigError`. A run of a section whose records hold a `load stop:` infra error refuses unless `--workers 1` is given. The refusal line names `--workers 1`.
    - **At workers 1:** A SQL timeout stays a tool error the model sees, under the existing rule in `infra.py`.
@@ -58,6 +59,8 @@ Put them in `tests/pharma_eval/test_batch_workers.py`. Use the fake LLM and fake
 - A SQL timeout at 3 workers ends its run with `load stop:`, starts no new run and exits `EXIT_INFRA`. A rerun refuses without `--workers 1` and runs with it. At 1 worker the same timeout is a tool error.
 - A 429 after retries at 3 workers is a load stop.
 - At most one G run is in flight at once.
+- When a worker's next run is G and another G run is in flight, that question's arms still run in the seeded arm order.
+- `load stop: ` records count toward neither the infra total, the in-a-row count nor run exhaustion. Test each of the three.
 - `--workers` above the plan's count refuses.
 - Two threads never use one backend connection at once.
 
