@@ -6,7 +6,7 @@
 <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#334155"/></marker>
 </defs>
 <text x="650.0" y="30.0" font-size="16" text-anchor="middle" fill="#1f2937" font-weight="bold">End-to-end pipeline</text>
-<text x="650.0" y="50.0" font-size="12" text-anchor="middle" fill="#475569">Each command runs with uv run. Phases and gates from docs/semantic-plan.md.</text>
+<text x="650.0" y="50.0" font-size="12" text-anchor="middle" fill="#475569">Each command runs with uv run. Phases and gates from docs/pipeline.md.</text>
 <text x="77.0" y="80.0" font-size="12" text-anchor="middle" fill="#475569">P0</text>
 <line x1="16.0" y1="87" x2="138.0" y2="87" stroke="#cbd5e1" stroke-width="1"/>
 <text x="251.0" y="80.0" font-size="12" text-anchor="middle" fill="#475569">P1 · P2</text>

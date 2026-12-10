@@ -65,7 +65,7 @@ def _main(
     assert spec is not None and spec.loader is not None
     script = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(script)
-    assert script.guard.B1_DONE.parent / "ic_goal_members" == script.OUT_DIR
+    assert script.guard.SCRATCH / "ic_goal_members" == script.OUT_DIR
     monkeypatch.setattr(script, "OUT_DIR", tmp_path)
     for key in (_ID, _PATH, *_GROUPS):
         monkeypatch.delenv(key, raising=False)

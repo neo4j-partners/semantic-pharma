@@ -72,7 +72,7 @@ from pharma_semantic.databricks.common import METRICS_SCHEMA, ident
 
 CERTIFIED_DIR = guard.ROOT / "semantic" / "shared" / "certified"
 METRIC_VIEW_DIR = guard.ROOT / "semantic" / "databricks" / "metric_views"
-OUT_DIR: Path = guard.B1_DONE.parent / "federation"
+OUT_DIR: Path = guard.SCRATCH / "federation"
 WAREHOUSE_ENV = DATABRICKS_ENV_DEFAULTS["warehouse_id_env"]
 SPACE_ENV = DATABRICKS_ENV_DEFAULTS["genie_space_id_env"]
 RUNS = 3

@@ -1,4 +1,4 @@
-"""Behavior of scripts/b2/spec_docs.py, the business spec and data dictionary."""
+"""Behavior of scripts/questions/spec_docs.py, the business spec and data dictionary."""
 
 from __future__ import annotations
 
@@ -24,13 +24,13 @@ from pharma_semantic.shared.knowledge import (
 from pharma_semantic.shared.manifest import Manifest, load_manifest
 
 _ROOT = Path(__file__).resolve().parents[2]
-_SPEC = _ROOT / "docs" / "b2" / "business-spec.md"
-_DICTIONARY = _ROOT / "docs" / "b2" / "data-dictionary.md"
+_SPEC = _ROOT / "docs" / "questions" / "business-spec.md"
+_DICTIONARY = _ROOT / "docs" / "questions" / "data-dictionary.md"
 
 
 def _load() -> ModuleType:
-    path = _ROOT / "scripts" / "b2" / "spec_docs.py"
-    spec = importlib.util.spec_from_file_location("b2_spec_docs", path)
+    path = _ROOT / "scripts" / "questions" / "spec_docs.py"
+    spec = importlib.util.spec_from_file_location("questions_spec_docs", path)
     if spec is None or spec.loader is None:
         raise ImportError(path)
     module = importlib.util.module_from_spec(spec)

@@ -246,5 +246,6 @@ temp/
 # The Aura reset writes its snapshot here, and the manifest's tree check refuses it.
 /semantic/neo4j/snapshot/
 /runs-local/
-# The B2 fast check writes its result here.
-/.fast-checks.txt
+
+# B2 questions and answer keys stay local and out of git.
+/docs/b2/questions/

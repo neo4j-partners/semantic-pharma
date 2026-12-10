@@ -1,4 +1,4 @@
-"""Behavior of scripts/b2/check_questions.py, the question validator."""
+"""Behavior of scripts/questions/check_questions.py, the question validator."""
 
 import ast
 import datetime
@@ -15,7 +15,7 @@ import duckdb
 import pytest
 import yaml
 
-_B2 = Path(__file__).resolve().parents[2] / "scripts" / "b2"
+_TOOLS = Path(__file__).resolve().parents[2] / "scripts" / "questions"
 TEXT = "Which region shipped the most units last quarter?"
 FACT = {
     "name": "total_units",
@@ -80,9 +80,9 @@ NOTE = {"tables": ["supply_demo.dbo.stock"], "plant": "rows", "effect": "e"}
 
 
 def _load(name: str, file: str) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(name, _B2 / file)
+    spec = importlib.util.spec_from_file_location(name, _TOOLS / file)
     if spec is None or spec.loader is None:
-        raise ImportError(_B2)
+        raise ImportError(_TOOLS)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
@@ -91,7 +91,7 @@ def _load(name: str, file: str) -> ModuleType:
 
 # Loaded as duck first, so the validator's own import duck finds it.
 duck = _load("duck", "duck.py")
-check_questions = _load("b2_check", "check_questions.py")
+check_questions = _load("questions_check", "check_questions.py")
 DECLINE = [
     FACT | POLICY | {"name": n, "weight": w, "key": False}
     for n, w in check_questions.DECLINE_FACTS.items()
@@ -270,7 +270,7 @@ def test_command_prints_ok_or_one_line_per_failure_without_secrets(
 
 
 def test_imports_only_the_author_venv_and_reads_the_repo_manifest() -> None:
-    tree = ast.parse((_B2 / "check_questions.py").read_text())
+    tree = ast.parse((_TOOLS / "check_questions.py").read_text())
     found = {
         a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names
     }
@@ -279,7 +279,7 @@ def test_imports_only_the_author_venv_and_reads_the_repo_manifest() -> None:
     tops = {name.split(".")[0] for name in found}
     assert tops <= set(sys.stdlib_module_names) | allowed
     assert {"pydantic", "yaml"} <= tops
-    manifest = _B2.parents[1] / "data" / "manifest.json"
+    manifest = _TOOLS.parents[1] / "data" / "manifest.json"
     assert manifest == check_questions.MANIFEST
 
 

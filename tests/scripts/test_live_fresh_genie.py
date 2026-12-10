@@ -162,7 +162,7 @@ def run(script: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
             steps.append("settings")
             return Context(env=merged, make_workspace=lambda e: ws)
 
-        monkeypatch.setattr(script.launch, "LIVE_ENV_FILE", env_file)
+        monkeypatch.setattr(script.guard, "LIVE_ENV_FILE", env_file)
         monkeypatch.setattr(script.guard, "require_ready", check("ready"))
         if refuse != "real data":
             monkeypatch.setattr(script.guard, "require_data", check("data"))
@@ -181,8 +181,8 @@ def run(script: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
     [
         ({}, [], "ready"),
         ({}, [], "data"),
-        ({"PHARMA_ENV_FILE": None}, [], "must name launch.LIVE_ENV_FILE"),
-        ({"PHARMA_ENV_FILE": "/nonexistent/b3-live.env"}, [], "must name launch.LIVE"),
+        ({"PHARMA_ENV_FILE": None}, [], "must name guard.LIVE_ENV_FILE"),
+        ({"PHARMA_ENV_FILE": "/nonexistent/b3-live.env"}, [], "must name guard.LIVE"),
         ({"DATABRICKS_WAREHOUSE_ID": SHARED_WAREHOUSE_ID}, [], "the shared warehouse"),
         ({}, ["/Users/svc/b3"], "already exists"),
         ({"GENIE_PARENT_PATH": ""}, ["/Users/x"], "already exists"),

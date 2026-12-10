@@ -1,6 +1,6 @@
 """Run the R5 equality calls live on D and N, arms.md rule 10 [contract M2].
 
-``run_equality`` runs each call ``scripts/b2/r5_calls.py`` wrote on both sides
+``run_equality`` runs each call ``scripts/questions/r5_calls.py`` wrote on both sides
 under each principal and compares the results. A P3 call takes the principal's
 role as its ``role`` input. Equal means the same refusal on both sides, whatever
 its text, or the same rows under the row rule: both sides' rows sorted by every
@@ -27,10 +27,10 @@ from typing import Any
 
 import yaml
 
-# The repository root, for scripts.b2.
+# The repository root, for scripts.questions.
 sys.path.append(str(Path(__file__).resolve().parents[2]))
 
-from scripts.b2.r5_calls import R5Call, is_column
+from scripts.questions.r5_calls import R5Call, is_column
 
 from pharma_eval.agent.sql_backends import plain_value
 from pharma_eval.records import Role

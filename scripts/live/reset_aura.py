@@ -2,7 +2,7 @@
 
 The script takes no arguments. It calls guard.require_ready() first, then
 guard.require_data(), and writes nothing when either refuses. It then reads the
-expected database id, the only line of aura-b2.id in the B2 scratch folder, and
+expected database id, the only line of aura-b2.id in the scratch folder, and
 exits when the file is missing or empty. It loads the settings and builds the
 load plan from data/ and the knowledge folder under the repo root. It then calls
 pharma-neo's run_reset on the scored instance. run_reset writes nothing unless
@@ -61,7 +61,7 @@ def main() -> None:
     guard.require_ready()
     guard.require_data()
     print("guard passed")
-    id_path = guard.B1_DONE.parent / ID_FILE
+    id_path = guard.SCRATCH / ID_FILE
     try:
         expected_id = id_path.read_text(encoding="utf-8").strip()
     except FileNotFoundError:

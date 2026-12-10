@@ -1,4 +1,4 @@
-"""Behavior of scripts/b2/g_subset_draw.py, on made-up fixture files only."""
+"""Behavior of scripts/questions/g_subset_draw.py, on made-up fixture files only."""
 
 import hashlib
 import importlib.util
@@ -10,7 +10,7 @@ from types import ModuleType
 import pytest
 import yaml
 
-_B2 = Path(__file__).resolve().parents[2] / "scripts" / "b2"
+_B2 = Path(__file__).resolve().parents[2] / "scripts" / "questions"
 SEED = 20261206
 GROUPS = ("raw-schema", "Graph", "Databricks")
 # The draw for SEED from 14 raw-schema, 10 Graph and 12 Databricks files.

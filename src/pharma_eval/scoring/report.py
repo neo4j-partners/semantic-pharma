@@ -33,7 +33,6 @@ on the questions whose question file says ``w_answerable: true``, descriptively.
 - Table 21: the questions where one of D and N has a strict mean of 1 and one of 0.
 - Tables 22 and 23: D and N layer calls and turns to data; D runs by genie_ask use.
 - Table 16: per question its key_source spec facts, then the share of spec facts.
-- Tables 17 and 19: copied from the C-1 doc and from the design doc's table 19 lines.
 - Tables 15 and 18: the two extractions' agreement; c12 strict, cost and peak context
   beside this folder's.
 - Table 25: per arm peak context, metadata and data chars and cost parts; paired gaps;
@@ -44,14 +43,13 @@ on the questions whose question file says ``w_answerable: true``, descriptively.
 - B3 only, after the families: the extractor check, per arm the blind reader's wrong
   verdicts on the sampled runs and the failed quotes over all runs.
 - Disclosures: the policy break rate misses a run that computes, then declines.
-- Go rules: design 10.4's G1, G2, G3, G4 for p0 only, and G6. G5 is the leak scan.
+- Go rules: G1, G2, G3, G4 for p0 only, and G6. G5 is the leak scan.
 """
 
 from __future__ import annotations
 
 import csv
 import hashlib
-import re
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import astuple, dataclass, replace
@@ -136,12 +134,10 @@ NO_O4 = "No arm D feature is missing through federation [O-4]."
 NO_SPEC = "No scored question has a `key_source: spec` fact."
 SPEC = "{} of {} facts are spec facts, {:.1f} percent. The live key check skips these "
 SPEC += "facts."
-T17, T19 = ("## Agreement, all 180 runs", "**Two readings:**"), "**Table 19 lines:**"
 NO_ITEM = "No item is listed as one a platform cannot express."
 P0, P0_MAX = "p0", 0.37  # G4: the p0 phase's mean cost per run, in dollars
 GO_HEAD = ["section", "rule", "result", "reason"]
 NO_RECORDS = "the section has no records"
-Docs = tuple[Sequence[str], Sequence[str], Sequence[str]]  # tables 17, 19 and 24
 NO_SAMPLE = f"No {scores.SAMPLE_FILE}, so no second extraction to compare."
 C12 = "c12"  # the second-model phase; its results folder sits beside this one
 APART = "Apart from the hypotheses: a side comparison on the questions both models ran."
@@ -275,15 +271,6 @@ def question_tags(folder: Path, qids: Iterable[str]) -> dict[str, Tags]:
             bad = sorted({str(e["loc"][0]) if e["loc"] else "file" for e in errors})
             raise ConfigError(f"{path}: tags {bad} are missing or wrong") from None
     return tags
-
-
-def doc_table(path: Path, heading: str, also: str = "") -> list[str]:
-    """The table under the line ``heading``, plus a blank and the line with ``also``."""
-    tail = rf"[\s\S]*?\n(.*{re.escape(also)}.*)" if also else ""
-    pattern = rf"^{re.escape(heading)}\n\s*((?:\|.*\n?)+){tail}"
-    if found := re.search(pattern, path.read_text(encoding="utf-8"), re.MULTILINE):
-        return found[1].splitlines() + (["", found[2]] if also else [])
-    raise ConfigError(f"{path} has no table after {heading}{also and ' or no '}{also}")
 
 
 class Gap(BaseModel, frozen=True, extra="forbid"):
@@ -606,7 +593,9 @@ def _table(header: Sequence[str], body: Sequence[Sequence[Any]]) -> list[str]:
     return ["| " + " | ".join(header) + " |", "|" + "---|" * len(header), *cells]
 
 
-def build_report(rows: Rows, tags: Mapping[str, Tags], doc: Docs, *, title: str) -> str:
+def build_report(
+    rows: Rows, tags: Mapping[str, Tags], table24: Sequence[str], *, title: str
+) -> str:
     """The disclosures, D - N effort, SQL quality, safety and every numbered table."""
     (questions, means), runs = _question_means(rows), Counter(r["agent"] for r in rows)
     lines = [f"# {title}", "", "## Disclosures", "", NO_KNOWLEDGE_ARM, "", FLOOR, ""]
@@ -643,7 +632,7 @@ def build_report(rows: Rows, tags: Mapping[str, Tags], doc: Docs, *, title: str)
     lines += [*_table(["measure", "D - N mean [95 percent range]"], body), *d_n]
     lines += _layer_use(rows) + _genie_split(_by_arm(rows)[Arm.DATABRICKS])
     lines += ["", O4.format(", ".join(O4_MISSING)) if O4_MISSING else NO_O4, ""]
-    lines += ["### Table 24: items a platform cannot express", "", *doc[2]]
+    lines += ["### Table 24: items a platform cannot express", "", *table24]
     tagged = np.array([tags[q].w_answerable for q in questions])
     lines += ["", "## Table 3: H1 on the w_answerable questions", ""]
     lines += [W_ONLY.format(int(tagged.sum())), ""]
@@ -652,20 +641,18 @@ def build_report(rows: Rows, tags: Mapping[str, Tags], doc: Docs, *, title: str)
     lines += _table([*header, "win", "tie", "loss"], body) + groups + _drift(rows)
     lines += _failures(rows) + _route_tables(rows, tags) + _sql_tables(rows)
     facts = {q: tags[q].answer_schema for q in questions}
-    return "\n".join([*lines, *_closing(facts, doc), ""])
+    return "\n".join([*lines, *_closing(facts), ""])
 
 
-def _closing(facts: Mapping[str, Sequence[Fact]], doc: Docs) -> list[str]:
-    """Table 16, the spec facts per question and their share, then tables 17, 19."""
+def _closing(facts: Mapping[str, Sequence[Fact]]) -> list[str]:
+    """Table 16, the spec facts per question and their share."""
     spec = {q: [f.name for f in v if f.key_source == "spec"] for q, v in facts.items()}
     body = [[q, ", ".join(s), len(s), len(facts[q])] for q, s in spec.items() if s]
     count, total = sum(map(len, spec.values())), sum(map(len, facts.values()))
     head = ["question", "spec facts", "spec fact count", "fact count"]
     lines = ["", "## Table 16: spec facts", "", SCORED, ""]
     lines += [*(_table(head, body) if body else [NO_SPEC]), ""]
-    lines += [SPEC.format(count, total, 100 * count / total)]
-    lines += ["", "## Table 17: B1 re-score agreement", "", *doc[0], ""]
-    return [*lines, "## Table 19: deviations", "", *doc[1]]
+    return [*lines, SPEC.format(count, total, 100 * count / total)]
 
 
 def _grouped(groups: Mapping[str, np.ndarray], cells: Cells) -> list[list[Any]]:

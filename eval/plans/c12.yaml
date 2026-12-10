@@ -1,11 +1,11 @@
-# The C-12 plan: design section 12.1 and O-25, the second model on 5 scored questions.
+# The C-12 plan: the second model on 5 scored questions.
 # The $20 cap is per phase, so the per-section cap is $20 over 3 sections, rounded down.
 manifest: runs-local/b2/c12-manifest.json
 harness: eval/config/sonnet/harness.yaml
 questions: []
-holdout_dir: /Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-sealed/run
+holdout_dir: ../semantic-pharma-b2-sealed/run
 holdout_questions:
-  - /Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-sealed/run/scored.yaml
+  - ../semantic-pharma-b2-sealed/run/scored.yaml
 phases:
   - name: c12
     sections: [s1, s2, s3]

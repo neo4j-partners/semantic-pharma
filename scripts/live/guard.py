@@ -1,20 +1,18 @@
-"""Preconditions every B3 live script checks before it loads credentials.
-
-The guard hook checks the same rules from the command text. This module checks
-them again in code, because a hook sees only what a command line says:
-
-- the B1 done marker exists,
-- the script runs from the lead's worktree, on b3,
-- nothing under scripts/live/ has a local change.
+"""The checks every live script makes before it loads credentials.
 
 A live script calls require_ready() first and loads credentials only after it
-returns. A failed check exits 1 with the reason.
+returns. It refuses, with exit 1 and the reason, when anything under
+scripts/live/ has a local change, so a live run always uses committed scripts.
 
 require_data() ties data/ to its manifest and the committed pin. It recomputes
 each table and knowledge file hash with the writer's own hashing, checks the
 hashes combine to the manifest's manifest_hash, and checks that hash is the one
 contracts/tables.json pins. A refusal names the first differing file and never
 prints a hash.
+
+SCRATCH is the folder beside the checkout where the live scripts write their
+logs and results, outside git. LIVE_ENV_FILE, the live env file the user writes
+there, holds the benchmark IDs. The live scripts check its path and never read it.
 """
 
 from __future__ import annotations
@@ -34,11 +32,10 @@ from pharma_data.writer import MANIFEST_NAME, manifest_hash, table_hash
 from pharma_semantic.shared.manifest import Manifest, load_manifest
 
 ROOT = Path(__file__).resolve().parents[2]
+SCRATCH = ROOT.parent / f"{ROOT.name}-scratch"
+LIVE_ENV_FILE = SCRATCH / "b3-live.env"
 DATA = ROOT / "data"
 PINNED = ROOT / "contracts" / "tables.json"
-B1_DONE = ROOT.parent / f"{ROOT.name}-scratch" / "b1-done"
-LEAD_NAME = "semantic-pharma-b3"
-BRANCH = "b3"
 
 
 def git(*args: str) -> str:
@@ -55,12 +52,6 @@ def git(*args: str) -> str:
 
 def failures() -> list[str]:
     found = []
-    if not B1_DONE.exists():
-        found.append("the B1 done marker does not exist")
-    if ROOT.name != LEAD_NAME:
-        found.append(f"the script is not in the lead's worktree {LEAD_NAME}")
-    if git("rev-parse", "--abbrev-ref", "HEAD") != BRANCH:
-        found.append(f"the worktree is not on {BRANCH}")
     if git("status", "--porcelain", "--", "scripts/live"):
         found.append("scripts/live/ has a local change")
     return found

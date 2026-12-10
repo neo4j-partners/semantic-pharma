@@ -1,4 +1,4 @@
-"""Behavior of scripts/b2/similarity.py, the pool's text similarity check."""
+"""Behavior of scripts/questions/similarity.py, the pool's text similarity check."""
 
 import importlib.util
 import json
@@ -39,8 +39,7 @@ def _load(name: str, rel: str) -> ModuleType:
     return module
 
 
-similarity = _load("b2_similarity", "scripts/b2/similarity.py")
-rules = _load("guard_rules", ".claude/hooks/guard_rules.py")
+similarity = _load("b2_similarity", "scripts/questions/similarity.py")
 
 
 def _git(repo: Path, *args: str) -> None:
@@ -233,14 +232,3 @@ def test_b2_questions_come_from_the_ref(
 
     captured = capsys.readouterr()
     assert (got, captured.out, captured.err) == (2, "", "cannot run: b2\n")
-
-
-def test_the_guard_lets_the_lead_run_it(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(rules, "current_branch", lambda _: "b3")
-    folder = rules.SEALED / "question-author" / "questions"
-    command = (
-        f"timeout 300 uv run python scripts/b2/similarity.py --questions {folder}"
-        " < /dev/null"
-    )
-
-    rules.check_bash(command, rules.LEAD_TREE, None)

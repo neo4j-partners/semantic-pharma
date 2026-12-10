@@ -1,4 +1,4 @@
-"""Behavior of scripts/b2/leak_scan.py, the G5 leak scan."""
+"""Behavior of scripts/questions/leak_scan.py, the G5 leak scan."""
 
 import importlib.util
 import subprocess  # noqa: TID251 - the fixture tree needs git ls-files
@@ -9,16 +9,18 @@ from types import ModuleType
 import pytest
 import yaml
 
-_B2 = Path(__file__).resolve().parents[2] / "scripts" / "b2"
+_TOOLS = Path(__file__).resolve().parents[2] / "scripts" / "questions"
 SHORT = "Which plant shipped late?"
 LONG = "Which plant shipped the most late orders to the north region last year?"
 HIT = " semantic/x.md\n"
 
 
 def _load() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("b2_leak_scan", _B2 / "leak_scan.py")
+    spec = importlib.util.spec_from_file_location(
+        "questions_leak_scan", _TOOLS / "leak_scan.py"
+    )
     if spec is None or spec.loader is None:
-        raise ImportError(_B2)
+        raise ImportError(_TOOLS)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)

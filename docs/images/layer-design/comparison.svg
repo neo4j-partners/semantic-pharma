@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="840" viewBox="0 0 1400 840" font-family="Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">This repo's Neo4j layer compared with neocarta</title>
+<desc id="d">Three columns. The left column lists what only this repo stores. The middle column lists what both store. The right column lists what only neocarta stores. A bottom row compares what the agent reads at query time.</desc>
+<style>
+.h { font-size: 15px; font-weight: bold; fill: #111827; }
+.hs { font-size: 11px; font-style: italic; fill: #475569; }
+.m { font-size: 12.5px; fill: #111827; }
+.d { font-size: 10.5px; fill: #475569; }
+.q { font-size: 12px; fill: #1f2937; }
+</style>
+<rect x="0" y="0" width="1400" height="840" fill="#ffffff"/>
+<text x="20" y="34" font-size="18" font-weight="bold" fill="#111827">What each graph stores</text>
+<text x="20" y="56" font-size="12" fill="#475569">Left: this repo, semantic/neo4j and src/pharma_semantic/neo4j. Right: neocarta at commit ba6bf79. Middle: what both store, with each side's names.</text>
+
+<!-- Only this repo -->
+<rect x="20" y="80" width="440" height="490" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.5"/>
+<text x="36" y="108" class="h">Only this repo</text>
+<text x="36" y="126" class="hs">Curated in semantic/shared/knowledge/*.yaml</text>
+<text x="36" y="156" class="m">Concept ontology with 33 typed concept links</text>
+<text x="36" y="171" class="d">Concept, MAPPED_TO Table and Column, links from domain.yaml</text>
+<text x="36" y="194" class="m">Alignment to 7 industry standards</text>
+<text x="36" y="209" class="d">Standard, StandardTerm, ALIGNED_WITH, IN_STANDARD</text>
+<text x="36" y="232" class="m">Join paths with transforms and a depth limit</text>
+<text x="36" y="247" class="d">JoinPath: transform, maxDepth, steps, USES_COLUMN</text>
+<text x="36" y="270" class="m">Metric trust: status, ratifier and variants</text>
+<text x="36" y="285" class="d">Metric.status, RATIFIED_BY, VARIANT_OF, COMPUTED_FROM</text>
+<text x="36" y="308" class="m">Table lifecycle and name aliases</text>
+<text x="36" y="323" class="d">Table.status, statusReason, aliases, REPLACED_BY</text>
+<text x="36" y="346" class="m">Access policies with effects, purposes and roles</text>
+<text x="36" y="361" class="d">Policy, RESTRICTS, APPLIES_TO, PERMITS, Role, Team</text>
+<text x="36" y="384" class="m">Business rules tied to concepts</text>
+<text x="36" y="399" class="d">BusinessRule, APPLIES_TO Concept, OWNS_RULE</text>
+<text x="36" y="422" class="m">Data products and reports</text>
+<text x="36" y="437" class="d">DataProduct, Report, INCLUDES, REALIZES, READS</text>
+<text x="36" y="460" class="m">Reference rows and prior decisions</text>
+<text x="36" y="475" class="d">ReferenceSet, ReferenceRow, DecisionTrace, SqlStep</text>
+<text x="36" y="498" class="m">Exact rebuild: prune, then a snapshot hash</text>
+<text x="36" y="513" class="d">Layer, prune_&lt;key&gt; in load.cypher, snapshot.cypher SHA-256</text>
+
+<!-- Both -->
+<rect x="480" y="80" width="440" height="490" rx="10" fill="#f8fafc" stroke="#475569" stroke-width="1.5"/>
+<text x="496" y="108" class="h">Both</text>
+<text x="496" y="126" class="hs">Same idea, different names</text>
+<text x="496" y="156" class="m">Database, Schema, Table, Column hierarchy</text>
+<text x="496" y="171" class="d">HAS_SCHEMA, HAS_TABLE, HAS_COLUMN on both sides</text>
+<text x="496" y="194" class="m">Table and column descriptions</text>
+<text x="496" y="209" class="d">repo: comment and description. neocarta: description</text>
+<text x="496" y="232" class="m">Column type and nullability</text>
+<text x="496" y="247" class="d">repo: dataType, notNull. neocarta: type, nullable</text>
+<text x="496" y="270" class="m">Platform name</text>
+<text x="496" y="285" class="d">repo: Database and Table platform. neocarta: Database platform</text>
+<text x="496" y="308" class="m">OSI semantic model with joins and metrics</text>
+<text x="496" y="323" class="d">repo: SemanticModel, Join, Metric. neocarta: Domain, Join, Metric</text>
+<text x="496" y="346" class="m">Instructions for the agent on the model</text>
+<text x="496" y="361" class="d">repo: SemanticModel.instructions. neocarta: OsiAiContext</text>
+<text x="496" y="384" class="m">Synonyms</text>
+<text x="496" y="399" class="d">repo: Concept.synonyms. neocarta: BusinessTerm from OSI synonyms</text>
+<text x="496" y="422" class="m">SQL linked to the tables it reads</text>
+<text x="496" y="437" class="d">repo: CertifiedQuery READS. neocarta: Query USES_TABLE</text>
+<text x="496" y="460" class="m">Keyed MERGE load with uniqueness constraints</text>
+<text x="496" y="475" class="d">repo: load.cypher, schema.cypher. neocarta: ingest/utils.py</text>
+
+<!-- Only neocarta -->
+<rect x="940" y="80" width="440" height="490" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+<text x="956" y="108" class="h">Only neocarta</text>
+<text x="956" y="126" class="hs">Harvested by connectors, served over MCP</text>
+<text x="956" y="156" class="m">Live harvest from the source catalog</text>
+<text x="956" y="171" class="d">information_schema, JDBC, BigQuery, Snowflake, UC REST</text>
+<text x="956" y="194" class="m">Declared primary and foreign keys</text>
+<text x="956" y="209" class="d">is_primary_key, is_foreign_key, Column REFERENCES Column</text>
+<text x="956" y="232" class="m">Sampled column values</text>
+<text x="956" y="247" class="d">Value, HAS_VALUE. The sample reads table data.</text>
+<text x="956" y="270" class="m">Embeddings and vector search</text>
+<text x="956" y="285" class="d">embedding property, vector and full-text indexes</text>
+<text x="956" y="308" class="m">Glossary hierarchy</text>
+<text x="956" y="323" class="d">Glossary, Category, BusinessTerm, TAGGED_WITH</text>
+<text x="956" y="346" class="m">Governance tag definitions</text>
+<text x="956" y="361" class="d">GovernanceTagKey, GovernanceTagValue, GovernanceTag</text>
+<text x="956" y="384" class="m">Query-log mining</text>
+<text x="956" y="399" class="d">Query, CTE, USES_COLUMN, join criteria on REFERENCES</text>
+<text x="956" y="422" class="m">OSI export back to YAML</text>
+<text x="956" y="437" class="d">OsiConnector.export rebuilds a spec from the graph</text>
+<text x="956" y="460" class="m">MCP server with search tools</text>
+<text x="956" y="475" class="d">neocarta/_mcp/tools: catalog, full-text, vector, hybrid, OSI</text>
+<text x="956" y="498" class="m">Graph version record</text>
+<text x="956" y="513" class="d">__neocarta_graph__: initial_version, latest_version</text>
+
+<!-- Query time -->
+<text x="20" y="606" class="h">What the agent reads at query time</text>
+<rect x="20" y="620" width="670" height="200" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.5"/>
+<text x="36" y="646" class="h">This repo: arm N tools</text>
+<text x="36" y="672" class="q">get_context ranks concepts by word match on names, synonyms and id prefixes.</text>
+<text x="36" y="690" class="q">It uses no embeddings. It returns at most 8 concepts.</text>
+<text x="36" y="708" class="q">Each concept comes with rules, metrics, join paths, products and tables.</text>
+<text x="36" y="726" class="q">The tables carry status, replacements, policy columns and certified SQL.</text>
+<text x="36" y="744" class="q">get_reference returns reference rows. check_policy returns a policy verdict.</text>
+<text x="36" y="762" class="q">Column types come from the base tools over contracts/tables.json.</text>
+<text x="36" y="780" class="q">Source: semantic/neo4j/tools.cypher and src/pharma_semantic/neo4j/tool_context.py.</text>
+<rect x="710" y="620" width="670" height="200" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+<text x="726" y="646" class="h">neocarta: MCP tools</text>
+<text x="726" y="672" class="q">Search tools find tables, columns or metrics by full-text, vector or hybrid match.</text>
+<text x="726" y="690" class="q">The match runs over names, descriptions and embeddings.</text>
+<text x="726" y="708" class="q">Table results carry columns, types, sample values, keys, references and joins.</text>
+<text x="726" y="726" class="q">OSI tools list domains and metrics and return a metric's expression.</text>
+<text x="726" y="744" class="q">No tool checks access policy or returns a trust status.</text>
+<text x="726" y="780" class="q">Source: neocarta/_mcp/tools/*.py and neocarta/_mcp/models.py.</text>
+</svg>

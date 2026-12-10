@@ -1,4 +1,4 @@
-# The B3 batch, read by scripts/b2/batch_config.py. Folders are absolute and
+# The B3 batch, read by scripts/questions/batch_config.py. Folders are absolute and
 # written with ~. state, records and plan are relative to tree. results is
 # left out, so it defaults to <scratch>/results.
 name: b3
@@ -15,7 +15,7 @@ modules:
   - pharma_eval.bench
   - pharma_eval.scoring
 # The allow rules each stage needs, copied exactly from .claude/settings.json.
-# scripts/b2/rules.py <stage> prints the ones the settings files lack.
+# On b3, the kit's scripts/b2/rules.py <stage> prints the ones the settings lack.
 stages:
   O2:
     - Bash(gh workflow run b3.yml --ref b3)

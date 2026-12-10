@@ -12,7 +12,7 @@ calls but keeps every refusal before the key check.
 With --databricks-only it redeploys arm D's layer and grants it, never touching
 Genie or running the key check. After guard.require_ready() it calls
 guard.require_data(). It then refuses, before any call, when PHARMA_ENV_FILE is
-not the live env file launch.py names and when the warehouse is the shared one.
+not guard.LIVE_ENV_FILE and when the warehouse is the shared one.
 Arm D and the deploy read the same live env file, so their catalogs match by
 construction, default names included. It runs the build phase, the metadata
 phase and the domains with the same absolute paths, then grants each role group
@@ -49,13 +49,13 @@ from time import monotonic
 
 import guard  # type: ignore[import-not-found]
 
-# The repository root for scripts.b2, and scripts/b2 for its bare duck import.
+# The repository root for scripts.questions, and scripts/questions for its
+# bare duck import.
 sys.path.append(str(guard.ROOT))
-sys.path.append(str(guard.ROOT / "scripts" / "b2"))
+sys.path.append(str(guard.ROOT / "scripts" / "questions"))
 
 from databricks.sdk.errors import DatabricksError
-from scripts.b2 import launch
-from scripts.b2.check_questions import (
+from scripts.questions.check_questions import (
     AUTHOR_HALVES,
     DIALECTS,
     QUESTION,
@@ -94,7 +94,7 @@ WAREHOUSE_ENV = DATABRICKS_ENV_DEFAULTS["warehouse_id_env"]
 SPACE_ENV = DATABRICKS_ENV_DEFAULTS["genie_space_id_env"]
 SEALED: Path = guard.ROOT.parent / f"{guard.ROOT.name}-sealed"
 SEALED_FOLDERS = ("question-author", "codex")
-OUT_DIR: Path = guard.B1_DONE.parent / "live-keycheck"
+OUT_DIR: Path = guard.SCRATCH / "live-keycheck"
 SLOW_S = 30.0
 PLATFORMS = dict(zip(("databricks", "fabric"), DIALECTS, strict=True))
 DEPLOY_SELECTIONS = (
@@ -273,10 +273,7 @@ def databricks_only() -> None:
     Arm D reads the same file, so their catalogs match by construction."""
     guard.require_data()
     named = os.environ.get(ENV_FILE_VAR)
-    if (
-        not named
-        or Path(named).expanduser().resolve() != launch.LIVE_ENV_FILE.resolve()
-    ):
+    if not named or Path(named).expanduser().resolve() != guard.LIVE_ENV_FILE.resolve():
         sys.exit(f"deploy refused: {ENV_FILE_VAR} is not the live env file")
     ctx = Context.create(dry_run=False, assume_yes=False)
     try:

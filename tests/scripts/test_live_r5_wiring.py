@@ -93,7 +93,7 @@ def _executor(arm: Arm) -> Any:  # noqa: ANN401
 
 
 def test_the_steps_run_the_real_modules_and_count_coverage(r5: ModuleType) -> None:
-    # r5.py puts the repository root on sys.path for scripts.b2, so its
+    # r5.py puts the repository root on sys.path for scripts.questions, so its
     # driver-file types come through it.
     call = r5.R5Call("P3 1", "P3", P3.d_tool, P3.n_tool, P3_INPUT)
     values = r5.R5Values(

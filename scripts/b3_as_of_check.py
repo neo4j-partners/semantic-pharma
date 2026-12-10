@@ -3,7 +3,7 @@
 K's prompt holds one as-of date, so every question file it reads must carry the
 date of the data. Each `*.yaml` file directly in the folder loads with
 load_questions, and its top-level as_of must equal Manifest.as_of. The manifest
-loads with pharma_semantic.shared.manifest, the model scripts/b2/question_set.py
+loads with pharma_semantic.shared.manifest, the model scripts/questions/question_set.py
 wrote the files' as_of from.
 
 The folder is sealed, so the script prints one fixed line and nothing from the

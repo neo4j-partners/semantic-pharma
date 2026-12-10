@@ -1,0 +1,195 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="1060" viewBox="0 0 1500 1060" font-family="Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">neocarta graph model</title>
+<desc id="d">The node labels and relationship types in neocarta's Pydantic data model at commit ba6bf79, grouped by the data model module that defines them. Dashed boxes mark parts that exist only in part or only in documentation.</desc>
+<style>
+.pt { font-size: 14px; font-weight: bold; fill: #1f2937; }
+.ps { font-size: 11px; font-style: italic; fill: #475569; }
+.n { font-size: 13px; font-weight: bold; fill: #111827; }
+.p { font-size: 11px; fill: #334155; }
+.e { font-size: 10.5px; fill: #1f2937; }
+.box { fill: #ffffff; stroke: #475569; stroke-width: 1.4; }
+.dash { fill: #ffffff; stroke: #94a3b8; stroke-width: 1.4; stroke-dasharray: 5 4; }
+.ln { stroke: #334155; stroke-width: 1.4; fill: none; }
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker>
+</defs>
+<rect x="0" y="0" width="1500" height="1060" fill="#ffffff"/>
+<text x="20" y="34" font-size="18" font-weight="bold" fill="#111827">neocarta: graph model at commit ba6bf79</text>
+<text x="20" y="56" font-size="12" fill="#475569">Labels from neocarta/enums.py and the Pydantic models in neocarta/data_model/. Every node is keyed by id. Connectors fill the graph from live sources.</text>
+
+<!-- Panel A: Core catalog -->
+<rect x="20" y="80" width="520" height="470" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+<text x="36" y="104" class="pt">Core catalog</text>
+<text x="36" y="121" class="ps">data_model/schema/rdbms/models.py and instance/models.py</text>
+<text x="36" y="136" class="ps">Filled by databricks, unity_catalog, jdbc, bigquery, snowflake, csv</text>
+<rect x="40" y="150" width="200" height="64" rx="6" class="box"/>
+<text x="50" y="168" class="n">Database</text>
+<text x="50" y="184" class="p">key id; name, platform</text>
+<text x="50" y="199" class="p">service, description, embedding</text>
+<rect x="40" y="240" width="200" height="64" rx="6" class="box"/>
+<text x="50" y="258" class="n">Schema</text>
+<text x="50" y="274" class="p">key id; name, description</text>
+<text x="50" y="289" class="p">embedding</text>
+<rect x="40" y="336" width="200" height="64" rx="6" class="box"/>
+<text x="50" y="354" class="n">Table</text>
+<text x="50" y="370" class="p">key id; name, description</text>
+<text x="50" y="385" class="p">embedding</text>
+<rect x="40" y="434" width="200" height="80" rx="6" class="box"/>
+<text x="50" y="452" class="n">Column</text>
+<text x="50" y="468" class="p">key id; name, description, type</text>
+<text x="50" y="483" class="p">nullable, is_primary_key</text>
+<text x="50" y="498" class="p">is_foreign_key, embedding</text>
+<line x1="140" y1="214" x2="140" y2="238" class="ln" marker-end="url(#a)"/>
+<text x="132" y="231" class="e" text-anchor="end">HAS_SCHEMA</text>
+<line x1="140" y1="304" x2="140" y2="334" class="ln" marker-end="url(#a)"/>
+<text x="132" y="323" class="e" text-anchor="end">HAS_TABLE</text>
+<line x1="140" y1="400" x2="140" y2="432" class="ln" marker-end="url(#a)"/>
+<text x="132" y="420" class="e" text-anchor="end">HAS_COLUMN</text>
+<path d="M200,434 C200,412 236,412 236,432" class="ln" marker-end="url(#a)"/>
+<text x="246" y="418" class="e">REFERENCES {criteria}</text>
+<rect x="330" y="460" width="170" height="48" rx="6" class="box"/>
+<text x="340" y="478" class="n">Value</text>
+<text x="340" y="494" class="p">key id; value</text>
+<line x1="240" y1="484" x2="328" y2="484" class="ln" marker-end="url(#a)"/>
+<text x="284" y="476" class="e" text-anchor="middle">HAS_VALUE</text>
+<rect x="300" y="150" width="220" height="64" rx="6" class="box"/>
+<text x="310" y="168" class="n">__neocarta_graph__</text>
+<text x="310" y="184" class="p">initial_version, latest_version</text>
+<text x="310" y="199" class="p">create_date, last_updated</text>
+<text x="300" y="262" class="p">embedding: a vector of the description,</text>
+<text x="300" y="277" class="p">written by LiteLLMEmbeddingsConnector</text>
+<text x="300" y="292" class="p">for the labels the caller picks.</text>
+<text x="300" y="307" class="p">Vector and full-text indexes per label.</text>
+
+<!-- Panel B: Glossary -->
+<rect x="560" y="80" width="440" height="470" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+<text x="576" y="104" class="pt">Business glossary</text>
+<text x="576" y="121" class="ps">data_model/glossary/models.py</text>
+<text x="576" y="136" class="ps">Filled by the Dataplex connector and by OSI synonyms</text>
+<rect x="580" y="150" width="180" height="48" rx="6" class="box"/>
+<text x="590" y="168" class="n">Glossary</text>
+<text x="590" y="184" class="p">key id; name, description</text>
+<rect x="580" y="250" width="180" height="48" rx="6" class="box"/>
+<text x="590" y="268" class="n">Category</text>
+<text x="590" y="284" class="p">key id; name, description</text>
+<rect x="580" y="350" width="200" height="94" rx="6" class="box"/>
+<text x="590" y="368" class="n">BusinessTerm</text>
+<text x="590" y="384" class="p">key id; name, description</text>
+<text x="590" y="399" class="p">embedding, resource_path</text>
+<text x="590" y="414" class="p">← Column, Table, Schema,</text>
+<text x="590" y="429" class="p">Metric: TAGGED_WITH</text>
+<line x1="670" y1="198" x2="670" y2="248" class="ln" marker-end="url(#a)"/>
+<text x="678" y="228" class="e">HAS_CATEGORY</text>
+<line x1="670" y1="298" x2="670" y2="348" class="ln" marker-end="url(#a)"/>
+<text x="678" y="328" class="e">HAS_BUSINESS_TERM</text>
+<text x="580" y="480" class="p">OSI ingest MERGEs each synonym on name</text>
+<text x="580" y="495" class="p">into a BusinessTerm and tags the owner.</text>
+
+<!-- Panel C: Governance tags -->
+<rect x="1020" y="80" width="460" height="470" rx="10" fill="#fdf2f8" stroke="#db2777" stroke-width="1.5"/>
+<text x="1036" y="104" class="pt">Governance tags</text>
+<text x="1036" y="121" class="ps">data_model/governance/models.py</text>
+<text x="1036" y="136" class="ps">Filled by DatabricksTagsConnector</text>
+<rect x="1040" y="150" width="200" height="64" rx="6" class="box"/>
+<text x="1050" y="168" class="n">GovernanceTagKey</text>
+<text x="1050" y="184" class="p">key id; name, description</text>
+<text x="1050" y="199" class="p">embedding</text>
+<rect x="1040" y="300" width="170" height="48" rx="6" class="box"/>
+<text x="1050" y="318" class="n">GovernanceTagValue</text>
+<text x="1050" y="334" class="p">key id; name, description</text>
+<line x1="1140" y1="214" x2="1140" y2="298" class="ln" marker-end="url(#a)"/>
+<text x="1148" y="260" class="e">HAS_VALUE_OPTION</text>
+<rect x="1310" y="300" width="160" height="80" rx="6" class="dash"/>
+<text x="1320" y="318" class="n">GovernanceTag</text>
+<text x="1320" y="334" class="p">key id; key, value</text>
+<text x="1320" y="349" class="p">← Column, Table,</text>
+<text x="1320" y="364" class="p">Schema: TAGGED_WITH</text>
+<line x1="1310" y1="324" x2="1212" y2="324" class="ln" marker-end="url(#a)"/>
+<text x="1260" y="316" class="e" text-anchor="middle">HAS_DEFINITION</text>
+<text x="1040" y="430" class="p">The Databricks connector loads tag-policy</text>
+<text x="1040" y="445" class="p">definitions only. TAGGED_WITH assignments</text>
+<text x="1040" y="460" class="p">are a planned follow-up in</text>
+<text x="1040" y="475" class="p">connectors/databricks/README.md.</text>
+
+<!-- Panel D: Query logs -->
+<rect x="20" y="570" width="520" height="410" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.5"/>
+<text x="36" y="594" class="pt">Query history</text>
+<text x="36" y="611" class="ps">data_model/query/models.py</text>
+<text x="36" y="626" class="ps">Filled by the BigQuery, Snowflake and query_log connectors</text>
+<rect x="40" y="640" width="220" height="94" rx="6" class="box"/>
+<text x="50" y="658" class="n">Query</text>
+<text x="50" y="674" class="p">key id; name, content</text>
+<text x="50" y="689" class="p">description, embedding</text>
+<text x="50" y="704" class="p">→ Table: USES_TABLE</text>
+<text x="50" y="719" class="p">→ Column: USES_COLUMN</text>
+<rect x="320" y="640" width="190" height="48" rx="6" class="box"/>
+<text x="330" y="658" class="n">CTE</text>
+<text x="330" y="674" class="p">key id; name, definition</text>
+<line x1="260" y1="664" x2="318" y2="664" class="ln" marker-end="url(#a)"/>
+<text x="289" y="656" class="e" text-anchor="middle">DEFINES</text>
+<text x="40" y="770" class="p">JOIN conditions found in logged SQL are kept as the</text>
+<text x="40" y="785" class="p">criteria property on Column REFERENCES Column.</text>
+<text x="40" y="800" class="p">Source: connectors/query_log/README.md line 18.</text>
+
+<!-- Panel E: OSI -->
+<rect x="560" y="570" width="920" height="410" rx="10" fill="#fefce8" stroke="#ca8a04" stroke-width="1.5"/>
+<text x="576" y="594" class="pt">OSI semantic model</text>
+<text x="576" y="611" class="ps">data_model/osi/models.py</text>
+<text x="576" y="626" class="ps">Filled by the OSI connector, which ingests and exports OSI 0.1.1 YAML</text>
+<rect x="580" y="640" width="230" height="80" rx="6" class="box"/>
+<text x="590" y="658" class="n">Domain:OsiSemanticModel</text>
+<text x="590" y="674" class="p">key id; name, description</text>
+<text x="590" y="689" class="p">osi_version, embedding</text>
+<text x="590" y="704" class="p">→ Query: HAS_QUERY</text>
+<rect x="900" y="640" width="230" height="64" rx="6" class="box"/>
+<text x="910" y="658" class="n">Table:OsiTable</text>
+<text x="910" y="674" class="p">source, primary_key</text>
+<text x="910" y="689" class="p">unique_keys</text>
+<line x1="810" y1="664" x2="898" y2="664" class="ln" marker-end="url(#a)"/>
+<text x="854" y="656" class="e" text-anchor="middle">HAS_TABLE</text>
+<rect x="900" y="760" width="230" height="80" rx="6" class="box"/>
+<text x="910" y="778" class="n">Column:OsiColumn</text>
+<text x="910" y="794" class="p">label, is_time_dimension</text>
+<text x="910" y="809" class="p">→ Expression: HAS_EXPRESSION</text>
+<text x="910" y="824" class="p">→ Join: USED_IN_JOIN</text>
+<line x1="1015" y1="704" x2="1015" y2="758" class="ln" marker-end="url(#a)"/>
+<text x="1023" y="736" class="e">HAS_COLUMN</text>
+<rect x="580" y="760" width="230" height="64" rx="6" class="box"/>
+<text x="590" y="778" class="n">Metric</text>
+<text x="590" y="794" class="p">key id; name, description</text>
+<text x="590" y="809" class="p">embedding</text>
+<line x1="695" y1="720" x2="695" y2="758" class="ln" marker-end="url(#a)"/>
+<text x="703" y="744" class="e">HAS_METRIC</text>
+<rect x="580" y="870" width="230" height="48" rx="6" class="box"/>
+<text x="590" y="888" class="n">Expression</text>
+<text x="590" y="904" class="p">key id; dialect, expression</text>
+<line x1="695" y1="824" x2="695" y2="868" class="ln" marker-end="url(#a)"/>
+<text x="703" y="850" class="e">HAS_EXPRESSION</text>
+<rect x="1240" y="640" width="220" height="110" rx="6" class="box"/>
+<text x="1250" y="658" class="n">Aspect</text>
+<text x="1250" y="674" class="p">OsiAiContext: data as JSON of</text>
+<text x="1250" y="689" class="p">instructions, synonyms, examples</text>
+<text x="1250" y="704" class="p">OsiCustomExtensions: data,</text>
+<text x="1250" y="719" class="p">vendor_name</text>
+<text x="1250" y="734" class="p">← 7 labels: HAS_ASPECT</text>
+<rect x="1240" y="760" width="220" height="94" rx="6" class="box"/>
+<text x="1250" y="778" class="n">Join</text>
+<text x="1250" y="794" class="p">key id; name</text>
+<text x="1250" y="809" class="p">from_columns, to_columns</text>
+<text x="1250" y="824" class="p">→ Table: HAS_SOURCE_TABLE</text>
+<text x="1250" y="839" class="p">→ Table: HAS_TARGET_TABLE</text>
+<line x1="1130" y1="790" x2="1238" y2="790" class="ln" marker-end="url(#a)"/>
+<text x="1184" y="782" class="e" text-anchor="middle">USED_IN_JOIN</text>
+<rect x="860" y="870" width="600" height="94" rx="6" class="dash"/>
+<text x="870" y="888" class="n">Documented as Not Implemented</text>
+<text x="870" y="904" class="p">Data stewards; Rules, meaning BusinessRule and DataQualityRule with APPLIES_TO_TABLE,</text>
+<text x="870" y="919" class="p">APPLIES_TO_COLUMN and RELATED_TO BusinessTerm; Transformations lineage.</text>
+<text x="870" y="934" class="p">Source: data_model/schema/rdbms/README.md lines 46, 60 and 82.</text>
+<text x="870" y="949" class="p">The labeled property graph model in data_model/schema/lpg/README.md is also not built.</text>
+
+<!-- MCP tools -->
+<text x="20" y="1006" class="n">MCP tools that read the graph, from neocarta/_mcp/tools/*.py</text>
+<text x="20" y="1024" class="p">Catalog: list_schemas, list_tables_by_schema, get_full_metadata_schema. Search: get_context_by_table, column or metric, each by full-text, vector, hybrid or business-term hybrid search.</text>
+<text x="20" y="1042" class="p">OSI: list_domains, list_metrics_by_domain, get_domain_context, get_metric_expression. Table results carry columns, types, example values, key type, references and joins.</text>
+</svg>

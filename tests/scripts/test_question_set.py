@@ -1,4 +1,4 @@
-"""Behavior of scripts/b2/question_set.py and the dev pilot plan."""
+"""Behavior of scripts/questions/question_set.py and the dev pilot plan."""
 
 import importlib.util
 import json
@@ -12,7 +12,7 @@ import yaml
 from pharma_eval.agent.plan import load_plan
 
 _REPO = Path(__file__).resolve().parents[2]
-_B2 = _REPO / "scripts" / "b2"
+_TOOLS = _REPO / "scripts" / "questions"
 AS_OF = "2026-09-30"
 FACT: dict[str, object]
 FACT = {"name": "units", "type": "value", "tolerance": "exact", "weight": "main"}
@@ -26,15 +26,15 @@ TEXTS = {
     "GQ05": "Made-up text five about limes?",
 }
 SETS = {"CQ01": "eval", "CQ02": "eval", "CQ03": "dev", "GQ01": "eval", "GQ05": "dev"}
-SEALED = "/Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-sealed/run"
+SEALED = "../semantic-pharma-b2-sealed/run"
 
 
 def _load() -> ModuleType:
     spec = importlib.util.spec_from_file_location(
-        "b2_question_set", _B2 / "question_set.py"
+        "questions_question_set", _TOOLS / "question_set.py"
     )
     if spec is None or spec.loader is None:
-        raise ImportError(_B2)
+        raise ImportError(_TOOLS)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)

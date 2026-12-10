@@ -107,7 +107,7 @@ Related docs:
 - [knowledge-layers.md](knowledge-layers.md) explains how the shared knowledge becomes the two layers.
 - [pipeline.md](pipeline.md) gives the end-to-end build order.
 - [evaluation.md](evaluation.md) covers runs, scoring and the report.
-- [runbooks/local-dev.md](runbooks/local-dev.md), [runbooks/fabric-databricks.md](runbooks/fabric-databricks.md), [runbooks/neo4j-aura.md](runbooks/neo4j-aura.md) and [runbooks/eval-and-teardown.md](runbooks/eval-and-teardown.md) give the commands.
+- [runbooks/local-dev.md](runbooks/local-dev.md), [runbooks/fabric-databricks.md](runbooks/fabric-databricks.md), [runbooks/neo4j-aura.md](runbooks/neo4j-aura.md), [runbooks/run-eval.md](runbooks/run-eval.md) and [runbooks/teardown.md](runbooks/teardown.md) give the commands.
 
 ## Components
 
@@ -223,11 +223,15 @@ Every tool returns the same envelope with `result`, `error` and `meta`. `meta.sq
 | `eval/questions/` | Eval, dev and holdout questions. |
 | `eval/golden/` | Golden answers and check rule notes. |
 | `eval/grader/` | Scrub rules for the extractor. |
+| `eval/plans/` | Run plans: phases, questions, arms, seeds and caps. |
 | `eval/results/` | One folder of run records and scores per phase. |
+| `scripts/live/` | Live deploy, reset, reload, check and benchmark scripts, with their shared guard. |
+| `scripts/questions/` | Question set tools: author folder checks, runner inputs, author docs and the leak scan. |
 | `infra/` | SQL files for the infra commands, the smoke parquet maker and the smoke logs. |
 | `data/` | Generated data and manifest. Git ignores it. |
 | `tests/` | Tests for each package. |
 | `docs/` | Plans, schema reference, architecture docs and runbooks. |
+| `docs/questions/` | Business spec, data dictionary and examples for question authors. |
 
 ## Glossary
 

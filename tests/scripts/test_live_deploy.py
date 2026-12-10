@@ -382,7 +382,7 @@ def test_databricks_only_deploys_three_sections_then_grants(
     and the grants. No Genie or key check, one line per step, no tracked file.
     The default catalog names deploy, as the live env file names no catalog."""
     steps, lines = EXPECTED[case]
-    monkeypatch.setattr(script.launch, "LIVE_ENV_FILE", tmp_path / "live.env")
+    monkeypatch.setattr(script.guard, "LIVE_ENV_FILE", tmp_path / "live.env")
     monkeypatch.delenv("PHARMA_ENV_FILE", raising=False)
     if case != "no env file":
         named = tmp_path / ("other.env" if "other" in case else "live.env")

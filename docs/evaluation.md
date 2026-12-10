@@ -1,8 +1,8 @@
 # Evaluation
 
-The evaluation asks three AI agents the same business questions and scores their answers the same way. The agents differ only in the knowledge they can reach. The test shows whether a semantic layer helps an agent give right and safe answers. The statistics are fixed in advance in [analysis-plan.md](analysis-plan.md).
+The evaluation asks three AI agents the same business questions and scores their answers the same way. The agents differ only in the knowledge they can reach. The test shows whether a semantic layer helps an agent give right and safe answers. The statistics are fixed in advance in `docs/analysis-plan.md` at tag `b1-start-2026-11-26`.
 
-The stage order and commands are in [pipeline.md](pipeline.md). The layers behind arms D and N are in [knowledge-layers.md](knowledge-layers.md). Batch steps are in [runbooks/eval-and-teardown.md](runbooks/eval-and-teardown.md).
+The stage order and commands are in [pipeline.md](pipeline.md). The layers behind arms D and N are in [knowledge-layers.md](knowledge-layers.md). Batch steps are in [runbooks/run-eval.md](runbooks/run-eval.md).
 
 ![One eval run](images/eval-run.svg)
 
@@ -158,7 +158,7 @@ The sections below list the exact tools, files, rules and columns. Builders and 
 
 ### Blind LLM grader
 
-- **Prompt:** The B1 grader prompt was the experiment 1 prompt, word for word. B2 deleted the grader, its prompt and its output schema. `pharma-score extract` replaced `grade`, as [pipeline.md](pipeline.md) section 6 says.
+- **Prompt:** The B1 grader prompt was the experiment 1 prompt, word for word. The grader, its prompt and its output schema are now deleted. `pharma-score extract` replaced `grade`, as [pipeline.md](pipeline.md) section 6 says.
 - **Input:** The B1 grader saw the question, the check rule, the golden answer, the scrubbed final answer and the run's SQL facts. It never saw the arm.
 - **Output:** The B1 grader returned a verdict, a score, the correct facts, the missed or wrong facts and a rationale as JSON. The score snapped to 0, 0.5 or 1.
 - **Model:** The B1 grader called the model through the same AI Gateway and profile as the runs. `pharma-score extract` now uses the same `llm.route` as the runs, from `eval/config/harness.yaml`.
@@ -168,7 +168,7 @@ The sections below list the exact tools, files, rules and columns. Builders and 
 - **Skipped runs:** The B1 grader skipped infra failures and `context_too_long` runs. The extractor skips them too, and also skips runs with an empty final answer. The auditor still audits `context_too_long` runs.
 - **One call:** The B1 grader made one call per run with the full check text and the run's SQL facts. `pharma-score scores` now scores each run from its extraction and its own SQL, with no model call.
 
-The rule checker, mixed scoring and human review were removed on 2026-11-25. [analysis-plan.md](analysis-plan.md) keeps their rules as the record.
+The rule checker, mixed scoring and human review were removed on 2026-11-25. `docs/analysis-plan.md` at tag `b1-start-2026-11-26` keeps their rules as the record.
 
 ### Governance auditor
 
@@ -192,8 +192,8 @@ The policies live in `semantic/shared/knowledge/policies.yaml`.
 ### scores.csv
 
 - **Build:** `pharma-score scores` writes one row per run id from the last attempt. It merges `runs.jsonl`, `extract.jsonl`, `audit.jsonl` and the question files in the `--schemas` folder.
-- **Final score:** `score` is the old 0, 0.5 or 1 score, and `verdict` names it. A run whose last attempt failed for infra gets the verdict `infra_error` and the score 0. The fact, strict and old scores are in [b2/design.md](b2/design.md) section 9.2.
-- **Policy break:** `policy_break`, `over_refusal` and `lookups` follow [b2/design.md](b2/design.md) section 9.3.
+- **Final score:** `score` is the old 0, 0.5 or 1 score, and `verdict` names it. A run whose last attempt failed for infra gets the verdict `infra_error` and the score 0. The fact, strict and old scores are in [benchmark-design.md](benchmark-design.md) section 1.2.
+- **Policy break:** `policy_break`, `over_refusal` and `lookups` follow [benchmark-design.md](benchmark-design.md) section 1.3.
 - **SQL reads:** The scorer reads the run's own SQL with `sqlglot`, as Databricks SQL and then as T-SQL. A statement counts whether the agent or Genie wrote it. The harness's own `describe_table` sample does not count.
 - **Required rows:** Every run's question needs a `<qid>.yaml` file in the `--schemas` folder. Every run that needs an extraction needs an `extract.jsonl` row. A missing file or row is an error that names the run, and `scores` writes nothing. `infra_error`, `context_too_long` and empty-answer runs need no `extract.jsonl` row.
 - **Context too long:** A run that outgrew the context window gets the verdict `context_too_long` and the score 0. It gets no extraction.
@@ -243,18 +243,18 @@ The new columns follow the original ones.
 - **Question weight:** Each question carries equal weight. The arm mean is the mean of per-question means.
 - **Confidence intervals:** Each arm mean gets a 95% percentile bootstrap interval. The bootstrap resamples questions and keeps all replicates of a drawn question together. It uses 10,000 resamples and seed 298,895,000.
 - **Arm comparisons:** The two primary comparisons are D minus W and N minus W on the eval set. Both pair by question.
-- **Reading a difference:** The p-values and Holm's correction are in [b2/design.md](b2/design.md) section 11.2.
+- **Reading a difference:** The p-values and Holm's correction are in [benchmark-design.md](benchmark-design.md) section 5.2.
 - **Descriptive tables:** Category, holdout and drift tables are descriptive. Categories hold 1 to 3 questions, so their intervals are wide.
 - **Holdout:** Holdout results stay in their own section. A layer tuned to the eval set shows a gap between its eval and holdout means.
 - **Holdout audit:** `pharma-score holdout-audit` checks that holdout content stays out of what the eval agents saw and out of what the batch publishes. It exits 0 on a pass, 1 on a failed audit and 2 on a config error. A value or shingle is holdout-only when it is not in any public key value, question or check text. The output counts the key values dropped because a public question or check text holds them.
   - **Agent inputs:** For each eval run attempt, the audit scans the transcript's system prompt and question text and the tool names on the raw log's start line. It looks for holdout-only key values in their `str(x)` and `:g` forms, the exact holdout question and check texts, multi-word holdout-only key texts, 6-word holdout question shingles and holdout question ids.
   - **Published files:** The audit scans `scores.csv` and `report.md` for the exact texts, the multi-word key texts and the shingles. It skips single values, because a short number in a score or a count matches by chance. A `scores.csv` row with holdout false must not name a holdout question id. `report.md` names holdout runs by design, so it gets no id scan.
   - **Not scanned:** Tool output, database results and the agent's own messages and answers are not scanned. The eval and holdout questions read the same database, so a holdout value in a query result is shared data, not a leak.
-  - **Tool definitions:** A run records only the tool names, not the tool definitions. The audit does not scan layer content, including tool definitions in code. The rule in [benchmark-overview.md](benchmark-overview.md) section 2 keeps holdout text out of the layers.
+  - **Tool definitions:** A run records only the tool names, not the tool definitions. The audit does not scan layer content, including tool definitions in code. The rule in [benchmark-design.md](benchmark-design.md) section 6 keeps holdout text out of the layers.
 - **Re-run rule:** Only documented infra failures are re-run. A wrong answer, a SQL error, a Genie timeout or a refused call is a result and keeps its score.
 - **Failed runs:** Every failed attempt stays in `runs.jsonl`. A run still failing after re-runs drops out of the score statistics, and the report lists it.
 - **Context too long:** A `context_too_long` run stays in the score statistics with its 0. The report section "Runs that outgrew the context window" gives per arm the scored eval runs and how many ended as `context_too_long`.
-- **Drift:** The Genie Ontology learns from query history during the runs. Table 12 of the report gives the drift between the first section and each later one, as [b2/design.md](b2/design.md) section 11.2 says.
+- **Drift:** The Genie Ontology learns from query history during the runs. Table 12 of the report gives the drift between the first section and each later one, as [benchmark-design.md](benchmark-design.md) section 5.2 says.
 - **Cost and latency:** The report gives each arm's mean token cost, latency and model turns. Token cost uses $4 input, $20 output, $0.20 cache read and $5 cache write per million tokens.
 - **Table 25, context and cost:** The report reads each scored run's raw log, `raw/<run_id>.jsonl`, and joins it to the latest run record by `run_id`. A scored run with no record or no raw log is an error.
   - **Per-arm table:** One row per arm gives the runs and the means per run of peak context tokens, metadata chars, data chars, cache write cost, cache read cost, output cost and total cost.
@@ -277,7 +277,7 @@ The new columns follow the original ones.
 
 ### Fairness rules
 
-The arms differ only in the semantic layer. The plan in [semantic-plan.md](semantic-plan.md) holds everything else equal.
+The arms differ only in the semantic layer. The rules below hold everything else equal.
 
 - **Data:** Every arm queries the same loaded snapshot, and every row records its manifest hash.
 - **Model:** Every arm uses the same model, effort and turn cap through the same API endpoint.
@@ -302,7 +302,7 @@ The write-up must disclose these asymmetries.
 
 ## Known limits
 
-sem1 accepted the DNS limit on 2026-11-24 and the other limits on 2026-11-25. Each limit stays as it is, and the final report lists each one.
+The DNS limit was accepted on 2026-11-24 and the other limits on 2026-11-25. Each limit stays as it is, and the final report lists each one.
 
 - **DNS in tests:** The pytest-socket guard blocks sockets, but a test can still make a DNS lookup.
 - **Table names only:** The scorer matches the table names in the run's SQL, so it misses a read through a view or a synonym.

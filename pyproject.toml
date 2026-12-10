@@ -124,19 +124,13 @@ max-complexity = 10
 "src/pharma_semantic/shared/question_file.py" = ["C901"]
 "src/pharma_settings/databricks_profiles.py" = ["TID251"]
 "tests/pharma_semantic_neo4j/test_integration_docker.py" = ["ANN401", "S603", "S607", "TID251"]  # TID251 stays; the rest is baseline
-# B2 kit: standard-library scripts and hooks that run git, tmux and claude.
-".claude/hooks/**" = ["S603", "S607", "T201", "TID251"]
-"scripts/b2/**" = ["S108", "S603", "S607", "S608", "T201", "TID251"]
+"scripts/questions/**" = ["S108", "S603", "S607", "S608", "T201", "TID251"]
 "scripts/live/**" = ["S603", "S607", "T201", "TID251"]
+"tests/scripts/test_duck.py" = ["S608"]
 "tests/scripts/test_b2_*.py" = ["PLR0913", "PLR0917", "S603", "S607", "S608", "TID251"]
 # Baseline: violations that existed when these rules were turned on.
 # Delete a code from a file's entry when that file is fixed.
 "infra/smoke/make_smoke_parquet.py" = ["T201"]
-"qualification/framework/evidence.py" = ["ANN401"]
-"qualification/framework/qualify.py" = ["C901", "PLR0915", "S101", "T201"]
-"qualification/framework/scripted_agent.py" = ["ANN401", "S101", "TRY300", "TRY301"]
-"qualification/gateway/_fixtures.py" = ["ANN401", "DTZ001", "S101", "S105"]
-"qualification/gateway/test_chat_anthropic.py" = ["S101"]
 "src/pharma_data/claims.py" = ["PLR0915"]
 "src/pharma_data/cli.py" = ["PLC0415"]
 "src/pharma_data/derived.py" = ["PLR0913", "PLR0917"]
@@ -303,14 +297,12 @@ implicit_reexport = true
 # the checked files. Delete each entry when its area passes strict.
 [[tool.mypy.overrides]]
 module = [
-    # Files the Azure track owns.
     "tests.pharma_infra.conftest",
     "tests.pharma_infra.test_context",
     "tests.pharma_infra.test_fabric_load",
     "tests.pharma_infra.test_fabric_smoke",
     "tests.pharma_infra.test_fabric_workspace",
     "tests.pharma_infra.test_teardown",
-    # Files that fab2's open branches change.
     "tests.pharma_data.test_golden",
     "tests.pharma_data.test_holdout",
     "tests.pharma_eval.test_harness_setup",
@@ -331,15 +323,10 @@ known_first_party = [
     "pharma_semantic",
     "pharma_settings",
 ]
-# deptry leaves out tests by default. The scripts run only with the dev group,
-# and qualification has its own requirements files.
-extend_exclude = ["qualification", "scripts"]
+# deptry leaves out tests by default. The scripts run only with the dev group.
+extend_exclude = ["scripts"]
 
 [tool.deptry.per_rule_ignores]
-DEP001 = [
-    # The hooks in .claude/hooks import their sibling guard_rules.py by path.
-    "guard_rules",
-]
 DEP003 = [
     # pydantic defines ErrorDetails only in pydantic_core and pins its version.
     "pydantic_core",

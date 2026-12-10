@@ -41,7 +41,7 @@ from pharma_settings import EnvFileError
 
 BENCH_WAREHOUSE_ID = "581c0f2b3ff0030c"
 CONFIG = guard.ROOT / "eval" / "config"
-OUT_DIR = guard.B1_DONE.parent / "ic_goal_members"
+OUT_DIR = guard.SCRATCH / "ic_goal_members"
 ROLES = (Role.FIELD_SALES, Role.COMP_ANALYST)
 
 

@@ -1,4 +1,5 @@
-"""Behavior of scripts/b2/batch_config.py, the B3 batch file and the results ignore."""
+"""Behavior of scripts/questions/batch_config.py, the B3 batch file and the results
+ignore."""
 
 import importlib.util
 import shutil
@@ -13,12 +14,13 @@ import pytest
 import yaml
 
 _ROOT = Path(__file__).resolve().parents[2]
-_B2 = _ROOT / "scripts" / "b2"
 _B3_FILE = _ROOT / "eval" / "config" / "batches" / "b3.yaml"
 
 
 def _load(name: str) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(f"b2cfg_{name}", _B2 / f"{name}.py")
+    spec = importlib.util.spec_from_file_location(
+        f"b2cfg_{name}", _ROOT / "scripts" / "questions" / f"{name}.py"
+    )
     if spec is None or spec.loader is None:
         raise ImportError(name)
     module = importlib.util.module_from_spec(spec)
@@ -28,8 +30,6 @@ def _load(name: str) -> ModuleType:
 
 
 batch_config = _load("batch_config")
-launch = _load("launch")
-watcher = _load("watcher")
 
 Data = dict[str, object]
 
@@ -133,7 +133,7 @@ def test_a_bad_config_refuses_and_names_the_field(
     assert field in str(caught.value), str(caught.value)
 
 
-def test_the_b3_file_matches_the_launch_and_watcher_constants(
+def test_the_b3_file_loads_with_the_batch_values(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # The file names the lead tree under ~. A tmp home links that path to this
@@ -143,14 +143,7 @@ def test_the_b3_file_matches_the_launch_and_watcher_constants(
     lead_tree.symlink_to(_ROOT)
     monkeypatch.setenv("HOME", str(tmp_path))
     cfg = batch_config.load(_B3_FILE)
-    assert cfg.name == launch.BRANCH == "b3"
-    assert cfg.lead_tmux == launch.LEAD_TMUX == watcher.LEAD_TMUX
-    assert cfg.watcher_tmux == launch.WATCHER_TMUX
-    assert cfg.state == launch.STATE.relative_to(launch.ROOT)
-    assert cfg.state == watcher.STATE.relative_to(watcher.ROOT)
-    # The pin check's inputs are constants in launch.py, never config values.
-    assert launch.PERSONA == launch.ROOT / ".claude" / "personas" / "lead.md"
-    assert launch.APPROVAL == launch.ROOT / "docs" / "b3" / "approval.md"
+    assert cfg.name == "b3"
     assert cfg.tree == lead_tree
     assert cfg.worktrees == cfg.tree.parent / f"{cfg.tree.name}-wp"
     assert cfg.scratch == cfg.tree.parent / f"{cfg.tree.name}-scratch"

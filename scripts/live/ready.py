@@ -30,13 +30,13 @@ from pathlib import Path
 
 import guard  # type: ignore[import-not-found]
 
-# The repository root, for scripts.b2.
+# The repository root, for scripts.questions.
 sys.path.append(str(guard.ROOT))
 
 from databricks.sdk import WorkspaceClient
 from databricks.sdk.errors import DatabricksError
 from databricks.sdk.service.catalog import Privilege
-from scripts.b2.batch_config import BatchConfig, load
+from scripts.questions.batch_config import BatchConfig, load
 
 from pharma_eval.agent.governance_check import COMPILE, Governance
 from pharma_infra.core.databricks import workspace_client

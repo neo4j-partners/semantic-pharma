@@ -1,11 +1,11 @@
 # The B2 plan: P0 on the dev questions, then B2.a and B2.b on the scored ones.
-# The caps are design section 12.1's. Each B2 section has its own cap.
+# Each B2 section has its own cap. The sealed questions sit beside the checkout.
 manifest: runs-local/b2/b2-manifest.json
 questions: []
-holdout_dir: /Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-sealed/run
+holdout_dir: ../semantic-pharma-b2-sealed/run
 holdout_questions:
-  - /Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-sealed/run/dev.yaml
-  - /Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-sealed/run/scored.yaml
+  - ../semantic-pharma-b2-sealed/run/dev.yaml
+  - ../semantic-pharma-b2-sealed/run/scored.yaml
 phases:
   - name: p0
     sections: [s1]

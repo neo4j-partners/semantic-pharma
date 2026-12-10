@@ -95,10 +95,10 @@ import yaml
 from databricks.sdk.service.dashboards import GenieSpace
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-# The repository root, for scripts.b2.
+# The repository root, for scripts.questions.
 sys.path.append(str(Path(__file__).resolve().parents[2]))
 
-from scripts.b2.r5_calls import R5Call, R5Values, read_values
+from scripts.questions.r5_calls import R5Call, R5Values, read_values
 
 from pharma_eval.agent.arm_adapters import (
     configure_arm_d,

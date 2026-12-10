@@ -102,6 +102,43 @@ def test_the_b2_and_c12_plans(root: Path) -> None:
     assert plan.harness == Path("eval/config/sonnet/harness.yaml")
 
 
+def test_committed_plans_name_no_absolute_path(root: Path) -> None:
+    # A plan is read from the repo root, so a relative path works on any machine.
+    # The B3 plans name the sealed folder outside the repo and run only from the
+    # B3 lead tree. b3.yaml and b3-g.yaml are pinned, so they stay as run.
+    plans = (root / "eval/plans").glob("*.yaml")
+    for path in sorted(p for p in plans if not p.name.startswith("b3")):
+        plan = load_plan(path)
+        paths = [plan.harness, plan.manifest, plan.holdout_dir]
+        paths += [*plan.questions, *plan.holdout_questions]
+        assert not [p for p in paths if p.is_absolute()], path.name
+
+
+B2_SCORED = Path("docs/b2/questions/scored.yaml")
+
+
+def test_the_haiku_plan_reruns_c12_from_the_b2_questions(root: Path) -> None:
+    [c12] = load_plan(root / "eval/plans/c12.yaml").phases
+    plan = load_plan(root / "eval/plans/haiku.yaml")
+    [haiku] = plan.phases
+    assert plan.harness == Path("eval/config/haiku/harness.yaml")
+    assert plan.manifest == Path("runs-local/haiku/haiku-manifest.json")
+    assert (plan.questions, plan.holdout_dir) == ([], B2_SCORED.parent)
+    assert plan.holdout_questions == [B2_SCORED]
+    assert (haiku.name, haiku.cap_usd) == ("haiku", 1.66)
+    same = ("sections", "questions", "arms", "seed", "workers")
+    assert [getattr(haiku, f) for f in same] == [getattr(c12, f) for f in same]
+
+
+def test_the_haiku_questions_are_in_the_local_b2_keys(root: Path) -> None:
+    # The B2 keys are git-ignored, so this runs only where they are on disk.
+    if not (root / B2_SCORED).is_file():
+        pytest.skip(f"{B2_SCORED} is git-ignored and not on this machine")
+    [haiku] = load_plan(root / "eval/plans/haiku.yaml").phases
+    scored = load_questions(root / B2_SCORED, holdout=True)
+    assert set(haiku.questions) <= {q.id for q in scored.questions}
+
+
 @pytest.mark.parametrize("edit", [{}, {"harness": "h.yaml"}])
 def test_plan_harness(tmp_path: Path, edit: dict[str, str]) -> None:
     want = Path(edit.get("harness", DEFAULT_CONFIG / "harness.yaml"))

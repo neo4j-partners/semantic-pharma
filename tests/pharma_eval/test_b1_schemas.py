@@ -1,4 +1,4 @@
-"""`eval/b1_schemas/` holds the B1 answer schemas that C-1 uses to re-score B1 runs."""
+"""`eval/b1_schemas/` holds the B1 answer schemas used to re-score B1 runs."""
 
 from __future__ import annotations
 

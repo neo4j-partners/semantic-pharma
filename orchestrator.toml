@@ -1,8 +1,15 @@
-# sandwright's settings for this project: docs/b3/finish-b3.md has the plan.
-# Agents can never change this file.
+# sandwright's settings for this project: docs/runbooks/sandwright.md has the steps.
+# Agents can never change this file. sandwright reads it from your checkout.
 
+# The integration branch. Agents clone it, and their PRs target it.
+# `orchestrator merge` merges green PRs into it, and only the maintainer moves
+# it onward. Cut it from the working branch before init. Set it to "main" and
+# `merge` refuses everything, so every merge is yours by hand.
 base = "next"
-id_prefix = "FB"
+
+# The letters every task ID starts with. Each round picks its own, such as "FB"
+# for B3. Left out, the supervisor uses the prefix most task IDs share.
+# id_prefix = "FB"
 
 # Agents may not change these. orchestrator.toml, .env*, .github/workflows/
 # and .mergify.yml are always protected.
@@ -12,19 +19,15 @@ protected_paths = [
   "CLAUDE.md",
   ".mcp.json",
   "scripts/live/guard.py",
-  "tests/scripts/test_b2_guard.py",
-  "docs/b3/b3-improved.md",
-  "docs/b3/preregistration*.md",
-  "docs/b3/approval.md",
+  "docs/*/preregistration*.md",
   "contracts/",
   "tasks/",
   "scripts/box_pytest.sh",
 ]
 
 [tests]
-# The B3 harness names ~/projects/neo4j-field/semantic-pharma-b3, so the script
-# copies /work there and runs pytest in the copy. pyproject's addopts already
-# leaves out the Docker tests.
+# The script runs pytest from the checkout, /work in a box. pyproject's addopts
+# already leaves out the Docker tests.
 command = ["bash", "scripts/box_pytest.sh", "-q", "-p", "no:cacheprovider", "--junitxml=/out/junit.xml"]
 # CI's Offline checks job runs the suite on every PR and is the verdict.
 rerun = false
@@ -34,7 +37,7 @@ rerun = false
 silence_min = 20
 
 [merge]
-# A change here moves pins or needs seq's M8 rerun, so a person approves it.
+# A change here can move benchmark pins or the live layer, so a person approves it.
 sensitive_paths = [
   "src/pharma_semantic/",
   "semantic/",

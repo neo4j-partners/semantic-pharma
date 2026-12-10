@@ -1,0 +1,39 @@
+---
+id: SF-008
+type: tool
+size: s
+title: Base tools pick the Snowflake catalog, and the Snowflake fence
+allowed_paths:
+  - src/pharma_eval/agent/base_tools.py
+  - src/pharma_eval/agent/cli.py
+  - src/pharma_eval/agent/sql_guard.py
+  - tests/pharma_eval/test_base_tools_snowflake.py
+  - tests/pharma_eval/test_fence_snowflake.py
+depends_on: [SF-007, SF-002]
+---
+# Base tools pick the Snowflake catalog, and the Snowflake fence
+
+## Goal
+Build steps 3.3 and 3.5 of `snowflake.md`.
+- On a Snowflake run, use `eval/config/tables.snowflake.json` from SF-007 as the table catalog. Choose it in `cli.py`, where the harness is built and `table_catalog` is read. Do not change `config.py`; SF-004 changes it in the same wave.
+- The base tools stamp the run's platform instead of the fixed `Platform.DATABRICKS`.
+- Make the semantic fence refuse the STAGING and VG schemas and the `SNOWFLAKE` system database on a Snowflake run.
+- Use a fake backend. SF-009 also changes `sql_guard.py`, for the guard's forbidden forms. Keep this task's change to the fence part.
+
+## How to test
+- New tests in `tests/pharma_eval/test_base_tools_snowflake.py` and `tests/pharma_eval/test_fence_snowflake.py`.
+- Run each by node id through `bash scripts/box_pytest.sh`.
+
+## Done when
+- Step 3.3: On a Snowflake run, `list_tables` returns Snowflake names in lower case, which Snowflake accepts unquoted. `describe_table` samples rows through the Snowflake backend. Every tool record shows `snowflake`.
+- Step 3.5: `run_sql` refuses a statement that reads any of them and records the refusal.
+
+## Rules
+- Read `CLAUDE.md` and the named steps in `snowflake.md` before you start. The doc is the source of truth. If this file and the doc disagree, follow the doc and say so in `open_questions`.
+- Write the failing test first, then the code.
+- Run only the tests you touch, by node id: `bash scripts/box_pytest.sh -q tests/<file>.py::<test> < /dev/null`. Do not run whole slow files. CI runs the full suite on the PR.
+- Before you finish, run `uv run ruff check`, `uv run ruff format --check` and `uv run mypy` on the files you changed, each ending in `< /dev/null`.
+- No live or network calls. Snowflake and Databricks are reached only through a fake backend or a recorded fixture.
+- Add no dependency. Use typed values: frozen dataclasses inside the code, Pydantic where outside data comes in. A failed read raises; never return an empty "not found" value.
+- Change only the files in `allowed_paths`. If another file must change, stop and say which and why in `open_questions`.
+- No stalls: end every command with `< /dev/null`. Wrap anything that can run over a minute in `timeout`, for example `timeout 900 ... < /dev/null`; exit 124 means it timed out, so report it. Start shell scripts with `set -euo pipefail`. Never prompt: use `GIT_EDITOR=true`, `git --no-pager`, `PAGER=cat` and `-y` flags.

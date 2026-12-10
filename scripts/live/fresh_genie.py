@@ -3,7 +3,7 @@
 The rules are docs/b3/briefs/r4-fresh-genie.md. The script takes no arguments.
 It calls guard.require_ready() and guard.require_data() first, then refuses,
 before any write, a PHARMA_ENV_FILE that is unset or names another file than
-launch.LIVE_ENV_FILE, the shared warehouse 1ad956697a680c71, a title equal to the
+guard.LIVE_ENV_FILE, the shared warehouse 1ad956697a680c71, a title equal to the
 benchmark space's, a GENIE_PARENT_PATH under /Workspace/Shared, where every
 user inherits CAN_MANAGE, a body that lists one of lane D's store functions and
 a space that already has this title (in GENIE_PARENT_PATH when that is set).
@@ -29,7 +29,6 @@ import json
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 # Python puts this script's folder on sys.path, so guard imports by its bare
 # name. Mypy's package bases name it scripts.live.guard instead.
@@ -60,13 +59,6 @@ from pharma_settings.resources import (
     ResourceNames,
     same_workspace_path,
 )
-
-if TYPE_CHECKING:
-    from scripts.b2 import launch
-else:
-    # launch lives in scripts/b2, which is not on sys.path for a live script.
-    sys.path.append(str(Path(__file__).resolve().parents[1] / "b2"))
-    import launch
 
 TITLE = f"{DEFAULT_NAMES.genie_title} (B3 arm G)"
 WAREHOUSE_ENV = DATABRICKS_ENV_DEFAULTS["warehouse_id_env"]
@@ -121,11 +113,8 @@ def _refuse(reason: str) -> None:
 def _require_live_env_file(named: str) -> None:
     """Refuse unless the env file is the one the harness loads, so the new id
     lands where arm G reads it."""
-    if (
-        not named
-        or Path(named).expanduser().resolve() != launch.LIVE_ENV_FILE.resolve()
-    ):
-        _refuse(f"{ENV_FILE_VAR} must name launch.LIVE_ENV_FILE")
+    if not named or Path(named).expanduser().resolve() != guard.LIVE_ENV_FILE.resolve():
+        _refuse(f"{ENV_FILE_VAR} must name guard.LIVE_ENV_FILE")
 
 
 def _refuse_shared(parent: str) -> None:

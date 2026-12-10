@@ -1,0 +1,17 @@
+# A small-model comparison: the C-12 phase on Claude Haiku 5.5, from the local B2
+# questions. The questions are public since R10, so this is a comparison, not a
+# sealed benchmark. The $5 cap is per phase, so each of the 3 sections gets $1.66.
+manifest: runs-local/haiku/haiku-manifest.json
+harness: eval/config/haiku/harness.yaml
+questions: []
+holdout_dir: docs/b2/questions
+holdout_questions:
+  - docs/b2/questions/scored.yaml
+phases:
+  - name: haiku
+    sections: [s1, s2, s3]
+    questions: [CQ09, CQ17, CQ24, GQ04, GQ19]
+    arms: [W, D, N]
+    seed: 1795913405
+    workers: 1
+    cap_usd: 1.66

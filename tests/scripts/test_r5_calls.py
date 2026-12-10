@@ -31,7 +31,7 @@ from pharma_semantic.shared.tool_contract import TOOL_PAIRS
 
 from ..pharma_data.conftest import data_dir  # noqa: F401
 
-_SCRIPT = Path(__file__).resolve().parents[2] / "scripts/b2/r5_calls.py"
+_SCRIPT = Path(__file__).resolve().parents[2] / "scripts/questions/r5_calls.py"
 
 
 def _load() -> ModuleType:

@@ -28,7 +28,7 @@ def _load() -> ModuleType:
 
 
 eq = _load()
-r5 = importlib.import_module("scripts.b2.r5_calls")
+r5 = importlib.import_module("scripts.questions.r5_calls")
 
 METRIC = "trx_share_by_market"
 QUARTER = {"column": "quarter", "op": "=", "value": "2026Q1"}

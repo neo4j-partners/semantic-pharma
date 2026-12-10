@@ -81,8 +81,7 @@ jobs:
           sudo mkdir -p /opt/homebrew/bin
           sudo ln -sf "$(command -v timeout)" /opt/homebrew/bin/timeout
 
-      # The B3 harness names ~/projects/neo4j-field/semantic-pharma-b3, so the
-      # script runs the suite from a copy at that path.
+      # The same script runs the suite in a sandwright box, from orchestrator.toml.
       - name: Tests
         env:
           TMPDIR: ${{ runner.temp }}

@@ -1,10 +1,9 @@
-# The C-4 dev pilot plan. The pilot never reruns.
-# The cap is design section 12.1's.
+# The dev pilot plan. The pilot never reruns.
 manifest: runs-local/b2/pilot-manifest.json
 questions: []
-holdout_dir: /Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-sealed/run
+holdout_dir: ../semantic-pharma-b2-sealed/run
 holdout_questions:
-  - /Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-sealed/run/dev.yaml
+  - ../semantic-pharma-b2-sealed/run/dev.yaml
 phases:
   - name: b2-pilot
     sections: [s1]

@@ -1,6 +1,6 @@
 """Run the R5 equality checks for P1 and P7 live on D and N [contract 3.8, 3.9].
 
-``run_p1_p7`` runs the two checks ``scripts/b2/r5_calls.py`` does not write.
+``run_p1_p7`` runs the two checks ``scripts/questions/r5_calls.py`` does not write.
 P1 makes one D and one N context call per principal with the same fixed inputs
 and compares the whole results value for value after the ``ResourceNames``
 mapping [seq M2]. P7 calls each warehouse reference set on both sides per

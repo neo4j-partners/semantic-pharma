@@ -8,7 +8,7 @@ semantic-pharma tests whether a semantic layer helps an AI agent answer business
 
 An AI agent that sees only raw tables has to guess what the data means. It can pick an out-of-date table, compute a metric the wrong way or read data that a policy forbids. A semantic layer should fix that. This project measures how much each layer helps, and at what cost and speed.
 
-The project follows an earlier demo that compared a SQL-only agent with a Neo4j agent. That demo gave business knowledge and a policy gate only to the Neo4j agent. This project gives the same knowledge and the same rules to every agent, so a score gap comes from the layer itself. [Comparison with the original demo](docs/comparison.md) has the details.
+The project follows an earlier demo that compared a SQL-only agent with a Neo4j agent. That demo gave business knowledge and a policy gate only to the Neo4j agent. This project gives the same knowledge and the same rules to every agent, so a score gap comes from the layer itself. The experiment 1 table in [How the arms are compared](docs/evaluation.md#how-the-arms-are-compared) has the details.
 
 ## The company and the data
 
@@ -82,20 +82,22 @@ Overviews:
 - [Pipeline](docs/pipeline.md): each stage from data generation to the write-up, with phases P0 to P8.
 - [Knowledge layers](docs/knowledge-layers.md): how one knowledge source becomes the Databricks layer and the graph.
 - [Evaluation](docs/evaluation.md): how one run is scored, audited and reported.
-- [Comparison](docs/comparison.md): how this project differs from the original demo, with the early numbers side by side.
 
 Runbooks:
 
-- [Local development](docs/runbooks/local-dev.md): generate, compile and test with no cloud.
+[docs/runbooks/README.md](docs/runbooks/README.md) lists every runbook and the order to use them.
+
+- [Local development](docs/runbooks/local-dev.md): generate, compile and preview with no cloud.
+- [Running the tests](docs/runbooks/running-tests.md): run the suite and the same checks as CI.
 - [Fabric and Databricks](docs/runbooks/fabric-databricks.md): stand up both platforms, load, federate and deploy arm D.
-- [Neo4j Aura](docs/runbooks/neo4j-aura.md): create the instance and build the graph for arm N.
-- [Eval and teardown](docs/runbooks/eval-and-teardown.md): run the pilot and the full batch, score, then stop and delete every resource.
-- [Fabric commands](docs/runbooks/fabric-commands.md), [Databricks setup](docs/runbooks/setup-databricks.md) and [Fabric test data](docs/runbooks/fabric-test.md): the detailed command references.
+- [Neo4j Aura](docs/runbooks/neo4j-aura.md): create the instances and build the graph for arm N.
+- [Run the evaluation](docs/runbooks/run-eval.md): run the pilot and the scored batch, then score and report.
+- [Teardown](docs/runbooks/teardown.md): stop the bill each day, or delete every cloud resource.
 
 Plans:
 
-- [Semantic plan](docs/semantic-plan.md): the design, the fairness rules and the decisions.
-- [Analysis plan](docs/analysis-plan.md): the statistics and the re-run rule.
+- [Benchmark design](docs/benchmark-design.md): the scoring, failed-run, stop and go rules and the statistical tests.
+- [Question author docs](docs/questions/): the business spec, data dictionary and examples that question authors work from.
 - [Pharma schema](docs/pharma-schema.md): the tables and the columns.
 - [Infra README](infra/README.md): the run order, the costs and the settings.
 

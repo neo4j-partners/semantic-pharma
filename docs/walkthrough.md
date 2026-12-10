@@ -15,7 +15,7 @@ Read the repository in this order:
 3. Read [pipeline.md](pipeline.md) for the order the commands run in.
 4. Read [knowledge-layers.md](knowledge-layers.md) for how one knowledge source becomes two layers.
 5. Read [evaluation.md](evaluation.md) for the harness and the scoring.
-6. Use [runbooks/local-dev.md](runbooks/local-dev.md) to set up a machine and run the tests.
+6. Use [runbooks/local-dev.md](runbooks/local-dev.md) to set up a machine and [runbooks/running-tests.md](runbooks/running-tests.md) to run the tests.
 
 ## Top-level folders
 
@@ -28,7 +28,7 @@ Read the repository in this order:
 - **`tests/`:** The tests mirror `src/` with one folder per package. They run offline against fakes and fixtures.
 - **`docs/`:** This folder holds the plans, the schema reference and these guides.
 
-The detailed command guides live in `docs/runbooks/`. `fabric-commands.md` is the day-to-day guide for the Fabric commands. `setup-databricks.md` covers the Databricks build and the deploy design.
+The detailed command guides live in `docs/runbooks/`. [runbooks/README.md](runbooks/README.md) lists them and the order to use them.
 
 Every setting and secret lives in one root `.env`. Copy it from `.env.sample`, which lists every name. Git ignores `.env`. Every command loads it at start through `src/pharma_settings/`, and a variable set in the shell wins. The create commands write their ids and credentials into it.
 
@@ -263,7 +263,7 @@ This subpackage scores a phase's runs. Each command reads and writes files in on
 - **auditor.py:** This module flags every statement that a policy denies or that exposes a masked column. A metadata tool that names `pathpt_lvl` under a denied purpose gets an ungraded note instead.
 - **scores.py:** This module writes `scores.csv` from the runs, the extracts and the audit, with no model call.
 - **report.py:** This module computes per-question means with bootstrap ranges, the paired arm gaps with Holm's correction, and the SQL quality and safety counts.
-- **answer_schema.py:** This module holds the typed answer schema of a B2 question file: its facts, their keys and tolerances, and the forbidden tables.
+- **answer_schema.py:** This module holds the typed answer schema of a question file: its facts, their keys and tolerances, and the forbidden tables.
 - **compare.py:** This module scores one run against its question's answer schema with no model call. It also counts reads of forbidden tables as policy breaks and lists lookups of them.
 - **scoring_files.py:** This module loads the scoring inputs: the latest runs, the question files in the `--schemas` folder, the answer keys and the resource names each run recorded.
 - **holdout_audit.py:** This module checks one results folder for holdout content in the agent inputs, `scores.csv` and `report.md`. It writes nothing and names no key value or question text.
@@ -347,6 +347,10 @@ This folder is the one knowledge source. Both layers compile from it.
 - **`eval/questions/`:** `questions.yaml` holds the 14 eval questions. `dev.yaml` holds 10 dev questions that the Genie space uses as examples.
 - **`eval/golden/`:** `golden_answers.json` holds the computed answers. `check_rule_changes.md` logs how each check rule changed from the original.
 - **`eval/grader/`:** `scrub.yaml` lists the terms removed from a final answer before extraction.
+- **`eval/plans/`:** Each plan file names a run's phases, questions, arms, seeds and cap per section. `pharma-bench run --plan` reads one.
+- **`scripts/live/`:** These scripts run the live steps. They deploy the layers, reset the Aura graph, reload the warehouses, check federation and run the benchmark and scoring commands. `guard.py` holds the checks every script makes before it loads credentials.
+- **`scripts/questions/`:** These scripts build the question set. They check the authors' sealed question folders, turn them into runner and scorer inputs, render the author docs and scan the layers for scored question text.
+- **`docs/questions/`:** This folder holds the business spec, the data dictionary and the examples that question authors work from. `scripts/questions/spec_docs.py` renders the spec and the dictionary.
 - **`infra/fabric/`:** `sql/` holds the T-SQL files that `smoke-tsql` runs.
 - **`infra/databricks/`:** `sql/` holds the SQL that the `pharma-infra databricks` commands run.
 - **`infra/smoke/`:** This folder holds the smoke parquet maker and the smoke logs.
@@ -366,7 +370,7 @@ This folder is the one knowledge source. Both layers compile from it.
 9. **Run:** `pharma-bench run --plan <plan>` in `pharma_eval/bench.py` runs each phase's questions per arm through `runner.py` and `loop.py`. It writes `eval/results/<phase>/runs.jsonl`.
 10. **Score:** `pharma-score extract` and `audit` in `pharma_eval/scoring/` write their JSONL files. `pharma-score scores` writes `scores.csv`, and `report` writes `report.md`.
 
-[pipeline.md](pipeline.md) gives the full order with flags. The runbooks give the cloud steps: [runbooks/fabric-databricks.md](runbooks/fabric-databricks.md), [runbooks/neo4j-aura.md](runbooks/neo4j-aura.md) and [runbooks/eval-and-teardown.md](runbooks/eval-and-teardown.md).
+[pipeline.md](pipeline.md) gives the full order with flags. The runbooks give the cloud steps: [runbooks/fabric-databricks.md](runbooks/fabric-databricks.md), [runbooks/neo4j-aura.md](runbooks/neo4j-aura.md), [runbooks/run-eval.md](runbooks/run-eval.md) and [runbooks/teardown.md](runbooks/teardown.md).
 
 ## Tests
 

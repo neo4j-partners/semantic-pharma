@@ -2,9 +2,9 @@
 
 Phase P1 commands. The `pharma-infra` commands create, suspend and delete every cloud resource for the comparison, and they run one smoke test per risky integration. The Fabric commands except `fabric principals` have run against the real tenant, and so has `databricks smoke-federation`. The other Databricks commands, the Neo4j commands and the teardown commands have not run against the real tenant yet. The unit tests in `tests/pharma_infra/` cover them.
 
-`docs/runbooks/fabric-commands.md` is the day-to-day guide for the Fabric commands.
+`docs/runbooks/fabric-databricks.md` is the guide for the Fabric commands. Its "Day-to-day commands" section covers start, stop and reloads.
 
-P1 depends on the owner's cost approval and on Open 1, 2, 6 and 9 in `docs/semantic-plan.md`.
+P1 depends on the owner's cost approval and on Open 1, 2, 6 and 9 in `docs/semantic-plan.md` at tag `b1-start-2026-11-26`.
 
 ## Layout
 

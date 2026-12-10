@@ -1,4 +1,4 @@
-"""Behavior of scripts/b2/second_draw.py."""
+"""Behavior of scripts/questions/second_draw.py."""
 
 import importlib.util
 import sys
@@ -8,7 +8,7 @@ from types import ModuleType
 import pytest
 import yaml
 
-_B2 = Path(__file__).resolve().parents[2] / "scripts" / "b2"
+_TOOLS = Path(__file__).resolve().parents[2] / "scripts" / "questions"
 SEED = 20261129
 # Files the pool leaves out, each with a skill no pool file has.
 LEFT_OUT = {
@@ -21,10 +21,10 @@ LEFT_OUT = {
 
 def _load() -> ModuleType:
     spec = importlib.util.spec_from_file_location(
-        "b2_second_draw", _B2 / "second_draw.py"
+        "questions_second_draw", _TOOLS / "second_draw.py"
     )
     if spec is None or spec.loader is None:
-        raise ImportError(_B2)
+        raise ImportError(_TOOLS)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
