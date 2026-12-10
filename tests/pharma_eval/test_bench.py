@@ -33,7 +33,7 @@ P0 = {"sections": ["a", "b"], "questions": ["Q1", "Q2", "Q3", "Q4"]}
 @pytest.mark.parametrize(
     "case",
     [
-        ({"phases": [PHASE | {"workers": 2}]}, "phases.0.workers"),
+        ({"phases": [PHASE | {"workers": 4}]}, "phases.0.workers"),
         ({"phases": [PHASE | {"questions": ["Q1", "Q99"]}]}, "ids ['Q99']"),
         ({"manifest": "none.json"}, "cannot read none.json"),
         ({}, "manifest stop: holdout_dir differs"),

@@ -14,5 +14,5 @@ phases:
     questions: [KQ01]
     arms: [W, K, D, N, G]
     seed: 647153806
-    workers: 1
+    workers: 3
     cap_usd: 5

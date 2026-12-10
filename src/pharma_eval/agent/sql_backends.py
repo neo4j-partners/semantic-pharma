@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import threading
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -19,6 +20,10 @@ from pharma_semantic.shared.manifest import DATABRICKS_PREFIX
 from pharma_semantic.shared.tool_contract import Platform, trim_rows
 
 log = logging.getLogger(__name__)
+
+# How every SqlTimeoutError's message starts. The runner finds a SQL timeout in the
+# tool envelopes by it, for the load stop above 1 worker and the timeout count.
+SQL_TIMEOUT_TEXT = "query timed out after"
 
 
 class SqlExecutionError(Exception):
@@ -99,6 +104,9 @@ class DbApiBackend:
     infrastructure failure, mean the cached connection may be broken, so it is closed
     and dropped and the next call reconnects.
 
+    A DB-API connection is not safe across threads, so each thread gets its own
+    connection per principal. The lock guards only the cache.
+
     pharma_eval.agent.infra decides which errors are infrastructure failures. Those
     raise InfraError and end the run. The rest are statement errors the model sees.
     """
@@ -109,22 +117,34 @@ class DbApiBackend:
     connect_errors: tuple[type[BaseException], ...] = (ConfigError,)
     connection_errors: tuple[type[BaseException], ...] = ()
     timeout_markers: tuple[str, ...] = ("timeout", "timed out", "time limit")
-    _connections: dict[str, DbApiConnection] = field(default_factory=dict)
+    _connections: dict[tuple[int, str], DbApiConnection] = field(default_factory=dict)
+    _lock: threading.Lock = field(default_factory=threading.Lock)
+
+    @staticmethod
+    def _key(principal: Principal) -> tuple[int, str]:
+        return threading.get_ident(), principal.name
 
     def _connection(self, principal: Principal, timeout_s: int) -> DbApiConnection:
-        if principal.name not in self._connections:
+        key = self._key(principal)
+        with self._lock:
+            conn = self._connections.get(key)
+        if conn is None:
             try:
-                self._connections[principal.name] = self.connect(principal, timeout_s)
+                conn = self.connect(principal, timeout_s)
             except (*self.connect_errors, *self.driver_errors) as exc:
                 if is_infra_failure(exc):
                     raise infra_error(f"{self.platform} connect", exc) from exc
                 raise SqlExecutionError(
                     f"could not connect as {principal.name}: {error_text(exc)}"
                 ) from exc
-        return self._connections[principal.name]
+            with self._lock:
+                self._connections[key] = conn
+        return conn
 
     def _drop(self, principal: Principal) -> None:
-        if (conn := self._connections.pop(principal.name, None)) is None:
+        with self._lock:
+            conn = self._connections.pop(self._key(principal), None)
+        if conn is None:
             return
         try:
             conn.close()
@@ -140,7 +160,7 @@ class DbApiBackend:
         if is_infra_failure(exc):
             return infra_error(str(self.platform), exc)
         if any(marker in str(exc).lower() for marker in self.timeout_markers):
-            return SqlTimeoutError(f"query timed out after {timeout_s} s")
+            return SqlTimeoutError(f"{SQL_TIMEOUT_TEXT} {timeout_s} s")
         return SqlExecutionError(error_text(exc))
 
     def execute(
@@ -164,8 +184,10 @@ class DbApiBackend:
     def close(self) -> None:
         """Close every cached connection. A connection that fails to close is
         logged and skipped, so the others still close."""
-        while self._connections:
-            name, conn = self._connections.popitem()
+        with self._lock:
+            connections = list(self._connections.items())
+            self._connections.clear()
+        for (_, name), conn in connections:
             # The cleanup boundary: a dead socket can raise an OSError or another
             # non-driver error here, and the other connections must still close.
             try:

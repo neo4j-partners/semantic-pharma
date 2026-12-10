@@ -25,25 +25,43 @@ failure. The loop ends it with stop_reason context_too_long and the batch goes o
 Its record has no infra_error, so a restart does not rerun it, and scoring gives it 0.
 
 Each model call carries the run id and the arm as AI Gateway request tags.
+
+workers is how many questions run at once. At 1, run_all runs every spec in the
+calling thread, in order. Above 1, a pool of threads takes the questions in plan
+order, and each runs its question's arms back to back in the seeded arm order, with
+a spec's infra retries right after the failed attempt. At most one G run is in
+flight: a worker whose next run is G waits for it. Only the calling thread appends
+to runs.jsonl and calls on_record, in the order runs finish. A worker waits until
+its record is handled before it starts another run. Once on_record raises, or a
+request is refused, no run starts; the runs in flight finish and are written, and
+the first error is raised again.
+
+Above 1 worker, a SQL timeout or an HTTP 429 refusal is a load stop: the run ends
+with infra_error starting LOAD_STOP, and no retry. A timeout is found by
+SQL_TIMEOUT_TEXT in a tool's statements, a 429 by is_rate_limit. At 1 worker a
+SQL timeout stays a tool error the model sees.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import queue
+import threading
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
 from pharma_eval.agent.config import ConfigError, HarnessConfig, Prices, Principal
 from pharma_eval.agent.cost import Usage, call_cost, cost_usd
-from pharma_eval.agent.infra import InfraError, error_text
+from pharma_eval.agent.infra import InfraError, error_text, is_rate_limit
 from pharma_eval.agent.llm import LLMClient, LLMError, LLMRequestError, LLMResponse
 from pharma_eval.agent.loop import AgentRun, run_agent
+from pharma_eval.agent.plan import LOAD_STOP, is_load_stop, pending_runs
 from pharma_eval.agent.plan import RunSpec as RunSpec
-from pharma_eval.agent.plan import pending_runs
 from pharma_eval.agent.prompts import (
     ARMS_CONFIG,
     knowledge_snapshot,
@@ -51,6 +69,7 @@ from pharma_eval.agent.prompts import (
     user_message,
 )
 from pharma_eval.agent.registry import ToolContext, ToolRegistry
+from pharma_eval.agent.sql_backends import SQL_TIMEOUT_TEXT
 from pharma_eval.records import (
     DATABRICKS_LAYER_ARMS,
     Arm,
@@ -61,13 +80,53 @@ from pharma_eval.records import (
     append_run,
     read_runs,
 )
-from pharma_semantic.shared.tool_contract import Platform, utc_timestamp
+from pharma_semantic.shared.tool_contract import Platform, ToolResult, utc_timestamp
 from pharma_settings.resources import ResourceNames
 
 INFRA_ERRORS: tuple[type[Exception], ...] = (InfraError, LLMError, ConfigError, OSError)
 GENIE_TOOLS = frozenset({"genie_ask"})
+SQL_TIMEOUT = "sql timeout"
+RATE_LIMIT = "rate limit"
 
 log = logging.getLogger(__name__)
+
+
+class _SqlTimeoutStopError(Exception):
+    """A SQL timeout above 1 worker. It ends the run at the tool call."""
+
+
+class _LoadWatch(ToolRegistry):
+    """An arm's registry that ends the run at a tool call with a SQL timeout."""
+
+    def dispatch(self, name: str, tool_input: Any, ctx: ToolContext) -> ToolResult:  # noqa: ANN401
+        result = super().dispatch(name, tool_input, ctx)
+        for stmt in [] if name in GENIE_TOOLS else result.meta.sql:
+            if (stmt.error or "").startswith(SQL_TIMEOUT_TEXT):
+                raise _SqlTimeoutStopError(stmt.error)
+        return result
+
+
+def sql_timeouts(record: RunRecord) -> int:
+    """The SQL timeouts of one attempt: its tools' statements, or the one that
+    ended it in a load stop."""
+    if (record.infra_error or "").startswith(f"{LOAD_STOP}{SQL_TIMEOUT}"):
+        return 1
+    return sum(
+        1
+        for stmt in record.executed_sql
+        if stmt.source == "agent" and (stmt.error or "").startswith(SQL_TIMEOUT_TEXT)
+    )
+
+
+@dataclass
+class _Finished:
+    """A worker's attempt, or its failure, for the calling thread to handle. The
+    worker waits on seen before it starts another run."""
+
+    record: RunRecord | None = None
+    fatal: LLMRequestError | None = None
+    error: BaseException | None = None
+    seen: threading.Event = field(default_factory=threading.Event)
 
 
 def executed_statements(run: AgentRun, principal: Principal) -> list[ExecutedStatement]:
@@ -100,6 +159,61 @@ class _Metered:
 
 
 @dataclass
+class _Pool:
+    """The workers of one run_all call above 1 worker, and what they share."""
+
+    runner: Runner
+    attempts: Counter[str]
+    todo: Iterator[list[RunSpec]]
+    finished: queue.Queue[_Finished | None] = field(default_factory=queue.Queue)
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    genie: threading.Lock = field(default_factory=threading.Lock)
+    stopped: bool = False
+
+    def halt(self) -> None:
+        """No run starts from here on."""
+        with self.lock:
+            self.stopped = True
+
+    def work(self) -> None:
+        """Take questions in plan order until none is left or the pool halts."""
+        try:
+            while (group := self._take()) is not None and self._question(group):
+                pass
+        except BaseException as exc:  # noqa: BLE001 - the calling thread raises it
+            self.finished.put(_Finished(error=exc))
+        finally:
+            self.finished.put(None)
+
+    def _take(self) -> list[RunSpec] | None:
+        with self.lock:
+            return next(self.todo, None)
+
+    def _question(self, group: list[RunSpec]) -> bool:
+        """Its arms back to back, each with its infra retries. False on a halt."""
+        for spec in group:
+            for _ in range(1 + self.runner.harness.infra_retries):
+                with self.genie if spec.arm is Arm.GENIE else nullcontext():
+                    if (record := self._attempt(spec)) is None:
+                        return False
+                if record.infra_error is None or is_load_stop(record):
+                    break
+        return True
+
+    def _attempt(self, spec: RunSpec) -> RunRecord | None:
+        """One attempt, once the calling thread has handled it. None on a halt."""
+        with self.lock:  # the halt check and the start are one step
+            if self.stopped:
+                return None
+            self.attempts[spec.run_id] += 1
+            number = self.attempts[spec.run_id]
+        out = _Finished(*self.runner._attempt(spec, number))
+        self.finished.put(out)
+        out.seen.wait()
+        return out.record
+
+
+@dataclass
 class Runner:
     """Runs specs and writes their outputs. Clients come in from outside."""
 
@@ -113,6 +227,7 @@ class Runner:
     manifest_hash: str = "unknown"
     layer_snapshot: str = "none"  # Arms D and T: the compiled layer. K: its text hash.
     arms_config: Path = ARMS_CONFIG
+    workers: int = 1
 
     @property
     def runs_path(self) -> Path:
@@ -156,11 +271,15 @@ class Runner:
         self._check_batch_inputs(schedule, previous)
         done = {r.run_id for r in previous if r.infra_error is None}
         attempts = Counter(r.run_id for r in previous)
+        pending = pending_runs(schedule, done)
+        if self.workers > 1:
+            return self._run_pool(pending, attempts, on_record)
         records = []
-        for spec in pending_runs(schedule, done):
+        for spec in pending:
             for _ in range(1 + self.harness.infra_retries):
                 attempts[spec.run_id] += 1
                 record, fatal = self._attempt(spec, attempts[spec.run_id])
+                append_run(self.runs_path, record)
                 records.append(record)
                 try:
                     on_record(record)
@@ -172,9 +291,54 @@ class Runner:
                     break
         return records
 
+    def _run_pool(
+        self,
+        pending: list[RunSpec],
+        attempts: Counter[str],
+        on_record: Callable[[RunRecord], None],
+    ) -> list[RunRecord]:
+        """The pending specs on workers threads, one question at a time each."""
+        questions: dict[tuple[int, str], list[RunSpec]] = {}
+        for spec in pending:
+            questions.setdefault((spec.replicate, spec.question.id), []).append(spec)
+        pool = _Pool(self, attempts, iter(questions.values()))
+        count = min(self.workers, len(questions))
+        threads = [
+            threading.Thread(target=pool.work, daemon=True) for _ in range(count)
+        ]
+        for thread in threads:
+            thread.start()
+        records: list[RunRecord] = []
+        first: BaseException | None = None
+        running = len(threads)
+        while running:
+            if (out := pool.finished.get()) is None:
+                running -= 1
+                continue
+            error = out.error
+            try:
+                if out.record is not None:
+                    append_run(self.runs_path, out.record)
+                    records.append(out.record)
+                    on_record(out.record)
+            except Exception as exc:  # noqa: BLE001 - the first error is raised below
+                error = exc
+            finally:
+                # A refused request stops the batch even when on_record raises.
+                if (error := out.fatal or error) is not None:
+                    first = first or error
+                    pool.halt()
+                out.seen.set()
+        for thread in threads:
+            thread.join()
+        if first is not None:
+            raise first
+        return records
+
     def run_one(self, spec: RunSpec, attempt: int = 1) -> RunRecord:
         """Run and write one attempt. A refused request raises after it is written."""
         record, fatal = self._attempt(spec, attempt)
+        append_run(self.runs_path, record)
         if fatal is not None:
             raise fatal
         return record
@@ -190,6 +354,8 @@ class Runner:
         prompt = self.arm_prompts[spec.arm]
         system = system_prompt(prompt, self.as_of, arms_config=self.arms_config)
         registry = self.registries[spec.arm]
+        if self.workers > 1:
+            registry = _LoadWatch(registry.specs)
         started_at = utc_timestamp()
         start_event: dict[str, Any] = {"ts": started_at, "type": "start"}
         start_event |= {"run_id": spec.run_id, "attempt": attempt}
@@ -216,9 +382,13 @@ class Runner:
             # ends this run only. The batch goes on and a restart runs it again.
             if isinstance(exc, LLMRequestError):
                 fatal = exc
-            elif not isinstance(exc, INFRA_ERRORS):
+            elif not isinstance(exc, (*INFRA_ERRORS, _SqlTimeoutStopError)):
                 log.exception("run %s failed", spec.run_id)
             infra_error = f"{type(exc).__name__}: {error_text(exc)}"
+            if isinstance(exc, _SqlTimeoutStopError):
+                infra_error = f"{LOAD_STOP}{SQL_TIMEOUT}: {exc}"
+            elif self.workers > 1 and is_rate_limit(exc):
+                infra_error = f"{LOAD_STOP}{RATE_LIMIT}: {infra_error}"
             run = AgentRun(stop_reason="infra_error", usage=llm.usage)
         stem = spec.run_id if attempt == 1 else f"{spec.run_id}.attempt{attempt}"
         # A long tier prices each call on its own card, never the summed usage.
@@ -319,4 +489,3 @@ class Runner:
         with raw_path.open("w", encoding="utf-8") as handle:
             for event in [start_event, *run.events, end_event]:
                 handle.write(json.dumps(event, default=str) + "\n")
-        append_run(self.runs_path, record)
