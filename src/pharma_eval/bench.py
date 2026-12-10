@@ -33,7 +33,12 @@ from pathlib import Path
 
 from pharma_eval.agent import cli
 from pharma_eval.agent import plan as plans
-from pharma_eval.agent.config import ConfigError, load_harness_config, require_env
+from pharma_eval.agent.config import (
+    ConfigError,
+    WarehouseSource,
+    load_harness_config,
+    require_env,
+)
 from pharma_eval.agent.manifest import write_manifest
 from pharma_eval.agent.runner import Runner, sql_timeouts
 from pharma_eval.records import RunRecord, read_runs
@@ -123,6 +128,8 @@ def _run_phase(
 
 
 def cmd_run(args: argparse.Namespace) -> int:
+    # run_main sets warehouse_source; a parser used without it reads databricks.
+    source = getattr(args, "warehouse_source", WarehouseSource.DATABRICKS)
     plan = plans.load_plan(args.plan)
     sets = cli.load_question_sets(plan.questions, plan.holdout_questions)
     as_of, questions = cli.merge_question_sets(sets)
@@ -135,7 +142,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     if not (phases := [p for p in plan.phases if args.resume in (None, *p.sections)]):
         raise ConfigError(f"plan {args.plan} has no section {args.resume}")
     try:
-        with cli.open_runner(plan, arms, used, as_of, args.warehouse_source) as r:
+        with cli.open_runner(plan, arms, used, as_of, source) as r:
             for phase in phases:
                 planned = plans.planned_runs(phase, used)
                 if _run_phase(phase, planned, r, args.resume, args.workers):
@@ -160,7 +167,7 @@ def cmd_manifest(args: argparse.Namespace) -> int:
         plan.holdout_dir,
         Path.cwd(),
         as_of=as_of,
-        warehouse_source=args.warehouse_source,
+        warehouse_source=getattr(args, "warehouse_source", WarehouseSource.DATABRICKS),
     )
     print(plan.manifest)
     return EXIT_OK

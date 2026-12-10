@@ -36,7 +36,9 @@ class Manifest(BaseModel):
     knowledge_snapshot: str = Field(pattern="^sha256:[0-9a-f]{64}$")
     # Written only for a Snowflake run, so a Databricks manifest keeps its bytes. A
     # manifest without it reads as databricks.
-    warehouse_source: WarehouseSource | None = None
+    warehouse_source: WarehouseSource | None = Field(
+        None, exclude_if=lambda v: v is None
+    )
 
 
 def run_setup(harness: HarnessConfig) -> RunSetup:
@@ -136,6 +138,5 @@ def write_manifest(  # noqa: PLR0913
         knowledge_snapshot=knowledge_snapshot(as_of),
         warehouse_source=None if databricks else warehouse_source,
     )
-    text = manifest.model_dump_json(indent=1, exclude_none=True)
-    path.write_text(text + "\n", encoding="utf-8")
+    path.write_text(manifest.model_dump_json(indent=1) + "\n", encoding="utf-8")
     return manifest
