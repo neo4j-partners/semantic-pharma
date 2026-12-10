@@ -112,7 +112,7 @@ uv run pytest -m "not docker"
 
 CI also runs `pip-audit` against PyPI's advisory service. It is the one step that needs the network, so it runs only in CI.
 
-CI starts pytest through `scripts/box_pytest.sh`. The script copies the repo to `~/projects/neo4j-field/semantic-pharma-b3` first, because the B3 batch config names that path. Do not run it on the laptop from the main checkout. That path already holds the B3 lead tree, so the script stops with exit code 2 and changes nothing. `uv run pytest` gives the same result on the laptop.
+CI starts pytest through `scripts/box_pytest.sh`, and so do sandwright's boxes. The script runs `uv run pytest` from its own checkout with the arguments you pass, so either command works on the laptop.
 
 ## Run the checks before each commit
 
@@ -141,4 +141,3 @@ Two `lakehouse-get` cases of `tests/pharma_infra/test_fabric_workspace.py::test_
 | A test fails with `LiveClientInTests` or `RealCredentialError` | The test reached a real client or asked for a real Azure token. The guard in `tests/conftest.py` stopped it. | Patch a fake client or credential into the test. |
 | The Docker tests skip | No Docker daemon is running. | Start Docker, or leave them out with `-m "not docker"`. |
 | `zsh: no matches found` for a node id | zsh read the square brackets in the id as a file pattern. | Put the node id in quotes. |
-| `box_pytest: ... exists and this script didn't make it` | `scripts/box_pytest.sh` was run on the laptop. | Run `uv run pytest` instead. |

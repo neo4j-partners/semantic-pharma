@@ -1,0 +1,49 @@
+# sandwright's settings for this project: docs/runbooks/sandwright.md has the steps.
+# Agents can never change this file. sandwright reads it from your checkout.
+
+# The integration branch. Agents clone it, and their PRs target it.
+# `orchestrator merge` merges green PRs into it, and only the maintainer moves
+# it onward. Cut it from the working branch before init. Set it to "main" and
+# `merge` refuses everything, so every merge is yours by hand.
+base = "next"
+
+# The letters every task ID starts with. Each round picks its own, such as "FB"
+# for B3. Left out, the supervisor uses the prefix most task IDs share.
+# id_prefix = "FB"
+
+# Agents may not change these. orchestrator.toml, .env*, .github/workflows/
+# and .mergify.yml are always protected.
+protected_paths = [
+  ".github/",
+  ".claude/",
+  "CLAUDE.md",
+  ".mcp.json",
+  "scripts/live/guard.py",
+  "docs/*/preregistration*.md",
+  "contracts/",
+  "tasks/",
+  "scripts/box_pytest.sh",
+]
+
+[tests]
+# The script runs pytest from the checkout, /work in a box. pyproject's addopts
+# already leaves out the Docker tests.
+command = ["bash", "scripts/box_pytest.sh", "-q", "-p", "no:cacheprovider", "--junitxml=/out/junit.xml"]
+# CI's Offline checks job runs the suite on every PR and is the verdict.
+rerun = false
+
+[agent]
+# The full suite runs quietly for several minutes in a 2-CPU box.
+silence_min = 20
+
+[merge]
+# A change here can move benchmark pins or the live layer, so a person approves it.
+sensitive_paths = [
+  "src/pharma_semantic/",
+  "semantic/",
+  "eval/config/",
+  "eval/plans/",
+  "scripts/live/",
+  "pyproject.toml",
+  "uv.lock",
+]
