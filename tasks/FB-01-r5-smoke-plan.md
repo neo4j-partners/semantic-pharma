@@ -27,6 +27,7 @@ The dev pass reuses the existing runner, `pharma-bench run --plan`. Don't write 
    - For each arm and tool, it prints one line: the arm, the tool name, the number of calls and the number of calls with `is_error` true, from `RunRecord.tool_uses`.
    - For each arm, it prints one line with the number of failed runs. A failed run is a record whose `failure` property is not empty: an infra error, a context-too-long stop, a turn-limit stop or an empty answer. R5 counts a failed run as a tool error.
    - A final line names the arms or tools with any error or failed run, or says `no tool errors`.
+   - The summary covers only tools that were called, and the driver checks tool coverage by reading the per-tool lines.
    - It prints no answer text, SQL, question ids, row values or keys.
    - Expose `summarize(path: Path) -> ErrorSummary`. `ErrorSummary` is a frozen dataclass with `lines: tuple[str, ...]` and `ok: bool`. FB-05 calls it. Add a `main()` too, so the driver can run the script alone.
    - Exit 0 when there are no errors, 1 when any tool errored or any run failed, and 2 when the file is missing or a record can't be read.

@@ -114,9 +114,9 @@ Times are hours from the start. "Driver" means the local driver session.
 
 | From | To | Step | Who |
 |---|---|---|---|
-| 0:00 | 0:30 | Apply the task changes below. Commit the seed, run G's draw and write the R5 values and calls files | Driver, user commits |
+| 0:00 | 0:30 | Apply the task changes below. Commit the seed, run G's draw if seq approves it before R5, and write the R5 values and calls files | Driver, user commits |
 | 0:30 | 1:15 | Operator steps 8, 9 and 10: doctor, the tasks and preflight, and FB-06 as the first EC2 run. Steps 2 to 7 are done | User |
-| 1:15 | 3:00 | FB-01 to FB-05, FB-07 and FB-08 in one round, plus FB-09 if a slot is free. The driver drafts pre-registration 3 alongside | Agents, driver |
+| 1:15 | 3:00 | FB-01 to FB-07 and FB-09 in one round. FB-08 waits for round 2. The driver drafts pre-registration 3 alongside | Agents, driver |
 | 2:30 | 3:45 | Reviews as each PR goes green, then the user's approvals in one sitting and the merges | Reviewer, seq, user |
 | 3:45 | 4:15 | `next` into `b3`, then full gates once on the tip | User, CI |
 | 4:15 | 4:30 | R5 guard patch. The user applies it | Driver, user |
@@ -161,7 +161,7 @@ olliz applied the task-file changes and this plan's changes on 2026-12-09, uncom
    - Read the 30 ids from `docs/b3/g-subset.txt`, which the driver commits after the draw. The ids stay out of the task file and its PR text.
    - Keep the dependency on the draw, which works whether the draw runs before R5 or at R6.
    - State that `b3-g.yaml` joins `RUNTIME_LAYER`, pending seq's ruling.
-   - Re-pin once, on the final files.
+   - Re-pin once, on the final files. Superseded on 2026-12-10: the pin is provisional, and the R6 cap edits move it again.
    - Leave `b3.yaml`, and its cap, to the driver at R6.
 7. **Every task:** Name the 8 codex-readcheck box failures as known and out of scope.
 8. **Every task, from ledz's answers on sandwright's file limits:**
@@ -377,7 +377,7 @@ uv run orchestrator run FB-06 --worker ec2 --no-pr < /dev/null
 
 ### 11. Run the first round on EC2
 
-The supervisor is an interactive session. It starts the 8 tasks, which share no files. FB-05 no longer waits for FB-01 to FB-04, because their interfaces are now fixed in the task files. The `is_error` line in `contracts/results.schema.json` is committed with the task files, so it reaches `next` before the round. FB-08 runs once the driver commits `docs/b3/g-subset.txt`.
+The supervisor is an interactive session. It starts the 8 tasks, which share no files. FB-05 no longer waits for FB-01 to FB-04, because their interfaces are now fixed in the task files. The `is_error` line in `contracts/results.schema.json` is committed with the task files, so it reaches `next` before the round. FB-08 is held for round 2. It runs only after seq rules on the draw's timing and the driver commits `docs/b3/g-subset.txt`.
 
 ```bash
 cd ~/projects/personal/sandwright
@@ -427,14 +427,14 @@ The drafts are in `tasks/` on the `b3` worktree. Operator step 2 commits them. A
 | FB-05 | **R5 command:** One command with no arguments runs FB-01 to FB-04, prints one line per check, and refuses past the $15 cap. Built against the fixed interfaces, with fakes | M | none | `scripts/live/r5.py`, its test |
 | FB-06 | **Grants NIT:** `(ENV, True)` in `MODES` | XS | none | `tests/pharma_infra/test_dbx_grants.py` |
 | FB-07 | **As-of check:** Every question file's `as_of` equals the manifest's. Prints only the result | S | none | `scripts/b3_as_of_check.py`, its test |
-| FB-08 | **Plan file for G, RUNTIME_LAYER re-pin:** `eval/plans/b3-g.yaml` with the ids from the committed draw file. `b3-g.yaml` joins the pin | S | The draw file | `eval/plans/b3-g.yaml`, two pin tests |
+| FB-08 | **Plan file for G, RUNTIME_LAYER re-pin, round 2:** `eval/plans/b3-g.yaml` with the ids from the committed draw file. `b3-g.yaml` joins the pin, pending seq's ruling. The pin is provisional, and the R6 cap edits move it again | S | seq's ruling and the draw file | `eval/plans/b3-g.yaml`, two pin tests |
 | FB-09 | **Report skeleton:** `docs/b3/b3-report.md` in the shape of `docs/runs/mb1-report.md`, every number `TBD` | S | none | `docs/b3/b3-report.md` |
 
 **What the driver supplies:**
 - **Before the first round:** The `is_error` line in `contracts/results.schema.json`'s `ToolUse` is committed to `b3` with the task files, so it reaches `next`. `contracts/` is protected, so no agent can make it.
 - **Before R5:** The driver confirms or replaces the smoke plan's question list. FB-01 copies `b3-dry.yaml`'s list, because a phase can't have an empty list.
-- **Before R5:** The driver writes three untracked files for FB-05. `runs-local/b3/r5-calls.yaml` and `runs-local/b3/r5-values.yaml` come from `scripts/b2/r5_calls.py`. `runs-local/b3/r5-expected.yaml` holds `genie_space_sha256`, the full Genie hash, and `short_name_principal`, the role the short-name and NULL probes run under.
-- **Before FB-08:** The driver commits G's draw output to `docs/b3/g-subset.txt`. FB-08 checks its `sha256` line and copies the ids into `b3-g.yaml`.
+- **Before R5:** The driver writes four untracked files for FB-05. `runs-local/b3/r5-calls.yaml` and `runs-local/b3/r5-values.yaml` come from `scripts/b2/r5_calls.py`. `runs-local/b3/r5-expected.yaml` holds `genie_space_sha256`, the full Genie hash, and `short_name_principal`, the role the short-name and NULL probes run under. `runs-local/b3/smoke-manifest.json` comes from `uv run python scripts/live/bench.py pharma-bench manifest --plan eval/plans/b3-smoke.yaml`. `r5.py` refuses with exit 2 when any of the four is missing.
+- **Before FB-08:** seq rules on the draw's timing and on `b3-g.yaml` in `RUNTIME_LAYER`. Then the driver commits G's draw output to `docs/b3/g-subset.txt`. FB-08 checks its `sha256` line and copies the ids into `b3-g.yaml`.
 
 **`docs/runs/b2-report.md`:** This file isn't on `b3`. `main` moved the benchmark reports out of the repo in `6f41eac1`. FB-09 uses `mb1-report.md` for its shape instead. Where the final B3 report lives is the user's call at R8.
 
@@ -443,10 +443,10 @@ After each PR goes green, the local reviewer session and seq review it. Then `or
 ## Run order
 
 1. **Setup:** Operator commands 2 to 10 above.
-2. **R5 code:** Run FB-01 to FB-07 and FB-09 in parallel. They share no files, and FB-05 builds against the fixed interfaces. If seq approves G's draw before R5, the driver runs the draw and commits `docs/b3/g-subset.txt` first, and FB-08 joins this round. Merge each into `next`, then `next` into `b3`. Full gates run once on the `b3` tip.
+2. **R5 code, round 1:** Run the 8 tasks FB-01 to FB-07 and FB-09 in parallel. They share no files, and FB-05 builds against the fixed interfaces. Merge each into `next`, then `next` into `b3`. Full gates run once on the `b3` tip. FB-08 is held for round 2. It runs once seq rules and the driver commits `docs/b3/g-subset.txt`, before R5 if seq approves the early draw, or at R6.
 3. **R5 guard patch:** The driver writes the patch that opens exactly `scripts/live/r5.py`. The user applies and commits it.
-4. **R5 run:** The driver confirms the smoke plan's ids, writes the three driver files and runs R5 from a tip that seq's M8 covers. Any tool error becomes a new sandwright task under Decision 9, and each fix moves its pins in the open. The driver stops and reports.
-5. **R6:** After the user's go, the driver runs G's seeded draw, unless it ran before R5, and commits `docs/b3/g-subset.txt`. Then run FB-08. The driver writes pre-registration 3, runs the as-of check locally, and rebuilds the batch guard patch. The user applies it. The driver runs the dry run, and the user sets the batch cap. seq gives READY, CI goes green, and the driver tags `b3-batch`.
+4. **R5 run:** The driver confirms the smoke plan's ids and writes the four driver files. The smoke manifest comes from `uv run python scripts/live/bench.py pharma-bench manifest --plan eval/plans/b3-smoke.yaml`. Then the driver runs R5 from a tip that seq's M8 covers. Any tool error becomes a new sandwright task under Decision 9, and each fix moves its pins in the open. The driver stops and reports.
+5. **R6:** After the user's go, the driver runs G's seeded draw, unless it ran before R5, and commits `docs/b3/g-subset.txt`. Then run FB-08 as round 2, unless it already ran. The driver writes pre-registration 3, runs the as-of check locally, and rebuilds the batch guard patch. The user applies it. The driver runs the dry run, and the user sets the batch cap. seq gives READY, CI goes green, and the driver tags `b3-batch`.
 6. **R7:** The driver runs the batch under the user's cap. Each resume needs the user's go.
 7. **R8:** The driver fills FB-09's skeleton. seq checks the numbers. The user merges `b3` into `main`.
 
@@ -456,6 +456,11 @@ Answered on 2026-12-09:
 - **Project:** A sandwright profile, `semantic-pharma`, on the `neo4j-partners/semantic-pharma` repo.
 - **Python 3.14:** Widened and re-locked.
 - **Base branch:** `next`, cut from `b3`. The maintainer merges `next` into `b3`.
+
+Answered on 2026-12-10, after preflight on all nine tasks ($4.13):
+- **Preflight choices:** The user accepted every recommendation in the preflight reports, and the task files carry them. FB-01 counts only called tools. FB-03 counts a refusal on both sides as equal and compares numbers by value. FB-04's P1 question must match a concept. FB-05 runs the dev pass through `scripts/live/bench.py`, checks the guard and refuses the shared warehouse. The smoke manifest is a fourth driver file. FB-07 has a fixed ERROR line. FB-09 may show the fixed design values.
+- **FB-08:** Held for round 2, until seq rules and the driver commits `docs/b3/g-subset.txt`.
+- **Skipped tests:** The 5 case-sensitive tests in `test_reset.py` are deselected on a case-sensitive filesystem instead of skipped, in PR #3.
 
 Still open for the user:
 1. **Rulesets:** Are init's rulesets on `main` acceptable on `neo4j-partners/semantic-pharma`?
@@ -467,5 +472,5 @@ Open for seq, asked at the user's request on 2026-12-09. None is applied yet:
 1. **Batch workers above 1:** Pre-registration 3 could set the batch's `workers` above 1. Section 2.3's "one run at a time" would then be disclosed as superseded.
 2. **The smoke pass as the dry run:** Both measure cost per arm. The dry run also proves the batch plan files and the batch guard patch, which the smoke pass does not.
 3. **`scripts/live/` out of `sensitive_paths`:** Withdrawn. The user chose `--approve` instead.
-4. **G's draw before R5:** The driver would run the draw and commit `docs/b3/g-subset.txt` before R5, so FB-08 runs in the first round. FB-08's task depends on the draw file, so it works either way.
-5. **`b3-g.yaml` in `RUNTIME_LAYER`:** FB-08 adds G's plan to G's `RUNTIME_INPUTS` and re-pins `RUNTIME_LAYER` once. seq rules whether that pin covers it.
+4. **G's draw before R5:** The driver would run the draw and commit `docs/b3/g-subset.txt` before R5, so FB-08's round 2 runs before R5 instead of at R6. FB-08's task depends on the draw file, so it works either way.
+5. **`b3-g.yaml` in `RUNTIME_LAYER`:** FB-08 adds G's plan to G's `RUNTIME_INPUTS` and re-pins `RUNTIME_LAYER`. That pin is provisional, because the R6 cap edits move it again. seq rules whether the pin covers `b3-g.yaml`. FB-08 runs only after that ruling.
