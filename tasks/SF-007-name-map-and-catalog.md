@@ -19,11 +19,12 @@ Build steps 3.1 and 3.2 of `snowflake.md`.
 - The public API is one frozen dataclass, `SnowflakeNames(resources, database)`, with `from_env()`, `snowflake_name(fq)`, `databricks_name(fq)`, `knows(fq)` and `render(text)`.
   - `databricks_name` takes two- or three-part names in any case, and raises on an unknown name. It accepts both the Fabric form and the federated form of a supply table, and returns the federated physical form in lower case. Physical names keep environment renames working (`snowflake.md` step 3.1). SF-010 converts them to logical names before route scoring.
   - `knows` says whether the map has a name. SF-010 uses it to let unknown names pass.
-  - `render` rewrites the names in prompt text and in SQL. It writes Snowflake names in lower case, the same spelling `list_tables` shows. Snowflake accepts them unquoted. The committed catalog's `fq_name` stays upper case. `render` rewrites only three-part names, in the Databricks, federated and Fabric forms. Two-part `schema.table` names and `schema.table.column` triples stay as written, because they resolve against the session database that SF-005 sets.
+  - `render` rewrites the names in prompt text and in SQL. It writes Snowflake names in lower case, the same spelling `list_tables` shows. Snowflake accepts them unquoted. The committed catalog's `fq_name` stays upper case. `render` rewrites three-part names, in the Databricks, federated and Fabric forms. It also rewrites four-part `catalog.schema.table.column` names: it rewrites the three-part table prefix and keeps the column as written. The K text holds many of them, and SF-011 relies on this. A four-part name whose table the map does not know raises, the same as an unknown three-part name. `render` matches only names whose first part is a Databricks catalog, the federated catalog or the Fabric lakehouse, after the `ResourceNames` physical rename. An unknown table under one of those raises. Any other dotted text stays as written. Two-part `schema.table` names and `schema.table.column` triples stay as written, because they resolve against the session database that SF-005 sets.
   - The map also covers the Fabric form `SUPPLY_DEMO.dbo.<TABLE>`, which `contracts/tables.json` lists as `fq_name`. SF-011 needs it.
 - Write a build command, a `main()` in `src/pharma_eval/snowflake_catalog.py` run as `uv run python -m pharma_eval.snowflake_catalog`, that makes `eval/config/tables.snowflake.json` from `contracts/tables.json` through the name map and a type map. The comments stay word for word the same. Commit the built file. The fresh-build test calls the build function directly. Do not change `pyproject.toml` or `cli.py`.
   - Each record keeps its column names as `contracts/tables.json` writes them, so arms see the same columns on both warehouses. SF-012 compares column names without regard to case.
   - `fq_name` is the Snowflake name in upper case. `federated_name` is null. `platform` is `snowflake`.
+  - `namespace` is `<database>.<SCHEMA>`, `name` is `<TABLE>`, and `governance.replaced_by` is the Snowflake `fq_name`, all in upper case through the name map. The top-level `contract`, `version`, `as_of` and `seed` are copied unchanged. The file then holds no Databricks or Fabric table names.
   - `manifest_hash`, `path` and `content_hash` stay as they are, because they describe the source data.
   - The type map writes the forms that Snowflake's `INFORMATION_SCHEMA.COLUMNS.DATA_TYPE` reports, such as `TEXT` and `NUMBER`, so SF-012 can compare types as plain text.
 - `eval/config/` is a sensitive path, so an agent (seq or world) merges it into `next` after a review and green checks, and the user checks it later.
@@ -31,6 +32,7 @@ Build steps 3.1 and 3.2 of `snowflake.md`.
 
 ## How to test
 - New tests in `tests/pharma_eval/test_warehouse_names.py` and `tests/pharma_eval/test_snowflake_catalog.py`.
+- `test_warehouse_names.py` covers four-part names. A known one renders its table prefix and keeps the column. One whose table the map does not know raises, the same as a three-part one.
 - Run each by node id through `bash scripts/box_pytest.sh`.
 
 ## Done when

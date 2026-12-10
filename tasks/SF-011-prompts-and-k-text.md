@@ -15,7 +15,8 @@ depends_on: [SF-007, SF-008]
 ## Goal
 Build steps 4.1 to 4.4 of `snowflake.md`.
 - Add a Snowflake version of the "Data platforms" block in `prompts.py`.
-- On a Snowflake run, `system_prompt` and `knowledge_text` apply `ResourceNames.from_env().physical` first, then render names through the SF-007 name map. Two-part `schema.table` names stay as written in the K text, as SF-007 says.
+- On a Snowflake run, `system_prompt` and `knowledge_text` apply `ResourceNames.from_env().physical` first, then render names through the SF-007 name map. Two-part `schema.table` names stay as written in the K text, as SF-007 says. SF-007's `render` also rewrites the table prefix of four-part `catalog.schema.table.column` names, so the K text's column references render too.
+- On a Snowflake run, `_tool_paragraph` takes the tool descriptions from SF-008's `SNOWFLAKE_BASE_TOOL_SCHEMAS`. A Databricks run keeps `BASE_TOOL_SCHEMAS`.
 - Fix the platform facts in K's knowledge text per the decision below, which is step 4.3.
 - Lock the W and K prompts on both warehouses with snapshot tests.
 - `prompts.py` reads SF-001's `WarehouseSource` itself, the way it calls `ResourceNames.from_env()`. An optional keyword lets tests set it. `knowledge_snapshot` follows the same setting.

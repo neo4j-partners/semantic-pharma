@@ -21,9 +21,9 @@ Build steps 2.4 and 2.5 of `snowflake.md`.
 - The Snowflake backend turns a `Decimal` into a float. Leave the shared `plain_value` and `tests/pharma_eval/test_plain_value.py` unchanged: Databricks runs show decimals as strings today (`loop.py`), and a Databricks run must not change.
 - Expose `snowflake_connect(credentials, endpoint, timeout_s)` in `sql_backends.py`. It opens one driver connection and sets `role=` explicitly. `snowflake_backend` uses it, and SF-012 reuses it for the auditor's sign-in.
 - The private key is unencrypted, and there is no passphrase setting. Pass the key path to the driver's own private-key-file connect argument, with no password. Do not import `cryptography`, which is not a direct dependency.
-- Remove the `DEP002` ignore for `snowflake-connector-python` that SF-004 added to `pyproject.toml`, since this task imports the driver. Change no other line in `pyproject.toml`.
+- Remove the `DEP002` ignore for `snowflake-connector-python` that SF-004 added to `pyproject.toml`, since this task imports the driver. If strict mypy reports untyped calls into the driver's error classes, you may also add that module, such as `snowflake.connector.errors`, to `untyped_calls_exclude`, as `databricks.sql.exc` is today. Change no other line in `pyproject.toml`.
 - Teach `src/pharma_eval/agent/infra.py` the driver's network errors, sign-in server errors and 429 or 5xx errors. A statement timeout becomes a `SqlTimeoutError`.
-- Also teach `_rate_limited` in `infra.py` the driver's 429, so a Snowflake run with more than 1 worker trips the load stop as a Databricks run does. Keep the Databricks 429 handling unchanged.
+- Also teach `_rate_limited` in `infra.py` the driver's 429, so a Snowflake run with more than 1 worker trips the load stop as a Databricks run does. Keep the Databricks 429 handling unchanged. Detect the Snowflake 429 only by a typed signal, the driver's error class or error number, searched along the `__cause__` chain as `is_rate_limit` does. Never match message text (`CLAUDE.md`). If no typed signal survives the driver's own retries, the error still ends the run as an infrastructure failure. Say so in `open_questions`.
 - Build recorded driver errors under `tests/fixtures/snowflake/backend/` from the driver's own exception classes. Do not connect to anything.
 
 ## How to test
