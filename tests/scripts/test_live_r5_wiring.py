@@ -50,6 +50,7 @@ def r5(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> ModuleType:
     runs.write_text("", encoding="utf-8")
     monkeypatch.setattr(module, "SMOKE_RUNS", runs)
     monkeypatch.setattr(module, "DEV_PASS_LOG", tmp_path / "r5-dev-pass.log")
+    monkeypatch.setattr(module, "READBACK", tmp_path / "b3" / "r5-genie-readback.json")
     monkeypatch.setattr(module, "planned_counts", lambda plan: {})
 
     def run(argv: list[str], **kwargs: Any) -> Any:  # noqa: ANN401

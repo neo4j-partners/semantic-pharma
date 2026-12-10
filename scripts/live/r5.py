@@ -517,6 +517,7 @@ def steps(given: Setup, clients: Clients) -> R5Steps:
     def read_space() -> GenieSpace:
         space = clients.read_space()
         canonical = mods["r5_probes"].genie_baseline.canonical(space)
+        READBACK.parent.mkdir(parents=True, exist_ok=True)
         READBACK.write_text(canonical + "\n", encoding="utf-8")
         return space
 
