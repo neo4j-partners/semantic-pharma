@@ -10,6 +10,7 @@ allowed_paths:
   - src/pharma_eval/agent/cli_options.py
   - src/pharma_eval/bench.py
   - tests/pharma_eval/test_snowflake_preflight.py
+  - tests/pharma_eval/test_warehouse_stamp.py
   - tests/fixtures/snowflake/preflight/
 depends_on: [SF-002, SF-003, SF-004, SF-005, SF-007, SF-008]
 ---
@@ -25,6 +26,7 @@ Build steps 5.1 and 5.2 of `snowflake.md`.
 
 ## How to test
 - New tests in `tests/pharma_eval/test_snowflake_preflight.py`, with fixtures under `tests/fixtures/snowflake/preflight/`.
+- SF-002 left a stop-gap guard in `open_runner` that refuses a Snowflake run with "Snowflake runs are not wired until SF-012". Remove the guard and its test in `tests/pharma_eval/test_warehouse_stamp.py`, and change nothing else in that file. The Snowflake wiring tests replace it.
 - Run each by node id through `bash scripts/box_pytest.sh`.
 
 ## Done when
