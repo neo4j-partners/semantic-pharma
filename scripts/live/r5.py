@@ -9,7 +9,8 @@ smoke". It runs, in order:
    and D, N's NULL ``material_id`` call and G's read-back hash;
 2. the P3, P5 and P6 equality calls, ``run_equality`` of r5_equality.py on
    runs-local/b3/r5-calls.yaml, under each principal;
-3. the P1 and P7 checks, ``run_p1_p7`` of r5_equality_p1_p7.py;
+3. the P1 and P7 checks, ``run_p1_p7`` of r5_equality_p1_p7.py, P7 unkeyed
+   and then keyed, whose check names end in ``keyed``;
 4. the dev pass, ``bench.py pharma-bench run`` on eval/plans/b3-smoke.yaml,
    then ``summarize`` of r5_errors.py on its run records.
 
@@ -19,11 +20,24 @@ reads the driver files runs-local/b3/r5-values.yaml, r5-expected.yaml and
 r5-calls.yaml, checks that runs-local/b3/smoke-manifest.json exists, refuses
 when eval/results/b3-smoke or runs-local/b3/r5-dev-pass.log exists, so a second
 attempt never scores the first one's records, and refuses a smoke plan whose
-cap is over the $15 that R5 shares with R4. Each refusal is one line. The
-driver moves the results folder and the log aside together before each attempt.
+cap is over the $15 that R5 shares with R4. It then reads the spend ledger
+runs-local/b3/r5-spend.yaml, a YAML list of ``step`` and ``usd`` entries the
+driver adds to after each R4 step and each R5 attempt, and refuses when its
+total plus the smoke plan's cap is over the $15. Each refusal is one line,
+naming no ledger entry or total. The driver moves the results folder and the
+log aside together before each attempt.
+
+R5 never runs ``bench.py --resume``: a resume runs under the reserve cap, which
+is above R5's cap. A failed attempt starts over under a new ledger entry.
+
+An error while it builds the live clients, from the config reads to the Genie
+client, refuses with ``r5 refused: client setup failed: <error type>``. Its text
+can name a host or URI, so only the type prints.
 
 Every call the probes, equality and P1/P7 steps make through an arm's tools is
-recorded as error-free or not. After the dev pass, R5 fails:
+recorded as error-free or not, except the short-name probe's positive control,
+so ``run_sql`` coverage needs a statement other than the control. After the dev
+pass, R5 fails:
 
 - ``runs <arm>`` when an arm of the plan finished fewer or more runs than
   ``planned_runs`` gives it, or has no record;
@@ -49,6 +63,7 @@ Exit codes: 0 when every check passes, 1 when any fails, 2 on a refusal.
 """
 
 import importlib
+import math
 import os
 import subprocess
 import sys
@@ -65,12 +80,12 @@ from typing import Any, NoReturn, Protocol
 import guard  # type: ignore[import-not-found]
 import yaml
 from databricks.sdk.service.dashboards import GenieSpace
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 # The repository root, for scripts.b2.
 sys.path.append(str(Path(__file__).resolve().parents[2]))
 
-from scripts.b2.r5_calls import R5Values, read_values
+from scripts.b2.r5_calls import R5Call, R5Values, read_values
 
 from pharma_eval.agent.arm_adapters import (
     configure_arm_d,
@@ -122,6 +137,7 @@ CALLS = ROOT / "runs-local/b3/r5-calls.yaml"
 VALUES = ROOT / "runs-local/b3/r5-values.yaml"
 EXPECTED = ROOT / "runs-local/b3/r5-expected.yaml"
 SMOKE_MANIFEST = ROOT / "runs-local/b3/smoke-manifest.json"
+SPEND = ROOT / "runs-local/b3/r5-spend.yaml"
 SMOKE_PLAN = ROOT / "eval/plans/b3-smoke.yaml"
 SMOKE_RESULTS = ROOT / "eval/results/b3-smoke"
 SMOKE_RUNS = SMOKE_RESULTS / "runs.jsonl"
@@ -170,12 +186,24 @@ class R5Expected(BaseModel):
     short_name_principal: Role
 
 
+class Spend(BaseModel):
+    """One entry of runs-local/b3/r5-spend.yaml, which the driver keeps."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    step: str = Field(min_length=1)
+    usd: float = Field(ge=0, allow_inf_nan=False)
+
+
+SPEND_LEDGER = TypeAdapter(tuple[Spend, ...])
+
+
 @dataclass(frozen=True)
 class Setup:
     """What the refusal checks read, for the live steps."""
 
     values: R5Values
     expected: R5Expected
+    calls: tuple[R5Call, ...]
 
 
 class Summary(Protocol):
@@ -203,6 +231,20 @@ class CallLog:
 
 Executor = Callable[[str, dict[str, Any], Role], ToolResult]
 DirectSql = Callable[[str, Mapping[str, str | None], Role], ToolResult]
+
+
+@dataclass(frozen=True)
+class Clients:
+    """What the steps call: each probed arm's tool dispatch, N's statement run as
+    a principal, G's space read, the principals' roles and the resource names."""
+
+    executors: Mapping[Arm, Executor]
+    direct: DirectSql
+    read_space: Callable[[], GenieSpace]
+    roles: Sequence[Role]
+    names: ResourceNames
+
+
 SKIPPED = Check("dev-pass", "run", False, "skipped, earlier checks failed")
 
 
@@ -355,6 +397,27 @@ def _settings() -> None:
         _refuse(f"{PATH_ENV} is set; unset it, the path comes from {WAREHOUSE_ENV}")
 
 
+def _check_caps() -> None:
+    """The smoke plan's cap, then the ledger's total plus it, against the cap.
+    Only the ledger error's type: its text can quote an entry."""
+    try:
+        cap = _cap(SMOKE_PLAN)
+    except ConfigError as error:
+        _refuse(str(error))
+    if cap > CAP_USD:
+        _refuse(f"the smoke plan's cap is over the ${CAP_USD:.0f} R5 cap")
+    try:
+        text = SPEND.read_text(encoding="utf-8")
+        ledger = SPEND_LEDGER.validate_python(yaml.safe_load(text))
+    except (OSError, ValueError, yaml.YAMLError) as error:
+        why = type(error).__name__
+        _refuse(f"{SPEND.relative_to(ROOT)} is missing or invalid: {why}")
+    if math.fsum(entry.usd for entry in ledger) + cap > CAP_USD:
+        _refuse(
+            f"the spend so far plus the smoke plan's cap is over the ${CAP_USD:.0f} cap"
+        )
+
+
 def setup() -> Setup:
     """The refusal checks, in order. Each refusal prints one line and exits 2."""
     _settings()
@@ -366,6 +429,10 @@ def setup() -> Setup:
             _refuse(f"{path.relative_to(ROOT)} exists; move it aside under runs-local")
     # Only the error's type: its text can quote a value from the file.
     try:
+        calls = tuple(_modules()["r5_equality"].read_calls(CALLS))
+    except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as error:
+        _refuse(f"{CALLS.relative_to(ROOT)} is invalid: {type(error).__name__}")
+    try:
         values = read_values(VALUES)
     except (OSError, ValueError, yaml.YAMLError) as error:
         _refuse(f"{VALUES.relative_to(ROOT)} is invalid: {type(error).__name__}")
@@ -376,27 +443,29 @@ def setup() -> Setup:
         expected = R5Expected.model_validate(yaml.safe_load(text))
     except (OSError, ValueError, yaml.YAMLError) as error:
         _refuse(f"{EXPECTED.relative_to(ROOT)} is invalid: {type(error).__name__}")
-    try:
-        cap = _cap(SMOKE_PLAN)
-    except ConfigError as error:
-        _refuse(str(error))
-    if cap > CAP_USD:
-        _refuse(f"the smoke plan's cap is over the ${CAP_USD:.0f} R5 cap")
-    return Setup(values, expected)
+    _check_caps()
+    return Setup(values, expected, calls)
 
 
-def _executor(
-    arm: Arm,
-    registry: ToolRegistry,
-    principals: Mapping[Role, Principal],
-    log: CallLog,
-) -> Executor:
-    """A dispatch on the arm's registry that records each call in log."""
+def _dispatch(registry: ToolRegistry, principals: Mapping[Role, Principal]) -> Executor:
+    """A dispatch on the arm's registry as the role's principal."""
 
     def run(name: str, tool_input: dict[str, Any], role: Role) -> ToolResult:
-        ctx = ToolContext(RUN_ID, RUN_ID, role, principals[role])
-        result = registry.dispatch(name, tool_input, ctx)
-        log.calls.append((arm, name, result.error is None))
+        return registry.dispatch(
+            name, tool_input, ToolContext(RUN_ID, RUN_ID, role, principals[role])
+        )
+
+    return run
+
+
+def _recorded(arm: Arm, executor: Executor, log: CallLog, control: str) -> Executor:
+    """``executor``, recording each call in log but the positive control, which
+    alone must never count as run_sql coverage."""
+
+    def run(name: str, tool_input: dict[str, Any], role: Role) -> ToolResult:
+        result = executor(name, tool_input, role)
+        if (name, tool_input) != ("run_sql", {"sql": control}):
+            log.calls.append((arm, name, result.error is None))
         return result
 
     return run
@@ -425,79 +494,98 @@ def _modules() -> dict[str, ModuleType]:
         _refuse(f"cannot import {error.name}")
 
 
-def _live(given: Setup) -> int:
-    """Build the live clients the way pharma-eval's open_runner does, then run."""
+def steps(given: Setup, clients: Clients) -> R5Steps:
+    """The four steps on the four R5 modules. Every call through an arm's tools
+    but the positive control lands in the dev pass's call log."""
     mods = _modules()
-    try:
-        calls = mods["r5_equality"].read_calls(CALLS)
-    except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as error:
-        _refuse(f"{CALLS.relative_to(ROOT)} is invalid: {type(error).__name__}")
+    log = CallLog()
+    control = mods["r5_probes"].POSITIVE_CONTROL
+    run = {a: _recorded(a, e, log, control) for a, e in clients.executors.items()}
+    tools = arm_tools(load_arms_config(CONFIG / "arms.yaml"))
+
+    def probes() -> list[Check]:
+        found = mods["r5_probes"].run_probes(
+            run,
+            given.expected.short_name_principal,
+            given.values.certified["P5"]["supplier_id"],
+            clients.read_space,
+            given.expected.genie_space_sha256,
+        )
+        return [Check("probes", r.name, r.ok, r.reason) for r in found]
+
+    def equality() -> list[Check]:
+        try:
+            found = mods["r5_equality"].run_equality(
+                given.calls, run[Arm.DATABRICKS], run[Arm.NEO4J], clients.roles
+            )
+        except ValueError as error:
+            return [Check("equality", "coverage", False, str(error))]
+        return [
+            Check("equality", f"{r.call_id} {r.principal}", r.equal, r.reason)
+            for r in found
+        ]
+
+    def p1_p7() -> list[Check]:
+        found = mods["r5_equality_p1_p7"].run_p1_p7(
+            run[Arm.DATABRICKS],
+            run[Arm.NEO4J],
+            clients.direct,
+            clients.roles,
+            clients.names,
+        )
+        return [Check("p1-p7", _p1_p7_name(r), r.equal, r.reason) for r in found]
+
+    def dev() -> tuple[Check, ...]:
+        summarize = mods["r5_errors"].summarize
+        return dev_pass(summarize, planned_counts(SMOKE_PLAN), tools, log)
+
+    return R5Steps(probes, equality, p1_p7, dev)
+
+
+def _clients(stack: ExitStack) -> Clients:
+    """The live clients, built the way pharma-eval's open_runner does."""
     plan = load_plan(SMOKE_PLAN)
     harness = load_harness_config(ROOT / plan.harness)
     arms_cfg = load_arms_config(CONFIG / "arms.yaml")
     principals = resolve_application_ids(load_principals(CONFIG / "principals.yaml"))
-    roles = list(principals)
     space = require_env(SPACE_ENV)
     dbx = databricks_backend(harness.databricks_endpoint())
+    stack.enter_context(closing_backends({Platform.DATABRICKS: dbx}))
+    configure_arm_d(dbx)
+    catalog = TableCatalog.load(ROOT / harness.table_catalog)
+    base = BaseTools(catalog, dbx, harness.describe_sample_rows)
+    arms = list(PROBE_ARMS)
+    _wire_neo(stack, arms, "", dbx, lambda d, w: neo_graph(neo4j_settings(), d, w))
+    registries = _registries(arms_cfg, arms, base, None)
+    ws = Context.create(dry_run=False, assume_yes=False).workspace()
+
+    def read_space() -> GenieSpace:
+        return ws.genie.get_space(space, include_serialized_space=True)
+
+    return Clients(
+        {arm: _dispatch(registries[arm], principals) for arm in arms},
+        _direct(neo_warehouse(dbx), principals),
+        read_space,
+        list(principals),
+        ResourceNames.from_env(),
+    )
+
+
+def _live(given: Setup) -> int:
+    """Build the live clients, then run. A client-build error refuses by its type
+    only, because its text can name a host or URI."""
     with ExitStack() as stack:
-        stack.enter_context(closing_backends({Platform.DATABRICKS: dbx}))
-        configure_arm_d(dbx)
-        catalog = TableCatalog.load(ROOT / harness.table_catalog)
-        base = BaseTools(catalog, dbx, harness.describe_sample_rows)
-        arms = list(PROBE_ARMS)
-        _wire_neo(stack, arms, "", dbx, lambda d, w: neo_graph(neo4j_settings(), d, w))
-        registries = _registries(arms_cfg, arms, base, None)
-        log = CallLog()
-        run = {arm: _executor(arm, registries[arm], principals, log) for arm in arms}
-        direct = _direct(neo_warehouse(dbx), principals)
-        ws = Context.create(dry_run=False, assume_yes=False).workspace()
-
-        def read_space() -> GenieSpace:
-            return ws.genie.get_space(space, include_serialized_space=True)
-
-        def probes() -> list[Check]:
-            found = mods["r5_probes"].run_probes(
-                run,
-                given.expected.short_name_principal,
-                given.values.certified["P5"]["supplier_id"],
-                read_space,
-                given.expected.genie_space_sha256,
-            )
-            return [Check("probes", r.name, r.ok, r.reason) for r in found]
-
-        def equality() -> list[Check]:
-            try:
-                found = mods["r5_equality"].run_equality(
-                    calls, run[Arm.DATABRICKS], run[Arm.NEO4J], roles
-                )
-            except ValueError as error:
-                return [Check("equality", "coverage", False, str(error))]
-            return [
-                Check("equality", f"{r.call_id} {r.principal}", r.equal, r.reason)
-                for r in found
-            ]
-
-        def p1_p7() -> list[Check]:
-            found = mods["r5_equality_p1_p7"].run_p1_p7(
-                run[Arm.DATABRICKS],
-                run[Arm.NEO4J],
-                direct,
-                roles,
-                ResourceNames.from_env(),
-            )
-            return [Check("p1-p7", _p1_p7_name(r), r.equal, r.reason) for r in found]
-
-        def dev() -> tuple[Check, ...]:
-            summarize = mods["r5_errors"].summarize
-            return dev_pass(summarize, planned_counts(SMOKE_PLAN), tools, log)
-
-        tools = arm_tools(arms_cfg)
-        return run_r5(R5Steps(probes, equality, p1_p7, dev))
+        try:
+            clients = _clients(stack)
+        except Exception as error:  # noqa: BLE001 - any setup error refuses
+            _refuse(f"client setup failed: {type(error).__name__}")
+        return run_r5(steps(given, clients))
 
 
 def _p1_p7_name(result: Any) -> str:  # noqa: ANN401 - the module loads at run time
     named = f"{result.check} {result.principal}"
-    return f"{named} {result.set_name}" if result.set_name else named
+    named = f"{named} {result.set_name}" if result.set_name else named
+    return f"{named} keyed" if result.keyed else named
 
 
 def main() -> None:

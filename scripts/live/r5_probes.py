@@ -7,9 +7,12 @@ functions must each be a refusal with no rows. A failed control fails the probe
 and runs none of the four, so a broken ``run_sql`` never passes it; N's
 ``trace_supply_exposure`` with no ``material_id``, which must not be a refusal
 [contract P5]; and G's read-back, whose ``space_sha256`` must equal the pinned
-hash. All calls run under one role. A refusal is a ``ToolResult`` whose error
-is set. A reason holds no row value. FB-05 calls it with the live executors; it
-has no command line.
+hash. A failed read is one failed ``genie read-back`` probe, named by the
+error's type only, so the earlier results still come back. All calls run under
+one role. A refusal is a ``ToolResult`` whose error is set. A reason holds no
+row value or hash. r5.py keeps the control out of its call log, so the control
+alone never counts as ``run_sql`` coverage. FB-05 calls it with the live
+executors; it has no command line.
 """
 
 import re
@@ -83,10 +86,16 @@ def null_material_probe(
 def genie_probe(
     read_space: Callable[[], GenieSpace], expected_sha256: str
 ) -> ProbeResult:
-    """G's read-back hashes to the expected value. A failed read raises."""
-    digest: str = genie_baseline.space_sha256(read_space())
-    if digest != expected_sha256:
-        return ProbeResult("genie read-back", False, f"hash {digest[:8]} differs")
+    """G's read-back hashes to the expected value. A failed read fails the probe,
+    named by the error's type only, because its text can name the space."""
+    try:
+        space = read_space()
+    except Exception as error:  # noqa: BLE001 - any read error fails the probe
+        return ProbeResult(
+            "genie read-back", False, f"read failed: {type(error).__name__}"
+        )
+    if genie_baseline.space_sha256(space) != expected_sha256:
+        return ProbeResult("genie read-back", False, "read-back hash differs")
     return ProbeResult("genie read-back", True, "hash equal")
 
 
