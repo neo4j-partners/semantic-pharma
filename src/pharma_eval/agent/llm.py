@@ -69,7 +69,12 @@ log = logging.getLogger(__name__)
 
 
 class LLMError(Exception):
-    """The API call failed after the SDK's retries. The runner records it as infra."""
+    """The API call failed after the SDK's retries. The runner records it as infra.
+    status is the HTTP status, or None when no response came."""
+
+    def __init__(self, message: str, *, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 class LLMRequestError(Exception):
@@ -358,7 +363,7 @@ class AnthropicMessagesClient:
             return LLMContextTooLongError(text)
         if status in CLIENT_ERROR and status not in RETRIED_CLIENT_STATUSES:
             return LLMRequestError(f"{text}{self._hint(status)}")
-        return LLMError(text)
+        return LLMError(text, status=status)
 
     def _transport_error(self, exc: BaseException) -> Exception:
         auth = _auth_failure(exc)

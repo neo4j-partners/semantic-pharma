@@ -58,7 +58,8 @@ def _questions(root: Path) -> list[Question]:
     ("edit", "field"),
     [
         (None, None),
-        (lambda p: p["phases"][0].update(workers=2), "workers"),
+        (lambda p: p["phases"][0].update(workers=4), "workers"),
+        (lambda p: p["phases"][0].update(workers=0), "workers"),
         (lambda p: p["phases"][0].pop("cap_usd"), "cap_usd"),
         (lambda p: p["phases"][0].update(cap_usd=0), "cap_usd"),
         (lambda p: p["phases"][0].update(arms=["W", "X"]), "arms"),

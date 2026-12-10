@@ -76,7 +76,7 @@ def test_smoke_plan_runs_one_r5_phase_on_all_five_arms() -> None:
     assert all(getattr(smoke, key) == getattr(dry, key) for key in shared)
     [phase], [dry_phase] = smoke.phases, dry.phases
     assert (phase.name, phase.sections, phase.arms) == ("b3-smoke", ["r5"], [*"WKDNG"])
-    assert (phase.seed, phase.workers, phase.cap_usd) == (647153806, 1, 5)
+    assert (phase.seed, phase.workers, phase.cap_usd) == (647153806, 3, 5)
     # Only a bool reaches a failure message: the lists hold pool ids.
     same_questions = phase.questions == dry_phase.questions
     assert same_questions

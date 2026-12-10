@@ -17,6 +17,9 @@ runner treats as infra. A request the AI Gateway refuses with any other 4xx rais
 LLMRequestError instead, and the batch stops. A 400 or 413 whose text says the prompt
 is too long is neither: the agent loop ends only that run, with stop_reason
 context_too_long, and scoring gives it 0.
+
+is_rate_limit tells a 429 apart by its status, for the load stop above 1 worker: a
+Databricks SDK error, a SQL connector request error's http-code, or LLMError's status.
 """
 
 from __future__ import annotations
@@ -142,6 +145,30 @@ def is_infra_failure(exc: BaseException) -> bool:
         if current is None:
             return False
         if _is_infra(current):
+            return True
+        current = current.__cause__
+    return False
+
+
+def _rate_limited(exc: BaseException) -> bool:
+    from databricks.sql import exc as dbsql
+
+    from pharma_eval.agent.llm import LLMError
+
+    if isinstance(exc, LLMError):
+        return exc.status == TOO_MANY_REQUESTS
+    if isinstance(exc, dbsql.RequestError):
+        return exc.context.get("http-code") == TOO_MANY_REQUESTS
+    return _http_status(exc) == TOO_MANY_REQUESTS
+
+
+def is_rate_limit(exc: BaseException) -> bool:
+    """True when exc, or an error it was raised from, is an HTTP 429 refusal."""
+    current: BaseException | None = exc
+    for _ in range(MAX_CAUSES):
+        if current is None:
+            return False
+        if _rate_limited(current):
             return True
         current = current.__cause__
     return False
