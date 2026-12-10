@@ -98,7 +98,8 @@ They also hold the rules a pattern cannot express:
   except the steps open to the lead (lead_live_step): the W calibration steps
   the user opened on 2026-12-06, ready.py and bench.py over the plans b3-cal1
   and b3-cal2, and from task 4.3 the dry run plan b3-dry and the batch plan b3.
-  Phase R4 adds the layer deploys, each with its own patch.
+  Phase R4 adds the layer deploys, each with its own patch. Phase R6 adds the
+  batch runs over b3 and b3-g, only at the b3-batch tag.
 - The B2 fence: no caller, the lead included, may name or use the B2 tree or
   its -wp, -scratch and -sealed folders, by text, by path or with symlinks
   followed. Folder names compare whole, so semantic-pharma-b3 passes. A tmux
@@ -231,9 +232,16 @@ CLOUD_TOOLS = {"az", "databricks", "fab", "aura", "aura-cli", "neo4j-admin"}
 CLOUD_DELETE_WORDS = {"delete", "destroy", "purge", "pause", "remove", "rm"}
 LIVE_DIR = "scripts/live/"
 # The batches the lead may run live on b3: W calibration rounds 1 and 2, the
-# dry run and the scored batch. A plan and its results folder share the name.
-LEAD_PLAN = re.compile(r"eval/plans/(b3-cal[12]|b3-dry|b3)\.yaml")
-LEAD_RESULTS = re.compile(r"eval/results/(b3-cal[12]|b3-dry|b3)/?")
+# dry run, the scored batch and arm G's scored block. A plan and its results
+# folder share the name.
+LEAD_PLAN = re.compile(r"eval/plans/(b3-cal[12]|b3-dry|b3-g|b3)\.yaml")
+LEAD_RESULTS = re.compile(r"eval/results/(b3-cal[12]|b3-dry|b3-g|b3)/?")
+# The scored batch plans of step 5.1, which run only when the lead tree's HEAD
+# carries BATCH_TAG and BATCH_INPUTS are as committed.
+BATCH_PLANS = ("eval/plans/b3.yaml", "eval/plans/b3-g.yaml")
+BATCH_TAG = "b3-batch"
+# A rerun after a load stop, at the user's go, names one worker.
+BATCH_RERUN = ["--workers", "1"]
 # Every live step argument is plain text, so the shell cannot expand it into
 # other options: no braces, `$`, globs, quotes, `~` or `=`.
 LIVE_ARG = re.compile(r"[\w./-]+")
@@ -251,6 +259,9 @@ R5_INPUTS = (
     "pyproject.toml",
     "uv.lock",
 )
+# The inputs of a step 5.1 batch run, which must be as committed: the layer,
+# the code, the plans, the harness and the project files uv run syncs from.
+BATCH_INPUTS = (*LAYER_INPUTS, *LIVE_INPUTS, "pyproject.toml", "uv.lock")
 # The layer steps open to the lead: each script, its only argument list and
 # the inputs that must be as committed.
 LAYER_STEPS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
@@ -261,6 +272,9 @@ LAYER_STEPS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     # plan and the harness, it imports the R5 calls writer, and uv run syncs
     # from the project files first, so those must be as committed too.
     "scripts/live/r5.py": ((), R5_INPUTS),
+    # Phase R6's read of G's live space hash, before G's block and at the batch
+    # close, with no arguments. It writes nothing and calls no model.
+    "scripts/live/genie_hash.py": ((), BATCH_INPUTS),
 }
 # The wrapper that runs a live step after asking this guard; the lead's only.
 CAL_STEP = re.compile(r"(?<![\w.-])cal-step\.sh(?![\w.-])")
@@ -1065,7 +1079,7 @@ def lead_live_step(raw: list[str], cwd: Path, agent: str | None) -> bool:
     bench.py over the plans b3-cal1 and b3-cal2 and their results folders, with
     the Sonnet extractor. Task 4.3 adds the dry run plan b3-dry, the manifest of
     the batch plan b3 and both results folders. The batch run itself, step 5.1,
-    opens with its own patch at the user's go. The segment is exactly
+    opens with the R6 patch below. The segment is exactly
     `[timeout N] uv run python scripts/live/<script>` in the lead tree: no
     assignment, uv option, other wrapper, --resume, report, `--opt=value` form
     or shell expansion. eval/plans and eval/config must be as committed.
@@ -1076,6 +1090,10 @@ def lead_live_step(raw: list[str], cwd: Path, agent: str | None) -> bool:
     --databricks-only, when LAYER_INPUTS are as committed. Arm G's fresh Genie
     space adds fresh_genie.py, with no arguments, on the same condition.
     Phase R5 adds r5.py, with no arguments, when R5_INPUTS are as committed.
+    Phase R6 opens the batch runs of step 5.1 over BATCH_PLANS, with no
+    argument or with only `--workers 1`, when the lead tree's HEAD carries
+    BATCH_TAG and BATCH_INPUTS are as committed (batch_run), and genie_hash.py,
+    with no arguments, when BATCH_INPUTS are as committed.
     """
     if agent is not None or cwd != LEAD_TREE:
         return False
@@ -1099,13 +1117,23 @@ def lead_bench(args: list[str]) -> bool:
     if not all(LIVE_ARG.fullmatch(a) for a in args):
         return False
     # The hook runs on the system python3, 3.9, so no match statement here.
-    if len(args) == 4 and args[0] == "pharma-bench" and args[2] == "--plan":
-        # The batch run, step 5.1, opens with its own patch at the user's go.
-        if args[1] == "run" and args[3] == "eval/plans/b3.yaml":
+    if args[:1] == ["pharma-bench"] and args[2:3] == ["--plan"] and len(args) >= 4:
+        verb, plan, extra = args[1], args[3], args[4:]
+        if verb not in ("manifest", "run") or not LEAD_PLAN.fullmatch(plan):
             return False
-        return args[1] in ("manifest", "run") and bool(LEAD_PLAN.fullmatch(args[3]))
+        if verb == "run" and plan in BATCH_PLANS:
+            return extra in ([], BATCH_RERUN) and batch_run()
+        return not extra
     steps = (["extract"], ["audit"], ["scores"])
     return args[:1] == ["pharma-score"] and args[1:2] in steps and lead_score(args)
+
+
+def batch_run() -> bool:
+    """A step 5.1 batch run: HEAD carries BATCH_TAG, BATCH_INPUTS as committed."""
+    tags = git_must(LEAD_TREE, "tag", "--points-at", "HEAD").split()
+    if BATCH_TAG not in tags:
+        return False
+    return not git_must(LEAD_TREE, "status", "--porcelain", "--", *BATCH_INPUTS)
 
 
 def lead_score(args: list[str]) -> bool:
