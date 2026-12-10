@@ -76,13 +76,13 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 ### Round 1: MVP
 
 - **MVP scope:** The MVP runs arms W and K on Snowflake with the loaded data. Model calls go through the Databricks AI Gateway.
-- **Size:** The MVP is about 1,600 changed lines across twelve sandwright tasks, plus the manual Snowflake setup and a paid pilot.
+- **Size:** The MVP is about 1,610 changed lines across twelve sandwright tasks, plus the manual Snowflake setup and a paid pilot.
 - **Why this cut:** W and K use only the base tools. They prove the connection, the roles, the read-only guard, the table catalog and the scoring end to end. They need no SQL translation.
 - **Left out of the MVP:** Arm N, federation and arm D wait for Round 2. Arm G is dropped.
 
 | Phase | Name | Size | Depends on | Can run in parallel with |
 |---|---|---|---|---|
-| 0 | Manual Snowflake setup | Small, about 130 lines of SQL, settings and tests | Nothing | Every other phase |
+| 0 | Manual Snowflake setup | Small, about 110 lines of SQL and tests, plus 20 lines of settings already done | Nothing | Every other phase |
 | 1 | Setting, platform and arm filter | Medium, about 260 lines, two tasks | Nothing | Phase 0 |
 | 2 | Snowflake SQL backend and query history | Large, about 435 lines, three tasks | Phase 1, driver approval | Phases 3 and 4 |
 | 3 | Table catalog, name map, guard and scoring | Large, about 410 lines, four tasks | Phase 1 | Phases 2 and 4 |
@@ -100,8 +100,8 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 #### Phase 0: Manual Snowflake setup
 
 - **Goal:** The goal is a loaded, read-only Snowflake database the harness can reach, with the same access rules as Databricks.
-- **How to build it:** An agent writes the scripts in task SF-003. The maintainer adds the settings names. The operator runs the scripts by hand.
-- **Account edition:** Masking policies and row access policies need Snowflake Enterprise Edition or higher.
+- **How to build it:** An agent writes the scripts in task SF-003. The settings names are already in `.env.sample`. The operator runs the scripts by hand.
+- **Account edition:** Masking policies and row access policies need Snowflake Enterprise Edition or higher. The user has not yet confirmed the edition. The operator checks it in Snowsight before running the governance script.
 
 **Step 0.1: Load the data.** Owner: operator. Size: about 30 minutes.
 - **Work:** The operator runs `snowflake_load.sql` and `snowflake_supply_load.sql` in Snowsight. The operator uploads the parquet files between their steps.
@@ -110,8 +110,8 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 **Step 0.2: Write the roles script.** Owner: agent, task SF-003. Size: about 60 lines of SQL.
 - **Work:** The agent writes `infra/snowflake/snowflake_roles.sql`. It creates the four roles FIELD_SALES, COMP_ANALYST, MARKET_ACCESS and SUPPLY_PLANNER.
 - **Grants:** Each role gets read access to the data schemas BIZ, CORE, MART, RAW_3P, REF, SANDBOX and SUPPLY. No role gets access to STAGING or VG.
-- **Other objects:** The script creates an X-Small virtual warehouse with a short auto-suspend. It creates the service user or users from the role setup question. It creates an auditor role and an auditor user that can read the service users' query history.
-- **Done when:** The grants match `infra/databricks/sql/grants_pharma.sql` for the data tables. Each service user has no default secondary roles.
+- **Other objects:** The script creates an X-Small virtual warehouse with a short auto-suspend. It creates one shared service user that holds all four roles, as the user decided. It creates an auditor role and an auditor user that can read the service users' query history.
+- **Done when:** The grants match `infra/databricks/sql/grants_pharma.sql` for the data tables. The service user has no default secondary roles, so each session runs as exactly one role.
 
 **Step 0.3: Write the governance script.** Owner: agent, task SF-003. Size: about 50 lines of SQL and tests.
 - **Work:** The agent writes `infra/snowflake/snowflake_governance.sql`. It mirrors the two controls in `semantic/databricks/governance/40_governance.sql`.
@@ -119,8 +119,8 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Row filter:** A row access policy lets only FIELD_SALES and COMP_ANALYST read rows of `CORE.IC_GOAL`. This enforces POL-IC-03.
 - **Done when:** Each policy's comment names its policy id, and every statement is safe to run again. A test checks that the script names the same roles, table and column as `40_governance.sql`. The auditor reads the Databricks file, so this test keeps the two files in step.
 
-**Step 0.4: Add the settings.** Owner: maintainer, outside sandwright. Size: about 20 lines.
-- **Work:** The maintainer adds the new names to `.env.sample` by hand, because sandwright tasks cannot edit `.env` files. They are `WAREHOUSE_SOURCE`, `SNOWFLAKE_ACCOUNT`, `SNOWFLAKE_WAREHOUSE`, `SNOWFLAKE_DATABASE`, and the user and private key path for each service user and for the auditor.
+**Step 0.4: Add the settings.** Owner: maintainer, outside sandwright. Size: about 20 lines. Status: done in commit 7415322d.
+- **Work:** The maintainer adds the new names to `.env.sample` by hand, because sandwright tasks cannot edit `.env` files. They are `WAREHOUSE_SOURCE`, `SNOWFLAKE_ACCOUNT`, `SNOWFLAKE_WAREHOUSE`, `SNOWFLAKE_DATABASE`, and `PHARMA_SF_<ROLE>_USER` and `PHARMA_SF_<ROLE>_PRIVATE_KEY_PATH` for FIELD_SALES, COMP_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER and AUDITOR. With one shared user, the four role entries hold the same user and key path.
 - **Done when:** Each name has a one-line comment, and no value is filled in.
 
 **Step 0.5: Run the setup and make the keys.** Owner: operator. Size: about 30 minutes.
@@ -143,7 +143,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 **Step 1.2: Add the platform value.** Owner: agent, task SF-001. Size: about 30 lines.
 - **Work:** The agent adds `SNOWFLAKE` to `Platform` in `src/pharma_semantic/shared/tool_contract.py`. Tool records and executed statements use the new value.
 - **Kept out:** The value stays out of `CATALOGS` in `src/pharma_eval/scoring/route.py`, because the crossing rule counts those entries. It also stays out of `for_platform` in `pharma_load`, which describes where the source data lives.
-- **Generated files:** `contracts/results.schema.json` and `contracts/tools.md` list the platforms. `contracts/` is a protected path for sandwright, so the maintainer rebuilds both files after the task merges. Wave 2 starts only after that rebuild, because a test that checks a Snowflake record against the schema fails until then.
+- **Generated files:** `contracts/results.schema.json` and `contracts/tools.md` list the platforms. `contracts/` is a protected path for sandwright, so the maintainer updated both files ahead of the task in commit 7415322d. Both already list `snowflake`.
 - **Done when:** mypy passes. Every place that branches on `Platform` handles the new value or raises.
 
 **Step 1.3: Declare platforms per arm.** Owner: agent, task SF-002. Size: about 70 lines.
@@ -240,9 +240,10 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Work:** The agent makes `system_prompt` and `knowledge_text` use the name map on a Snowflake run, in place of `ResourceNames.physical`.
 - **Done when:** The K knowledge text names each table by its Snowflake name.
 
-**Step 4.3: Fix the platform facts in K's knowledge text.** Owner: agent, task SF-011. Size: about 60 lines, after the decision.
-- **Problem:** `knowledge_text` serves every file in `semantic/shared/knowledge`. Three of them describe Databricks and Fabric. `platforms.yaml` describes Unity Catalog and the Fabric foreign catalog. `domain.yaml` says where each platform stores the NDC. `metric_specs.yaml` holds SQL on the foreign catalog.
-- **Work:** The agent applies the user's decision from the open questions.
+**Step 4.3: Fix the platform facts in K's knowledge text.** Owner: agent, task SF-011. Size: about 90 lines.
+- **Problem:** `knowledge_text` serves the values in every file in `semantic/shared/knowledge`. YAML comments are dropped. Five files describe Databricks and Fabric in their values.
+- **Files:** `platforms.yaml` describes Unity Catalog and the Fabric foreign catalog. `domain.yaml` line 30 says where each platform stores the NDC. `join_paths.yaml` lists platforms per path and says Fabric has no recursive CTEs. `semantic_model.yaml` names Databricks and Fabric in its model descriptions. `metric_specs.yaml` holds SQL on the foreign catalog, which the name map renders.
+- **Work:** The user chose option (a). The agent adds a Snowflake version of only these platform lines. The Databricks K text stays the same byte for byte.
 - **Done when:** The Snowflake K text describes only Snowflake. It differs from the Databricks K text only in the lines the decision lists.
 
 **Step 4.4: Lock both prompts with tests.** Owner: agent, task SF-011. Size: about 60 lines.
@@ -282,22 +283,21 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 
 | Task | Steps | Size | Depends on | Notes |
 |---|---|---|---|---|
-| SF-001 | 1.1, 1.2 | about 90 lines | Nothing | Sensitive path, so a person merges it. The maintainer rebuilds `contracts/` after it. |
+| SF-001 | 1.1, 1.2 | about 90 lines | Nothing | Sensitive path. `contracts/` is already updated. |
 | SF-002 | 1.3, 1.4, 1.5 | about 170 lines | SF-001 | `eval/config/arms.yaml` is a sensitive path. |
-| SF-003 | 0.2, 0.3 | about 110 lines | Nothing | Waits for the account edition and role setup answers. |
-| SF-004 | 2.1, 2.2, 2.3 | about 125 lines | SF-002, driver approval | `pyproject.toml`, `uv.lock` and `principals.yaml` are sensitive paths. |
+| SF-003 | 0.2, 0.3 | about 110 lines | Nothing | One shared user. The operator checks the edition before running the governance script. |
+| SF-004 | 2.1, 2.2, 2.3 | about 125 lines | SF-002 | `pyproject.toml`, `uv.lock` and `principals.yaml` are sensitive paths. |
 | SF-005 | 2.4, 2.5 | about 180 lines | SF-004 | Backend and error rules. Fixtures in `tests/fixtures/snowflake/backend/`. |
 | SF-006 | 2.6 | about 130 lines | SF-004 | Query history reader. Fixtures in `tests/fixtures/snowflake/history/`. |
 | SF-007 | 3.1, 3.2 | about 180 lines | SF-001 | Name map and Snowflake catalog. |
 | SF-008 | 3.3, 3.5 | about 80 lines | SF-007 | Uses a fake backend. |
 | SF-009 | 3.4 | about 50 lines | Nothing | Guard tests and gaps. |
 | SF-010 | 3.6 | about 100 lines | SF-007 | Scoring and audit on Snowflake. |
-| SF-011 | 4.1 to 4.4 | about 210 lines | SF-007, the K text decision | Prompts and K text. |
+| SF-011 | 4.1 to 4.4 | about 240 lines | SF-007 | Prompts and K text, option (a). `semantic/` is a sensitive path. |
 | SF-012 | 5.1, 5.2 | about 150 lines | SF-003, SF-005, SF-007 | Recorded fixtures only, in `tests/fixtures/snowflake/preflight/`. |
 
 - **Wave 1:** SF-001, SF-003 and SF-009 run at once.
-- **Maintainer step:** The maintainer rebuilds `contracts/` and adds the step 0.4 names to `.env.sample` after SF-001 merges.
-- **Wave 2:** SF-002 and SF-007 start after the rebuild.
+- **Wave 2:** SF-002 and SF-007 start after SF-001 merges.
 - **Wave 3:** SF-004 starts after SF-002 merges, because both change `config.py`. SF-008, SF-010 and SF-011 start after SF-007 merges.
 - **Wave 4:** SF-005 and SF-006 start after SF-004 merges.
 - **Wave 5:** SF-012 runs last.
@@ -355,13 +355,18 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Merge order:** Phase 6 merges before the arm N check in Phase 7 runs.
 - **Final gate:** The full test suite runs once on the Round 2 tip. The arm N pilot runs after that.
 
+## Decisions made
+
+- **Driver:** The user approved `snowflake-connector-python` as a new dependency on 2026-12-10. SF-004 adds it.
+- **Role setup:** The user chose one shared service user that holds all four roles, plus one auditor user. The auditor matches each statement on its role name.
+- **K knowledge text:** The user chose option (a). A Snowflake version replaces only the platform lines, and the Databricks K text stays the same.
+- **Maintainer step:** The `contracts/` update and the `.env.sample` names are done in commit 7415322d on branch `snowflake`.
+- **Sensitive paths:** Agents merge sensitive-path tasks into `next` after a review and green checks. The user checks them later.
+- **Sandwright spending limit:** The Round 1 sandwright build has a $100 cap. Bedrock does not stop a run at a dollar limit, so the operator watches spend.
+
 ## Open questions for the user
 
-- **Driver approval:** The plan needs `snowflake-connector-python` as a new dependency. The user must approve it before SF-004.
-- **Role setup:** The plan creates one Snowflake user per benchmark role and one auditor user, each with key-pair sign-in. The other choice is one shared user that holds all four roles, so the audit matches on role name. The user must pick one before SF-003.
-- **Account edition:** Masking policies and row access policies need Snowflake Enterprise Edition or higher. The user must confirm the account's edition before SF-003.
-- **K knowledge text:** K's knowledge text describes Databricks and Fabric in `platforms.yaml`, `domain.yaml` and `metric_specs.yaml`. The user must pick one option before SF-011. Option (a) adds a Snowflake version of only those platform lines, so K differs between warehouses only in platform facts. Option (b) keeps the Databricks wording on Snowflake and maps only the names. Option (c) removes the platform wording from the shared files, which changes the Databricks K prompt used in earlier batches. Option (a) is recommended.
-- **Maintainer:** SF-001 changes the platform list in `contracts/`, and step 0.4 changes `.env.sample`. Sandwright tasks cannot edit either path. The user must name who does both after SF-001 merges.
+- **Account edition:** Masking policies and row access policies need Snowflake Enterprise Edition or higher. The user is not sure of the edition. The operator checks it in Snowsight before running the governance script. If the account is Standard Edition, the governance step needs a new design.
 - **Arm D:** The plan leaves D as Databricks only. The user must decide whether Phase 8 is wanted.
 - **Federation access:** Phase 7 needs an Entra admin to consent to Snowflake's app and a Fabric workspace grant for it. The user must confirm who can do this.
 - **Pilot cost caps:** The MVP pilot in Phase 5 and the arm N pilot in Phase 6 each need a dollar cap from the user.
