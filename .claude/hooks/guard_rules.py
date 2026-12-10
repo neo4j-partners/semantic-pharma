@@ -243,12 +243,24 @@ LIVE_INPUTS = ("eval/plans", "eval/config")
 # data pin in contracts, the layer sources, the code and the live scripts.
 # data/ is git-ignored, so each script checks it against that pin.
 LAYER_INPUTS = ("contracts", "semantic", "src", "scripts/live")
+# The inputs of phase R5's one command, which must be as committed.
+R5_INPUTS = (
+    *LAYER_INPUTS,
+    *LIVE_INPUTS,
+    "scripts/b2/r5_calls.py",
+    "pyproject.toml",
+    "uv.lock",
+)
 # The layer steps open to the lead: each script, its only argument list and
 # the inputs that must be as committed.
 LAYER_STEPS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "scripts/live/reset_aura.py": ((), LAYER_INPUTS),
     "scripts/live/deploy_layers.py": (("--databricks-only",), LAYER_INPUTS),
     "scripts/live/fresh_genie.py": ((), LAYER_INPUTS),
+    # Phase R5's one command, with no arguments. Its dev pass reads the smoke
+    # plan and the harness, it imports the R5 calls writer, and uv run syncs
+    # from the project files first, so those must be as committed too.
+    "scripts/live/r5.py": ((), R5_INPUTS),
 }
 # The wrapper that runs a live step after asking this guard; the lead's only.
 CAL_STEP = re.compile(r"(?<![\w.-])cal-step\.sh(?![\w.-])")
@@ -1063,6 +1075,7 @@ def lead_live_step(raw: list[str], cwd: Path, agent: str | None) -> bool:
     Phase R4 adds the Databricks layer redeploy, deploy_layers.py with only
     --databricks-only, when LAYER_INPUTS are as committed. Arm G's fresh Genie
     space adds fresh_genie.py, with no arguments, on the same condition.
+    Phase R5 adds r5.py, with no arguments, when R5_INPUTS are as committed.
     """
     if agent is not None or cwd != LEAD_TREE:
         return False
