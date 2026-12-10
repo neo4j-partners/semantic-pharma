@@ -10,8 +10,9 @@ holdout_questions:
 phases:
   - name: b3-smoke
     sections: [r5]
-    # DRIVER: copied from b3-dry.yaml. Confirm or replace this list before R5.
-    questions: [KQ01]
+    # The first dev question of each of the four roles, in file order, so the
+    # pool's 3 workers are all busy and one question waits for a free worker.
+    questions: [KQ01, KQ03, KQ04, KQ06]
     arms: [W, K, D, N, G]
     seed: 647153806
     workers: 3
