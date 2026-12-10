@@ -12,15 +12,8 @@ This runbook shows how to run the test suite and the other offline checks on a l
 
 ## Prerequisites
 
-- [uv](https://docs.astral.sh/uv/) installed.
-- Python 3.13 or 3.14. `.python-version` asks for 3.14. Run `uv python install 3.14` if uv cannot find it.
+- The project installed with step 1 of `local-dev.md`. That runbook also lists the uv and Python versions.
 - Docker, only for the Docker tests.
-
-Install the project and its `dev` group once per clone:
-
-```bash
-uv sync
-```
 
 ## Run the whole suite
 
