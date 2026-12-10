@@ -86,8 +86,8 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 | 1 | Setting, platform and arm filter | Medium, about 260 lines, two tasks | Nothing | Phase 0 |
 | 2 | Snowflake SQL backend and query history | Large, about 435 lines, three tasks | Phase 1, driver approval | Phases 3 and 4 |
 | 3 | Table catalog, name map, guard and scoring | Large, about 450 lines, four tasks | Phase 1 | Phases 2 and 4 |
-| 4 | Prompts and knowledge text for W and K | Medium, about 240 lines | Phase 1 to start, Phase 3 to merge | Phases 2 and 3 |
-| 5 | Live checks and the MVP pilot | Medium, about 230 lines of code and a short report; paid run | Phases 0 to 4 | Nothing |
+| 4 | Prompts and knowledge text for W and K | Medium, about 240 lines | SF-007 and SF-008 from Phase 3 to start, Phase 3 to merge | Phase 2 |
+| 5 | Live checks and the MVP pilot | Medium, about 260 lines of code and a short report; paid run | Phases 0 to 4 | Nothing |
 
 #### How to read the steps
 
