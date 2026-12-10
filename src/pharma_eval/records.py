@@ -87,10 +87,13 @@ class ExecutedStatement:
 
 @dataclass(frozen=True)
 class ToolUse:
-    """One tool call of a run: the tool and the model turn that called it."""
+    """One tool call of a run: the tool, the model turn that called it and
+    whether its result was an error."""
 
     tool: str
     turn: int
+    # Records written before the field existed read as False.
+    is_error: bool = False
 
 
 @dataclass
