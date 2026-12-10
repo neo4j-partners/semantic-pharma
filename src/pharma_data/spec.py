@@ -56,7 +56,9 @@ class TableSpec:
     def namespace(self) -> str:
         if self.platform == DATABRICKS:
             return f"{DATABRICKS_PREFIX}.{self.schema}"
-        return FABRIC_NAMESPACE
+        if self.platform == FABRIC:
+            return FABRIC_NAMESPACE
+        raise ValueError(f"{self.key}: no source data lives on {self.platform}")
 
     @property
     def key(self) -> str:

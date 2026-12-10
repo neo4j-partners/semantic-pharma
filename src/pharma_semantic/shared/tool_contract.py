@@ -50,8 +50,12 @@ def to_n_terms(text: str) -> str:
 
 
 class Platform(StrEnum):
+    """Where a statement ran. Snowflake is a query target only; no source data
+    lives there (manifest.SOURCE_PLATFORMS)."""
+
     DATABRICKS = "databricks"
     FABRIC = "fabric"
+    SNOWFLAKE = "snowflake"
 
 
 class ToolSchema(NamedTuple):
