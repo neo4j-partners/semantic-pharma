@@ -81,7 +81,7 @@
       "additionalProperties": false,
       "required": ["platform", "sql", "principal", "started_at", "source", "rows_returned", "error"],
       "properties": {
-        "platform": {"enum": ["databricks", "fabric"]},
+        "platform": {"enum": ["databricks", "fabric", "snowflake"]},
         "sql": {"type": "string"},
         "principal": {"type": "string"},
         "started_at": {"type": "string", "format": "date-time"},

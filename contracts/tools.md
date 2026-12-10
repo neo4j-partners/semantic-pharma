@@ -11,7 +11,7 @@ Every tool returns `ToolResult.to_dict()`:
   "result": "<tool specific JSON>",
   "error": "<string, present only on failure>",
   "meta": {
-    "platform": "databricks | null",
+    "platform": "databricks | snowflake | null",
     "latency_s": 0.42,
     "rows_returned": 12,
     "truncated": false,
