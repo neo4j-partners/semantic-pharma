@@ -96,13 +96,14 @@
       }
     },
     "ToolUse": {
-      "description": "One tool call of a run: the tool and the 1-based model turn that called it.",
+      "description": "One tool call of a run: the tool, the 1-based model turn that called it, and whether the call returned an error.",
       "type": "object",
       "additionalProperties": false,
       "required": ["tool", "turn"],
       "properties": {
         "tool": {"type": "string", "minLength": 1},
-        "turn": {"type": "integer", "minimum": 1}
+        "turn": {"type": "integer", "minimum": 1},
+        "is_error": {"type": "boolean"}
       }
     }
   }
