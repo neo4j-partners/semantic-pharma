@@ -86,7 +86,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 | 1 | Setting, platform and arm filter | Medium, about 260 lines, two tasks | Nothing | Phase 0 |
 | 2 | Snowflake SQL backend and query history | Large, about 435 lines, three tasks | Phase 1, driver approval | Phases 3 and 4 |
 | 3 | Table catalog, name map, guard and scoring | Large, about 410 lines, four tasks | Phase 1 | Phases 2 and 4 |
-| 4 | Prompts and knowledge text for W and K | Medium, about 210 lines | Phase 1 to start, Phase 3 to merge, the K text decision | Phases 2 and 3 |
+| 4 | Prompts and knowledge text for W and K | Medium, about 240 lines | Phase 1 to start, Phase 3 to merge | Phases 2 and 3 |
 | 5 | Live checks and the MVP pilot | Small, about 150 lines of code and a short report; paid run | Phases 0 to 4 | Nothing |
 
 #### How to read the steps
@@ -230,7 +230,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 #### Phase 4: Prompts and knowledge text for W and K
 
 - **Goal:** The goal is prompts that tell the model the right SQL dialect, table names and platform facts.
-- **How to build it:** Task SF-011 builds it. It touches only prompt and knowledge rendering code. It can start after Phase 1 and picks up the name map when SF-007 merges. Step 4.3 waits for the K text decision in the open questions.
+- **How to build it:** Task SF-011 builds it. It touches the prompt code and the platform lines in five knowledge files. It starts when SF-007 merges, because it renders names through the map.
 
 **Step 4.1: Write the Snowflake platform text.** Owner: agent, task SF-011. Size: about 50 lines.
 - **Work:** The agent adds a Snowflake version of the "Data platforms" block in `src/pharma_eval/agent/prompts.py`. It names one Snowflake database and tells the model to write Snowflake SQL. It shows the full name form `<database>.SCHEMA.TABLE` and says the supply tables sit in the SUPPLY schema.
