@@ -1,0 +1,39 @@
+---
+id: SF-007
+type: tool
+size: m
+title: Snowflake name map and the Snowflake table catalog
+allowed_paths:
+  - src/pharma_eval/warehouse_names.py
+  - src/pharma_eval/snowflake_catalog.py
+  - tests/pharma_eval/test_warehouse_names.py
+  - tests/pharma_eval/test_snowflake_catalog.py
+  - eval/config/tables.snowflake.json
+depends_on: [SF-001]
+---
+# Snowflake name map and the Snowflake table catalog
+
+## Goal
+Build steps 3.1 and 3.2 of `snowflake.md`.
+- Write one module, `src/pharma_eval/warehouse_names.py`, that maps Databricks names to Snowflake names and back. Start from the physical names after `ResourceNames.physical`. The database name comes from `SNOWFLAKE_DATABASE`.
+- Write a build command that makes `eval/config/tables.snowflake.json` from `contracts/tables.json` through the name map and a type map. The comments stay word for word the same. Commit the built file.
+- `eval/config/` is a sensitive path, so an agent (seq or world) merges it into `next` after a review and green checks, and the user checks it later.
+- SF-008, SF-010, SF-011 and SF-012 import this name map, so keep its public names small and stable.
+
+## How to test
+- New tests in `tests/pharma_eval/test_warehouse_names.py` and `tests/pharma_eval/test_snowflake_catalog.py`.
+- Run each by node id through `bash scripts/box_pytest.sh`.
+
+## Done when
+- Step 3.1: Every table in `contracts/tables.json` maps to exactly one Snowflake table and back. An unknown name raises an error.
+- Step 3.2: The committed file matches a fresh build. Every column has a Snowflake type.
+
+## Rules
+- Read `CLAUDE.md` and the named steps in `snowflake.md` before you start. The doc is the source of truth. If this file and the doc disagree, follow the doc and say so in `open_questions`.
+- Write the failing test first, then the code.
+- Run only the tests you touch, by node id: `bash scripts/box_pytest.sh -q tests/<file>.py::<test> < /dev/null`. Do not run whole slow files. CI runs the full suite on the PR.
+- Before you finish, run `uv run ruff check`, `uv run ruff format --check` and `uv run mypy` on the files you changed, each ending in `< /dev/null`.
+- No live or network calls. Snowflake and Databricks are reached only through a fake backend or a recorded fixture.
+- Add no dependency. Use typed values: frozen dataclasses inside the code, Pydantic where outside data comes in. A failed read raises; never return an empty "not found" value.
+- Change only the files in `allowed_paths`. If another file must change, stop and say which and why in `open_questions`.
+- No stalls: end every command with `< /dev/null`. Wrap anything that can run over a minute in `timeout`, for example `timeout 900 ... < /dev/null`; exit 124 means it timed out, so report it. Start shell scripts with `set -euo pipefail`. Never prompt: use `GIT_EDITOR=true`, `git --no-pager`, `PAGER=cat` and `-y` flags.
