@@ -1,0 +1,212 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="1020" viewBox="0 0 1500 1020" font-family="Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">This repo's Neo4j semantic layer</title>
+<desc id="d">The 27 node labels in src/pharma_semantic/neo4j/model.py, grouped by the source file they come from. Solid boxes are read by an arm N tool in semantic/neo4j/tools.cypher. Dashed boxes are stored but not read by any arm N tool.</desc>
+<style>
+.pt { font-size: 14px; font-weight: bold; fill: #1f2937; }
+.ps { font-size: 11px; font-style: italic; fill: #475569; }
+.n { font-size: 13px; font-weight: bold; fill: #111827; }
+.p { font-size: 11px; fill: #334155; }
+.e { font-size: 10.5px; fill: #1f2937; }
+.box { fill: #ffffff; stroke: #475569; stroke-width: 1.4; }
+.dash { fill: #ffffff; stroke: #94a3b8; stroke-width: 1.4; stroke-dasharray: 5 4; }
+.ln { stroke: #334155; stroke-width: 1.4; fill: none; }
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker>
+</defs>
+<rect x="0" y="0" width="1500" height="1020" fill="#ffffff"/>
+<text x="20" y="34" font-size="18" font-weight="bold" fill="#111827">This repo: Neo4j semantic layer, 27 labels</text>
+<text x="20" y="56" font-size="12" fill="#475569">Labels from src/pharma_semantic/neo4j/model.py. pharma-neo loads them with semantic/neo4j/load.cypher from data/manifest.json and semantic/shared/knowledge/.</text>
+
+<!-- Panel A: Catalog -->
+<rect x="20" y="80" width="440" height="450" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+<text x="36" y="104" class="pt">Catalog</text>
+<text x="36" y="121" class="ps">From data/manifest.json through catalog.py, plus</text>
+<text x="36" y="136" class="ps">table_status, table_descriptions, warehouse_metadata .yaml</text>
+<rect x="40" y="150" width="180" height="48" rx="6" class="dash"/>
+<text x="50" y="168" class="n">Database</text>
+<text x="50" y="184" class="p">key name; platform</text>
+<rect x="260" y="150" width="180" height="64" rx="6" class="dash"/>
+<text x="270" y="168" class="n">Layer</text>
+<text x="270" y="184" class="p">key name</text>
+<text x="270" y="199" class="p">asOf, manifestHash, seed</text>
+<rect x="40" y="240" width="180" height="48" rx="6" class="dash"/>
+<text x="50" y="258" class="n">Schema</text>
+<text x="50" y="274" class="p">key fqName; name, database</text>
+<rect x="40" y="330" width="180" height="88" rx="6" class="box"/>
+<text x="50" y="348" class="n">Table</text>
+<text x="50" y="364" class="p">key fqName; platform</text>
+<text x="50" y="379" class="p">status, statusReason</text>
+<text x="50" y="394" class="p">aliases, rowCount</text>
+<text x="50" y="409" class="p">comment, description</text>
+<rect x="40" y="450" width="180" height="64" rx="6" class="box"/>
+<text x="50" y="468" class="n">Column</text>
+<text x="50" y="484" class="p">key fqName; comment</text>
+<text x="50" y="499" class="p">dataType, ordinal, notNull</text>
+<line x1="130" y1="198" x2="130" y2="238" class="ln" marker-end="url(#a)"/>
+<text x="138" y="223" class="e">HAS_SCHEMA</text>
+<line x1="130" y1="288" x2="130" y2="328" class="ln" marker-end="url(#a)"/>
+<text x="138" y="313" class="e">HAS_TABLE</text>
+<line x1="130" y1="418" x2="130" y2="448" class="ln" marker-end="url(#a)"/>
+<text x="138" y="438" class="e">HAS_COLUMN</text>
+<path d="M220,350 C262,350 262,392 222,392" class="ln" marker-end="url(#a)"/>
+<text x="266" y="376" class="e">REPLACED_BY</text>
+
+<!-- Panel B: Meaning -->
+<rect x="480" y="80" width="470" height="450" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+<text x="496" y="104" class="pt">Meaning and join paths</text>
+<text x="496" y="121" class="ps">From domain.yaml and join_paths.yaml</text>
+<rect x="790" y="140" width="150" height="48" rx="6" class="dash"/>
+<text x="800" y="158" class="n">Standard</text>
+<text x="800" y="174" class="p">key key; name, uri</text>
+<rect x="790" y="228" width="150" height="48" rx="6" class="dash"/>
+<text x="800" y="246" class="n">StandardTerm</text>
+<text x="800" y="262" class="p">key id; term, standard</text>
+<line x1="865" y1="228" x2="865" y2="190" class="ln" marker-end="url(#a)"/>
+<text x="857" y="213" class="e" text-anchor="end">IN_STANDARD</text>
+<text x="500" y="158" class="e">33 typed links between concepts,</text>
+<text x="500" y="172" class="e">such as PACKAGES and COMPONENT_OF</text>
+<path d="M560,230 C560,188 630,188 630,228" class="ln" marker-end="url(#a)"/>
+<rect x="500" y="230" width="190" height="94" rx="6" class="box"/>
+<text x="510" y="248" class="n">Concept</text>
+<text x="510" y="264" class="p">key id; name, area</text>
+<text x="510" y="279" class="p">definition, synonyms,</text>
+<text x="510" y="294" class="p">idPrefixes</text>
+<text x="510" y="309" class="p">→ Table, Column: MAPPED_TO</text>
+<line x1="690" y1="252" x2="788" y2="252" class="ln" marker-end="url(#a)"/>
+<text x="739" y="244" class="e" text-anchor="middle">ALIGNED_WITH</text>
+<rect x="500" y="400" width="190" height="94" rx="6" class="box"/>
+<text x="510" y="418" class="n">JoinPath</text>
+<text x="510" y="434" class="p">key name; description</text>
+<text x="510" y="449" class="p">transform, maxDepth,</text>
+<text x="510" y="464" class="p">steps, platforms</text>
+<text x="510" y="479" class="p">→ Column: USES_COLUMN</text>
+<line x1="595" y1="400" x2="595" y2="326" class="ln" marker-end="url(#a)"/>
+<text x="603" y="360" class="e">FROM_CONCEPT</text>
+<text x="603" y="374" class="e">TO_CONCEPT</text>
+
+<!-- Panel C: Semantic model -->
+<rect x="970" y="80" width="510" height="450" rx="10" fill="#fefce8" stroke="#ca8a04" stroke-width="1.5"/>
+<text x="986" y="104" class="pt">Semantic model and metrics</text>
+<text x="986" y="121" class="ps">From semantic_model.yaml in OSI 0.1.1 form and metric_links.yaml</text>
+<rect x="990" y="140" width="200" height="80" rx="6" class="box"/>
+<text x="1000" y="158" class="n">SemanticModel</text>
+<text x="1000" y="174" class="p">key name</text>
+<text x="1000" y="189" class="p">description, instructions</text>
+<text x="1000" y="204" class="p">→ Table: HAS_DATASET</text>
+<rect x="1270" y="140" width="190" height="94" rx="6" class="dash"/>
+<text x="1280" y="158" class="n">Join</text>
+<text x="1280" y="174" class="p">key id; name, model</text>
+<text x="1280" y="189" class="p">fromColumns, toColumns</text>
+<text x="1280" y="204" class="p">→ Table: HAS_SOURCE_TABLE</text>
+<text x="1280" y="219" class="p">→ Table: HAS_TARGET_TABLE</text>
+<line x1="1190" y1="170" x2="1268" y2="170" class="ln" marker-end="url(#a)"/>
+<text x="1230" y="162" class="e" text-anchor="middle">HAS_JOIN</text>
+<rect x="990" y="300" width="200" height="110" rx="6" class="box"/>
+<text x="1000" y="318" class="n">Metric</text>
+<text x="1000" y="334" class="p">key name; model</text>
+<text x="1000" y="349" class="p">expression, status</text>
+<text x="1000" y="364" class="p">→ Concept: MEASURES</text>
+<text x="1000" y="379" class="p">→ Column: COMPUTED_FROM</text>
+<text x="1000" y="394" class="p">→ Team: RATIFIED_BY</text>
+<line x1="1090" y1="220" x2="1090" y2="298" class="ln" marker-end="url(#a)"/>
+<text x="1098" y="264" class="e">HAS_METRIC</text>
+<path d="M1190,330 C1236,330 1236,372 1192,372" class="ln" marker-end="url(#a)"/>
+<text x="1242" y="356" class="e">VARIANT_OF</text>
+
+<!-- Panel D: Organization and governance -->
+<rect x="20" y="550" width="560" height="410" rx="10" fill="#fdf2f8" stroke="#db2777" stroke-width="1.5"/>
+<text x="36" y="574" class="pt">Organization and governance</text>
+<text x="36" y="591" class="ps">From org.yaml, business_rules.yaml and policies.yaml</text>
+<rect x="40" y="620" width="180" height="48" rx="6" class="dash"/>
+<text x="50" y="638" class="n">Team</text>
+<text x="50" y="654" class="p">key name; description</text>
+<rect x="360" y="612" width="200" height="64" rx="6" class="box"/>
+<text x="370" y="630" class="n">BusinessRule</text>
+<text x="370" y="646" class="p">key id; name, owner, text</text>
+<text x="370" y="661" class="p">→ Concept: APPLIES_TO</text>
+<line x1="220" y1="644" x2="358" y2="644" class="ln" marker-end="url(#a)"/>
+<text x="290" y="636" class="e" text-anchor="middle">OWNS_RULE</text>
+<rect x="40" y="820" width="180" height="48" rx="6" class="box"/>
+<text x="50" y="838" class="n">Role</text>
+<text x="50" y="854" class="p">key name; team, description</text>
+<line x1="130" y1="820" x2="130" y2="670" class="ln" marker-end="url(#a)"/>
+<text x="138" y="748" class="e">MEMBER_OF</text>
+<rect x="360" y="790" width="200" height="110" rx="6" class="box"/>
+<text x="370" y="808" class="n">Policy</text>
+<text x="370" y="824" class="p">key id; name, effect</text>
+<text x="370" y="839" class="p">purposes, tableStatus</text>
+<text x="370" y="854" class="p">sourceAgreement, alternative</text>
+<text x="370" y="869" class="p">→ Table: RESTRICTS</text>
+<text x="370" y="884" class="p">→ Column: RESTRICTS</text>
+<line x1="220" y1="662" x2="358" y2="798" class="ln" marker-end="url(#a)"/>
+<text x="304" y="728" class="e">OWNS_POLICY</text>
+<line x1="360" y1="844" x2="222" y2="844" class="ln" marker-end="url(#a)"/>
+<text x="290" y="836" class="e" text-anchor="middle">APPLIES_TO</text>
+<text x="290" y="860" class="e" text-anchor="middle">PERMITS</text>
+
+<!-- Panel E: Products -->
+<rect x="600" y="550" width="380" height="410" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.5"/>
+<text x="616" y="574" class="pt">Products, reports, certified SQL</text>
+<text x="616" y="591" class="ps">From data_products.yaml and certified/*.sql</text>
+<rect x="620" y="620" width="340" height="80" rx="6" class="box"/>
+<text x="630" y="638" class="n">DataProduct</text>
+<text x="630" y="654" class="p">key id; name, owner, status, description</text>
+<text x="630" y="669" class="p">→ Table: INCLUDES; → Concept: REALIZES</text>
+<text x="630" y="684" class="p">← Team: OWNS</text>
+<rect x="620" y="720" width="340" height="80" rx="6" class="box"/>
+<text x="630" y="738" class="n">Report</text>
+<text x="630" y="754" class="p">key name; owner, description</text>
+<text x="630" y="769" class="p">→ Table: READS; → Metric: HAS_METRIC</text>
+<text x="630" y="784" class="p">← Team: PUBLISHES</text>
+<rect x="620" y="820" width="340" height="80" rx="6" class="box"/>
+<text x="630" y="838" class="n">CertifiedQuery</text>
+<text x="630" y="854" class="p">key file name; description, text, inputs</text>
+<text x="630" y="869" class="p">→ Table: READS</text>
+<text x="630" y="884" class="p">sqlglot finds the tables each query reads</text>
+
+<!-- Panel F: Reference data and decisions -->
+<rect x="1000" y="550" width="480" height="410" rx="10" fill="#ecfeff" stroke="#0891b2" stroke-width="1.5"/>
+<text x="1016" y="574" class="pt">Reference data and decisions</text>
+<text x="1016" y="591" class="ps">From reference_sets.yaml and knowledge/reference/*.json</text>
+<rect x="1020" y="612" width="210" height="80" rx="6" class="box"/>
+<text x="1030" y="630" class="n">ReferenceSet</text>
+<text x="1030" y="646" class="p">key name; kind, source, fields</text>
+<text x="1030" y="661" class="p">→ BusinessRule: GOVERNED_BY</text>
+<text x="1030" y="676" class="p">→ Table: SOURCED_FROM</text>
+<rect x="1300" y="620" width="160" height="48" rx="6" class="box"/>
+<text x="1310" y="638" class="n">ReferenceRow</text>
+<text x="1310" y="654" class="p">key id; keyValues, data</text>
+<line x1="1230" y1="644" x2="1298" y2="644" class="ln" marker-end="url(#a)"/>
+<text x="1265" y="636" class="e" text-anchor="middle">HAS_ROW</text>
+<rect x="1020" y="712" width="210" height="80" rx="6" class="box"/>
+<text x="1030" y="730" class="n">DecisionTrace</text>
+<text x="1030" y="746" class="p">key id; question, answer, role</text>
+<text x="1030" y="761" class="p">→ Role: MADE_BY</text>
+<text x="1030" y="776" class="p">→ 5 artifact labels: USED</text>
+<rect x="1300" y="720" width="160" height="48" rx="6" class="box"/>
+<text x="1310" y="738" class="n">SqlStep</text>
+<text x="1310" y="754" class="p">key id; platform, sql</text>
+<line x1="1230" y1="744" x2="1298" y2="744" class="ln" marker-end="url(#a)"/>
+<text x="1265" y="736" class="e" text-anchor="middle">HAS_STEP</text>
+<text x="1020" y="822" class="ps">Typed reference facts: stored, read by no arm N tool</text>
+<rect x="1020" y="834" width="210" height="48" rx="6" class="dash"/>
+<text x="1030" y="852" class="n">SupplyContract</text>
+<text x="1030" y="868" class="p">key accountId; tier, expires</text>
+<rect x="1250" y="834" width="210" height="48" rx="6" class="dash"/>
+<text x="1260" y="852" class="n">LeadTime</text>
+<text x="1260" y="868" class="p">key id; transitDays, makeDays</text>
+<rect x="1020" y="892" width="210" height="48" rx="6" class="dash"/>
+<text x="1030" y="910" class="n">State</text>
+<text x="1030" y="926" class="p">key code; no properties</text>
+<rect x="1250" y="892" width="210" height="48" rx="6" class="dash"/>
+<text x="1260" y="910" class="n">MedicinalProduct</text>
+<text x="1260" y="926" class="e">key name; APPROVED_SUBSTITUTE</text>
+
+<!-- Legend -->
+<rect x="20" y="982" width="34" height="20" rx="4" class="box"/>
+<text x="62" y="996" class="p">Read by an arm N tool in semantic/neo4j/tools.cypher</text>
+<rect x="400" y="982" width="34" height="20" rx="4" class="dash"/>
+<text x="442" y="996" class="p">Stored, read by no arm N tool</text>
+<text x="660" y="996" class="p">"→ Label: TYPE" in a box is a relationship to a node drawn in another panel. "←" marks an incoming one.</text>
+</svg>
