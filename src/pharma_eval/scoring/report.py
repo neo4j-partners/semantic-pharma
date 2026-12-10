@@ -593,10 +593,23 @@ def _table(header: Sequence[str], body: Sequence[Sequence[Any]]) -> list[str]:
     return ["| " + " | ".join(header) + " |", "|" + "---|" * len(header), *cells]
 
 
+def one_warehouse(rows: Rows) -> str:
+    """The one warehouse every row ran on. A row without one read databricks.
+
+    Rows from both warehouses are a ConfigError, so no number mixes them.
+    """
+    found = Counter(r.get("warehouse_source") or "databricks" for r in rows)
+    if len(found) > 1:
+        counts = ", ".join(f"{n} {w}" for w, n in sorted(found.items()))
+        raise ConfigError(f"scores mix warehouses ({counts}); report each apart")
+    return next(iter(found), "databricks")
+
+
 def build_report(
     rows: Rows, tags: Mapping[str, Tags], table24: Sequence[str], *, title: str
 ) -> str:
     """The disclosures, D - N effort, SQL quality, safety and every numbered table."""
+    one_warehouse(rows)
     (questions, means), runs = _question_means(rows), Counter(r["agent"] for r in rows)
     lines = [f"# {title}", "", "## Disclosures", "", NO_KNOWLEDGE_ARM, "", FLOOR, ""]
     lines += [POLICY, "", RANGES.format(len(questions), N_BOOT, SEED)]

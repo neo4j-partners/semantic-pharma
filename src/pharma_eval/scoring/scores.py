@@ -9,6 +9,8 @@ table name, a key or a value. The run's own SQL leaves out the harness's
 describe_table samples.
 
 - batch: the run's batch, from its record.
+- warehouse_source: the warehouse the run read from, databricks or snowflake, from
+  its record. A record without it reads as databricks.
 - failure: the first failed-run class that fits, F1, F3, F4 or F5, or empty.
 - cached_input_tokens: the run's model input tokens read from the prompt cache.
 - uncached_input_tokens: the run's plain input tokens plus cache writes.

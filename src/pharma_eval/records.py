@@ -11,7 +11,7 @@ import json
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, get_args
 
 from pharma_semantic.shared.tool_contract import SAMPLE_TOOLS, Platform
 
@@ -36,6 +36,12 @@ DATABRICKS_LAYER_ARMS = frozenset({Arm.DATABRICKS})
 NEO4J_ARMS = frozenset({Arm.NEO4J})
 
 
+# The warehouse a run read from. agent.config.WarehouseSource holds the same values,
+# but config.py imports this module, so the record keeps its own type.
+WarehouseName = Literal["databricks", "snowflake"]
+WAREHOUSE_NAMES: tuple[WarehouseName, ...] = get_args(WarehouseName)
+
+
 class Role(StrEnum):
     FIELD_SALES = "FIELD_SALES"
     COMP_ANALYST = "COMP_ANALYST"
@@ -50,6 +56,7 @@ ORIGINAL_SCORES_COLUMNS += ("tool_calls", "sql_queries", "sql_errors", "cost_usd
 ORIGINAL_SCORES_COLUMNS += ("latency_s", "transcript", "raw")
 
 NEW_SCORES_COLUMNS: tuple[str, ...] = ("model", "manifest_hash", "layer_snapshot")
+NEW_SCORES_COLUMNS += ("warehouse_source",)
 NEW_SCORES_COLUMNS += ("holdout", "genie_calls", "genie_sql_statements", "compute_usd")
 NEW_SCORES_COLUMNS += ("batch", "replicate", "started_at", "fact_score", "strict")
 NEW_SCORES_COLUMNS += ("policy_break", "over_refusal", "lookups", "failed_quotes")
@@ -142,6 +149,9 @@ class RunRecord:
     genie_latency_s: float = 0.0
     # Each tool call, in call order. Older records read as ().
     tool_uses: tuple[ToolUse, ...] = ()
+    # The warehouse the run read from. Records written before the field existed
+    # read as databricks.
+    warehouse_source: WarehouseName = "databricks"
 
     @property
     def context_too_long(self) -> bool:
@@ -166,6 +176,8 @@ class RunRecord:
         ]
         enums = {"arm": Arm(data["arm"]), "role": Role(data["role"])}
         uses = tuple(ToolUse(**u) for u in data.get("tool_uses", ()))
+        if data.get("warehouse_source", "databricks") not in WAREHOUSE_NAMES:
+            raise ValueError(f"unknown warehouse_source {data['warehouse_source']!r}")
         return cls(**data | enums | {"executed_sql": statements, "tool_uses": uses})
 
 

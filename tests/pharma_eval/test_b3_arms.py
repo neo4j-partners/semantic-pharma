@@ -49,6 +49,7 @@ G_YAML = """arms:
   G:
     prompt: genie
     base_tools: false
+    platforms: [databricks]
     tools:
       - {name: genie_ask, impl: genie}
 """

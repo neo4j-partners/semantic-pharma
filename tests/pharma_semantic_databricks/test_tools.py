@@ -717,12 +717,17 @@ def _sha256(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def _unplatformed(entry: dict[str, Any]) -> dict[str, Any]:
+    """An arms.yaml entry without platforms, which SF-002 added after the pins."""
+    return {k: v for k, v in entry.items() if k != "platforms"}
+
+
 def test_the_b2_arms_are_pinned() -> None:
     arms, entries = load_arms_config(ARMS), yaml.safe_load(ARMS.read_text())["arms"]
     pins = {
         arm: (
             _sha256(system_prompt(arms[arm].prompt)),
-            _sha256(json.dumps(entries[arm], sort_keys=True)),
+            _sha256(json.dumps(_unplatformed(entries[arm]), sort_keys=True)),
         )
         for arm in B2_ARM_PINS
     }
@@ -734,7 +739,7 @@ def test_the_b3_arms_are_pinned() -> None:
     pins = {
         arm: (
             _sha256(system_prompt(arms[arm].prompt)),
-            _sha256(json.dumps(entries[arm], sort_keys=True)),
+            _sha256(json.dumps(_unplatformed(entries[arm]), sort_keys=True)),
         )
         for arm in B3_ARM_PINS
     }
