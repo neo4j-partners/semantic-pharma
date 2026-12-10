@@ -17,7 +17,7 @@ from pharma_eval.warehouse_names import (
     COMMITTED_DATABASE,
     SNOWFLAKE_DATABASE_ENV,
     SnowflakeNames,
-    UnknownTableName,
+    UnknownTableError,
 )
 from pharma_settings import REPO_DIR, EnvFileError
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
@@ -78,9 +78,9 @@ def test_databricks_name(given: str, expected: str) -> None:
 )
 def test_an_unknown_name_raises(name: str) -> None:
     assert not NAMES.knows(name)
-    with pytest.raises(UnknownTableName):
+    with pytest.raises(UnknownTableError):
         NAMES.snowflake_name(name)
-    with pytest.raises(UnknownTableName):
+    with pytest.raises(UnknownTableError):
         NAMES.databricks_name(name)
 
 
@@ -140,7 +140,9 @@ def test_render_rewrites_three_part_names_in_lower_case() -> None:
 
 
 def test_render_rewrites_the_table_of_a_four_part_name_and_keeps_the_column() -> None:
-    text = "Join on pharma_demo.core.product.prod_ndc11 and SUPPLY_DEMO.dbo.BOM.QTY_PER."
+    text = (
+        "Join on pharma_demo.core.product.prod_ndc11 and SUPPLY_DEMO.dbo.BOM.QTY_PER."
+    )
     assert NAMES.render(text) == (
         "Join on neo4j_field_semantic_pharma.core.product.prod_ndc11 "
         "and neo4j_field_semantic_pharma.supply.bom.QTY_PER."
@@ -157,7 +159,7 @@ def test_render_rewrites_the_table_of_a_four_part_name_and_keeps_the_column() ->
     ],
 )
 def test_render_raises_on_an_unknown_table(text: str) -> None:
-    with pytest.raises(UnknownTableName):
+    with pytest.raises(UnknownTableError):
         NAMES.render(text)
 
 

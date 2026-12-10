@@ -30,7 +30,7 @@ TABLES_CONTRACT = REPO_DIR / "contracts" / "tables.json"
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_$]*")
 
 
-class UnknownTableName(LookupError):
+class UnknownTableError(LookupError):
     """The name map has no table of this name."""
 
 
@@ -64,7 +64,10 @@ class SnowflakeNames:
     database: str
 
     def __post_init__(self) -> None:
-        if not _IDENT.fullmatch(self.database) or self.database != self.database.upper():
+        if (
+            not _IDENT.fullmatch(self.database)
+            or self.database != self.database.upper()
+        ):
             raise ValueError(
                 f"The Snowflake database must be an upper-case identifier: "
                 f"{self.database!r}"
@@ -105,7 +108,7 @@ class SnowflakeNames:
         try:
             return self._index[fq.lower()]
         except KeyError:
-            raise UnknownTableName(f"No Snowflake table is mapped to {fq!r}") from None
+            raise UnknownTableError(f"No Snowflake table is mapped to {fq!r}") from None
 
     @cached_property
     def _index(self) -> dict[str, _Table]:
