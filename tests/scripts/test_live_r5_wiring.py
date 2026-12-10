@@ -1,4 +1,4 @@
-"""FB-11b: r5.py's steps on the four real R5 modules, imported the way r5.py
+"""FB-11b: r5.py's steps on the five real R5 modules, imported the way r5.py
 imports them, with fake executors, direct SQL, Genie read and dev-pass
 subprocess. The fakes return made-up rows and no test makes a live call."""
 
@@ -33,14 +33,21 @@ W, K, D, N = Arm.WAREHOUSE, Arm.KNOWLEDGE, Arm.DATABRICKS, Arm.NEO4J
 QUARTER = {"column": "quarter", "op": "=", "value": "2026Q1"}
 P3 = TOOL_PAIRS["P3"]
 P3_INPUT = {"metric": "trx_share_by_market", "filters": [QUARTER]}
+# The shapes the coverage step reads, by tool name without the uc_ prefix.
+SHAPED: dict[str, Any] = {
+    "list_tables": [{"table_name": "fake_catalog.fake_schema.fake_table"}],
+    "describe_object": {"found": True},
+    "join_path": {"paths": [{"name": "made-up"}]},
+}
 
 
 @pytest.fixture
 def r5(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> ModuleType:
-    """r5.py with its four modules fresh from scripts/live, the hash of the fake
+    """r5.py with its five modules fresh from scripts/live, the hash of the fake
     space pinned and the dev pass's subprocess, records and plan faked."""
     monkeypatch.syspath_prepend(str(ROOT / "scripts" / "live"))
-    for name in ("r5", "r5_probes", "r5_equality", "r5_equality_p1_p7", "r5_errors"):
+    names = ("r5", "r5_probes", "r5_equality", "r5_equality_p1_p7", "r5_coverage")
+    for name in (*names, "r5_errors"):
         monkeypatch.delitem(sys.modules, name, raising=False)
     module = importlib.import_module("r5")
     probes = module._modules()["r5_probes"]
@@ -70,14 +77,16 @@ def _reference(key: str | None, stamped: bool) -> ToolResult:
 
 
 def _executor(arm: Arm) -> Any:  # noqa: ANN401
-    """Every tool answers with made-up rows, but run_sql refuses all but the
-    positive control."""
+    """Every tool answers with made-up rows in its shape, but run_sql refuses
+    all but the positive control."""
 
     def run(tool: str, tool_input: dict[str, Any], role: Role) -> ToolResult:
         if tool == "run_sql":
             return MADE_UP if tool_input["sql"] == "SELECT 1" else REFUSED
         if "reference" in tool:
             return _reference(tool_input.get("key"), stamped=arm == N)
+        if (shaped := SHAPED.get(tool.removeprefix("uc_"))) is not None:
+            return ToolResult(shaped)
         return MADE_UP
 
     return run
@@ -124,6 +133,21 @@ def test_the_steps_run_the_real_modules_and_count_coverage(r5: ModuleType) -> No
     unkeyed = [c.name for c in p1_p7 if c.name.startswith("P7 ")]
     assert len(keyed) * 2 == len(unkeyed) > 0
     assert not any(KEY in c.name + c.reason for c in p1_p7)
+
+    coverage = steps.coverage()
+    failed = {c.name: c.reason for c in coverage if not c.ok}
+    # The fake refuses every statement but the control, and this test's one
+    # equality call reaches no certified query on D and no BOM path on N.
+    refused = {f"{arm} run_sql": "tool error" for arm in (W, K, N, D)}
+    unbuilt = (
+        "D uc_trace_supply_exposure",
+        "D uc_shortest_bom_path",
+        "N shortest_bom_path",
+    )
+    assert failed == refused | dict.fromkeys(unbuilt, "no input builder")
+    passed = {c.name for c in coverage if c.ok}
+    assert {"W list_tables", "K describe_table", "D uc_join_path"} <= passed
+    assert {"N describe_object", "N check_policy", "D uc_check_policy"} <= passed
 
     dev = steps.dev_pass()
     assert (dev[0].name, dev[0].ok) == ("run", True)

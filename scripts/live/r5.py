@@ -11,7 +11,11 @@ smoke". It runs, in order:
    runs-local/b3/r5-calls.yaml, under each principal;
 3. the P1 and P7 checks, ``run_p1_p7`` of r5_equality_p1_p7.py, P7 unkeyed
    and then keyed, whose check names end in ``keyed``;
-4. the dev pass, ``bench.py pharma-bench run`` on eval/plans/b3-smoke.yaml,
+4. the direct coverage step, ``run_coverage`` of r5_coverage.py: one call of
+   each W, K, D and N tool that no earlier step reached without an error, as
+   the short-name probe's principal, with inputs from committed public files or
+   from the step's own earlier output;
+5. the dev pass, ``bench.py pharma-bench run`` on eval/plans/b3-smoke.yaml,
    then ``summarize`` of r5_errors.py on its run records.
 
 Before any client it loads the env file, which must exist, checks
@@ -34,10 +38,13 @@ An error while it builds the live clients, from the config reads to the Genie
 client, refuses with ``r5 refused: client setup failed: <error type>``. Its text
 can name a host or URI, so only the type prints.
 
-Every call the probes, equality and P1/P7 steps make through an arm's tools is
-recorded as error-free or not, except the short-name probe's positive control,
-so ``run_sql`` coverage needs a statement other than the control. After the dev
-pass, R5 fails:
+Every call the probes, equality, P1/P7 and coverage steps make through an arm's
+tools is recorded as error-free or not, except the short-name probe's positive
+control, so ``run_sql`` coverage needs a statement other than the control. The
+coverage step prints ``coverage-direct <arm> <tool> pass`` or ``coverage-direct
+<arm> <tool> FAIL: <reason>``, where the reason is ``tool error``, ``empty
+result``, ``no input builder``, ``no table from list_tables`` or an error's
+type, and never an input. After the dev pass, R5 fails:
 
 - ``runs <arm>`` when an arm of the plan finished fewer or more runs than
   ``planned_runs`` gives it, or has no record;
@@ -160,7 +167,7 @@ CAP_USD = 15.0
 WAREHOUSE_ENV = DATABRICKS_ENV_DEFAULTS["warehouse_id_env"]
 PATH_ENV = DATABRICKS_ENV_DEFAULTS["http_path_env"]
 SPACE_ENV = DATABRICKS_ENV_DEFAULTS["genie_space_id_env"]
-MODULES = ("r5_probes", "r5_equality", "r5_equality_p1_p7", "r5_errors")
+MODULES = ("r5_probes", "r5_equality", "r5_equality_p1_p7", "r5_coverage", "r5_errors")
 PROBE_ARMS = (Arm.WAREHOUSE, Arm.KNOWLEDGE, Arm.NEO4J, Arm.DATABRICKS)
 COVERED_ARMS = (Arm.WAREHOUSE, Arm.KNOWLEDGE, Arm.DATABRICKS, Arm.NEO4J, Arm.GENIE)
 RUN_ID = "r5"
@@ -181,11 +188,12 @@ Step = Callable[[], Sequence[Check]]
 
 @dataclass(frozen=True)
 class R5Steps:
-    """The four steps, in the order run_r5 runs them."""
+    """The five steps, in the order run_r5 runs them."""
 
     probes: Step
     equality: Step
     p1_p7: Step
+    coverage: Step
     dev_pass: Step
 
 
@@ -281,6 +289,7 @@ def run_r5(steps: R5Steps) -> int:
         ("probes", steps.probes),
         ("equality", steps.equality),
         ("p1-p7", steps.p1_p7),
+        ("coverage-direct", steps.coverage),
     )
     for name, step in named:
         checks += _run_step(name, step)
@@ -506,7 +515,7 @@ def _modules() -> dict[str, ModuleType]:
 
 
 def steps(given: Setup, clients: Clients) -> R5Steps:
-    """The four steps on the four R5 modules. Every call through an arm's tools
+    """The five steps on the five R5 modules. Every call through an arm's tools
     but the positive control lands in the dev pass's call log."""
     mods = _modules()
     log = CallLog()
@@ -555,11 +564,18 @@ def steps(given: Setup, clients: Clients) -> R5Steps:
         )
         return [Check("p1-p7", _p1_p7_name(r), r.equal, r.reason) for r in found]
 
+    def coverage() -> list[Check]:
+        reached = {(arm, tool) for arm, tool, ok in log.calls if ok}
+        found = mods["r5_coverage"].run_coverage(
+            run, tools, reached, given.expected.short_name_principal
+        )
+        return [Check("coverage-direct", c.name, c.ok, c.reason) for c in found]
+
     def dev() -> tuple[Check, ...]:
         summarize = mods["r5_errors"].summarize
         return dev_pass(summarize, planned_counts(SMOKE_PLAN), tools, log)
 
-    return R5Steps(probes, equality, p1_p7, dev)
+    return R5Steps(probes, equality, p1_p7, coverage, dev)
 
 
 def _clients(stack: ExitStack) -> Clients:
