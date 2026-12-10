@@ -10,11 +10,14 @@ principal's rights govern: a D wider than the direct result must refuse, and N
 is never widened. A result whose N call failed before its statement ran fails.
 
 After a set's unkeyed calls, P7 runs once more per principal with one key: the
-``key_value`` of the first row, after the M2 sort, of the first principal in
-role order whose unkeyed direct result has rows. Some principals are rightly
-refused [contract 3.8], so the key never comes from each one's own result. The
-keyed calls compare by the same rule, so matching refusals are equal. A set
-with no such row fails each keyed check with ``no key to test``.
+``key_value`` of the first row, after the M2 sort, whose key is a non-empty
+string, in the unkeyed direct result of the first principal in role order that
+has such a row. A NULL or empty key would make the keyed call unkeyed, so it is
+skipped. Some principals are rightly refused [contract 3.8], so the key never
+comes from each one's own result. The keyed calls compare by the same rule, so
+matching refusals are equal, but the source principal's keyed direct result
+must hold a row, or the same empty result on D, N and direct would pass. A set
+with no usable key fails each keyed check with ``no key to test``.
 
 A reason names fields, never values or the key. FB-05 calls it with the live
 executors; it has no command line.
@@ -22,7 +25,7 @@ executors; it has no command line.
 
 import sys
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -141,15 +144,22 @@ def _p7(
     return result(True, "D, N and the direct result agree"), third
 
 
-def _first_key(direct: Sequence[ToolResult | None]) -> str | None:
-    """The key column of the first row, after the M2 sort, of the first direct
-    result with rows."""
-    for third in direct:
-        if third is not None and third.error is None and third.result["rows"]:
-            columns = list(third.result["columns"])
-            key: str = _sorted(third.result["rows"], columns)[0][KEY_COLUMN]
-            return key
+def _first_key(
+    direct: Sequence[tuple[Role, ToolResult | None]],
+) -> tuple[str, Role] | None:
+    """The first non-empty string key, after the M2 sort, of the first direct
+    result that has one, and the principal it came from."""
+    for role, third in direct:
+        if third is None or third.error is not None:
+            continue
+        rows = _sorted(third.result["rows"], list(third.result["columns"]))
+        keys = [r[KEY_COLUMN] for r in rows if isinstance(r[KEY_COLUMN], str)]
+        if key := next((k for k in keys if k), None):
+            return key, role
     return None
+
+
+NO_SOURCE_ROWS = "keyed direct result has no rows for the source principal"
 
 
 def _keyed_p7(
@@ -158,14 +168,23 @@ def _keyed_p7(
     """The set's unkeyed check per principal, then its keyed one per principal."""
     unkeyed = [_p7(d, n, direct, role, {"set_name": set_name}) for role in roles]
     out = [found for found, _ in unkeyed]
-    key = _first_key([third for _, third in unkeyed])
-    if key is None:
+    pairs = zip(roles, unkeyed, strict=True)
+    found_key = _first_key([(r, third) for r, (_, third) in pairs])
+    if found_key is None:
         return out + [
             EqualityResult("P7", r.value, set_name, False, "no key to test", True)
             for r in roles
         ]
+    key, source = found_key
     keyed = {"set_name": set_name, "key": key}
-    return out + [_p7(d, n, direct, role, keyed)[0] for role in roles]
+    for role in roles:
+        found, third = _p7(d, n, direct, role, keyed)
+        empty = third is None or third.error is not None or not third.result["rows"]
+        if role == source and empty:
+            why = NO_SOURCE_ROWS if found.equal else f"{found.reason}; {NO_SOURCE_ROWS}"
+            found = replace(found, equal=False, reason=why)
+        out.append(found)
+    return out
 
 
 def run_p1_p7(

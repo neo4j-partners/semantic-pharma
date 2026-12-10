@@ -282,22 +282,37 @@ def test_the_calls_and_the_direct_sql() -> None:
 
 KEY = "FAKE-KEY-1"
 ROLES3 = [Role.FIELD_SALES, Role.SUPPLY_PLANNER, Role.MARKET_ACCESS]
-Rights = dict[Role, list[str] | None]
+Rights = dict[Role, list[str | None] | None]
 Seen = list[tuple[str, Role, str | None]]
+COLUMNS = ["set_name", "key_value", "row_json"]
 
 
-def _world(rights: Rights, seen: Seen, n_keyed: bool = True) -> Any:  # noqa: ANN401
-    """D, N and direct SQL over one made-up set: each role's keys, or None for
-    a refused role. N ignores the key when ``n_keyed`` is False."""
+def _world(
+    rights: Rights, seen: Seen, n_keyed: bool = True, keyed: Rights | None = None
+) -> Any:  # noqa: ANN401
+    """D, N and direct SQL over one made-up set: each role's key values, or None
+    for a refused role, and ``keyed`` in their place for a keyed call. N ignores
+    the key when ``n_keyed`` is False."""
 
-    def answer(keys: list[str] | None, key: str | None, sql: bool) -> ToolResult:
+    def answer(keys: list[str | None] | None, key: str | None, sql: bool) -> ToolResult:
         meta = _reference(sql=sql).meta
         if keys is None:
             return ToolResult(None, meta, f"SECRET permission denied on {KEY}")
-        found = _reference(
-            *(k for k in keys if key is None or k.lower() == key.lower())
-        )
-        return ToolResult(found.result, meta)
+        kept = [k for k in keys if key is None or (k or "").lower() == key.lower()]
+        # A NULL key's row gets the set name "a", so it sorts first, ahead of the
+        # key column, as the M2 sort would put it before a later set's rows.
+        rows = [
+            {
+                "set_name": "s" if k is not None else "a",
+                "key_value": k,
+                "row_json": "{}",
+            }
+            for k in kept
+        ]
+        return ToolResult({"columns": COLUMNS, "rows": rows}, meta)
+
+    def given(role: Role, key: str | None) -> list[str | None] | None:
+        return (keyed or rights)[role] if key is not None else rights[role]
 
     def side(name: str) -> Any:  # noqa: ANN401
         def run(tool: str, tool_input: dict[str, Any], role: Role) -> ToolResult:
@@ -306,13 +321,13 @@ def _world(rights: Rights, seen: Seen, n_keyed: bool = True) -> Any:  # noqa: AN
             key = tool_input.get("key")
             seen.append((name, role, key))
             used = key if name == "D" or n_keyed else None
-            return answer(rights[role], used, sql=name == "N")
+            return answer(given(role, key), used, sql=name == "N")
 
         return run
 
     def direct(sql: str, params: Mapping[str, str | None], role: Role) -> ToolResult:
         seen.append(("direct", role, params["key"]))
-        return answer(rights[role], params["key"], sql=False)
+        return answer(given(role, params["key"]), params["key"], sql=False)
 
     return side("D"), side("N"), direct
 
@@ -343,6 +358,32 @@ KEYED = {
         None,
         {(False, "no key to test")},
     ),
+    "a NULL first row, a later key": (
+        {r: [None, KEY] for r in ROLES3},
+        True,
+        KEY,
+        AGREE_ALL,
+    ),
+    "an empty first key, a later principal's key": (
+        {
+            Role.FIELD_SALES: [""],
+            Role.SUPPLY_PLANNER: ["", KEY],
+            Role.MARKET_ACCESS: [],
+        },
+        True,
+        KEY,
+        AGREE_ALL,
+    ),
+    "only NULL or empty keys": (
+        {
+            Role.FIELD_SALES: [None, ""],
+            Role.SUPPLY_PLANNER: [""],
+            Role.MARKET_ACCESS: None,
+        },
+        True,
+        None,
+        {(False, "no key to test")},
+    ),
 }
 
 
@@ -367,6 +408,29 @@ def test_keyed_p7_runs_one_key_under_every_principal(
         assert sorted(keyed_calls) == sorted(len(SETS) * each)
     assert KEY not in repr(out)
     assert "SECRET" not in repr(out)
+
+
+def test_the_source_principal_needs_a_keyed_direct_row() -> None:
+    rights: Rights = {
+        Role.FIELD_SALES: None,
+        Role.SUPPLY_PLANNER: [KEY],
+        Role.MARKET_ACCESS: [KEY],
+    }
+    # The keyed path returns nothing on D, N and direct alike for the source.
+    keyed: Rights = rights | {Role.SUPPLY_PLANNER: []}
+    seen: Seen = []
+    d, n, direct = _world(rights, seen, keyed=keyed)
+    out = eq.run_p1_p7(d, n, direct, ROLES3, DEFAULT_NAMES)
+    found = {(r.principal, r.equal, r.reason) for r in out if r.keyed}
+    assert found == {
+        ("FIELD_SALES", True, AGREE),
+        ("SUPPLY_PLANNER", False, eq.NO_SOURCE_ROWS),
+        ("MARKET_ACCESS", True, AGREE),
+    }
+    assert (
+        eq.NO_SOURCE_ROWS == "keyed direct result has no rows for the source principal"
+    )
+    assert KEY not in repr(out)
 
 
 class RunnerError(Exception):
