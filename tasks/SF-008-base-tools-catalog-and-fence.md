@@ -15,17 +15,17 @@ depends_on: [SF-007, SF-002]
 
 ## Goal
 Build steps 3.3 and 3.5 of `snowflake.md`.
-- On a Snowflake run, use `eval/config/tables.snowflake.json` from SF-007 as the table catalog. Choose it in `cli.py`, where the harness is built and `table_catalog` is read. Do not change `config.py`; SF-004 changes it in the same wave.
+- On a Snowflake run, use `eval/config/tables.snowflake.json` from SF-007 as the table catalog. Choose it in `cli.py`, where the harness is built and `table_catalog` is read. Swap it only when the harness names `contracts/tables.json`, and use any other value as written. When `SNOWFLAKE_DATABASE` differs from the committed `NEO4J_FIELD_SEMANTIC_PHARMA`, swap the database part of each name at load. Do not change `config.py`; SF-004 changes it in the same wave.
 - The base tools stamp the run's platform instead of the fixed `Platform.DATABRICKS`.
-- Make the semantic fence refuse the STAGING and VG schemas and the `SNOWFLAKE` system database on a Snowflake run.
-- Use a fake backend. SF-009 also changes `sql_guard.py`, for the guard's forbidden forms. Keep this task's change to the fence part.
+- Make the semantic fence refuse the STAGING and VG schemas and the `SNOWFLAKE` system database on a Snowflake run. Add a `platform` argument to `semantic_fence` that defaults to Databricks. On Snowflake it adds these entries and keeps the POL-GOV-04 entries. `policies.yaml` does not change. Update the module docstring.
+- Use only `FakeSqlBackend(platform=Platform.SNOWFLAKE)`. SF-012 wires the live Snowflake backend into the run, so do not change `open_runner`. SF-009 also changes `sql_guard.py`, for the guard's forbidden forms. Keep this task's change to the fence part.
 
 ## How to test
 - New tests in `tests/pharma_eval/test_base_tools_snowflake.py` and `tests/pharma_eval/test_fence_snowflake.py`.
 - Run each by node id through `bash scripts/box_pytest.sh`.
 
 ## Done when
-- Step 3.3: On a Snowflake run, `list_tables` returns Snowflake names in lower case, which Snowflake accepts unquoted. `describe_table` samples rows through the Snowflake backend. Every tool record shows `snowflake`.
+- Step 3.3: On a Snowflake run, `list_tables` returns Snowflake names in lower case, which Snowflake accepts unquoted. `describe_table` samples rows through the fake Snowflake backend. Every tool record shows `snowflake`.
 - Step 3.5: `run_sql` refuses a statement that reads any of them and records the refusal.
 
 ## Rules

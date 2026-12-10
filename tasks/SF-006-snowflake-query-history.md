@@ -14,8 +14,9 @@ depends_on: [SF-004]
 ## Goal
 Build step 2.6 of `snowflake.md`.
 - Add a Snowflake `QueryHistorySource` next to `DatabricksQueryHistory` in `src/pharma_eval/scoring/audit_history.py`. It signs in as the auditor principal from SF-004.
-- It reads `INFORMATION_SCHEMA.QUERY_HISTORY_BY_USER`. That covers only the last 7 days, returns at most 10,000 rows per call and has no statement id to page on, so the reader pages by time window.
-- One shared service user holds all four roles, so match each statement to its benchmark role on `ROLE_NAME`.
+- It reads `INFORMATION_SCHEMA.QUERY_HISTORY_BY_USER`. That covers only the last 7 days, returns at most 10,000 rows per call and has no statement id to page on, so the reader pages by time window. The function returns only 100 rows unless the query passes `RESULT_LIMIT => 10000`, so always pass it, and test the generated SQL for it.
+- One shared service user holds all four roles, so match each statement to its benchmark role on `ROLE_NAME`. The reader takes the shared user's name in its constructor and reads that user's history. The `identities` passed to `statements()` are role names, and the reader keeps only statements whose `ROLE_NAME` is one of them.
+- Add a field `role: str = ""` to `HistoryStatement`. The default keeps `StaticQueryHistory` and the CSV loader working.
 - The fixture is a recorded result set you write by hand in the shape the function returns. Put it under `tests/fixtures/snowflake/history/`. Do not connect to anything.
 
 ## How to test

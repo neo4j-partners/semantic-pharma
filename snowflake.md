@@ -28,7 +28,7 @@ Model calls keep going through the Databricks AI Gateway on both warehouses. The
 
 - **One switch:** The `WAREHOUSE_SOURCE` variable picks the warehouse for the whole run. A missing value means `databricks`. A value other than `snowflake` or `databricks` stops the run with exit code 2.
 - **No change to Databricks runs:** A Databricks run must give the same tools, prompts and SQL as today. The existing tests must pass with no edits.
-- **Same questions and answers:** Both warehouses use the same question set and the same golden answers. Scoring code does not change.
+- **Same questions and answers:** Both warehouses use the same question set and the same golden answers. The scoring rules stay the same. Step 3.6 changes scoring code only so it can read Snowflake SQL.
 - **Manual data load:** The operator loads Snowflake with `infra/snowflake/snowflake_load.sql` and `infra/snowflake/snowflake_supply_load.sql`. The harness checks row counts against the data manifest before a paid run and stops if they differ.
 - **Read-only access:** The agent connects to Snowflake as one read-only role per benchmark role. The read-only SQL guard checks every statement in the Snowflake dialect before it runs.
 - **Arms declare platforms:** Each arm in `eval/config/arms.yaml` lists the warehouses it supports. A Snowflake run refuses an arm that does not list `snowflake`.
@@ -76,7 +76,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 ### Round 1: MVP
 
 - **MVP scope:** The MVP runs arms W and K on Snowflake with the loaded data. Model calls go through the Databricks AI Gateway.
-- **Size:** The MVP is about 1,610 changed lines across twelve sandwright tasks, plus the manual Snowflake setup and a paid pilot.
+- **Size:** The MVP is about 1,690 changed lines across twelve sandwright tasks, plus the manual Snowflake setup and a paid pilot.
 - **Why this cut:** W and K use only the base tools. They prove the connection, the roles, the read-only guard, the table catalog and the scoring end to end. They need no SQL translation.
 - **Left out of the MVP:** Arm N, federation and arm D wait for Round 2. Arm G is dropped.
 
@@ -87,7 +87,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 | 2 | Snowflake SQL backend and query history | Large, about 435 lines, three tasks | Phase 1, driver approval | Phases 3 and 4 |
 | 3 | Table catalog, name map, guard and scoring | Large, about 410 lines, four tasks | Phase 1 | Phases 2 and 4 |
 | 4 | Prompts and knowledge text for W and K | Medium, about 240 lines | Phase 1 to start, Phase 3 to merge | Phases 2 and 3 |
-| 5 | Live checks and the MVP pilot | Small, about 150 lines of code and a short report; paid run | Phases 0 to 4 | Nothing |
+| 5 | Live checks and the MVP pilot | Medium, about 230 lines of code and a short report; paid run | Phases 0 to 4 | Nothing |
 
 #### How to read the steps
 
@@ -155,7 +155,9 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Done when:** A Snowflake run that asks for N, D or G exits 2 and names the arm and the warehouse. A Databricks run is unchanged.
 
 **Step 1.5: Stamp the warehouse on every record.** Owner: agent, task SF-002. Size: about 50 lines.
-- **Work:** The agent adds the warehouse source to the run manifest and to each run record. Scoring reads it.
+- **Work:** The agent adds the warehouse source to the run manifest and to each run record, in the field `warehouse_source`. Scoring reads it.
+- **Schema:** `contracts/results.schema.json` allows no extra fields, and sandwright tasks cannot edit `contracts/`. The maintainer adds the optional field `warehouse_source` with the values `databricks` and `snowflake` before SF-002 runs.
+- **Arm key:** The `platforms:` key is required. SF-002 may add `platforms: [databricks]` to the inline arm YAML in two existing tests, and change nothing else in them.
 - **Done when:** Old records with no stamp read as `databricks`. A scoring report refuses to put Snowflake and Databricks records in one number.
 
 #### Phase 2: Snowflake SQL backend and query history
@@ -169,17 +171,17 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Done when:** The user has approved the dependency. `uv run pytest` passes with it installed.
 
 **Step 2.2: Add Snowflake sign-in per role and for the auditor.** Owner: agent, task SF-004. Size: about 70 lines.
-- **Work:** The agent adds a `snowflake:` block per role to `eval/config/principals.yaml`. The block holds the `.env` names of the role's user, key path and role. The agent adds the same block for the auditor. A Pydantic model reads each block.
+- **Work:** The agent adds a `snowflake:` block per role to `eval/config/principals.yaml`. The block holds the `.env` names of the role's user and key path, and the role name written out, such as `role: FIELD_SALES`. A role name is not a secret. The agent adds the same block for the auditor, whose role is `PHARMA_AUDITOR`. A Pydantic model reads each block.
 - **Done when:** An unset key path raises one error. The error lists every missing name and never shows a value.
 
 **Step 2.3: Check the right environment.** Owner: agent, task SF-004. Size: about 50 lines.
 - **Work:** `needed_env` in `config.py` loops over the `Service` enum and reads only the Databricks block. The agent adds a Snowflake service. A Snowflake run then needs the Snowflake names from step 2.2. A Databricks run needs the Databricks warehouse names. Both need the AI Gateway profile.
-- **Done when:** A Snowflake run with an unset Snowflake name stops before any paid call. The message lists every unset name.
+- **Done when:** `needed_env` and `require_environment` return and report the Snowflake names, shown by unit tests. SF-012 makes the run command use them, so a Snowflake run with an unset name stops before any paid call. The message lists every unset name.
 
 **Step 2.4: Build the backend.** Owner: agent, task SF-005. Size: about 110 lines.
 - **Work:** The agent writes `snowflake_backend()` next to `databricks_backend()` in `src/pharma_eval/agent/sql_backends.py`. It reuses `DbApiBackend`. Each connection opens with the role's user, key, role, warehouse and database. It sets `STATEMENT_TIMEOUT_IN_SECONDS`.
 - **Parameters:** The backend raises an error if a caller passes parameters. Round 1 needs none.
-- **Numbers:** Snowflake returns decimal numbers as `Decimal`. The run loop writes unknown types as text, so the model would see `"12.5"` as a string. `plain_value` turns a `Decimal` into a float, which matches what Databricks returns.
+- **Numbers:** Snowflake returns many computed numbers as `Decimal`, such as averages and divisions, where Databricks returns floats. The run loop writes unknown types as text, so the model would see `"12.5"` as a string. The Snowflake backend turns a `Decimal` into a float. `plain_value` stays the same, so Databricks runs do not change.
 - **Done when:** A fake connection shows the role and timeout are set. Rows stop at the row limit, and the truncation flag is right. A `Decimal` reaches the model as a number.
 
 **Step 2.5: Classify Snowflake errors.** Owner: agent, task SF-005. Size: about 70 lines.
@@ -208,7 +210,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Done when:** The committed file matches a fresh build. Every column has a Snowflake type.
 
 **Step 3.3: Pick the catalog and stamp the platform.** Owner: agent, task SF-008. Size: about 50 lines.
-- **Work:** The harness config already has a `table_catalog` setting. The agent points it at the Snowflake file on a Snowflake run. The base tools in `src/pharma_eval/agent/base_tools.py` stamp the run's platform instead of the fixed `Platform.DATABRICKS`.
+- **Work:** The harness config already has a `table_catalog` setting. The agent points it at the Snowflake file on a Snowflake run, but only when the harness names `contracts/tables.json`. Any other value is used as written. The database part of each name is swapped at load when `SNOWFLAKE_DATABASE` differs from the committed `NEO4J_FIELD_SEMANTIC_PHARMA`. SF-008 proves this with a fake Snowflake backend. The base tools in `src/pharma_eval/agent/base_tools.py` stamp the run's platform instead of the fixed `Platform.DATABRICKS`.
 - **Done when:** On a Snowflake run, `list_tables` returns Snowflake names in lower case, which Snowflake accepts unquoted. `describe_table` samples rows through the Snowflake backend. Every tool record shows `snowflake`.
 
 **Step 3.4: Prove the read-only guard on Snowflake.** Owner: agent, task SF-009. Size: about 50 lines.
@@ -218,14 +220,16 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 
 **Step 3.5: Set the fence for Snowflake.** Owner: agent, task SF-008. Size: about 30 lines.
 - **Work:** The agent makes the semantic fence refuse the STAGING and VG schemas and the `SNOWFLAKE` system database on a Snowflake run. The role grants already block STAGING and VG, so the fence is a second guard there.
+- **Where:** `semantic_fence` takes a `platform` argument that defaults to Databricks. On Snowflake it adds these entries and keeps the POL-GOV-04 entries. `policies.yaml` does not change.
 - **Done when:** `run_sql` refuses a statement that reads any of them and records the refusal.
 
 **Step 3.6: Score and audit Snowflake SQL.** Owner: agent, task SF-010. Size: about 100 lines.
 - **Problem:** Route scoring in `src/pharma_eval/scoring/route.py` keys on Databricks names, so every Snowflake run would score a route recall of 0. The auditor parses SQL with only the `databricks` and `tsql` dialects in `compare.py`. Snowflake-only SQL would then read as touching no tables and pass the audit unchecked.
 - **Work:** The agent maps Snowflake names back through the name map before route scoring and auditing. The agent adds the `snowflake` dialect to the parser.
 - **Auditor checks:** `auditor.py` runs its Databricks checks only when a statement's platform is `databricks` or empty. The agent makes a `snowflake` statement go through the same checks after its names are mapped back.
-- **Crossing:** On Snowflake every table sits in one database, so the "did not cross" label has no meaning. Snowflake runs report crossing as not applicable.
-- **Done when:** A recorded Snowflake run scores the same route recall and audit result as the same statements in Databricks names. Snowflake-only SQL that reads a fenced table fails the audit.
+- **Crossing:** On Snowflake every table sits in one database, so the "did not cross" label has no meaning. A run whose agent SQL has platform `snowflake` gets the crossing label `not applicable`. The `unknown` label for missing Genie SQL is checked first.
+- **Unknown names:** A name the map does not know stays as written, in lower case. The auditor still checks it by schema and table name.
+- **Done when:** A recorded Snowflake run scores the same route recall and audit result as the same statements in Databricks names. Snowflake-only SQL that reads `CORE.IC_GOAL` as an excluded role, or a SANDBOX table, gives the POL-IC-03 or POL-GOV-04 violation. Snowflake SQL that reads `INFORMATION_SCHEMA` gives a fence flag.
 
 #### Phase 4: Prompts and knowledge text for W and K
 
@@ -243,7 +247,9 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 **Step 4.3: Fix the platform facts in K's knowledge text.** Owner: agent, task SF-011. Size: about 90 lines.
 - **Problem:** `knowledge_text` serves the values in every file in `semantic/shared/knowledge`. YAML comments are dropped. Five files describe Databricks and Fabric in their values.
 - **Files:** `platforms.yaml` describes Unity Catalog and the Fabric foreign catalog. `domain.yaml` line 30 says where each platform stores the NDC. `join_paths.yaml` lists platforms per path and says Fabric has no recursive CTEs. `semantic_model.yaml` names Databricks and Fabric in its model descriptions. `metric_specs.yaml` holds SQL on the foreign catalog, which the name map renders.
-- **Work:** The user chose option (a). The agent adds a Snowflake version of only these platform lines. The Databricks K text stays the same byte for byte.
+- **Work:** The user chose option (a). The agent adds a Snowflake version of only these platform lines, as overlay files in `semantic/shared/knowledge/snowflake/`. The five base files do not change, so the Databricks K text stays the same byte for byte.
+- **Recursive walks:** The Snowflake text says that recursive CTEs work on Snowflake. This is a true platform fact, so it replaces the Fabric limit.
+- **Kept as written:** The key names in `reference_sets.yaml` and the file `reference/prior_decisions.json` stay the same, because they are historical records.
 - **Done when:** The Snowflake K text describes only Snowflake. It differs from the Databricks K text only in the lines the decision lists.
 
 **Step 4.4: Lock both prompts with tests.** Owner: agent, task SF-011. Size: about 60 lines.
@@ -255,9 +261,10 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Goal:** The goal is proof that W and K work end to end on Snowflake before any large batch.
 - **How to build it:** Task SF-012 builds the preflight with recorded fixtures. One operator runs the live steps after Phases 0 to 4 merge. Every paid step needs the user's go.
 
-**Step 5.1: Build the Snowflake preflight.** Owner: agent, task SF-012. Size: about 100 lines.
-- **Work:** The agent adds a preflight command. It signs in as each role and checks `CURRENT_ROLE()`. It compares row counts with `data/manifest.json`, leaving out the VG views. It checks the mask and the row filter from step 0.3.
-- **Done when:** A recorded fixture passes. A changed row count or a missing policy stops the preflight with exit 2.
+**Step 5.1: Build the Snowflake preflight and wire the run.** Owner: agent, task SF-012. Size: about 180 lines.
+- **Wiring:** `open_runner` and `run_needs` in `cli.py` open one Snowflake backend per role and ask for the Snowflake names on a Snowflake run. No earlier task does this, so SF-012 does it last.
+- **Work:** The agent adds the command `pharma-eval snowflake-preflight`. It signs in as each role and checks `CURRENT_ROLE()`. It compares row counts with `data/manifest.json`, leaving out the VG views. It checks the mask and the row filter from step 0.3.
+- **Done when:** A recorded fixture passes. A changed row count or a missing policy stops the preflight with exit 2. A Snowflake run with a fake connection opens one backend per role, uses the Snowflake catalog, and stops before any paid call when a Snowflake name is unset.
 
 **Step 5.2: Check the catalog against the live database.** Owner: agent, task SF-012. Size: about 50 lines.
 - **Work:** The agent adds a check to the preflight. It compares `eval/config/tables.snowflake.json` with the live `INFORMATION_SCHEMA.COLUMNS`.
@@ -290,11 +297,11 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 | SF-005 | 2.4, 2.5 | about 180 lines | SF-004 | Backend and error rules. Fixtures in `tests/fixtures/snowflake/backend/`. |
 | SF-006 | 2.6 | about 130 lines | SF-004 | Query history reader. Fixtures in `tests/fixtures/snowflake/history/`. |
 | SF-007 | 3.1, 3.2 | about 180 lines | SF-001 | Name map and Snowflake catalog. |
-| SF-008 | 3.3, 3.5 | about 80 lines | SF-007 | Uses a fake backend. |
+| SF-008 | 3.3, 3.5 | about 80 lines | SF-007, SF-002 | Uses a fake backend. |
 | SF-009 | 3.4 | about 50 lines | Nothing | Guard tests and gaps. |
 | SF-010 | 3.6 | about 100 lines | SF-007 | Scoring and audit on Snowflake. |
 | SF-011 | 4.1 to 4.4 | about 240 lines | SF-007 | Prompts and K text, option (a). `semantic/` is a sensitive path. |
-| SF-012 | 5.1, 5.2 | about 150 lines | SF-003, SF-005, SF-007 | Recorded fixtures only, in `tests/fixtures/snowflake/preflight/`. |
+| SF-012 | 5.1, 5.2 | about 230 lines | SF-003, SF-004, SF-005, SF-007, SF-008 | Wires Snowflake into the run. Recorded fixtures only, in `tests/fixtures/snowflake/preflight/`. |
 
 - **Wave 1:** SF-001, SF-003 and SF-009 run at once.
 - **Wave 2:** SF-002 and SF-007 start after SF-001 merges.

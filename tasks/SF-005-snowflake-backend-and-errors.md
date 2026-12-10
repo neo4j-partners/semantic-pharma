@@ -15,18 +15,18 @@ depends_on: [SF-004]
 
 ## Goal
 Build steps 2.4 and 2.5 of `snowflake.md`.
-- Write `snowflake_backend()` next to `databricks_backend()`, reusing `DbApiBackend`. Each connection opens with the role's user, key, role, warehouse and database, and sets `STATEMENT_TIMEOUT_IN_SECONDS`.
+- Write `snowflake_backend()` next to `databricks_backend()`, reusing `DbApiBackend`. Each connection opens with the role's user, key, role, warehouse and database, and sets `STATEMENT_TIMEOUT_IN_SECONDS`. It takes SF-004's `SnowflakeEndpoint` (account, warehouse, database) as an argument, as `databricks_backend` takes `DatabricksEndpoint`, and does not read the environment itself.
 - The backend raises if a caller passes parameters. Round 1 needs none.
-- `plain_value` turns a `Decimal` into a float.
+- The Snowflake backend turns a `Decimal` into a float. Leave the shared `plain_value` and `tests/pharma_eval/test_plain_value.py` unchanged: Databricks runs show decimals as strings today (`loop.py`), and a Databricks run must not change. This overrides the reason given in `snowflake.md` step 2.4.
 - Teach `src/pharma_eval/agent/infra.py` the driver's network errors, sign-in server errors and 429 or 5xx errors. A statement timeout becomes a `SqlTimeoutError`.
 - Build recorded driver errors under `tests/fixtures/snowflake/backend/` from the driver's own exception classes. Do not connect to anything.
 
 ## How to test
 - New tests in `tests/pharma_eval/test_snowflake_backend.py` and `tests/pharma_eval/test_infra_snowflake.py`.
-- Also run the existing `tests/pharma_eval/test_plain_value.py` and `tests/pharma_eval/test_infra.py` tests you touch, by node id.
+- Also run the existing `tests/pharma_eval/test_infra.py` tests you touch, by node id.
 
 ## Done when
-- Step 2.4: A fake connection shows the role and timeout are set. Rows stop at the row limit, and the truncation flag is right. A `Decimal` reaches the model as a number.
+- Step 2.4: A fake connection shows the role and timeout are set. Rows stop at the row limit, and the truncation flag is right. On a Snowflake run, a `Decimal` reaches the model as a number. A Databricks value is unchanged.
 - Step 2.5: Recorded driver errors show three things. A dropped connection ends the run as an infrastructure failure. A timeout reaches the model as a timeout. A bad column reaches the model as a SQL error.
 
 ## Rules

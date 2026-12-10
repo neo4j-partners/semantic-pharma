@@ -18,13 +18,16 @@ Build steps 4.1 to 4.4 of `snowflake.md`.
 - On a Snowflake run, `system_prompt` and `knowledge_text` render names through the SF-007 name map instead of `ResourceNames.physical`.
 - Fix the platform facts in K's knowledge text per the decision below, which is step 4.3.
 - Lock the W and K prompts on both warehouses with snapshot tests.
+- `prompts.py` reads SF-001's `WarehouseSource` itself, the way it calls `ResourceNames.from_env()`. An optional keyword lets tests set it. `knowledge_snapshot` follows the same setting.
 
 **K knowledge text (user decision, 2026-12-10: option (a)):** The Databricks K text stays the same byte for byte. On a Snowflake run, a Snowflake version replaces only the platform lines. `_served_file` in `prompts.py` drops YAML comments, so only values count. The platform lines are in five files under `semantic/shared/knowledge/`:
 - `platforms.yaml`: the Unity Catalog and Fabric foreign catalog descriptions.
 - `domain.yaml` line 30: where each platform stores the NDC.
-- `join_paths.yaml`: the `platforms` lists per path, and "no recursive CTEs in Fabric", which is false on Snowflake.
+- `join_paths.yaml` line 9, the `platforms` lists per path, and "no recursive CTEs in Fabric". The Snowflake text says that recursive CTEs work on Snowflake.
 - `semantic_model.yaml`: the Databricks and Fabric model descriptions, and the instructions at line 112.
 - `metric_specs.yaml`: SQL on the foreign catalog. The SF-007 name map renders it, so change a line here only if the map cannot.
+
+Put the Snowflake versions in overlay files under `semantic/shared/knowledge/snowflake/`. `prompts.py` globs only `*.yaml` and `reference/*.json`, so a subfolder never reaches the Databricks text. The five base files do not change. The key names in `reference_sets.yaml` and the file `reference/prior_decisions.json` stay as written, because they are historical records.
 
 The task is about 240 lines. `semantic/` is a sensitive path, so an agent (seq or world) merges it into `next` after a review and green checks, and the user checks it later.
 
@@ -36,7 +39,7 @@ The task is about 240 lines. `semantic/` is a sensitive path, so an agent (seq o
 - Step 4.1: The Snowflake text says the same things as the Databricks text, in the same order, apart from the platform facts.
 - Step 4.2: The K knowledge text names each table by its Snowflake name.
 - Step 4.3: The Snowflake K text describes only Snowflake. It differs from the Databricks K text only in the lines the decision lists.
-- Step 4.4: The Databricks prompts match today's text byte for byte. The Snowflake prompts hold no `pharma_demo`, `supply_demo`, Unity Catalog or foreign catalog text.
+- Step 4.4: The Databricks prompts match today's text byte for byte. The Snowflake prompts hold no `pharma_demo`, `supply_demo`, Unity Catalog or foreign catalog text, in any case.
 
 ## Rules
 - Read `CLAUDE.md` and the named steps in `snowflake.md` before you start. The doc is the source of truth. If this file and the doc disagree, follow the doc and say so in `open_questions`.

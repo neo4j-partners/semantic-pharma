@@ -18,9 +18,10 @@ depends_on: [SF-002]
 ## Goal
 Build steps 2.1, 2.2 and 2.3 of `snowflake.md`.
 - Add `snowflake-connector-python` to `pyproject.toml` and update `uv.lock`. The user approved this dependency on 2026-12-10.
-- Add a `snowflake:` block per role and one for the auditor to `eval/config/principals.yaml`. It holds `.env` names only, never values. A Pydantic model reads each block.
+- Add a `snowflake:` block per role and one for the auditor to `eval/config/principals.yaml`. The auditor's Snowflake role is `PHARMA_AUDITOR`, as SF-003 creates it. It holds `.env` names only, never values. A Pydantic model reads each block.
 - Add a Snowflake service to the `Service` enum. `needed_env` asks for the Snowflake names on a Snowflake run and the Databricks warehouse names on a Databricks run. Both need the AI Gateway profile.
-- One shared service user holds all four roles, and the auditor has its own user. Each role block still names its own `.env` keys: `PHARMA_SF_<ROLE>_USER` and `PHARMA_SF_<ROLE>_PRIVATE_KEY_PATH`, with `<ROLE>` one of FIELD_SALES, COMP_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER and AUDITOR. These names are already in `.env.sample`. The operator enters the same shared user in all four role keys.
+- `endpoint_env(Service.SNOWFLAKE)` returns `SNOWFLAKE_ACCOUNT`, `SNOWFLAKE_WAREHOUSE` and `SNOWFLAKE_DATABASE`, as the Databricks branch returns its host and warehouse path. Add a frozen `SnowflakeEndpoint(account, warehouse, database)` next to `DatabricksEndpoint`. SF-005 takes it.
+- One shared service user holds all four roles, and the auditor has its own user. Each role block still names its own `.env` keys: `PHARMA_SF_<ROLE>_USER` and `PHARMA_SF_<ROLE>_PRIVATE_KEY_PATH`, with `<ROLE>` one of FIELD_SALES, COMP_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER and AUDITOR. These names are already in `.env.sample`. The operator enters the same shared user in all four role keys. The Snowflake role name is not a secret and has no `.env` key: write it literally in each block, for example `role: FIELD_SALES`.
 - Each sign-in sets its role explicitly when the session opens. Never rely on a default role.
 - `pyproject.toml`, `uv.lock` and `eval/config/` are sensitive paths, so an agent (seq or world) merges it into `next` after a review and green checks, and the user checks it later.
 
@@ -31,14 +32,14 @@ Build steps 2.1, 2.2 and 2.3 of `snowflake.md`.
 ## Done when
 - Step 2.1: The user has approved the dependency. `uv run pytest` passes with it installed.
 - Step 2.2: An unset key path raises one error. The error lists every missing name and never shows a value.
-- Step 2.3: A Snowflake run with an unset Snowflake name stops before any paid call. The message lists every unset name.
+- Step 2.3: Unit tests show that `needed_env` and `require_environment` in `config.py` ask for and report every Snowflake name on a Snowflake run. The message lists every unset name. SF-012 makes the run command use them, so do not change `cli.py`.
 
 ## Rules
 - Read `CLAUDE.md` and the named steps in `snowflake.md` before you start. The doc is the source of truth. If this file and the doc disagree, follow the doc and say so in `open_questions`.
 - Write the failing test first, then the code.
 - Run only the tests you touch, by node id: `bash scripts/box_pytest.sh -q tests/<file>.py::<test> < /dev/null`. Do not run whole slow files. CI runs the full suite on the PR.
 - Before you finish, run `uv run ruff check`, `uv run ruff format --check` and `uv run mypy` on the files you changed, each ending in `< /dev/null`.
-- No live or network calls. Snowflake and Databricks are reached only through a fake backend or a recorded fixture.
-- Add no dependency. Use typed values: frozen dataclasses inside the code, Pydantic where outside data comes in. A failed read raises; never return an empty "not found" value.
+- No live Snowflake or Databricks calls. Both are reached only through a fake backend or a recorded fixture. `uv lock` may reach PyPI for this one package.
+- Add no other dependency. Use typed values: frozen dataclasses inside the code, Pydantic where outside data comes in. A failed read raises; never return an empty "not found" value.
 - Change only the files in `allowed_paths`. If another file must change, stop and say which and why in `open_questions`.
 - No stalls: end every command with `< /dev/null`. Wrap anything that can run over a minute in `timeout`, for example `timeout 900 ... < /dev/null`; exit 124 means it timed out, so report it. Start shell scripts with `set -euo pipefail`. Never prompt: use `GIT_EDITOR=true`, `git --no-pager`, `PAGER=cat` and `-y` flags.
