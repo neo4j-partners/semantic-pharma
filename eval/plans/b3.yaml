@@ -25,4 +25,4 @@ phases:
     arms: [W, K, D, N]
     seed: 1542980334
     workers: 3
-    cap_usd: 78  # DRIVER: the user sets the batch cap after the dry run.
+    cap_usd: 78  # The user kept $78 after the R6 dry run, 2026-12-10.

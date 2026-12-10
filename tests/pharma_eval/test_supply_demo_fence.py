@@ -96,8 +96,8 @@ def arm_n_files(root: Path) -> list[str]:
 # The smoke, cal, dry and B2 plans stay out: no scored arm runs them.
 # eval/config/batches/ stays out: it is kit config, not an arm input (driver
 # ruling). D's start gate reads the hand-written governance SQL (review
-# SHOULD-1). This RUNTIME_LAYER pin is provisional: it covers G's drawn ids and
-# the batch's 3 workers, and the R6 cap edits to both plans move it again.
+# SHOULD-1). This RUNTIME_LAYER pin covers G's drawn ids, the batch's 3 workers
+# and the user's R6 caps on both plans: the value the batch tag carries.
 ALREADY_PINNED = frozenset({"eval/config/arms.yaml"})
 B3_PLAN = "eval/plans/b3.yaml"
 B3_G_PLAN = "eval/plans/b3-g.yaml"
@@ -121,7 +121,7 @@ RUNTIME_INPUTS = {
     ),
     Arm.NEO4J: (*SETUP_AND_KNOWLEDGE, CERTIFIED, "semantic/neo4j/*.cypher"),
 }
-RUNTIME_LAYER = "ab71dc64be8765fc5d9db511b327b4b0ef5cd7a6b6e1188391675d1c9f81befa"
+RUNTIME_LAYER = "aba9a2b2e29e5d8b9be1cbe3c72e145abee296d32022394525ab3d842a8e723a"
 
 
 def runtime_files(root: Path, globs: tuple[str, ...]) -> list[str]:
