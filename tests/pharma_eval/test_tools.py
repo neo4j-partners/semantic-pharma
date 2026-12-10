@@ -30,11 +30,11 @@ from pharma_eval.records import Arm
 from pharma_semantic.shared.knowledge import load_knowledge, role_names
 from pharma_semantic.shared.knowledge_schema import ImportedSet, WarehouseSet
 from pharma_semantic.shared.tool_contract import (
-    ARM_D_FIXED_TOOLS,
     BASE_TOOL_SCHEMAS,
     BASE_TOOLS,
     REFERENCE_SETS,
     ROW_LIMIT,
+    TOOL_PAIRS,
     Platform,
     ToolResult,
 )
@@ -150,12 +150,13 @@ def test_both_catalogs_are_listed_and_described_by_their_lower_case_names(
     arms = load_arms_config(root / "eval/config/arms.yaml")
     adapter = GenieAdapter("space", lambda p: FakeGenieClient(), sleep=lambda s: None)
     product = {"table": "pharma_demo.core.product"}
+    with_base = [a for a in Arm if arms[a].base_tools]  # G has no base tools
     comments = {
         arm: registry.dispatch("describe_table", product, ctx).result["comment"]
-        for arm, registry in _registries(arms, list(Arm), base, adapter.handler).items()
+        for arm, registry in _registries(arms, with_base, base, adapter.handler).items()
     }
     frozen = "Product master, one row per 11-digit NDC (no dashes)."
-    assert comments == dict.fromkeys(Arm, frozen)
+    assert comments == dict.fromkeys(with_base, frozen)
 
 
 def test_arm_registries_from_config(root: Path, ctx: ToolContext) -> None:
@@ -164,9 +165,9 @@ def test_arm_registries_from_config(root: Path, ctx: ToolContext) -> None:
     deps = ArmDeps(base=_base(), genie_handler=adapter.handler)
     names = {arm: build_registry(arms[arm], deps).names() for arm in Arm}
     assert names[Arm.WAREHOUSE] == list(BASE_TOOLS)
-    n_tools = {"get_context", "get_reference", "check_policy"}
+    n_tools = {p.n_tool for p in TOOL_PAIRS.values()}
     assert set(names[Arm.NEO4J]) == set(BASE_TOOLS) | n_tools
-    assert set(ARM_D_FIXED_TOOLS) <= set(names[Arm.DATABRICKS])
+    assert {p.d_tool for p in TOOL_PAIRS.values()} <= set(names[Arm.DATABRICKS])
     n_registry = build_registry(arms[Arm.NEO4J], deps)
     stub = n_registry.dispatch("check_policy", {}, ctx)
     assert stub.error is not None
@@ -186,9 +187,7 @@ def test_fenced_run_sql_refuses_the_semantic_layer(ctx: ToolContext) -> None:
     assert databricks.calls == [(ctx.principal.name, "SELECT 1")]
 
 
-def test_arms_w_and_n_get_the_fence_and_arm_d_does_not(
-    root: Path, ctx: ToolContext
-) -> None:
+def test_arms_w_n_and_d_get_the_fence(root: Path, ctx: ToolContext) -> None:
     arms = load_arms_config(root / "eval/config/arms.yaml")
     adapter = GenieAdapter("space", lambda p: FakeGenieClient(), sleep=lambda s: None)
     registries = _registries(arms, list(Arm), _base(), adapter.handler)
@@ -199,7 +198,7 @@ def test_arms_w_and_n_get_the_fence_and_arm_d_does_not(
     }
     assert errors[Arm.WAREHOUSE] is not None
     assert errors[Arm.NEO4J] is not None
-    assert errors[Arm.DATABRICKS] is None
+    assert errors[Arm.DATABRICKS] is not None
 
 
 def test_stub_returns_c3_error(ctx: ToolContext) -> None:
@@ -321,7 +320,7 @@ def test_genie_ask_requires_a_role(root: Path, ctx: ToolContext) -> None:
     arms = load_arms_config(root / "eval/config/arms.yaml")
     adapter, client = _recording_adapter()
     registry = build_registry(
-        arms[Arm.DATABRICKS], ArmDeps(base=_base(), genie_handler=adapter.handler)
+        arms[Arm.GENIE], ArmDeps(base=_base(), genie_handler=adapter.handler)
     )
     schema = registry.specs["genie_ask"].input_schema
     assert schema["required"] == ["question", "role"]

@@ -1,0 +1,2 @@
+{"ts": "2026-11-02T12:01:05Z", "type": "model", "step": 1, "usage": {"input": 2000, "output": 1000, "cache_read": 0, "cache_write": 0}}
+{"ts": "2026-11-02T12:01:10Z", "type": "end", "run_id": "c12_D_QX1_r1", "usage": {"input": 2000, "output": 1000, "cache_read": 0, "cache_write": 0}}

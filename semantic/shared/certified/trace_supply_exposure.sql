@@ -46,15 +46,15 @@ WITH RECURSIVE
   ),
   fg AS (
     SELECT w.material AS finished_good, MIN(w.depth) AS depth,
-      MIN_BY(w.path, w.depth) AS example_path,
-      MIN_BY(w.start_material, w.depth) AS via_material
+      MIN_BY(w.path, STRUCT(w.depth, w.path)) AS example_path
     FROM walk AS w
     JOIN supply_demo.dbo.material AS m ON m.material_id = w.material
     WHERE m.material_typ = 'FG'
     GROUP BY w.material
   ),
   fg_detail AS (
-    SELECT f.finished_good, f.depth, f.example_path, f.via_material,
+    SELECT f.finished_good, f.depth, f.example_path,
+      f.example_path[0] AS via_material,
       m.material_desc AS product, x.ndc AS ndc_dashed,
       REPLACE(x.ndc, '-', '') AS ndc11, p.brand_nm AS brand,
       p.prod_ndc11 IS NOT NULL AS in_commercial_db
@@ -108,4 +108,5 @@ SELECT * FROM (
     e.ended
   FROM expired AS e
 )
-ORDER BY row_type, material, finished_good, brand, former_parent
+ORDER BY row_type, material, finished_good, brand, former_parent, ndc11,
+  ndc_dashed, ended, qualified

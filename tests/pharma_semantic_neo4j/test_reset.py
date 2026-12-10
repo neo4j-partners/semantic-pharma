@@ -427,25 +427,13 @@ def snapshot_dir(tmp_path: Path) -> Path:
     return directory
 
 
-@pytest.fixture
-def case_insensitive(tmp_path: Path) -> None:
-    probe = tmp_path / "case-probe"
-    probe.touch()
-    try:
-        sensitive = not (tmp_path / "CASE-PROBE").exists()
-    finally:
-        probe.unlink()
-    if sensitive:
-        pytest.skip("filesystem is case-sensitive")
-
-
 def _refused_out(out: Path, snapshot_dir: Path) -> ResetRefusedError:
     with pytest.raises(ResetRefusedError) as caught:
         reset_out(_settings(), out, snapshot_dir / SCORED_OUT.name)
     return caught.value
 
 
-@pytest.mark.usefixtures("case_insensitive")
+@pytest.mark.case_insensitive_fs
 @pytest.mark.parametrize(
     "out",
     [
@@ -462,7 +450,7 @@ def test_a_dev_out_into_the_snapshot_dir_by_another_case_is_refused(
     assert _outside(snapshot_dir) in str(refusal)
 
 
-@pytest.mark.usefixtures("case_insensitive")
+@pytest.mark.case_insensitive_fs
 def test_a_dev_reset_into_the_snapshot_dir_by_another_case_writes_nothing(
     cli_env: CliEnv,
     repo_root: Path,

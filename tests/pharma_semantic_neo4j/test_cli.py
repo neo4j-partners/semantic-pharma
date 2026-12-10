@@ -32,19 +32,18 @@ def test_settings_from_env() -> None:
         Neo4jSettings.from_env({"NEO4J_URI": "x", "NEO4J_USERNAME": "u"})
 
 
+SET = "approved_substitutes"
+RETAIL = {"keyValues": ["RET"], "data": '{"code": "RET", "name": "Retail"}'}
+ROWS = [{"set_name": SET, "key_value": "RET", "row_json": RETAIL["data"]}]
+"""An imported set's rows in D's envelope [contract 3.9]."""
+
+
 def test_serve_answers_json_lines() -> None:
-    graph = FakeGraph(
-        {
-            "reference_sets": [{"name": "channels", "kind": "imported"}],
-            "reference_imported": [{"data": '{"code": "RET", "name": "Retail"}'}],
-        }
-    )
+    graph = FakeGraph({"reference_imported": [RETAIL]})
     lines = io.StringIO(
         "\n".join(
             [
-                json.dumps(
-                    {"tool": "get_reference", "input": {"set_name": "channels"}}
-                ),
+                json.dumps({"tool": "get_reference", "input": {"set_name": SET}}),
                 "",
                 json.dumps({"tool": "nope"}),
                 "not json",
@@ -54,7 +53,7 @@ def test_serve_answers_json_lines() -> None:
     out = io.StringIO()
     serve(graph, lines, out)
     answers = [json.loads(line) for line in out.getvalue().splitlines()]
-    assert answers[0]["result"] == [{"code": "RET", "name": "Retail"}]
+    assert answers[0]["result"]["rows"] == ROWS
     assert answers[0]["meta"]["rows_returned"] == 1
     assert "error" not in answers[0]
     assert answers[1] == {
@@ -66,20 +65,13 @@ def test_serve_answers_json_lines() -> None:
 
 
 def test_serve_survives_a_non_string_tool_name() -> None:
-    graph = FakeGraph(
-        {
-            "reference_sets": [{"name": "channels", "kind": "imported"}],
-            "reference_imported": [{"data": '{"code": "RET", "name": "Retail"}'}],
-        }
-    )
+    graph = FakeGraph({"reference_imported": [RETAIL]})
     lines = io.StringIO(
         "\n".join(
             [
                 json.dumps({"tool": ["get_reference"]}),
                 json.dumps({"tool": {"name": "get_reference"}}),
-                json.dumps(
-                    {"tool": "get_reference", "input": {"set_name": "channels"}}
-                ),
+                json.dumps({"tool": "get_reference", "input": {"set_name": SET}}),
             ]
         )
     )
@@ -89,7 +81,7 @@ def test_serve_survives_a_non_string_tool_name() -> None:
     assert len(answers) == 3
     assert answers[0]["error"] == "unknown tool ['get_reference']"
     assert answers[1]["error"].startswith("unknown tool")
-    assert answers[2]["result"] == [{"code": "RET", "name": "Retail"}]
+    assert answers[2]["result"]["rows"] == ROWS
 
 
 @pytest.mark.parametrize(

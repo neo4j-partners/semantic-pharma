@@ -4,9 +4,9 @@ eval/config/arms.yaml names the factories here and in pharma_semantic.databricks
 Both look up their backend when a tool is called, so the CLI configures them once
 before the run and an unconfigured tool returns a C3 error envelope.
 
-Arm N: NeoTools handlers take one argument. neo_tool adapts them to the harness
-shape (tool_input, ctx). The graph comes from the NEO4J_* environment variables,
-which the root .env fills.
+Arm N: NeoTools graph handlers take one argument and its warehouse handlers take
+(args, ctx). neo_tool calls both with the harness shape (tool_input, ctx). The
+graph comes from the NEO4J_* environment variables, which the root .env fills.
 
 Arm D: the Databricks tools build their SQL from agent input with literals. The
 executor the CLI gives them runs the read-only guard first, the same guard run_sql
@@ -38,12 +38,13 @@ from pharma_semantic.databricks import tools as dbx_tools
 from pharma_semantic.neo4j.config import Neo4jSettings, SettingsError
 from pharma_semantic.neo4j.graph import Graph
 from pharma_semantic.neo4j.graph import connect as connect_graph
-from pharma_semantic.neo4j.tools import NeoTools, Tool
+from pharma_semantic.neo4j.tool_warehouse import Context, Warehouse
+from pharma_semantic.neo4j.tools import NeoTools, Tool, WarehouseTool
 from pharma_semantic.shared.tool_contract import ToolResult
 from pharma_settings.neo4j_instance import INSTANCE_VAR
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
-_neo_tools: dict[str, Tool] | None = None
+_neo_tools: dict[str, WarehouseTool] | None = None
 
 USER_RAISED = re.compile(
     r"\[USER_RAISED_EXCEPTION\] (?P<message>.+) SQLSTATE: P0001", re.DOTALL
@@ -59,14 +60,22 @@ class GuardedExecutor:
         self._backend = backend
 
     def execute(
-        self, sql: str, principal: Principal, max_rows: int, timeout_s: int
+        self,
+        sql: str,
+        principal: Principal,
+        max_rows: int,
+        timeout_s: int,
+        *,
+        parameters: Mapping[str, object] | None = None,
     ) -> QueryResult:
         try:
             check_read_only(sql)
         except ReadOnlyViolationError as exc:
             raise SqlExecutionError(str(exc)) from exc
         try:
-            return self._backend.execute(sql, principal, max_rows, timeout_s)
+            return self._backend.execute(
+                sql, principal, max_rows, timeout_s, parameters=parameters
+            )
         except SqlExecutionError as exc:
             raised = USER_RAISED.fullmatch(str(exc).strip())
             if raised is None:
@@ -79,10 +88,55 @@ def configure_arm_d(backend: SqlBackend) -> None:
     dbx_tools.configure(GuardedExecutor(backend), (SqlExecutionError,))
 
 
-def configure_neo(graph: Graph | None, as_of: date | None = None) -> None:
-    """Point the arm N tools at a graph, or clear them with None."""
+def neo_warehouse(backend: SqlBackend) -> Warehouse:
+    """The run's warehouse for arm N's SQL tools, behind the same guard as D."""
+    return Warehouse(GuardedExecutor(backend), (SqlExecutionError,))
+
+
+def _no_ctx(tool: Tool) -> WarehouseTool:
+    def run(args: Mapping[str, Any], ctx: Context) -> ToolResult:
+        return tool(args)
+
+    return run
+
+
+def configure_neo(
+    graph: Graph | None,
+    as_of: date | None = None,
+    warehouse: Warehouse | None = None,
+) -> None:
+    """Point the arm N tools at a graph and the run's warehouse, or clear them
+    with None. The warehouse tools take the call's context, so a warehouse set's
+    get_reference runs as the run's principal [arms-wire rule 12, seq M1]."""
     global _neo_tools
-    _neo_tools = None if graph is None else NeoTools(graph, as_of).registry()
+    if graph is None:
+        _neo_tools = None
+        return
+    tools = NeoTools(graph, as_of, warehouse)
+    plain = {name: _no_ctx(tool) for name, tool in tools.registry().items()}
+    _neo_tools = plain | tools.warehouse_registry()
+
+
+_NAME_INPUTS: dict[str, tuple[str, ...]] = {
+    "check_policy": ("tables",),
+    "join_path": ("from", "to"),
+    "describe_object": ("object",),
+}
+"""The N inputs that hold a catalog name, which the graph knows by its logical
+name [arms-wire rule 5]."""
+
+
+def _logical_input(
+    name: str, tool_input: dict[str, Any], names: ResourceNames
+) -> dict[str, Any]:
+    out = dict(tool_input)
+    for key in _NAME_INPUTS.get(name, ()):
+        value = out.get(key)
+        if isinstance(value, str):
+            out[key] = names.logical(value)
+        elif isinstance(value, list) and all(isinstance(v, str) for v in value):
+            out[key] = [names.logical(v) for v in value]
+    return out
 
 
 def neo_tool(name: str) -> ToolHandler:
@@ -96,15 +150,9 @@ def neo_tool(name: str) -> ToolHandler:
         if name not in _neo_tools:
             return ToolResult(result=None, error=f"{name}: no arm N tool by that name")
         names = ResourceNames.from_env()
-        tables = tool_input.get("tables")
-        if (
-            name == "check_policy"
-            and isinstance(tables, list)
-            and all(isinstance(table, str) for table in tables)
-        ):
-            tool_input = {**tool_input, "tables": [names.logical(t) for t in tables]}
+        tool_input = _logical_input(name, tool_input, names)
         try:
-            result = _neo_tools[name](tool_input)
+            result = _neo_tools[name](tool_input, ctx)
             if names.catalog_settings() != DEFAULT_NAMES.catalog_settings():
                 return replace(result, result=names.physical_value(result.result))
             return result
@@ -144,7 +192,11 @@ def neo4j_settings(env: Mapping[str, str] | None = None) -> Neo4jSettings:
 
 
 @contextmanager
-def neo_graph(settings: Neo4jSettings, as_of: date | None = None) -> Iterator[Graph]:
+def neo_graph(
+    settings: Neo4jSettings,
+    as_of: date | None = None,
+    warehouse: Warehouse | None = None,
+) -> Iterator[Graph]:
     """Connect to Neo4j and configure the arm N tools until the block exits."""
     with ExitStack() as stack:
         try:
@@ -153,8 +205,16 @@ def neo_graph(settings: Neo4jSettings, as_of: date | None = None) -> Iterator[Gr
             raise ConfigError(
                 f"could not connect to Neo4j at {settings.uri}: {exc}"
             ) from exc
-        configure_neo(graph, as_of)
-        try:
-            yield graph
-        finally:
-            configure_neo(None)
+        yield stack.enter_context(neo_configured(graph, as_of, warehouse))
+
+
+@contextmanager
+def neo_configured(
+    graph: Graph, as_of: date | None, warehouse: Warehouse | None
+) -> Iterator[Graph]:
+    """Configure the arm N tools on graph until the block exits [dry-run-n rule 1]."""
+    configure_neo(graph, as_of, warehouse)
+    try:
+        yield graph
+    finally:
+        configure_neo(None)

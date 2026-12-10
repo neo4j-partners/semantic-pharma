@@ -1,0 +1,26 @@
+{
+  "ok": {
+    "env_file": "/live/settings.env",
+    "env_mode": 384,
+    "env_parses": true,
+    "profile": "ready-fixture",
+    "host_found": true,
+    "signed_in": true,
+    "unset_keys": [],
+    "grant_tables": 2,
+    "unread": [],
+    "governance_missing": []
+  },
+  "gaps": {
+    "env_file": "/live/settings.env",
+    "env_mode": 420,
+    "env_parses": true,
+    "profile": "ready-fixture",
+    "host_found": true,
+    "signed_in": true,
+    "unset_keys": ["PHARMA_DBX_COMP_ANALYST_CLIENT_SECRET"],
+    "grant_tables": 2,
+    "unread": [],
+    "governance_missing": ["row filter pharma_demo.core.ic_goal"]
+  }
+}

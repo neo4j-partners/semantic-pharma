@@ -58,9 +58,7 @@ def test_preview_builds_the_request_without_signing_in() -> None:
 
 
 def test_gateway_check_dry_run_prints_the_request(
-    root: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+    root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("DATABRICKS_HOST", HOST)
     monkeypatch.setenv("DATABRICKS_CONFIG_PROFILE", PROFILE)
@@ -83,16 +81,12 @@ def test_gateway_check_dry_run_prints_the_request(
 
 
 def test_gateway_check_prints_the_reply(
-    root: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+    root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("DATABRICKS_HOST", HOST)
     monkeypatch.setenv("DATABRICKS_CONFIG_PROFILE", PROFILE)
     monkeypatch.setattr(
-        AnthropicMessagesClient,
-        "for_gateway",
-        lambda *args, **kwargs: _client(_ok),
+        AnthropicMessagesClient, "for_gateway", lambda *args, **kwargs: _client(_ok)
     )
     code = cli.main(["gateway-check", "--config-dir", str(root / "eval/config")])
     out = capsys.readouterr().out
@@ -103,9 +97,7 @@ def test_gateway_check_prints_the_reply(
 
 
 def test_a_refused_check_exits_as_a_config_error(
-    root: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+    root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("DATABRICKS_HOST", HOST)
     monkeypatch.setenv("DATABRICKS_CONFIG_PROFILE", PROFILE)
@@ -120,9 +112,7 @@ def test_a_refused_check_exits_as_a_config_error(
 
 
 def test_a_gateway_outage_in_the_check_exits_as_infra(
-    root: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+    root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("DATABRICKS_HOST", HOST)
     monkeypatch.setenv("DATABRICKS_CONFIG_PROFILE", PROFILE)
@@ -160,10 +150,8 @@ def _runner(root: Path, tmp_path: Path, llm: object) -> Runner:
 def test_a_refused_request_is_written_then_stops_the_batch(
     root: Path, tmp_path: Path
 ) -> None:
-    questions = load_questions(root / "eval/questions/questions.yaml")
-    schedule = [
-        RunSpec("B1", Arm.WAREHOUSE, questions.by_id(qid), 1) for qid in ("Q1", "Q2")
-    ]
+    qset = load_questions(root / "eval/questions/questions.yaml")
+    schedule = [RunSpec("B1", Arm.WAREHOUSE, qset.by_id(q), 1) for q in ("Q1", "Q2")]
     llm = RefusingLLM()
     runner = _runner(root, tmp_path, llm)
     printed: list[RunRecord] = []

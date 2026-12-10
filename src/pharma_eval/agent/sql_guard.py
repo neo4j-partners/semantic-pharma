@@ -302,21 +302,6 @@ class TableRef:
         return cls(tuple(p for p in parts if p))
 
 
-def table_refs(sql: str) -> list[TableRef]:
-    """Every dotted or bare identifier in SQL, outside comments and string literals.
-
-    Quoted identifiers are read without their quotes. The statement is read under
-    both quoting rules, with and without backslash escapes, and the union is kept.
-    """
-    refs: dict[tuple[str, ...], TableRef] = {}
-    for backslash in QUOTING_RULES:
-        bare = strip_sql(sql, backslash_escapes=backslash, keep_identifiers=True)
-        for match in _IDENTIFIER.finditer(bare):
-            ref = TableRef.parse(match.group(0))
-            refs.setdefault(ref.parts, ref)
-    return list(refs.values())
-
-
 def _name_pattern(name: str) -> re.Pattern[str]:
     return re.compile(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])", re.I)
 

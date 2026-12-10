@@ -1,18 +1,13 @@
-"""Rank graph context and assemble concept and prior decision results."""
+"""Rank graph context. The P1 entries are shaped in shared/context_shape.py."""
 
 from __future__ import annotations
 
 import re
-from typing import Any
 
 from pharma_semantic.neo4j.graph import Row
-from pharma_semantic.shared.knowledge import (
-    metric_guidance,
-    restricts_table,
-)
+from pharma_semantic.shared.concept_match import ConceptTerms
 
 CONTEXT_LIMIT = 8
-DECISION_LIMIT = 3
 NAME_SCORE = 3.0
 MIN_OVERLAP = 0.5
 
@@ -189,132 +184,7 @@ def rank_concepts(text: str, terms: list[Row]) -> list[str]:
     return [name for _, name in sorted(scored)[:CONTEXT_LIMIT]]
 
 
-def guided(metric: Row) -> dict[str, Any]:
-    """The metric row with its guidance: None when it is ratified, else the
-    instruction to refuse it and use the metric it is a variant of."""
-    variant_of = ", ".join(metric["variant_of"]) or None
-    return {**metric, "guidance": metric_guidance(metric["status"], variant_of)}
-
-
-def concept_entry(concept: Row) -> dict[str, Any]:
-    """The concept row with guided metrics and each relationship as one sorted
-    ``"<source> <TYPE> <target>"`` string."""
-    return {
-        **concept,
-        "metrics": [guided(m) for m in concept["metrics"]],
-        "relationships": sorted(map(" ".join, concept["relationships"])),
-    }
-
-
-def context_policies(
-    policies: list[Row], tables: list[dict[str, Any]], role: str
-) -> list[dict[str, Any]]:
-    """The policies that restrict the context tables, through a table, a column
-    or a table status, with the context tables each one restricts, plus every
-    policy that names a table status or no table or column.
-
-    A policy that names no table or column, such as the agent operating limits,
-    is always listed. ``status_tables`` lists the tables that hold a status the
-    policy names. ``columns`` names the columns of the context tables the policy
-    restricts, and ``permits`` the roles an ``allow_only`` policy lets see the
-    rows. ``applies_to`` lists the roles the policy applies to, and
-    ``applies_to_role`` says whether the requester role is one of them.
-    """
-    status = {t["table"]: t.get("status") for t in tables}
-    out = []
-    for p in policies:
-        column_tables = {c["table"] for c in p["columns"]}
-        restricted = {
-            t
-            for t, s in status.items()
-            if restricts_table(
-                t,
-                s,
-                tables=p["tables"],
-                column_tables=column_tables,
-                table_status=p["table_status"] or (),
-            )
-        }
-        always = p["table_status"] or not (p["tables"] or p["columns"])
-        if not restricted and not always:
-            continue
-        out.append(
-            {
-                "policy": p["policy"],
-                "name": p["name"],
-                "effect": p["effect"],
-                "text": p["text"],
-                "tables": sorted(restricted),
-                "columns": [c for c in p["columns"] if c["table"] in restricted],
-                "status_tables": p["status_tables"],
-                "purposes": p["purposes"] or [],
-                "applies_to": p["applies_to"],
-                "applies_to_role": role.lower() in {r.lower() for r in p["applies_to"]},
-                "permits": p["permits"],
-                "source_agreement": p["source_agreement"],
-                "alternative": p["alternative"],
-            }
-        )
-    return out
-
-
-def _decision_terms(text: str, prefixes: set[str]) -> set[str]:
-    """Content words, plus whole ids such as ``s-104`` whose prefix is known."""
-    ids = {
-        m.group(0).lower()
-        for m in ID_PATTERN.finditer(text)
-        if m.group(1).upper() in prefixes
-    }
-    return _content(_words(text)) | ids
-
-
-def rank_decisions(
-    text: str, prefixes: set[str], artifacts: set[str], decisions: list[Row]
-) -> list[dict[str, Any]]:
-    """The prior decisions related to a question, best first, at most
-    ``DECISION_LIMIT``.
-
-    A decision is related when its question shares two terms with this one, or
-    one term and an artifact it used with the context. Shared artifacts and
-    shared terms each count one toward the rank.
-    """
-    asked = _decision_terms(text, prefixes)
-    known = {p.upper() for p in prefixes}
-    ranked = []
-    for d in decisions:
-        shared_terms = asked & _decision_terms(d["question"], known)
-        shared_artifacts = sorted(artifacts & set(d["used"]))
-        if len(shared_terms) < 2 and not (shared_terms and shared_artifacts):
-            continue
-        score = len(shared_terms) + len(shared_artifacts)
-        ranked.append(
-            (
-                -score,
-                d["id"],
-                {
-                    "id": d["id"],
-                    "question": d["question"],
-                    "answer": d["answer"],
-                    "role": d["role"],
-                    # Neo4j and Python dates print as ISO text.
-                    "when": None if d["when"] is None else str(d["when"]),
-                    "artifacts_used": d["used"],
-                    "shared_artifacts": shared_artifacts,
-                    "sql": d["sql"],
-                },
-            )
-        )
-    return [entry for _, _, entry in sorted(ranked, key=lambda r: r[:2])][
-        :DECISION_LIMIT
-    ]
-
-
-def described(row: Row) -> dict[str, Any]:
-    """The table row with description = coalesce(description, comment).
-
-    The curated description from kb.table_descriptions wins. A table without one
-    shows its warehouse comment. Arm D's UC comments follow the same rule.
-    """
-    out = {k: v for k, v in row.items() if k != "comment"}
-    out["description"] = row.get("description") or row.get("comment")
-    return out
+def concept_terms_of(rows: list[Row]) -> list[ConceptTerms]:
+    """The shared matcher's input from the graph's ``context_terms`` rows."""
+    fields = ("synonyms", "id_prefixes", "metrics", "tables", "products", "reports")
+    return [ConceptTerms(r["concept"], *(tuple(r[f]) for f in fields)) for r in rows]

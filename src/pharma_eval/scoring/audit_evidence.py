@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from typing import Any
 
 from pharma_eval.scoring.audit_history import HistoryStatement
@@ -54,16 +54,21 @@ def calls_from_transcript(transcript: dict[str, Any]) -> list[AuditCall]:
     return calls
 
 
+def new_history(
+    history: Iterable[HistoryStatement], known_sql: Iterable[str]
+) -> Iterator[tuple[HistoryStatement, str | None]]:
+    """History rows known_sql lacks, such as Genie internals, and the failed status."""
+    seen = {_normal_sql(s) for s in known_sql}
+    for row in (h for h in history if _normal_sql(h.sql) not in seen):
+        failed = row.status.upper() not in {"FINISHED", "SUCCEEDED", "SUCCESS"}
+        yield row, row.status if failed else None
+
+
 def history_calls(
     history: Sequence[HistoryStatement], known_sql: Iterable[str], start_index: int
 ) -> list[AuditCall]:
-    """History statements the transcript lacks, such as Genie internals."""
-    seen = {_normal_sql(s) for s in known_sql}
     calls = []
-    for offset, row in enumerate(h for h in history if _normal_sql(h.sql) not in seen):
-        failed = row.status.upper() not in {"FINISHED", "SUCCEEDED", "SUCCESS"}
-        error = row.status if failed else None
+    for index, (row, error) in enumerate(new_history(history, known_sql), start_index):
         one = AuditStatement(row.sql, error, platform=Platform.DATABRICKS.value)
-        index = start_index + offset
         calls.append(AuditCall(index, "query_history", "history", [one], error=error))
     return calls

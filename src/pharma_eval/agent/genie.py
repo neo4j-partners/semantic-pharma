@@ -1,4 +1,4 @@
-"""Genie adapter for arm D's genie_ask tool.
+"""Genie adapter for arm G's genie_ask tool.
 
 The adapter starts a conversation in the Genie space as the run's principal, polls
 the message with exponential backoff until it reaches a terminal state or the overall

@@ -1,6 +1,6 @@
 # A small-model comparison: eval/config/harness.yaml with Haiku's model and prices (USD per million tokens).
-# These are the prices for prompts of 100K tokens or fewer. Above that Haiku costs
-# 0.50 in and 2.50 out, and the records undercount such calls.
+# These are the prices for calls whose prompt is 100,000 tokens or fewer. The
+# long_context prices apply to calls whose prompt is more than 100,000 tokens.
 model: claude-haiku-5-5
 effort: high
 max_turns: 25
@@ -13,6 +13,11 @@ prices:
   output: 0.50
   cache_read: 0.01
   cache_write: 0.125
+  long_context:
+    input: 0.50
+    output: 2.50
+    cache_read: 0.05
+    cache_write: 0.625
 databricks:
   host_env: DATABRICKS_HOST
   http_path_env: DATABRICKS_HTTP_PATH

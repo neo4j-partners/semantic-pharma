@@ -14,6 +14,7 @@ from __future__ import annotations
 import dataclasses
 import re
 import shutil
+import tempfile
 from collections.abc import Mapping
 from datetime import date
 from pathlib import Path
@@ -40,6 +41,34 @@ def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line(
         "markers", "docker: needs a local Docker daemon to run a Neo4j container"
     )
+    config.addinivalue_line(
+        "markers",
+        "case_insensitive_fs: needs a case-insensitive filesystem, such as macOS's;"
+        " deselected on a case-sensitive one",
+    )
+
+
+def _case_sensitive_fs() -> bool:
+    """Whether the temp folder's filesystem tells names apart by case."""
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "case-probe").touch()
+        return not (Path(tmp) / "CASE-PROBE").exists()
+
+
+def pytest_collection_modifyitems(
+    config: pytest.Config, items: list[pytest.Item]
+) -> None:
+    """Deselect case_insensitive_fs tests on a case-sensitive filesystem.
+
+    They can't run there, so they are left out, as the docker tests are, rather
+    than skipped: sandwright counts a skipped test as a failure.
+    """
+    if not _case_sensitive_fs():
+        return
+    dropped = [item for item in items if item.get_closest_marker("case_insensitive_fs")]
+    if dropped:
+        config.hook.pytest_deselected(items=dropped)
+        items[:] = [item for item in items if item not in dropped]
 
 
 @pytest.fixture

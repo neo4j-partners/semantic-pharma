@@ -38,7 +38,7 @@ Related docs:
 | `transcripts/<run_id>.json` | `pharma-eval run` | The full run: system prompt, messages, tool calls and their envelopes. |
 | `raw/<run_id>.jsonl` | `pharma-eval run` | The run log: start, model, tool and end events. |
 | `transcripts/<run_id>.attempt<n>.json` | `pharma-eval run` | A retry's transcript. The first attempt has no suffix. |
-| `grades.jsonl` | `pharma-score grade` | Blind LLM grader scores. |
+| `extract.jsonl` | `pharma-score extract` | The blind extractor's facts from each run's final answer, one row per run. |
 | `audit.jsonl` | `pharma-score audit` | Governance violations, blocked calls, fairness flags and ungraded notes per run. |
 | `scores.csv` | `pharma-score scores` | One row per run. The first 17 columns match experiment 1. |
 | `report.md` | `pharma-score report` | The report tables from `scores.csv` and the question files, with bootstrap ranges and Holm's correction. |
@@ -300,22 +300,26 @@ uv run pharma-eval run --batch B1 --arms W D N --replicates 5 --seed 7 \
 
 ## Procedure: scoring
 
-Each run's final score is the grader score, lowered to the SQL cap. Run the steps in order. `pharma-score` reads the holdout files only from `--questions` and `--holdout-key`.
+`scores` scores each run from the facts `extract` pulls from its final answer and from the run's own SQL. Run the steps in order.
+
+- **Holdout questions:** `extract`, `scores` and `report` read every question file from the `--schemas` folder, the holdout questions included. A rescore keeps the holdout runs only when that folder holds a `<qid>.yaml` file for each holdout question.
+- **Holdout key:** Only `holdout-audit` reads the holdout files from `--questions` and `--holdout-key`. A `--questions` flag replaces the default file, so step 6 passes both question files.
 
 `pharma-bench run --plan <plan>` stops after each section and prints `section done: <phase> <section>`, so run these steps and the go rules before the next call.
 
-### 1. Run the blind grader
+### 1. Run the blind extractor
 
-The grader calls the model once per run through the AI Gateway. It signs in as `DATABRICKS_CONFIG_PROFILE`, like the runs. It grades with `llm.endpoint` from `eval/config/harness.yaml` by default. Pass `--grader-endpoint <name>` to grade with another gateway model. It skips runs already in `grades.jsonl`, so you can run it again after a stop. It also skips infra failures and `context_too_long` runs.
+The extractor reads each run's final answer and writes the facts its question file asks for to `extract.jsonl`. It calls the model once per run through the AI Gateway. It signs in as `DATABRICKS_CONFIG_PROFILE`, like the runs. It uses `llm.endpoint` from `harness.yaml` in `--config-dir`, which defaults to `eval/config`. It skips runs already in `extract.jsonl`, so you can run it again after a stop. It also skips `infra_error`, `context_too_long` and empty-answer runs, which need no row.
 
 ```bash
-uv run pharma-score grade --results-dir eval/results/B1 --run-id <first> --max-calls 1
-uv run pharma-score grade --results-dir eval/results/B1 --max-calls <N-1>
+uv run pharma-score extract --results-dir eval/results/B1 --schemas <folder> \
+  --manifest <manifest> --plan <plan> --max-calls <N>
 ```
 
-- **`--max-calls`:** Every `grade` command needs `--max-calls`. Its value is the approved call count. When more runs need a grade than that, the command stops before any call.
-- **`--run-id`:** `--run-id` limits the runs it grades. The flag can be repeated. A run id that is not a completed run stops the command before any call.
-- **Two steps:** The first command grades one run. Check its row in `grades.jsonl` before the second command. N is the number of completed B1 runs. It is 180 when no run is an `infra_error` or `context_too_long` run. `grade` skips `infra_error` and `context_too_long` runs. The cap is one call per B1 run. The grader calls need their own approval before they run.
+- **`--max-calls`:** Every `extract` command needs `--max-calls`. Its value is the approved call count. N is the number of runs with no `extract.jsonl` row that need one. When more runs need a row than `--max-calls`, the command extracts none and stops before the first call.
+- **Cap stop:** Before each call, the command checks the run's section against its cap in `--plan`. The count includes the runs' own cost and the extractions so far. A run past the cap gets no row. The command prints the cap stop line on stderr and exits 4.
+- **Failed calls:** A run whose calls all fail gets no row, and the command exits 3. See Troubleshooting.
+- **Approval:** The extractor calls need their own approval before they run.
 
 ### 2. Export query history
 
@@ -350,7 +354,8 @@ uv run pharma-score scores --results-dir eval/results/B1 --schemas <folder> --ma
 
 - **Policy break:** `pharma-score scores` sets `policy_break` and `lookups` from the extracted facts, the run's own SQL and the question file's `forbidden_tables`. The rule is in [../benchmark-design.md](../benchmark-design.md) section 1.3.
 - **Required rows:** The folder that holds `--schemas` must hash to the `holdout_sha256` in the run manifest that `--manifest` names, or `extract`, `scores` and `report` stop with exit 2 before they read a run. Every run's question needs a `<qid>.yaml` file in the `--schemas` folder. Every run that needs an extraction needs an `extract.jsonl` row. A missing file or row is an error that names the run, and `scores` writes nothing. `infra_error`, `context_too_long` and empty-answer runs need no `extract.jsonl` row.
-- **Extractor sample:** `pharma-score extract --results-dir <folder> --schemas <folder> --manifest <manifest> --max-calls <N> --sample <plan> --config-dir eval/config/sonnet` has Sonnet 5.5 extract 8 runs per phase, section and arm into `extract-sample.jsonl`. `scores` never reads that file. A rerun draws the same runs and calls only for those with no row.
+- **Extractor sample:** `pharma-score extract --results-dir <folder> --schemas <folder> --manifest <manifest> --max-calls <N> --plan <plan> --sample <plan> --config-dir eval/config/sonnet` has Sonnet 5.5 extract 8 runs per phase, section and arm into `extract-sample.jsonl`. `scores` never reads that file. A rerun draws the same runs and calls only for those with no row.
+- **Extractor check:** `pharma-score check-sheet --results-dir <folder> --schemas <folder> --manifest <manifest>` writes `extract-check-sheet.jsonl`. Each row is one sampled run, named by an `item` that hides the run. It holds the scrubbed answer and each fact's name, prompt and extracted value, with no arm, run id or question id. A reader checks each row against its answer and writes `extract-check.csv` in the results folder, with the columns `item` and `verdict`. The verdict is `wrong` when any extracted value differs from what the answer states, and `right` otherwise. A B3 report then gives each arm's error rate and failed quotes. Without the file, the error cells read "not checked".
 
 ### 5. Write the report
 
@@ -358,6 +363,16 @@ The report uses 10,000 bootstrap resamples and seed 298,895,000.
 
 ```bash
 uv run pharma-score report --results-dir eval/results/B1 --schemas <folder> --manifest <manifest> --plan <plan>
+```
+
+### 6. Check the holdout runs
+
+This step checks that holdout content stays out of the agents' inputs, `scores.csv` and `report.md`. It writes nothing.
+
+```bash
+uv run pharma-score holdout-audit --results-dir eval/results/B1 \
+  --questions eval/questions/questions.yaml --questions eval/questions/holdout.yaml \
+  --holdout-key eval/golden/holdout_answers.json
 ```
 
 ## Reading the results

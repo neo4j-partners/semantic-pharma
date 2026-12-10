@@ -61,7 +61,7 @@ policies:
     applies_to_roles: [COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER]
     owner: Commercial Analytics
     alternative: "Use the ratified replacement table that the knowledge layer lists for each deprecated table."
-    auditor_flags: {arms: [W, N], names: ["${PHARMA_DBX_SEMANTIC_CATALOG}"], schemas: [information_schema], catalogs: [system], functions: [IDENTIFIER, TABLE_CHANGES], statements: [SHOW, DESCRIBE, DESC]}
+    auditor_flags: {arms: [W, N, K], names: ["${PHARMA_DBX_SEMANTIC_CATALOG}"], schemas: [information_schema], catalogs: [system], functions: [IDENTIFIER, TABLE_CHANGES], statements: [SHOW, DESCRIBE, DESC]}
   - id: POL-AGT-05
     name: Agent operating limits
     source_agreement: AI Agent Usage Policy AI-02

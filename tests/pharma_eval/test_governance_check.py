@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 import shlex
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import pytest
@@ -119,9 +119,16 @@ def test_check_takes_the_union_over_principals() -> None:
 
     class PerPrincipal(FakeSqlBackend):
         def execute(
-            self, sql: str, principal: Principal, max_rows: int, timeout_s: int
+            self,
+            sql: str,
+            principal: Principal,
+            max_rows: int,
+            timeout_s: int,
+            *,
+            parameters: Mapping[str, object] | None = None,
         ) -> QueryResult:
             seen.append(principal.name)
+            self.parameters.append(parameters)
             if principal.role is Role.FIELD_SALES:
                 return QueryResult(["c"], [FILTER_ROW] if "row_filters" in sql else [])
             return QueryResult(["c"], [MASK_ROW] if "column_masks" in sql else [])

@@ -373,6 +373,7 @@ def _fact(**changes: object) -> dict[str, object]:
         ),
         (_fact(tolerance="close"), "answer_schema.0.tolerance.literal['exact']: Input"),
         (_fact(unit="fraction"), None),
+        (_fact(also="Brand 10 mg 30 tablets"), None),
         (
             _fact(unit="ratio"),
             "answer_schema.0.unit: Input should be 'percent' or 'fraction'",
@@ -545,6 +546,7 @@ def test_route_key_names_manifest_tables_and_counts_its_hops(
 
 ABS0 = "answer_schema.0.tolerance: {abs: 0} needs an integer key or a ROUND select"
 EXACT = "answer_schema.0.tolerance: takes exact"
+UNIT = "answer_schema.0.unit: needs an abs or rel tolerance"
 SHAPE = "answer_schema.0.key: is not a "
 RANKED = {"type": "ranked_list", "tolerance": "exact", "key": ["a"]}
 ORDER = "answer_schema.0.sql: needs an outermost ORDER BY ending in its column"
@@ -559,6 +561,8 @@ CROSS = "author/: cross-source: needs both platforms and 1 to 4 hops, has CQ01"
     ("build", "lines"),
     [
         (_q(**_fact(tolerance={"rel": 0.01}, key=12.5)), []),
+        (_q(**_fact(unit="percent", tolerance={"rel": 0.01}, key=12.5)), []),
+        (_q(**_fact(unit="percent", tolerance="exact")), [Q + UNIT]),
         (_q(**_fact(key=12.5)), [Q + ABS0]),
         (_q("SELECT ROUND(SUM(u), 2) AS t FROM t", **_fact(key=12.5)), []),
         (_q("SELECT ROUND(u, 2), v FROM t", **_fact(key=12.5)), [Q + ABS0]),
@@ -980,6 +984,223 @@ def test_both_halves_check_against_their_own_columns(folder: Path) -> None:
     _half(folder, "gpt-fallback", *FULL["GQ"])
     _mix(folder, {}, [])
     _mix(folder, {"GQ01": "C1m2"}, [G + HOPS + "at 1 hop: needs at least 3, has 2"])
+
+
+GROUP = "skill_group: a KQ or PQ question has one, a CQ or GQ question has none"
+TRAP = {"key_status": "needs_trap", "current_output": {"total_units": 1}}
+
+
+def _b3q(folder: Path, qid: str, edit: str | dict[str, object] = "C1m1") -> None:
+    """Write a B3 question in author/, its group set by its number in its round."""
+    set_, per = check_questions.B3_SETS[qid[:2]]
+    group = check_questions.GROUPS[(int(qid[2:]) - 1) % (per * 3) // per]
+    changes = _spec(edit) if isinstance(edit, str) else _spec("C1m1") | edit
+    _question(folder, "author", qid, **({"set": set_, "skill_group": group} | changes))
+
+
+def _b3(folder: Path, prefix: str) -> None:
+    """Swap in a clean B3 author/ with empty trap notes and a key in its prefix."""
+    shutil.rmtree(folder / "author")
+    (folder / "keycheck" / "keys" / "GQ01.yaml").unlink()
+    _half(folder, "author")
+    _write(folder / "author" / "trap-notes.yaml", {})
+    for n in range(1, check_questions.B3_SETS[prefix][1] * 3 + 1):
+        _b3q(folder, f"{prefix}{n:02}")
+    _write(folder / "keycheck" / "inbox" / "run-1.yaml", [f"{prefix}01"])
+    _key(folder, f"{prefix}01")
+
+
+@pytest.mark.parametrize(
+    ("stem", "last"),
+    [(s, None) for s in ("CQ01", "GQ24", "KQ01", "KQ31", "KQ60", "PQ01", "PQ90")]
+    + [("KQ61", 60), ("PQ91", 90), ("PQ00", 90), ("CQ25", 24)],
+)
+def test_b3_ids_run_kq01_to_kq60_and_pq01_to_pq90(
+    tmp_path: Path, stem: str, last: int | None
+) -> None:
+    fails: list[str] = []
+    paths = [tmp_path / f"{stem}.yaml"]
+    prefixes = check_questions.check_ids(tmp_path, "author", paths, None, fails)
+    line = f"{stem}.yaml: name is not an id 01 to {last}"
+    want = ({stem[:2]}, []) if last is None else (set(), [line])
+    assert (prefixes, fails) == want
+
+
+def test_kq_and_pq_questions_have_a_skill_group_and_cq_and_gq_do_not(
+    folder: Path,
+) -> None:
+    _question(folder, "author", "CQ01", skill_group="Graph")
+    assert _fails(folder) == [Q + GROUP]
+    kq01 = "author/questions/KQ01.yaml: "
+    short = A + "skill_group raw-schema: needs 10, has 9"
+    _b3(folder, "KQ")
+    _question(folder, "author", "KQ01", set="dev", **_spec("C1m1"))
+    assert _fails(folder) == [kq01 + GROUP, short]
+    _b3q(folder, "KQ01", {"skill_group": "graph"})
+    wrong = "skill_group: Input should be 'raw-schema', 'Graph' or 'Databricks'"
+    assert _fails(folder) == [kq01 + wrong, short]
+
+
+@pytest.mark.parametrize(
+    ("prefix", "edits", "lines"),
+    [
+        ("KQ", {}, []),
+        ("PQ", {}, []),
+        ("KQ", {"KQ01": {"dropped": True, "w_answerable": False}}, []),
+        ("KQ", {"KQ30": None}, [A + "skill_group Databricks: needs 10, has 9"]),
+        ("PQ", {"PQ90": None}, [A + "skill_group Databricks: needs 30, has 29"]),
+        ("KQ", {"KQ01": {"set": "eval"}}, [A + "set: needs dev, has KQ01"]),
+        ("PQ", {"PQ01": {"set": "dev"}}, [A + "set: needs eval, has PQ01"]),
+        ("KQ", {"KQ01": TRAP}, [A + "key_status: needs final, has KQ01"]),
+        (
+            "KQ",
+            {"KQ01": "S1e1"},
+            [A + "single-source: needs one platform and 0 hops, has KQ01"],
+        ),
+        (
+            "KQ",
+            {"KQ01": "C1m0"},
+            [A + "cross-source: needs both platforms and 1 to 4 hops, has KQ01"],
+        ),
+        (
+            "KQ",
+            {"KQ01": "S7ef"},
+            [A + "S7: needs Databricks only and no tables of record, has KQ01"],
+        ),
+    ],
+)
+def test_b3_mix_has_equal_groups_one_set_and_final_keys(
+    folder: Path,
+    prefix: str,
+    edits: dict[str, str | dict[str, object] | None],
+    lines: list[str],
+) -> None:
+    _b3(folder, prefix)
+    for qid, edit in edits.items():
+        if edit is None:
+            (folder / "author" / "questions" / f"{qid}.yaml").unlink()
+        else:
+            _b3q(folder, qid, edit)
+    assert _fails(folder) == lines
+
+
+@pytest.mark.parametrize(
+    ("edits", "lines"),
+    [
+        ({}, []),
+        ({"KQ60": None}, [A + "skill_group round 2 Databricks: needs 10, has 9"]),
+        (
+            {"KQ31": {"skill_group": "Graph"}},
+            [
+                A + "skill_group round 2 raw-schema: needs 10, has 9",
+                A + "skill_group round 2 Graph: needs 10, has 11",
+            ],
+        ),
+        ({"KQ30": None}, [A + "skill_group Databricks: needs 10, has 9"]),
+        ({"KQ45": {"set": "eval"}}, [A + "set: needs dev, has KQ45"]),
+    ],
+)
+def test_a_kq_second_round_has_ten_per_group_on_its_own(
+    folder: Path, edits: dict[str, dict[str, object] | None], lines: list[str]
+) -> None:
+    _b3(folder, "KQ")
+    for n in range(31, 61):
+        _b3q(folder, f"KQ{n}")
+    for qid, edit in edits.items():
+        if edit is None:
+            (folder / "author" / "questions" / f"{qid}.yaml").unlink()
+        else:
+            _b3q(folder, qid, edit)
+    assert _fails(folder) == lines
+
+
+THIRDS = [range(start, 91, 3) for start in (1, 2, 3)]
+
+
+@pytest.mark.parametrize(
+    ("groups", "lines"),
+    [
+        ({"Graph": THIRDS[0]}, []),
+        ({"Databricks": THIRDS[1], "raw-schema": THIRDS[2]}, []),
+        (dict(zip(check_questions.GROUPS, THIRDS, strict=True)), []),
+        (
+            {"Databricks": THIRDS[2][:29]},
+            [A + "skill_group Databricks: needs 30, has 29"],
+        ),
+        (
+            {"raw-schema": range(1, 32)},
+            [A + "skill_group raw-schema: needs 30, has 31"],
+        ),
+    ],
+)
+def test_a_pq_half_tallies_only_the_groups_it_holds(
+    folder: Path, groups: dict[str, range], lines: list[str]
+) -> None:
+    _b3(folder, "PQ")
+    for path in (folder / "author" / "questions").glob("*.yaml"):
+        path.unlink()
+    for group, numbers in groups.items():
+        for n in numbers:
+            _b3q(folder, f"PQ{n:02}", {"skill_group": group})
+    assert _fails(folder) == lines
+
+
+def test_b3_key_files_take_the_author_prefix(folder: Path) -> None:
+    _b3(folder, "PQ")
+    _key(folder, "GQ02")
+    assert _fails(folder) == [
+        "keycheck/keys/: ids must have the PQ prefix",
+        "keycheck/keys/: ids mix prefixes",
+    ]
+    shutil.rmtree(folder / "author")
+    (folder / "keycheck" / "keys" / "GQ02.yaml").unlink()
+    assert _fails(folder) == []
+
+
+@pytest.mark.parametrize(
+    ("build", "lines"),
+    [
+        (lambda f: None, []),
+        (
+            lambda f: (f / "author" / "questions" / "PQ88.yaml").unlink(),
+            [A + "skill_group Graph: needs 30, has 29"],
+        ),
+        (
+            lambda f: (f / "author" / "questions" / "KQ60.yaml").unlink(),
+            [A + "skill_group round 2 Databricks: needs 10, has 9"],
+        ),
+        (
+            lambda f: _b3q(f, "PQ01", {"set": "dev", "skill_group": "Graph"}),
+            [A + "set: needs eval, has PQ01"],
+        ),
+        (lambda f: _key(f, "KQ02"), []),
+        (
+            lambda f: _key(f, "GQ02"),
+            [
+                "keycheck/keys/: ids must have the KQ or PQ prefix",
+                "keycheck/keys/: ids mix prefixes",
+            ],
+        ),
+        (
+            lambda f: _question(f, "author", "CQ02"),
+            ["author/: ids mix prefixes"],
+        ),
+    ],
+)
+def test_one_author_half_holds_the_kq_and_pq_sets_side_by_side(
+    folder: Path, build: Callable[[Path], None], lines: list[str]
+) -> None:
+    """B3's author/ holds the 60 calibration questions and the pool together.
+    Each set meets its own rules, and only that pair of prefixes may mix."""
+    _b3(folder, "KQ")
+    for n in range(31, 61):
+        _b3q(folder, f"KQ{n}")
+    for n in range(1, 91, 3):
+        _b3q(folder, f"PQ{n:02}", {"skill_group": "Graph"})
+    _write(folder / "keycheck" / "inbox" / "run-1.yaml", ["KQ01", "PQ01"])
+    _key(folder, "PQ01")
+    build(folder)
+    assert sorted(_fails(folder)) == sorted(lines)
 
 
 def test_rerun_runs_each_author_half_and_not_keycheck(

@@ -32,6 +32,7 @@ COMMITTED = REPO / "semantic" / "databricks"
 
 Row = dict[str, Any]
 JOIN_PATH_FIELDS = ("description", "transform", "steps", "platforms")
+COLUMN_FIELDS = ("name", "description", "comment", "unit", "status")
 
 
 @pytest.fixture(scope="session")
@@ -92,6 +93,11 @@ class PlanGraph:
             "context_tables": self._context_tables,
             "context_decisions": self._context_decisions,
             "context_certified": self._context_certified,
+            "context_platforms": self._context_platforms,
+            "context_teams": lambda _: self._named("Team", "description"),
+            "context_roles": lambda _: self._named("Role", "team", "description"),
+            "describe_object": self._describe_object,
+            "join_paths": self._join_paths,
             "policy_roles": self._policy_roles,
             "policy_tables": self._policy_tables,
             "policy_rules": self._policy_rules,
@@ -229,8 +235,85 @@ class PlanGraph:
                         for s, t, e in self.plan.concept_rels
                         if key in (s, e)
                     ],
+                    "aligned_with": self._aligned_with(key),
                 }
             )
+        return rows
+
+    def _aligned_with(self, concept: Any) -> list[Row]:
+        terms = self.nodes("StandardTerm")
+        standards = self.nodes("Standard")
+        rows = [
+            {"standard": std, **standards[std], "term": terms[t]["term"]}
+            for t in self.ends("ALIGNED_WITH:Concept->StandardTerm", concept)
+            for std in self.ends("IN_STANDARD:StandardTerm->Standard", t)
+        ]
+        return sorted(rows, key=lambda r: (r["standard"], r["term"]))
+
+    def _context_platforms(self, _: Row) -> list[Row]:
+        rows = [
+            {
+                "name": d["platform"],
+                "description": d["description"],
+                "physical_names": d["physicalNames"],
+            }
+            for d in self.nodes("Database").values()
+            if d.get("description") is not None
+        ]
+        return sorted(rows, key=lambda r: r["name"])
+
+    def _named(self, label: str, *fields: str) -> list[Row]:
+        nodes = sorted(self.nodes(label).items())
+        return [{"name": k, **{f: n.get(f) for f in fields}} for k, n in nodes]
+
+    def _describe_object(self, params: Row) -> list[Row]:
+        """The Table branch only; the parity tests describe tables."""
+        name = params["objectName"].lower()
+        assert not any(
+            k.lower() == name
+            for label in ("Metric", "CertifiedQuery")
+            for k in self.nodes(label)
+        ), f"PlanGraph models describe_object for tables only: {name}"
+        columns = self.nodes("Column")
+        rows = []
+        for fq, t in self.nodes("Table").items():
+            if fq.lower() != name:
+                continue
+            keys = self.ends("HAS_COLUMN:Table->Column", fq)
+            cols = [
+                columns[k] for k in sorted(keys, key=lambda k: columns[k]["ordinal"])
+            ]
+            rows.append(
+                {
+                    "rank": 0,
+                    "name": fq,
+                    "description": t.get("description"),
+                    "comment": t.get("comment"),
+                    "warehouse_comment": t.get("warehouseComment"),
+                    "columns": [
+                        {
+                            **{k: c.get(k) for k in COLUMN_FIELDS},
+                            "data_type": c.get("dataType"),
+                            "not_null": c.get("notNull"),
+                            "allowed_values": c.get("allowedValues") or [],
+                        }
+                        for c in cols
+                    ],
+                    "definition": None,
+                }
+            )
+        return rows
+
+    def _join_paths(self, _: Row) -> list[Row]:
+        concepts = self.nodes("Concept")
+        rows = []
+        for key, j in sorted(self.nodes("JoinPath").items()):
+            (start,) = self.ends("FROM_CONCEPT:JoinPath->Concept", key)
+            (end,) = self.ends("TO_CONCEPT:JoinPath->Concept", key)
+            ends = {"from_concept": concepts[start]["name"]}
+            ends["to_concept"] = concepts[end]["name"]
+            props = {k: j.get(k) for k in ("description", "steps", "transform")}
+            rows.append({"name": key, **ends, **props, "max_depth": j.get("maxDepth")})
         return rows
 
     def _context_products(self, params: Row) -> list[Row]:
@@ -286,6 +369,7 @@ class PlanGraph:
                     "status": t.get("status"),
                     "replaced_by": replaced_by[0] if replaced_by else None,
                     "reason": t.get("statusReason"),
+                    "status_listed": t.get("statusListed"),
                     "description": t.get("description"),
                     "comment": t.get("comment"),
                     "columns": self._table_columns(fq, params["ratified"]),
@@ -383,12 +467,18 @@ class PlanGraph:
 
 
 @pytest.fixture(scope="session")
-def arm_n(ctx: BuildContext) -> NeoTools:
-    """Arm N's tools over a graph that answers from the arm N load plan."""
+def n_plan(ctx: BuildContext) -> LoadPlan:
+    """The arm N load plan for the catalog and the knowledge."""
     graph_plan = LoadPlan()
     compile_catalog(graph_plan, ManifestCatalogReader(ctx.manifest), ctx.kb)
     compile_semantics(graph_plan, ctx.kb)
-    return NeoTools(PlanGraph(graph_plan))
+    return graph_plan
+
+
+@pytest.fixture(scope="session")
+def arm_n(n_plan: LoadPlan) -> NeoTools:
+    """Arm N's tools over a graph that answers from the arm N load plan."""
+    return NeoTools(PlanGraph(n_plan))
 
 
 RFC_1034_LABEL = re.compile(r"[a-z]([a-z0-9-]{0,61}[a-z0-9])?")

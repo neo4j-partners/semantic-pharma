@@ -15,31 +15,28 @@ from typing import Any
 
 from pharma_semantic.databricks.common import (
     CERTIFICATION_TAG,
-    CERTIFIED,
-    DEPRECATED,
     Statement,
     ident,
     is_delta,
-    slug,
     sql_str,
     uc_column,
     uc_table,
 )
 from pharma_semantic.databricks.context import BuildContext
-from pharma_semantic.databricks.joins import JoinEdge, primary_keys
+from pharma_semantic.shared import tags_constraints as shared
 from pharma_semantic.shared.knowledge import (
     Concept,
     Policy,
     column_policies,
     ratified_metrics_by_column,
-    restricts_table,
-    split_column,
 )
 from pharma_semantic.shared.manifest import TableEntry
-
-POLICY_TAG_PREFIX = "pharma_policy_"
-"""Each policy's tag key is this prefix plus the slug of its id, because a tag
-key may not hold ``-``. The tag value is the policy's effect."""
+from pharma_semantic.shared.tags_constraints import (
+    POLICY_TAG_PREFIX,
+    TagsAndConstraints,
+    policy_tag_key,
+    tags_and_constraints,
+)
 
 
 @dataclass(frozen=True)
@@ -51,20 +48,8 @@ class TableDoc:
 
 
 def table_policies(ctx: BuildContext, table: str) -> list[Policy]:
-    """The policies that restrict ``table``, ordered by id, by the shared
-    ``restricts_table`` rule."""
-    status = ctx.status(table)
-    return [
-        p
-        for p in sorted(ctx.kb.policies, key=lambda p: p.id)
-        if restricts_table(
-            table,
-            status,
-            tables=p.tables,
-            column_tables={split_column(c)[0] for c in p.columns},
-            table_status=p.table_status,
-        )
-    ]
+    """The policies that restrict ``table``, ordered by id, by the shared rule."""
+    return shared.table_policies(ctx.kb, table)
 
 
 def policy_text(policy: Policy) -> str:
@@ -79,10 +64,6 @@ def policy_text(policy: Policy) -> str:
         f"{purposes}. Applies to {roles}. Source: {policy.source_agreement}. "
         f"{policy.text} Alternative: {policy.alternative}"
     )
-
-
-def policy_tag_key(policy: Policy) -> str:
-    return f"{POLICY_TAG_PREFIX}{slug(policy.id)}"
 
 
 def concept_text(concept: Concept, column: str | None = None) -> str:
@@ -254,23 +235,27 @@ def _constraint_name(table: str, suffix: str) -> str:
     return f"{table.rsplit('.', 1)[1]}_{suffix}"
 
 
-def constraint_statements(
-    ctx: BuildContext, edges: list[JoinEdge]
-) -> tuple[list[Statement], dict[str, Any]]:
+def _facts(ctx: BuildContext) -> dict[str, TagsAndConstraints]:
+    """Each contract table's shared tags and constraints, by knowledge name."""
+    return {t.fq_name: tags_and_constraints(ctx.kb, t.fq_name) for t in ctx.tables()}
+
+
+def constraint_statements(ctx: BuildContext) -> tuple[list[Statement], dict[str, Any]]:
     """Drop the old constraints, then NOT NULL on each key, every PK and every FK.
 
-    Delta tables only. The drops make a re-run safe: ``ADD CONSTRAINT`` fails when
-    the constraint exists, and a data reload may or may not have removed it.
+    The keys come from the shared ``tags_and_constraints``, on Delta tables only.
+    The drops make a re-run safe: ``ADD CONSTRAINT`` fails when the constraint
+    exists, and a data reload may or may not have removed it.
     """
-    keys = primary_keys(ctx.kb, edges)
-    fk_edges = []
-    for edge in sorted(edges, key=lambda e: (e.left, e.right)):
-        if not edge.declares_fk:
-            continue
-        left_table, left_col = uc_column(edge.left)
-        right_table, right_col = uc_column(edge.right)
-        if keys.get(right_table) == (right_col,):
-            fk_edges.append((left_table, left_col, right_table))
+    facts = _facts(ctx)
+    keys = {
+        uc_table(t): f.primary_key for t, f in sorted(facts.items()) if f.primary_key
+    }
+    fk_edges = [
+        (uc_table(t), fk.column, uc_table(fk.references))
+        for t, f in facts.items()
+        for fk in f.foreign_keys
+    ]
     statements: list[Statement] = [
         Statement(
             "constraints",
@@ -325,21 +310,14 @@ def constraint_statements(
 def certification(ctx: BuildContext) -> dict[str, str]:
     """Certification status for each table that gets a tag, keyed by UC name.
 
-    Tables in a ratified data product are certified. Deprecated and sandbox
-    tables are deprecated. A ratified table only in a restricted product, such
-    as the patient-level panel, gets no tag.
+    The shared ``tags_and_constraints`` gives it. A ratified table only in a
+    restricted product, such as the patient-level panel, gets no tag.
     """
-    ratified_products = {
-        t for p in ctx.kb.data_products if p.status == "ratified" for t in p.tables
+    return {
+        uc_table(t): value
+        for t, f in _facts(ctx).items()
+        if (value := f.tag(CERTIFICATION_TAG)) is not None
     }
-    out: dict[str, str] = {}
-    for entry in ctx.tables():
-        status = ctx.status(entry.fq_name)
-        if status in {"deprecated", "sandbox"}:
-            out[uc_table(entry.fq_name)] = DEPRECATED
-        elif entry.fq_name in ratified_products:
-            out[uc_table(entry.fq_name)] = CERTIFIED
-    return out
 
 
 def tag_statement(kind: str, name: str, value: str) -> Statement:
@@ -357,16 +335,19 @@ def policy_tags(ctx: BuildContext) -> dict[str, dict[str, str]]:
     """Each governed table and column, keyed by UC name, with its policy tags.
 
     A table carries a tag for every policy that restricts it. A column policy
-    also tags its column. SET TAG works on foreign catalog tables too.
+    also tags its column. SET TAG works on foreign catalog tables too. The
+    shared ``tags_and_constraints`` gives the tags.
     """
+    facts = _facts(ctx)
     out: dict[str, dict[str, str]] = {}
-    for entry in ctx.tables():
-        for p in table_policies(ctx, entry.fq_name):
-            out.setdefault(uc_table(entry.fq_name), {})[policy_tag_key(p)] = p.effect
-    for p in sorted(ctx.kb.policies, key=lambda p: p.id):
-        for ref in p.columns:
-            table, column = uc_column(ref)
-            out.setdefault(f"{table}.{column}", {})[policy_tag_key(p)] = p.effect
+    for t, f in facts.items():
+        for tag in f.tags:
+            if tag.key != CERTIFICATION_TAG:
+                out.setdefault(uc_table(t), {})[tag.key] = tag.value
+    for t, f in facts.items():
+        for c in f.column_tags:
+            name = ".".join(uc_column(f"{t}.{c.column}"))
+            out.setdefault(name, {})[c.key] = c.value
     return out
 
 

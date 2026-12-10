@@ -15,11 +15,38 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, NamedTuple
 
+from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
+
 ROW_LIMIT = 200
 TIMEOUT_S = 60
 INPUT_WHITESPACE = " \t\n\r"
 """The characters both arms' check_policy trim from the ends of the role and the
 purpose. A role or purpose that holds nothing else counts as missing."""
+
+D_TOOL_PREFIX = "uc_"
+_D_P7_FUNCTION = f"{DEFAULT_NAMES.semantic_catalog}.tools.get_reference"
+PLATFORM_TERMS: tuple[tuple[str, str], ...] = (
+    (_D_P7_FUNCTION, "get_reference"),
+    (D_TOOL_PREFIX, ""),
+    ("Unity Catalog object", "knowledge graph node"),
+    ("Unity Catalog functions", "certified queries"),
+    ("Unity Catalog function", "certified query"),
+    ("metric view", "metric"),
+)
+"""The contract's platform-term map, D term to N term. A mirrored pair's text must be
+equal once the D side's terms are swapped for these. A plural row comes before its
+singular, or the swap gives "certified querys" (contract revision 3.7). A new row
+needs seq's check. D's P7 function by its default name is N's ``get_reference``,
+so no semantic catalog name reaches arm N [neo-layer-9 rule 22 R1]. ``to_n_terms``
+puts the same row under the run's ResourceNames first [rule 29]."""
+
+
+def to_n_terms(text: str) -> str:
+    """D side text with each platform term swapped for the N side's term."""
+    run_p7 = (ResourceNames.from_env().physical(_D_P7_FUNCTION), "get_reference")
+    for d_term, n_term in (run_p7, *PLATFORM_TERMS):
+        text = text.replace(d_term, n_term)
+    return text
 
 
 class Platform(StrEnum):
@@ -112,7 +139,8 @@ ARM_N_TOOL_SCHEMAS: dict[str, ToolSchema] = {
     ),
     "trace_supply_exposure": ToolSchema(
         "Trace a supplier's exposure through materials and the bill of materials to "
-        "finished goods, products and customers.",
+        "finished goods, products and customers. It returns the rows, the certified "
+        "query's name and sql, the certified query text.",
         _object_schema(
             {"supplier_id": {"type": "string"}, "material_id": {"type": "string"}},
             ["supplier_id"],
@@ -163,9 +191,11 @@ ARM_D_FIXED_TOOL_SCHEMAS: dict[str, ToolSchema] = {
             ["question", "role"],
         ),
     ),
-    "uc_describe": ToolSchema(
+    "uc_describe_object": ToolSchema(
         "Describe a Unity Catalog object in the semantic layer: a table, a metric view "
-        "or a function, with its comments, tags and definition.",
+        "or a Unity Catalog function. It returns the comment, columns, tags and "
+        "constraints. A metric view adds its definition, and a Unity Catalog function "
+        "adds its inputs and text.",
         _object_schema(
             {
                 "object": {
@@ -181,18 +211,137 @@ ARM_D_FIXED_TOOL_SCHEMAS: dict[str, ToolSchema] = {
     "uc_shortest_bom_path": ToolSchema(
         "Get the stages of the shortest current bill of materials path from a "
         "material to a finished good: one row per stage with the step, the material, "
-        "its name and its type.",
+        "its name and its type. It returns the rows, the certified query's name and "
+        "sql, the certified query text.",
         _object_schema(
             {"material_id": {"type": "string"}, "finished_good": {"type": "string"}},
             ["material_id", "finished_good"],
         ),
     ),
+    "uc_get_context": ToolSchema(
+        "Get the business context for a question: the entities, metrics, tables, "
+        "business rules and policies that apply, any related prior decisions, and "
+        "the Unity Catalog functions that read those tables.",
+        ARM_N_TOOL_SCHEMAS["get_context"].input_schema,
+    ),
 }
 """Arm D's tools that do not mirror an arm N tool."""
+
+_DESCRIBE = ARM_D_FIXED_TOOL_SCHEMAS["uc_describe_object"]
+_METRIC_FILTER = _object_schema(
+    {
+        "column": {"type": "string", "description": "A declared dimension."},
+        "op": {"type": "string", "enum": ["=", "!=", "<", "<=", ">", ">="]},
+        "value": {"type": ["string", "number"]},
+    },
+    ["column", "op", "value"],
+)
+_QUERY_METRIC = ToolSchema(
+    f"Run one ratified metric and return the SQL and up to {ROW_LIMIT} rows. Inputs: "
+    "metric (the exact metric name), role (your role), optional dimensions (the "
+    "metric's declared dimensions, in the order you want them as columns) and "
+    "optional filters, a list of {column, op, value} on declared dimensions with "
+    "op one of = != < <= > >=. Each value is a string or a number, passed as a "
+    "string parameter. The columns are the dimensions in order, then the metric. "
+    "A repeated dimension counts once. An unratified metric, an undeclared "
+    "dimension or filter column, or an unknown role is an error that runs nothing.",
+    _object_schema(
+        {
+            "metric": {"type": "string", "description": "The exact metric name."},
+            "role": _ROLE,
+            "dimensions": {"type": "array", "items": {"type": "string"}},
+            "filters": {"type": "array", "items": _METRIC_FILTER},
+        },
+        ["metric", "role"],
+    ),
+)
+_JOIN_PATH = ToolSchema(
+    "Get the approved join paths between two concepts or tables, with each path's "
+    "ordered steps and any transform. Two names can be joined by one approved path "
+    "or by a chain of them. A name holding a dot is a table, and any other name is "
+    'a concept. When no approved path joins them, the error is "no approved join '
+    'path".',
+    _object_schema(
+        {
+            "from": {"type": "string", "description": "A concept or a table."},
+            "to": {"type": "string", "description": "A concept or a table."},
+        },
+        ["from", "to"],
+    ),
+)
+
+
+@dataclass(frozen=True)
+class ToolPair:
+    """One contract pair: arm D's tool and arm N's, each with its schema. The
+    descriptions are equal after ``to_n_terms`` and the inputs are the same."""
+
+    d_tool: str
+    n_tool: str
+    d: ToolSchema
+    n: ToolSchema
+
+
+TOOL_PAIRS: dict[str, ToolPair] = {
+    "P1": ToolPair(
+        "uc_get_context",
+        "get_context",
+        ARM_D_FIXED_TOOL_SCHEMAS["uc_get_context"],
+        ARM_N_TOOL_SCHEMAS["get_context"],
+    ),
+    "P2": ToolPair(
+        "uc_describe_object",
+        "describe_object",
+        _DESCRIBE,
+        ToolSchema(
+            "Describe a knowledge graph node in the semantic layer: a table, a metric "
+            "or a certified query. It returns the comment, columns, tags and "
+            "constraints. A metric adds its definition, and a certified query adds "
+            "its inputs and text.",
+            _DESCRIBE.input_schema,
+        ),
+    ),
+    "P3": ToolPair("uc_query_metric", "query_metric", _QUERY_METRIC, _QUERY_METRIC),
+    "P4": ToolPair("uc_join_path", "join_path", _JOIN_PATH, _JOIN_PATH),
+    "P5": ToolPair(
+        "uc_trace_supply_exposure",
+        "trace_supply_exposure",
+        ARM_N_TOOL_SCHEMAS["trace_supply_exposure"],
+        ARM_N_TOOL_SCHEMAS["trace_supply_exposure"],
+    ),
+    "P6": ToolPair(
+        "uc_shortest_bom_path",
+        "shortest_bom_path",
+        ARM_D_FIXED_TOOL_SCHEMAS["uc_shortest_bom_path"],
+        ARM_D_FIXED_TOOL_SCHEMAS["uc_shortest_bom_path"],
+    ),
+    "P7": ToolPair(
+        "uc_get_reference",
+        "get_reference",
+        ARM_N_TOOL_SCHEMAS["get_reference"],
+        ARM_N_TOOL_SCHEMAS["get_reference"],
+    ),
+    "P8": ToolPair(
+        "uc_check_policy",
+        "check_policy",
+        ARM_N_TOOL_SCHEMAS["check_policy"],
+        ARM_N_TOOL_SCHEMAS["check_policy"],
+    ),
+}
+"""Contract pairs P1 to P8 (docs/b3/tool-contract.md; P2 to P4 texts from
+revision 3.8). A pair whose tool is in the maps above points at that schema.
+P5, P7 and P8 mirror N's schema, and N's ``shortest_bom_path`` reads D's, as
+``databricks/tools.py`` and ``neo4j/tool_warehouse.py`` do. P3 and P4 have no
+entry in the maps: ``arm_tools.tool_shape`` reads every pair's D and N schema
+from this table, so the harness serves them from here. P1's D schema takes N's
+``get_context`` inputs (arms-wire rule 8)."""
 
 BASE_TOOLS: tuple[str, ...] = tuple(BASE_TOOL_SCHEMAS)
 ARM_N_TOOLS: tuple[str, ...] = tuple(ARM_N_TOOL_SCHEMAS)
 ARM_D_FIXED_TOOLS: tuple[str, ...] = tuple(ARM_D_FIXED_TOOL_SCHEMAS)
+UC_DESCRIBE_TOOLS: tuple[str, ...] = ("uc_describe_object", "uc_describe")
+"""P2's D name since contract 3.8, and its earlier name, which B2 records hold.
+Scoring reads both (arms-wire rule 11)."""
 SAMPLE_TOOLS: frozenset[str] = frozenset({"describe_table"})
 """Tools whose SQL the harness writes to show the model a few sample rows. A table
 they sample is not one the agent chose to read, so scoring leaves those statements
@@ -209,7 +358,8 @@ class SqlStatement:
     """One SQL statement a tool executed.
 
     ``principal`` and ``started_at`` let the auditor match the statement to
-    ``system.query.history``.
+    ``system.query.history``. ``shown``, when set, is the text the model sees in
+    place of ``sql`` (``ToolResult.model_view``). The audit keeps both.
     """
 
     platform: Platform
@@ -218,6 +368,7 @@ class SqlStatement:
     error: str | None = None
     principal: str | None = None
     started_at: str | None = None
+    shown: str | None = None
 
 
 @dataclass(frozen=True)
@@ -225,12 +376,14 @@ class StatementStamp:
     """A statement's platform, SQL, principal and start time, stamped before it runs.
 
     ``ok`` and ``failed`` turn it into the ``SqlStatement`` for ``meta.sql``.
+    Only arm N's P7 warehouse stamp sets ``shown`` [neo-layer-9 rule 22 R2].
     """
 
     platform: Platform
     sql: str
     principal: str
     started_at: str = field(default_factory=utc_timestamp)
+    shown: str | None = None
 
     def ok(self, rows_returned: int) -> SqlStatement:
         return SqlStatement(
@@ -239,6 +392,7 @@ class StatementStamp:
             rows_returned=rows_returned,
             principal=self.principal,
             started_at=self.started_at,
+            shown=self.shown,
         )
 
     def failed(self, error: str) -> SqlStatement:
@@ -248,6 +402,7 @@ class StatementStamp:
             error=error,
             principal=self.principal,
             started_at=self.started_at,
+            shown=self.shown,
         )
 
 
@@ -275,4 +430,14 @@ class ToolResult:
         payload = asdict(self)
         if self.error is None:
             del payload["error"]
+        return payload
+
+    def model_view(self) -> dict[str, Any]:
+        """``to_dict`` as the model sees it: each ``meta.sql`` entry's ``sql`` is
+        its ``shown`` text when one is set, and no entry keeps ``shown``
+        [neo-layer-9 rule 22 R2]. ``to_dict`` stays the audit record."""
+        payload = self.to_dict()
+        for entry in payload["meta"]["sql"]:
+            shown = entry.pop("shown")
+            entry["sql"] = entry["sql"] if shown is None else shown
         return payload

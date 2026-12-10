@@ -141,9 +141,13 @@ def _call(
 ) -> dict[str, Any]:
     started_at = utc_timestamp()
     started = clock()
-    envelope = registry.dispatch(use["name"], use.get("input"), ctx).to_dict()
+    # The log keeps to_dict(), the audit record with sql and shown. The model
+    # gets model_view(), and so must any future resume or replay [arms-wire
+    # rule 13, neo-layer-9 rule 31].
+    result = registry.dispatch(use["name"], use.get("input"), ctx)
+    envelope = result.to_dict()
     is_error = envelope.get("error") is not None
-    content = to_json(envelope)
+    content = to_json(result.model_view())
     call = (run.model_turns, use["id"], use["name"], use.get("input"), started_at)
     run.tool_calls.append(ToolCallLog(*call, is_error, envelope))
     event: dict[str, Any] = {"ts": utc_timestamp(), "type": "tool"}

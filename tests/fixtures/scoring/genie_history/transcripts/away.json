@@ -1,0 +1,1 @@
+{"run_id": "away", "agent": "D", "role": "FIELD_SALES", "principal": "sp", "latency_s": 10, "tool_calls": [{"name": "genie_ask", "started_at": "2026-11-01T15:00:01+00:00"}]}

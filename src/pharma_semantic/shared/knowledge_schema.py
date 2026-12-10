@@ -309,10 +309,22 @@ class WarehouseSet:
 
 
 @dataclass(frozen=True)
+class ColumnFacts:
+    """Facts about one column beyond its description (contract P2)."""
+
+    allowed_values: tuple[str, ...] = ()
+    unit: str | None = None
+    status: str | None = None
+    """certified, deprecated or sandbox."""
+
+
+@dataclass(frozen=True)
 class TableDescription:
     table: str
     description: str
     columns: dict[str, str]
+    facts: dict[str, ColumnFacts] = field(default_factory=dict)
+    """Column facts by column name, each citing its b2-diagnosis.md item."""
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,7 @@
+{"ts": "2026-11-01T12:00:00Z", "type": "start", "run_id": "t_W_QX1_r1", "agent": "W", "qid": "QX1", "tools": ["run_sql", "describe_table"]}
+{"ts": "2026-11-01T12:00:05Z", "type": "model", "step": 1, "usage": {"input": 1000, "output": 2000, "cache_read": 0, "cache_write": 20000}}
+{"ts": "2026-11-01T12:00:06Z", "type": "tool", "step": 1, "tool": "run_sql", "input": {"sql": "SELECT 1"}, "is_error": false, "result_chars": 1200, "elapsed_s": 0.5}
+{"ts": "2026-11-01T12:00:10Z", "type": "model", "step": 2, "usage": {"input": 500, "output": 3000, "cache_read": 20000, "cache_write": 4000}}
+{"ts": "2026-11-01T12:00:11Z", "type": "tool", "step": 2, "tool": "run_sql", "input": {"sql": "SELECT 2"}, "is_error": true, "result_chars": 800, "elapsed_s": 0.5}
+{"ts": "2026-11-01T12:00:20Z", "type": "model", "step": 3, "usage": {"input": 200, "output": 1000, "cache_read": 24000, "cache_write": 1600}}
+{"ts": "2026-11-01T12:00:30Z", "type": "end", "run_id": "t_W_QX1_r1", "agent": "W", "qid": "QX1", "answer": "answer", "stop_reason": "end_turn", "model_turns": 3, "tool_calls": ["run_sql", "run_sql"], "usage": {"input": 1700, "output": 6000, "cache_read": 44000, "cache_write": 25600}, "cost_usd": 0.2636, "latency_s": 30.0, "infra_error": null}

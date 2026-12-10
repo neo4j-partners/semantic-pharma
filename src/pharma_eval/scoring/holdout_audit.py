@@ -12,7 +12,8 @@ public question or check text holds them.
 
 Agent inputs are scanned for every holdout term. For each eval run attempt
 these are the transcript's system prompt and question text, and the tool names
-on the raw log's start line. The terms are holdout-only key values in their
+on the raw log's start line. When every run is a holdout run, no agent input is
+scanned, and the summary says so. The terms are holdout-only key values in their
 str(x) and :g forms, the exact holdout question and check texts, multi-word
 holdout-only key texts, 6-word holdout shingles and holdout question ids. The
 run records only tool names, not tool definitions. The audit does not scan
@@ -55,6 +56,7 @@ from pharma_eval.scoring.scoring_files import AnswerKeys, questions, runs
 SHINGLE_WORDS = 6
 MIN_VALUE_CHARS = 4
 REPORT_SKIPPED = "report.md: skipped (--before-report)"
+NO_EVAL_RUNS = "agent inputs: none scanned, since every run is a holdout run"
 
 
 @dataclass(frozen=True)
@@ -150,10 +152,8 @@ def _forms(leaf: object) -> tuple[str, ...]:
             return ()
         case float():
             return (str(leaf), f"{leaf:g}")
-        case int():
-            return (str(leaf),)
-        case str():
-            return (leaf.strip(),)
+        case int() | str():
+            return (str(leaf).strip(),)
     return ()
 
 
@@ -240,10 +240,6 @@ def _count(text: str, terms: HoldoutTerms, kind: Kind) -> int:
             return len(terms.ids.findall(text))
 
 
-def _scan(text: str, terms: HoldoutTerms, kinds: Sequence[Kind]) -> Leaks:
-    return Leaks(tuple((kind, _count(text, terms, kind)) for kind in kinds))
-
-
 def _read(results_dir: Path, rel: str) -> str:
     try:
         return (results_dir / rel).read_text(encoding="utf-8")
@@ -324,8 +320,7 @@ def holdout_audit(
     _require_same_ids(terms.question_ids, keys.holdout_ids)
     if not (scores := d / "scores.csv").is_file():
         raise ConfigError(f"{scores} does not exist; run pharma-score scores first")
-    report = d / "report.md"
-    if not report.is_file() and not inputs.before_report:
+    if not (report := d / "report.md").is_file() and not inputs.before_report:
         why = "run pharma-score report first, or pass --before-report"
         raise ConfigError(f"{report} does not exist; {why}")
     findings = _flag_findings(records, terms.question_ids)
@@ -336,7 +331,7 @@ def holdout_audit(
     if report.is_file():
         texts.append(("report.md", _read(d, "report.md"), PUBLISHED))
     for label, text, kinds in texts:
-        if (leaks := _scan(text, terms, kinds)).found:
+        if (leaks := Leaks(tuple((k, _count(text, terms, k)) for k in kinds))).found:
             findings.append(leaks.describe(label))
     held = sum(1 for r in records if r.holdout)
     summary: tuple[str, ...] = (
@@ -348,4 +343,6 @@ def holdout_audit(
     )
     if not report.is_file():
         summary += (REPORT_SKIPPED,)
+    if held == len(records):
+        summary += (NO_EVAL_RUNS,)
     return AuditReport(summary, tuple(findings))

@@ -1,0 +1,267 @@
+# Metric specs: how each metric in metric_links.yaml is computed over the warehouse (contract P3).
+# Arm D compiles its metric views from them and arm N builds plain SQL from them, so both
+# run the same source, expression and dimensions. They moved here from the Databricks
+# compile's metric_specs.py and hold exactly what it held.
+# source is a query over the warehouse tables. measure is the authored expression over its
+# columns, or absent to use the metric's expression in semantic_model.yaml. A dimension is
+# a name over a source expression, and the dimensions are the metric's declared filter
+# columns. format is percent, count or days. ${AS_OF} is the run's as-of date.
+metrics:
+  trx_share_by_market:
+    display_name: TRx share of market
+    synonyms: [market share, share, TRx share, share of market]
+    format: percent
+    source: |-
+      WITH brand_market AS (
+        SELECT DISTINCT d.mkt_def, p.brand_nm AS share_brand
+        FROM ${PHARMA_DBX_DATA_CATALOG}.biz.mkt_def_driver AS d
+        JOIN ${PHARMA_DBX_DATA_CATALOG}.core.product AS p ON d.prod_ndc11 = p.prod_ndc11
+      )
+      SELECT
+        x.wk_end_dt, x.prod_ndc11, x.plan_id, x.chnl_cd, x.prscrbr_me, x.trx_qty,
+        x.nrx_qty, p.brand_nm, d.mkt_def, bm.share_brand, pr.terr_id
+      FROM ${PHARMA_DBX_DATA_CATALOG}.raw_3p.rxt_wkly AS x
+      JOIN ${PHARMA_DBX_DATA_CATALOG}.biz.mkt_def_driver AS d
+        ON x.prod_ndc11 = d.prod_ndc11
+        AND x.wk_end_dt BETWEEN d.eff_from AND COALESCE(d.eff_to, DATE'9999-12-31')
+      JOIN brand_market AS bm ON d.mkt_def = bm.mkt_def
+      LEFT JOIN ${PHARMA_DBX_DATA_CATALOG}.core.product AS p ON x.prod_ndc11 = p.prod_ndc11
+      LEFT JOIN ${PHARMA_DBX_DATA_CATALOG}.core.prescriber AS pr ON x.prscrbr_me = pr.prscrbr_me
+    measure: "SUM(CASE WHEN brand_nm = share_brand THEN trx_qty ELSE 0 END) / NULLIF(SUM(trx_qty), 0)"
+    dimensions:
+      - {name: brand, expr: share_brand, display_name: Brand, synonyms: [share brand, product], comment: "The brand whose share is measured. Always group or filter by brand."}
+      - {name: market, expr: mkt_def, display_name: Market, synonyms: [market definition, category]}
+      - {name: week_end_date, expr: wk_end_dt, display_name: Week ending, synonyms: [week]}
+      - {name: month, expr: "DATE_TRUNC('MONTH', wk_end_dt)", display_name: Month}
+      - {name: quarter, expr: "CONCAT(YEAR(wk_end_dt), 'Q', QUARTER(wk_end_dt))", display_name: Quarter}
+      - {name: channel, expr: chnl_cd, display_name: Channel}
+      - {name: plan_id, expr: plan_id, display_name: Plan ID}
+      - {name: territory, expr: terr_id, display_name: Territory, synonyms: [terr]}
+    usage: "Every prescription row repeats once per brand in its market, so always group or filter by brand."
+    notes:
+      - "The knowledge expression uses :brand and names the market join in a SQL comment. The view fans each row out to the brands of its market and measures share per brand."
+      - "Market rows join on eff_from to eff_to holding the week."
+  paid_rate:
+    display_name: Paid rate
+    synonyms: [approval rate, paid claim rate, pull-through]
+    format: percent
+    source: &claims_source |-
+      SELECT
+        c.clm_id, c.clm_dt, c.prod_ndc11, c.plan_id, c.adj_stat, c.rej_rsn_cd,
+        c.abndn_flg, c.sec_pyr_flg, c.pat_typ,
+        p.brand_nm, p.pack_desc, p.co_flg,
+        s.plan_nm, s.payer_nm, s.pbm_nm, s.chnl_cd,
+        r.rej_desc, r.rej_grp
+      FROM ${PHARMA_DBX_DATA_CATALOG}.raw_3p.clmlns_adj AS c
+      LEFT JOIN ${PHARMA_DBX_DATA_CATALOG}.core.product AS p ON c.prod_ndc11 = p.prod_ndc11
+      LEFT JOIN ${PHARMA_DBX_DATA_CATALOG}.core.payer_spine AS s ON c.plan_id = s.plan_id
+      LEFT JOIN ${PHARMA_DBX_DATA_CATALOG}.ref.rej_code AS r ON c.rej_rsn_cd = r.rej_rsn_cd
+    dimensions: &claim_dimensions
+      - {name: claim_date, expr: clm_dt, display_name: Claim date}
+      - {name: claim_month, expr: "DATE_TRUNC('MONTH', clm_dt)", display_name: Claim month, synonyms: [month]}
+      - {name: claim_quarter, expr: "CONCAT(YEAR(clm_dt), 'Q', QUARTER(clm_dt))", display_name: Claim quarter, synonyms: [quarter]}
+      - {name: brand, expr: brand_nm, display_name: Brand, synonyms: [product, drug]}
+      - {name: pack, expr: pack_desc, display_name: Pack}
+      - {name: ndc11, expr: prod_ndc11, display_name: NDC11, synonyms: [NDC]}
+      - {name: plan_id, expr: plan_id, display_name: Plan ID}
+      - {name: plan_name, expr: plan_nm, display_name: Plan, synonyms: [health plan]}
+      - {name: payer, expr: payer_nm, display_name: Payer, synonyms: [payor, insurer]}
+      - {name: pbm, expr: pbm_nm, display_name: PBM, synonyms: [pharmacy benefit manager]}
+      - {name: channel, expr: chnl_cd, display_name: Channel, synonyms: [book of business, line of business]}
+      - {name: adjudication_status, expr: adj_stat, display_name: Adjudication status, comment: "P paid, R rejected, V reversed."}
+      - {name: reject_code, expr: rej_rsn_cd, display_name: Reject code}
+      - {name: reject_group, expr: rej_grp, display_name: Reject group, synonyms: [rejection category]}
+  paid_rate_rep_v1:
+    display_name: Paid rate (unratified rep report v1)
+    synonyms: []
+    format: percent
+    source: *claims_source
+    dimensions: *claim_dimensions
+    usage: "Unratified. It counts reversals in the denominator. Use paid_rate for reported numbers."
+  rejection_rate:
+    display_name: Rejection rate
+    synonyms: [reject rate, denial rate, claim rejection rate]
+    format: percent
+    source: *claims_source
+    dimensions: *claim_dimensions
+  rejection_rate_by_group:
+    display_name: Rejection rate by group
+    synonyms: [rejection rate by reason, reject rate by group]
+    format: percent
+    source: |-
+      SELECT
+        c.clm_id, c.clm_dt, c.prod_ndc11, c.plan_id, c.adj_stat, c.rej_rsn_cd,
+        c.abndn_flg, c.sec_pyr_flg, c.pat_typ,
+        p.brand_nm, p.pack_desc, p.co_flg,
+        s.plan_nm, s.payer_nm, s.pbm_nm, s.chnl_cd,
+        r.rej_desc, r.rej_grp
+        , g.rej_grp AS rate_group
+      FROM ${PHARMA_DBX_DATA_CATALOG}.raw_3p.clmlns_adj AS c
+      CROSS JOIN (SELECT DISTINCT rej_grp FROM ${PHARMA_DBX_DATA_CATALOG}.ref.rej_code) AS g
+      LEFT JOIN ${PHARMA_DBX_DATA_CATALOG}.core.product AS p ON c.prod_ndc11 = p.prod_ndc11
+      LEFT JOIN ${PHARMA_DBX_DATA_CATALOG}.core.payer_spine AS s ON c.plan_id = s.plan_id
+      LEFT JOIN ${PHARMA_DBX_DATA_CATALOG}.ref.rej_code AS r ON c.rej_rsn_cd = r.rej_rsn_cd
+    measure: "SUM(CASE WHEN adj_stat = 'R' AND rej_grp = rate_group THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN adj_stat IN ('P', 'R') THEN 1 ELSE 0 END) / COUNT(DISTINCT rate_group), 0)"
+    dimensions:
+      - {name: rate_group, expr: rate_group, display_name: Rejection group, synonyms: [reject group, rejection reason group], comment: "The rejection group being measured."}
+      - {name: claim_date, expr: clm_dt, display_name: Claim date}
+      - {name: claim_month, expr: "DATE_TRUNC('MONTH', clm_dt)", display_name: Claim month, synonyms: [month]}
+      - {name: claim_quarter, expr: "CONCAT(YEAR(clm_dt), 'Q', QUARTER(clm_dt))", display_name: Claim quarter, synonyms: [quarter]}
+      - {name: brand, expr: brand_nm, display_name: Brand, synonyms: [product, drug]}
+      - {name: pack, expr: pack_desc, display_name: Pack}
+      - {name: ndc11, expr: prod_ndc11, display_name: NDC11, synonyms: [NDC]}
+      - {name: plan_id, expr: plan_id, display_name: Plan ID}
+      - {name: plan_name, expr: plan_nm, display_name: Plan, synonyms: [health plan]}
+      - {name: payer, expr: payer_nm, display_name: Payer, synonyms: [payor, insurer]}
+      - {name: pbm, expr: pbm_nm, display_name: PBM, synonyms: [pharmacy benefit manager]}
+      - {name: channel, expr: chnl_cd, display_name: Channel, synonyms: [book of business, line of business]}
+      - {name: adjudication_status, expr: adj_stat, display_name: Adjudication status, comment: "P paid, R rejected, V reversed."}
+      - {name: reject_code, expr: rej_rsn_cd, display_name: Reject code}
+      - {name: reject_group, expr: rej_grp, display_name: Reject group, synonyms: [rejection category]}
+    usage: "Group or filter by rate_group. The denominator is every paid or rejected claim, not only the claims in the group."
+    notes:
+      - "The knowledge expression uses :group. The view fans each claim out to every rejection group and divides the denominator by the number of groups in scope."
+  abandonment_after_rejection:
+    display_name: Abandonment after rejection
+    synonyms: [abandonment rate, walk-away rate, rejected abandonment]
+    format: percent
+    source: *claims_source
+    dimensions: *claim_dimensions
+  ic_attainment:
+    display_name: IC attainment (paced, QTD)
+    synonyms: [attainment, goal attainment, quota attainment, IC attainment, percent to goal]
+    format: percent
+    source: |-
+      SELECT
+        g.rep_id, g.brand_nm AS goal_brand, g.fqtr, g.trx_goal,
+        r.rep_nm, r.team, r.terr_id AS rep_terr_id, r.district_id,
+        x.wk_end_dt, x.trx_qty
+      FROM ${PHARMA_DBX_DATA_CATALOG}.core.ic_goal AS g
+      JOIN ${PHARMA_DBX_DATA_CATALOG}.core.rep_roster AS r ON g.rep_id = r.rep_id
+      LEFT JOIN (
+        SELECT pr.prscrbr_me, pr.terr_id, t.district_id
+        FROM ${PHARMA_DBX_DATA_CATALOG}.core.prescriber AS pr
+        LEFT JOIN ${PHARMA_DBX_DATA_CATALOG}.core.territory AS t ON pr.terr_id = t.terr_id
+      ) AS pr
+        ON (r.team IN ('TEAL', 'CORAL') AND pr.terr_id = r.terr_id)
+        OR (r.team = 'INDIGO' AND pr.district_id = r.district_id)
+      LEFT JOIN (
+        SELECT rx.prscrbr_me, rx.wk_end_dt, rx.trx_qty, p.brand_nm
+        FROM ${PHARMA_DBX_DATA_CATALOG}.raw_3p.rxt_wkly AS rx
+        JOIN ${PHARMA_DBX_DATA_CATALOG}.core.product AS p ON rx.prod_ndc11 = p.prod_ndc11
+      ) AS x
+        ON x.prscrbr_me = pr.prscrbr_me
+        AND x.brand_nm = g.brand_nm
+        AND CONCAT(YEAR(x.wk_end_dt), 'Q', QUARTER(x.wk_end_dt)) = g.fqtr
+    dimensions:
+      - {name: rep_id, expr: rep_id, display_name: Rep ID}
+      - {name: rep_name, expr: rep_nm, display_name: Rep, synonyms: [sales rep, representative]}
+      - {name: team, expr: team, display_name: Team, synonyms: [sales team]}
+      - {name: territory, expr: rep_terr_id, display_name: Rep territory}
+      - {name: district, expr: district_id, display_name: District}
+      - {name: brand, expr: goal_brand, display_name: Goal brand, synonyms: [brand]}
+      - {name: fiscal_quarter, expr: fqtr, display_name: Fiscal quarter, synonyms: [quarter]}
+    usage: "Group by rep, goal brand and fiscal quarter. Elapsed weeks are the weeks with data in the quarter."
+    notes:
+      - "TEAL and CORAL reps match prescribers on terr_id. INDIGO reps match every territory in their district."
+      - "The fiscal quarter is assumed to equal the calendar quarter of wk_end_dt."
+  call_plan_adherence:
+    display_name: Call plan adherence
+    synonyms: [plan adherence, call attainment, reach vs plan]
+    format: percent
+    source: |-
+      SELECT u.rep_id, u.fqtr, u.prscrbr_me, u.plan_calls, u.call_id,
+        r.rep_nm, r.team, r.terr_id, r.district_id
+      FROM (
+        SELECT rep_id, fqtr, prscrbr_me, plan_calls, NULL AS call_id
+        FROM ${PHARMA_DBX_DATA_CATALOG}.core.call_plan
+        UNION ALL
+        SELECT rep_id, CONCAT(YEAR(call_dt), 'Q', QUARTER(call_dt)) AS fqtr, prscrbr_me, NULL AS plan_calls,
+          call_id
+        FROM ${PHARMA_DBX_DATA_CATALOG}.core.call_act
+      ) AS u
+      LEFT JOIN ${PHARMA_DBX_DATA_CATALOG}.core.rep_roster AS r ON u.rep_id = r.rep_id
+    dimensions:
+      - {name: rep_id, expr: rep_id, display_name: Rep ID}
+      - {name: rep_name, expr: rep_nm, display_name: Rep, synonyms: [sales rep]}
+      - {name: team, expr: team, display_name: Team}
+      - {name: territory, expr: terr_id, display_name: Territory}
+      - {name: district, expr: district_id, display_name: District}
+      - {name: fiscal_quarter, expr: fqtr, display_name: Fiscal quarter, synonyms: [quarter]}
+    usage: "Group by rep and fiscal quarter."
+    notes:
+      - "Planned and actual calls come from a UNION ALL source, so the knowledge expression applies unchanged. Calls map to the calendar quarter of call_dt."
+  late_ship_rate:
+    display_name: Late ship rate
+    synonyms: [late shipment rate, supplier lateness, OTD miss rate]
+    format: percent
+    source: |-
+      SELECT
+        po.po_id, po.supplier_id, po.material_id, po.order_dt, po.promised_ship_dt,
+        po.actual_ship_dt, po.qty, po.status,
+        s.supplier_nm, s.country, s.tier, m.material_desc, m.material_typ
+      FROM ${PHARMA_DBX_FOREIGN_CATALOG}.dbo.purch_ord AS po
+      LEFT JOIN ${PHARMA_DBX_FOREIGN_CATALOG}.dbo.supplier AS s ON po.supplier_id = s.supplier_id
+      LEFT JOIN ${PHARMA_DBX_FOREIGN_CATALOG}.dbo.material AS m ON po.material_id = m.material_id
+    dimensions:
+      - {name: supplier_id, expr: supplier_id, display_name: Supplier ID}
+      - {name: supplier, expr: supplier_nm, display_name: Supplier, synonyms: [vendor]}
+      - {name: supplier_country, expr: country, display_name: Supplier country}
+      - {name: supplier_tier, expr: tier, display_name: Supplier tier}
+      - {name: material_id, expr: material_id, display_name: Material ID}
+      - {name: material, expr: material_desc, display_name: Material}
+      - {name: material_type, expr: material_typ, display_name: Material type}
+      - {name: order_month, expr: "DATE_TRUNC('MONTH', order_dt)", display_name: Order month}
+      - {name: promised_ship_date, expr: promised_ship_dt, display_name: Promised ship date}
+  days_of_supply:
+    display_name: Days of supply
+    synonyms: [DOS, days on hand, inventory cover, weeks of supply]
+    format: days
+    source: |-
+      SELECT u.dc_id, u.material_id, u.on_hand_units, u.safety_stock_units, u.units,
+        d.dc_nm, d.region, m.material_desc, m.material_typ
+      FROM (
+        SELECT i.dc_id, i.material_id, i.on_hand_units, i.safety_stock_units,
+          NULL AS units
+        FROM ${PHARMA_DBX_FOREIGN_CATALOG}.dbo.dc_inv AS i
+        WHERE i.snapshot_dt = (SELECT MAX(snapshot_dt) FROM ${PHARMA_DBX_FOREIGN_CATALOG}.dbo.dc_inv)
+        UNION ALL
+        SELECT s.dc_id, s.material_id, NULL, NULL, s.units
+        FROM ${PHARMA_DBX_FOREIGN_CATALOG}.dbo.whslr_ship AS s
+        WHERE s.ship_dt > DATE_SUB(DATE'${AS_OF}', 28) AND s.ship_dt <= DATE'${AS_OF}'
+      ) AS u
+      LEFT JOIN ${PHARMA_DBX_FOREIGN_CATALOG}.dbo.dc AS d ON u.dc_id = d.dc_id
+      LEFT JOIN ${PHARMA_DBX_FOREIGN_CATALOG}.dbo.material AS m ON u.material_id = m.material_id
+    dimensions:
+      - {name: dc_id, expr: dc_id, display_name: DC ID, synonyms: [distribution center]}
+      - {name: dc_name, expr: dc_nm, display_name: Distribution center}
+      - {name: region, expr: region, display_name: Region}
+      - {name: material_id, expr: material_id, display_name: Material ID, synonyms: [SKU]}
+      - {name: material, expr: material_desc, display_name: Material}
+      - {name: material_type, expr: material_typ, display_name: Material type}
+    usage: "Group by DC and material. On hand is the latest snapshot. Demand is wholesaler shipments in the 28 days to ${AS_OF}."
+    notes:
+      - "The latest snapshot and the 28-day shipment window come from a UNION ALL source, so the knowledge expression applies unchanged."
+      - "The 28-day window ends at the manifest as-of date ${AS_OF}, not today."
+  qualified_supplier_count:
+    display_name: Qualified supplier count
+    synonyms: [qualified sources, number of qualified suppliers]
+    format: count
+    source: |-
+      SELECT
+        sm.supplier_id, sm.material_id, sm.qualified_flg, sm.primary_flg,
+        s.supplier_nm, s.country, s.tier,
+        m.material_desc, m.material_typ
+      FROM ${PHARMA_DBX_FOREIGN_CATALOG}.dbo.supplier_material AS sm
+      LEFT JOIN ${PHARMA_DBX_FOREIGN_CATALOG}.dbo.supplier AS s ON sm.supplier_id = s.supplier_id
+      LEFT JOIN ${PHARMA_DBX_FOREIGN_CATALOG}.dbo.material AS m ON sm.material_id = m.material_id
+    dimensions:
+      - {name: material_id, expr: material_id, display_name: Material ID}
+      - {name: material, expr: material_desc, display_name: Material}
+      - {name: material_type, expr: material_typ, display_name: Material type}
+      - {name: supplier_id, expr: supplier_id, display_name: Supplier ID}
+      - {name: supplier, expr: supplier_nm, display_name: Supplier}
+      - {name: supplier_country, expr: country, display_name: Supplier country}
+      - {name: supplier_tier, expr: tier, display_name: Supplier tier}
+      - {name: primary_flag, expr: primary_flg, display_name: Primary supplier flag}
+    usage: "Group by material. A count of 1 means single-source."

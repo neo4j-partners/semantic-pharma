@@ -30,11 +30,15 @@ def _load() -> ModuleType:
 leak_scan = _load()
 
 
-def _file(question: str, key: object, set_: str = "eval") -> dict[str, object]:
+def _file(
+    question: str, key: object, set_: str = "eval", dropped: bool = False
+) -> dict[str, object]:
     fact: dict[str, object] = {"name": "f", "type": "value", "tolerance": "exact"}
     fact |= {"weight": "main", "key_source": "sql", "prompt": "p"}
     fact |= {"key": key, "sql": "sql/x.sql"}
-    text = {"set": set_, "question": question, "reading": "one reading"}
+    text: dict[str, object] = {"set": set_, "question": question}
+    text |= {"reading": "one reading"}
+    text |= {"dropped": True} if dropped else {}
     return text | {"answer_schema": [fact], "forbidden_tables": []}
 
 
@@ -66,6 +70,21 @@ ROWS = {
     ),
     "missing folder": (SHORT, None, "", 2, ""),
     "no scored question": (SHORT, {}, "", 2, ""),
+    "dropped": (
+        f"see {SHORT}",
+        {"EQ6": _file(SHORT, 1, dropped=True), "EQ7": _file(LONG, 1)},
+        "",
+        0,
+        "",
+    ),
+    "dropped and live": (
+        f"see {SHORT}",
+        {"EQ6": _file(SHORT, 1, dropped=True), "EQ1": _file(SHORT, 1)},
+        "",
+        1,
+        "EQ1" + HIT,
+    ),
+    "only dropped": (SHORT, {"EQ6": _file(SHORT, 1, dropped=True)}, "", 2, ""),
 }
 
 

@@ -4,7 +4,7 @@
 an empty file stops a console script's ``main`` from loading real settings or
 secrets into ``os.environ`` during a test.
 
-``_no_live_clients`` swaps out each client the scoring CLI builds and stops
+``_no_live_clients`` refuses every AI Gateway client build and stops
 every httpx2 socket transport, so a test that forgets a fake fails loudly and
 sends nothing. A test that needs a client patches its own over the guard.
 
@@ -39,7 +39,7 @@ import azure.identity.aio
 import httpx2
 import pytest
 
-from pharma_eval.scoring import cli as score_cli
+from pharma_eval.agent.llm import AnthropicMessagesClient
 from pharma_settings import ENV_FILE_VAR
 from pharma_settings.databricks_profiles import DATABRICKS_CONFIG_FILE_ENV
 
@@ -75,13 +75,8 @@ class LiveClientInTests(BaseException):
     connection error and an infra exit."""
 
 
-class _NoLiveGateway:
-    def __init__(self, *_args: object, **_kwargs: object) -> None:
-        raise LiveClientInTests(LIVE_GATEWAY)
-
-    @classmethod
-    def from_env(cls, *_args: object, **_kwargs: object) -> NoReturn:
-        raise LiveClientInTests(LIVE_GATEWAY)
+def _no_gateway(*_args: object, **_kwargs: object) -> NoReturn:
+    raise LiveClientInTests(LIVE_GATEWAY)
 
 
 def _no_http(_self: httpx2.HTTPTransport, _request: httpx2.Request) -> NoReturn:
@@ -105,7 +100,7 @@ def _empty_env_file(
 
 @pytest.fixture(autouse=True)
 def _no_live_clients(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(score_cli, "Gateway", _NoLiveGateway)
+    monkeypatch.setattr(AnthropicMessagesClient, "for_gateway", _no_gateway)
     monkeypatch.setattr(httpx2.HTTPTransport, "handle_request", _no_http)
     monkeypatch.setattr(
         httpx2.AsyncHTTPTransport, "handle_async_request", _no_async_http

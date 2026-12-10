@@ -19,14 +19,10 @@ from pharma_eval.agent.config import (
     load_principals,
 )
 from pharma_eval.agent.fakes import ScriptedLLM, text_response, tool_response, tool_use
-from pharma_eval.agent.infra import (
-    InfraError,
-)
+from pharma_eval.agent.infra import InfraError
 from pharma_eval.agent.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
 from pharma_eval.agent.runner import Runner, RunSpec
-from pharma_eval.agent.sql_backends import (
-    closing_backends,
-)
+from pharma_eval.agent.sql_backends import closing_backends
 from pharma_eval.questions import load_questions
 from pharma_eval.records import Arm, read_runs
 from pharma_semantic.shared.tool_contract import Platform, ToolResult
@@ -89,13 +85,8 @@ def test_runner_retries_infra_failures_and_records_each_attempt(
     root: Path, tmp_path: Path
 ) -> None:
     tool = FlakyTool(failures=1)
-    llm = ScriptedLLM(
-        [
-            tool_response(tool_use("probe", {})),
-            tool_response(tool_use("probe", {})),
-            text_response("Done."),
-        ]
-    )
+    probes = [tool_response(tool_use("probe", {}))] * 2
+    llm = ScriptedLLM([*probes, text_response("Done.")])
     runner = _flaky_runner(root, tmp_path, tool, llm, retries=2)
     seen: list[str | None] = []
     records = runner.run_all([_spec(root)], on_record=lambda r: seen.append(r.run_id))
@@ -108,11 +99,8 @@ def test_runner_retries_infra_failures_and_records_each_attempt(
     assert first.transcript_path == "transcripts/B1_W_Q1_r2.json"
     assert second.transcript_path == "transcripts/B1_W_Q1_r2.attempt2.json"
     assert second.raw_path == "raw/B1_W_Q1_r2.attempt2.jsonl"
-    attempts = [
-        json.loads((tmp_path / r.transcript_path).read_text())["attempt"]
-        for r in records
-    ]
-    assert attempts == [1, 2]
+    texts = [(tmp_path / r.transcript_path).read_text() for r in records]
+    assert [json.loads(t)["attempt"] for t in texts] == [1, 2]
     assert len(read_runs(runner.runs_path)) == 2
 
 

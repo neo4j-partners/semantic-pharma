@@ -13,20 +13,25 @@ from __future__ import annotations
 
 import importlib
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from pharma_eval.agent.base_tools import BaseTools
 from pharma_eval.agent.config import ArmConfig, ConfigError
 from pharma_eval.agent.registry import ToolContext, ToolHandler, ToolRegistry, ToolSpec
+from pharma_eval.agent.sql_guard import semantic_fence
+from pharma_eval.records import Arm
 from pharma_semantic.shared.tool_contract import (
     ARM_D_FIXED_TOOL_SCHEMAS,
-    ARM_N_TOOL_SCHEMAS,
+    TOOL_PAIRS,
     ToolResult,
     ToolSchema,
 )
 
 STUB_ERROR = "this tool is a stub in this configuration"
+RUN_SQL_FENCED_ARMS = frozenset({Arm.DATABRICKS})
+"""Arms whose run_sql refuses the semantic layer, as the arms policies.yaml fences
+do, though the auditor does not flag their own tools' reads of it (contract M1)."""
 
 
 def stub_handler(name: str) -> ToolHandler:
@@ -50,29 +55,39 @@ def load_factory(impl: str) -> Callable[[str], ToolHandler]:
 
 
 def tool_shape(name: str, mirrors: str | None) -> ToolSchema:
-    if name in ARM_D_FIXED_TOOL_SCHEMAS:
-        return ARM_D_FIXED_TOOL_SCHEMAS[name]
-    source = mirrors or name
-    if source not in ARM_N_TOOL_SCHEMAS:
+    """The schema of genie_ask, or of a pair's D or N tool. A D tool must name
+    its pair's N tool in ``mirrors``, and only a D tool may."""
+    shapes: dict[str, tuple[ToolSchema, str | None]] = {
+        "genie_ask": (ARM_D_FIXED_TOOL_SCHEMAS["genie_ask"], None)
+    }
+    for pair in TOOL_PAIRS.values():
+        shapes[pair.d_tool] = (pair.d, pair.n_tool)
+        shapes[pair.n_tool] = (pair.n, None)
+    if name not in shapes:
         raise ConfigError(f"no input schema for tool {name}")
-    description, schema = ARM_N_TOOL_SCHEMAS[source]
-    if mirrors:
-        description = f"{description} Served by a Unity Catalog function."
-    return ToolSchema(description, schema)
+    shape, n_tool = shapes[name]
+    if mirrors != n_tool:
+        raise ConfigError(f"tool {name} must mirror {n_tool}, not {mirrors}")
+    return shape
 
 
 @dataclass
 class ArmDeps:
-    """What an arm's registry needs. genie is built only for arm D."""
+    """What an arm's registry needs: the base tools, and the Genie handler for an arm
+    with a genie tool."""
 
     base: BaseTools
     genie_handler: ToolHandler | None = None
 
 
 def build_registry(arm: ArmConfig, deps: ArmDeps) -> ToolRegistry:
-    """Base tools plus the arm's configured tools."""
+    """The base tools, unless the arm has none, plus the arm's configured tools."""
     registry = ToolRegistry()
-    deps.base.register(registry)
+    base = deps.base
+    if arm.arm in RUN_SQL_FENCED_ARMS and base.fence is None:
+        base = replace(base, fence=semantic_fence())
+    if arm.base_tools:
+        base.register(registry)
     for tool in arm.tools:
         description, schema = tool_shape(tool.name, tool.mirrors)
         if tool.impl == "stub":

@@ -239,13 +239,10 @@ temp/
 # Eval results
 # =============================================================================
 
-# Batch files under eval/results/<batch>/ are committed. The review key maps
-# review ids to arms, so it stays out of git to keep the human review blind.
-eval/results/*/human_review_key.csv
-# Smoke batches are test runs, not results. They stay untracked.
-eval/results/SMOKE*/
-# B2 phase results hold question text, so they never enter git.
-/eval/results/b2-*/
+# Runs still write under eval/results/. Git ignores new files there, so a
+# finished phase leaves the tree clean. They hold question text and the blind
+# review key. The batch config's results folder defaults to outside the tree.
+/eval/results/
 # The Aura reset writes its snapshot here, and the manifest's tree check refuses it.
 /semantic/neo4j/snapshot/
 /runs-local/

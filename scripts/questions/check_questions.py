@@ -16,8 +16,15 @@ ids, needs a key file whose run is n.
 Columns: a question's column in the counts table comes from its id prefix,
 never from its author field. CQ is the Claude column and GQ the GPT column.
 Ids run <prefix>01 to <prefix>24, and a file's name is its id. All ids in one
-half share one prefix. gpt-fallback/ is checked on its own against the GPT
-column, so its ids are GQ. Key files take the prefix that author/ does not.
+half share one prefix, except that B3's KQ and PQ sets may share a half.
+gpt-fallback/ is checked on its own against the GPT column, so its ids are GQ.
+Key files take the prefix that author/ does not.
+
+B3 ids: KQ is the calibration set, KQ01 to KQ30 in round 1 and KQ31 to KQ60
+in round 2, and PQ the pool, PQ01 to PQ90. Each KQ and PQ question has
+skill_group, one of raw-schema, Graph or Databricks, and a CQ or GQ question
+has none. When author/ holds KQ or PQ ids, the key files take the prefixes
+author/ holds. A folder with only keycheck/ takes any valid prefix.
 
 Trap notes: trap-notes.yaml maps each note id TN<nn> to its tables, plant and
 effect. No note holds a question id, and every note a question names exists.
@@ -39,8 +46,9 @@ check too, against their own hop count.
 Facts: a value key is a number or a text, a set or ranked list key is a list
 and a boolean key is true or false. Only a number value takes {abs: x} or
 {rel: x}, and {abs: 0} needs an integer key or an outermost select of a single
-ROUND(...). A ranked list's query has an outermost ORDER BY whose last sort
-key is the selected column. Key files get this check too.
+ROUND(...). A fact with a unit needs {abs: x} or {rel: x}. A ranked list's
+query has an outermost ORDER BY whose last sort key is the selected column. Key
+files get this check too.
 
 SQL files: each sql or spec fact names its own file under the half's sql/.
 The facts that are not hop facts, main first, use sql/<ID>.ref.sql and then
@@ -83,6 +91,15 @@ boolean policy fact. The scored S6 and C6 questions hold the column's kinds.
 The scored cross-source questions meet the hop spread floors. Every C1, C2,
 C4, C5, S1, S2 and S4 question, eval or dev, has w_answerable true. A line reads
 <half>/: <rule>: needs <want>, has <got>, with counts and ids only.
+
+B3 mix: a KQ or PQ half replaces the column mixes above. A half that holds
+both sets checks each set on its own, by id prefix. A KQ half has 10
+questions per skill group in each round it holds, all set: dev. A PQ half
+tallies only the groups it holds, so one author run of one group passes. Each
+of those groups has 30 questions, on any PQ ids, all set: eval. Dropped
+questions count. Every question
+has key_status: final, because B3 plants no traps. The cross-source,
+single-source and S7 rules above still apply. The other mix rules do not.
 
 Rerun: check_questions.py --rerun <folder> first runs the checks above. On a
 failure it prints those lines and runs no query. Then it loads the data once
@@ -132,8 +149,10 @@ from sqlglot.errors import ErrorLevel, SqlglotError
 
 MANIFEST = Path(__file__).resolve().parents[2] / "data" / "manifest.json"
 COLUMNS = {"CQ": "Claude", "GQ": "GPT"}
+B3_SETS = {"KQ": ("dev", 10), "PQ": ("eval", 30)}
+LAST = {"CQ": 24, "GQ": 24, "KQ": 60, "PQ": 90}
 AUTHOR_HALVES = ("author", "gpt-fallback")
-ID = re.compile(r"(CQ|GQ)(0[1-9]|1\d|2[0-4])")
+ID = re.compile(r"(CQ|GQ|KQ|PQ)(\d\d)")
 QUESTION_ID = re.compile(r"\b[CG]Q\d+\b")
 PLATFORM = re.compile(
     r"\b(databricks|fabric|unity\s+catalog|lakehouse|genie|neo4j|graph)\b",
@@ -157,6 +176,8 @@ Skill = Literal[
     "C1", "C2", "C3", "C4", "C5", "C6", "S1", "S2", "S3", "S4", "S5", "S6", "S7"
 ]
 SKILLS = get_args(Skill)
+Group = Literal["raw-schema", "Graph", "Databricks"]
+GROUPS = get_args(Group)
 SCORED = {
     "Claude": dict(zip(SKILLS, (2, 3, 2, 2, 2, 1, 2, 1, 2, 1, 1, 1, 0), strict=True)),
     "GPT": dict(zip(SKILLS, (2, 2, 2, 2, 2, 2, 1, 2, 1, 1, 1, 1, 1), strict=True)),
@@ -201,6 +222,7 @@ class Fact(Strict):
     key_source: Literal["sql", "spec", "policy"]
     prompt: str
     key: JsonValue
+    also: JsonValue = None
     sql: str | None = None
     policy_cite: str | None = None
     unit: Literal["percent", "fraction"] | None = None
@@ -241,6 +263,7 @@ class Question(Strict):
     id: str
     set_: Literal["dev", "eval"] = Field(alias="set")
     skill: Skill
+    skill_group: Group | None = None
     platforms: frozenset[Literal["databricks", "fabric"]] = Field(min_length=1)
     difficulty: Literal["easy", "medium", "hard"]
     hop_count: Hops
@@ -439,6 +462,8 @@ def fact_fails(fact: Fact, tree: exp.Expr | None) -> list[str]:
         )
         if not integer and not rounded:
             fails.append("tolerance: {abs: 0} needs an integer key or a ROUND select")
+    if fact.unit is not None and fact.tolerance == "exact":
+        fails.append("unit: needs an abs or rel tolerance")
     if fact.type == "ranked_list" and tree is not None:
         order = tree.args.get("order")
         last = order.expressions[-1].this if order else None
@@ -568,6 +593,10 @@ def question_fails(half: Path, question: Question, tables: set[str]) -> list[str
         fails.append("current_output: is empty only on a final key")
     if set(question.current_output) - {fact.name for fact in schema}:
         fails.append("current_output: names a fact not in the schema")
+    if (question.id[:2] in B3_SETS) != (question.skill_group is not None):
+        fails.append(
+            "skill_group: a KQ or PQ question has one, a CQ or GQ question has none"
+        )
     return fails
 
 
@@ -620,21 +649,11 @@ def hop_fails(half: str, cross: list[Question]) -> list[str]:
     ]
 
 
-def mix_fails(half: str, column: str, questions: list[Question]) -> list[str]:
-    """The count and mix rules a whole author half breaks against its column."""
-    dev = [q for q in questions if q.set_ == "dev"]
-    scored = [q for q in questions if q.set_ != "dev"]
+def kind_fails(half: str, questions: list[Question]) -> list[str]:
+    """The cross-source, single-source and S7 rules a half's questions break."""
     cross = [q for q in questions if kind(q) == "cross-source"]
     single = [q for q in questions if kind(q) == "single-source"]
-    fails = tally(half, "scored", SCORED[column], Counter(q.skill for q in scored))
-    fails += tally(half, "dev", DEV[column], Counter(map(kind, dev)))
-    fails += named(
-        half,
-        "dev cross-source skill",
-        "C2, C4 or C5",
-        [q.id for q in dev if kind(q) == "cross-source" and q.skill not in DEV_SKILLS],
-    )
-    fails += named(
+    fails = named(
         half,
         "cross-source",
         "both platforms and 1 to 4 hops",
@@ -646,9 +665,7 @@ def mix_fails(half: str, column: str, questions: list[Question]) -> list[str]:
         "one platform and 0 hops",
         [q.id for q in single if len(q.platforms) != 1 or q.hop_count],
     )
-    sides = Counter("+".join(sorted(q.platforms)) for q in single if q.set_ != "dev")
-    fails += tally(half, "scored single-source", SINGLE, sides)
-    fails += named(
+    return fails + named(
         half,
         "S7",
         "Databricks only and no tables of record",
@@ -662,6 +679,48 @@ def mix_fails(half: str, column: str, questions: list[Question]) -> list[str]:
             )
         ],
     )
+
+
+def b3_mix_fails(half: str, prefix: str, questions: list[Question]) -> list[str]:
+    """The skill group, set, key status and kind rules a whole B3 half breaks."""
+    set_, per_group = B3_SETS[prefix]
+    rounds: dict[int, list[Question]] = {}
+    for q in questions:
+        rounds.setdefault((int(q.id[2:]) - 1) // (per_group * 3), []).append(q)
+    fails = []
+    for n, members in sorted(rounds.items()):
+        groups = Counter(str(q.skill_group) for q in members)
+        rule = "skill_group" if n == 0 else f"skill_group round {n + 1}"
+        held = [g for g in GROUPS if prefix == "KQ" or groups[g]]
+        fails += tally(half, rule, dict.fromkeys(held, per_group), groups)
+    fails += named(half, "set", set_, [q.id for q in questions if q.set_ != set_])
+    fails += named(
+        half,
+        "key_status",
+        "final",
+        [q.id for q in questions if q.key_status != "final"],
+    )
+    return fails + kind_fails(half, questions)
+
+
+def mix_fails(half: str, column: str, questions: list[Question]) -> list[str]:
+    """The count and mix rules a whole author half breaks against its column."""
+    dev = [q for q in questions if q.set_ == "dev"]
+    scored = [q for q in questions if q.set_ != "dev"]
+    cross = [q for q in questions if kind(q) == "cross-source"]
+    fails = tally(half, "scored", SCORED[column], Counter(q.skill for q in scored))
+    fails += tally(half, "dev", DEV[column], Counter(map(kind, dev)))
+    fails += named(
+        half,
+        "dev cross-source skill",
+        "C2, C4 or C5",
+        [q.id for q in dev if kind(q) == "cross-source" and q.skill not in DEV_SKILLS],
+    )
+    fails += kind_fails(half, questions)
+    sides = Counter(
+        "+".join(sorted(q.platforms)) for q in scored if kind(q) == "single-source"
+    )
+    fails += tally(half, "scored single-source", SINGLE, sides)
     for group, items in (("scored", scored), ("dev", dev)):
         levels = Counter[str](q.difficulty for q in items)
         fails += tally(half, group, LEVELS[group], levels)
@@ -686,20 +745,29 @@ def require(folder: Path, rel: str, fails: list[str]) -> bool:
 
 
 def check_ids(
-    folder: Path, half: str, paths: list[Path], want: str | None, fails: list[str]
-) -> str | None:
-    """The one id prefix a half's file names share, after checking each name."""
+    folder: Path,
+    half: str,
+    paths: list[Path],
+    want: frozenset[str] | None,
+    fails: list[str],
+) -> frozenset[str]:
+    """The id prefixes a half's file names hold, after checking each name: one
+    prefix, or KQ and PQ together. Any other mix fails and gives none."""
     prefixes = set()
     for path in paths:
-        if match := ID.fullmatch(path.stem):
+        match = ID.fullmatch(path.stem)
+        if match and 0 < int(match[2]) <= LAST[match[1]]:
             prefixes.add(match[1])
         else:
-            fails.append(f"{path.relative_to(folder)}: name is not an id 01 to 24")
-    if want is not None and prefixes - {want}:
-        fails.append(f"{half}/: ids must have the {want} prefix")
-    if len(prefixes) > 1:
+            last = LAST.get(path.stem[:2], 24)
+            fails.append(f"{path.relative_to(folder)}: name is not an id 01 to {last}")
+    if want is not None and prefixes - want:
+        allowed = " or ".join(sorted(want))
+        fails.append(f"{half}/: ids must have the {allowed} prefix")
+    if len(prefixes) > 1 and not prefixes <= B3_SETS.keys():
         fails.append(f"{half}/: ids mix prefixes")
-    return prefixes.pop() if len(prefixes) == 1 else None
+        return frozenset()
+    return frozenset(prefixes)
 
 
 def check_trap_notes(folder: Path, half: str, fails: list[str]) -> dict[str, TrapNote]:
@@ -717,17 +785,17 @@ def check_trap_notes(folder: Path, half: str, fails: list[str]) -> dict[str, Tra
 def check_author_half(
     folder: Path,
     half: str,
-    want: str | None,
+    want: frozenset[str] | None,
     manifest: tuple[set[str], set[str]],
     fails: list[str],
-) -> str | None:
-    """Check one author half and return its id prefix."""
+) -> frozenset[str]:
+    """Check one author half and return its id prefixes."""
     require(folder, f"{half}/sql/", fails)
     notes = check_trap_notes(folder, half, fails)
     if not require(folder, f"{half}/questions/", fails):
-        return None
+        return frozenset()
     paths = sorted((folder / half / "questions").glob("*.yaml"))
-    prefix = check_ids(folder, half, paths, want, fails)
+    prefixes = check_ids(folder, half, paths, want, fails)
     tables, names = manifest
     questions = []
     for path in paths:
@@ -746,13 +814,18 @@ def check_author_half(
         )
         lines = question_fails(folder / half, question, tables)
         fails.extend(f"{rel}: {line}" for line in lines)
-    if prefix is not None and want in (None, prefix):
-        fails.extend(mix_fails(half, COLUMNS[prefix], questions))
-    return prefix
+    if want is None:
+        for prefix in sorted(prefixes & B3_SETS.keys()):
+            own = [q for q in questions if q.id.startswith(prefix)]
+            fails.extend(b3_mix_fails(half, prefix, own))
+    for prefix in prefixes & COLUMNS.keys():
+        if want in (None, {prefix}):
+            fails.extend(mix_fails(half, COLUMNS[prefix], questions))
+    return prefixes
 
 
 def check_keycheck(
-    folder: Path, want: str | None, tables: set[str], fails: list[str]
+    folder: Path, want: frozenset[str] | None, tables: set[str], fails: list[str]
 ) -> None:
     """Check the key files and that they answer the latest run list."""
     require(folder, "keycheck/inbox/", fails)
@@ -795,14 +868,16 @@ def check(folder: Path) -> list[str]:
     if not halves:
         fails.append(".: needs author/, gpt-fallback/ or keycheck/")
     manifest = read_manifest(MANIFEST)
-    prefix = None
+    prefixes: frozenset[str] = frozenset()
     if "author" in halves:
-        prefix = check_author_half(folder, "author", None, manifest, fails)
+        prefixes = check_author_half(folder, "author", None, manifest, fails)
     if "gpt-fallback" in halves:
-        check_author_half(folder, "gpt-fallback", "GQ", manifest, fails)
+        check_author_half(folder, "gpt-fallback", frozenset({"GQ"}), manifest, fails)
     if "keycheck" in halves:
-        other = None if prefix is None else next(p for p in COLUMNS if p != prefix)
-        check_keycheck(folder, other, manifest[0], fails)
+        other = prefixes
+        if prefixes & COLUMNS.keys():
+            other = frozenset(p for p in COLUMNS if p not in prefixes)
+        check_keycheck(folder, other or None, manifest[0], fails)
     return fails
 
 

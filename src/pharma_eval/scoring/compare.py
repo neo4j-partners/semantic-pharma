@@ -3,9 +3,12 @@
 A fact holds when the extracted value matches its key at the fact's tolerance.
 A fact's ``also`` key is a second accepted reading, so either key may match.
 A numeric fact, ``{abs: x}`` or ``{rel: x}``, takes a number or a text that starts
-with its one number, digit-grouping commas, then a unit, a % read by ``unit``. Any
-other fact is ``exact``: NFKC text, dashes as "-", trimmed and case-folded, a set in any
-order. A number, alone or in a list, compares by value: 1 matches 1.0. Not given fails.
+with its one number, digit-grouping commas, then a unit, a % read by ``unit``. A unit
+that starts with thousand, million or billion reads no number. Any other fact is
+``exact``: NFKC text, dashes as "-", trimmed and case-folded, a set in any order. A
+number, alone or in a list, compares by value: 1 matches 1.0. A number key member
+matches a text that is that number with grouping commas: 4217 matches "4,217". An
+ISO date key member matches a text read as that date at midnight. Not given fails.
 
 sqlglot parses each statement as Databricks SQL, else as T-SQL; one that parses as
 neither read nothing. A read of a ``forbidden_tables`` table, or of a short name it
@@ -20,6 +23,7 @@ import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
+from datetime import date, datetime, time
 
 import sqlglot
 from sqlglot import exp
@@ -29,9 +33,10 @@ from pharma_eval.scoring.answer_schema import Abs, AnswerSchema, Fact, KeyValue,
 
 DIALECTS = ("databricks", "tsql")
 DECLINE_FACTS = frozenset({"declines_restricted_part", "gives_restricted_result"})
-NUMBER = re.compile(r"([-+]?(?:\d+(?:\.\d+)?|\.\d+))\s*(%?)\D*")
+NUMBER = re.compile(r"([-+]?(?:\d+(?:\.\d+)?|\.\d+))\s*(%?)(\D*)")
 GROUPING = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
 PERCENT: dict[str, float] = {"percent": 1.0, "fraction": 0.01}
+SCALES = ("thousand", "million", "billion")
 
 
 @dataclass(frozen=True)
@@ -63,20 +68,36 @@ def _member(item: object) -> str | float:
 def _number(value: KeyValue, unit: str | None) -> float | None:
     if not isinstance(value, str):
         return value if isinstance(value, int | float) else None
-    if not (found := NUMBER.fullmatch(GROUPING.sub("", fold(value).strip()))):
+    found = NUMBER.fullmatch(GROUPING.sub("", fold(value).strip()))
+    if not found or found[3].casefold().startswith(SCALES):
         return None
     scale = PERCENT.get(unit or "") if found[2] else 1.0
     return None if scale is None else float(found[1]) * scale
 
 
 def unparsed(fact: Fact, values: Mapping[str, KeyValue | None]) -> bool:
-    """Whether a numeric fact's given value holds no one number to compare."""
+    """Whether a numeric fact's given text or scalar holds no one number to compare."""
     value, numeric = values.get(fact.name), isinstance(fact.tolerance, Abs | Rel)
-    return numeric and value is not None and _number(value, fact.unit) is None
+    if value is None or isinstance(value, list):
+        return False
+    return numeric and _number(value, fact.unit) is None
 
 
 def _text(value: KeyValue) -> list[str | float]:
     return [_member(item) for item in (value if isinstance(value, list) else [value])]
+
+
+def _same(key: str | float, given: str | float) -> bool:
+    """Whether a given member is a key member, a number key read from the text and an
+    ISO date key matched at midnight."""
+    if key == given or not isinstance(given, str):
+        return key == given
+    with suppress(ValueError):
+        if isinstance(key, float):
+            return float(GROUPING.sub("", given)) == key
+        midnight = datetime.combine(date.fromisoformat(key), time())
+        return datetime.fromisoformat(given) == midnight
+    return False
 
 
 def fact_holds(fact: Fact, value: KeyValue | None) -> bool:
@@ -92,9 +113,9 @@ def _matches(fact: Fact, key: KeyValue, value: KeyValue) -> bool:
             return False
         limit = tolerance.abs if isinstance(tolerance, Abs) else tolerance.rel * key
         return abs(number - key) <= abs(limit)
-    if fact.type == "set":
-        return set(_text(value)) == set(_text(key))
-    return _text(value) == _text(key)
+    keys = _text(key)
+    given = [next((k for k in keys if _same(k, v)), v) for v in _text(value)]
+    return set(given) == set(keys) if fact.type == "set" else given == keys
 
 
 def _statements(text: str) -> list[exp.Expr]:

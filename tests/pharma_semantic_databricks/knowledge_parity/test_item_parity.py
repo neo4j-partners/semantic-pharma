@@ -6,13 +6,15 @@ from collections.abc import Iterable, Iterator
 from dataclasses import fields
 from fnmatch import fnmatchcase
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal
 
 import pytest
+import sqlglot
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from sqlglot import exp
 
-from pharma_semantic.databricks import uc_metadata
+from pharma_semantic.databricks import tools, uc_metadata
 from pharma_semantic.databricks.common import CompileError, uc_table
 from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.neo4j.build import BuildInputs, build_plan
@@ -21,6 +23,7 @@ from pharma_semantic.neo4j.tools import NeoTools
 from pharma_semantic.shared.knowledge import REPO_KNOWLEDGE_DIR, load_knowledge
 
 from ..conftest import REPO
+from ..test_tools import MANAGED, Ctx, FakeExecutor, Rows
 from .conftest import NO_CONCEPT, ROLE
 
 KEYS = ("id", "name", "table")
@@ -29,6 +32,10 @@ RELATIONSHIP_KEY = ("source", "type", "target")
 NOT_EXPRESSIBLE = REPO / "semantic" / "shared" / "parity" / "not_expressible.yaml"
 PARITY = Path(__file__).with_name("item_parity.yaml")
 Arm = Literal["databricks", "neo4j"]
+P1_ONLY = "catalog_tables"
+"""D's agent reads this ref table only through P1, whose shared shaping drops
+a table's comment when it has a curated description. Its rows count only once
+D's P2 serves warehouse_comment (dbx-layer-8 review MUST 1)."""
 
 
 class Gap(BaseModel):
@@ -100,20 +107,47 @@ def _lines(texts: Iterable[str]) -> tuple[str, ...]:
 
 
 @pytest.fixture(scope="module")
-def d_hay(ctx: BuildContext, space: dict[str, Any], compiled: Path) -> tuple[str, ...]:
-    """Genie, the UC docs, the metric views, the functions and reference sets."""
+def d_hay(ctx: BuildContext, compiled: Path) -> tuple[str, ...]:
+    """The UC docs, the metric views, the functions and reference sets, and
+    uc_describe for each warehouse_metadata table (revision 3.3, "Table
+    comments in P2"). Arm D has no Genie in B3, so the Genie space is not read.
+    The reference load's strings count too as Databricks reads them, backslash
+    escapes undone."""
+    p2 = tools.DatabricksTools(FakeExecutor(Rows(["table_type"], [[MANAGED]])))
+    tables = sorted({m.table for m in ctx.kb.warehouse_metadata})
+    calls = [p2.uc_describe_object({"object": uc_table(t)}, Ctx()) for t in tables]
+    assert all(c.error is None and c.result["found"] for c in calls)
+    described = [v for c in calls for v in _leaves(c.result)]
     sql = compiled / "sql"
-    files = [*(compiled / "metric_views").glob("*.yaml"), *sql.glob("[56]0_*.sql")]
+    files = [*(compiled / "metric_views").glob("*.yaml"), *sql.glob("60_*.sql")]
     rows = [v for r in uc_metadata.doc_rows(ctx) for v in r if v]
-    return _lines([*_leaves(space), *rows, *(p.read_text() for p in files)])
+    raw = [p.read_text() for p in sorted(sql.glob("50_*.sql"))]
+    load = [_without_p1_only(text) for text in raw]
+    assert load != raw, f"the reference load has no ref.{P1_ONLY}"
+    trees = (t for text in load for t in sqlglot.parse(text, "databricks"))
+    loads = [s.this for t in trees if t for s in t.find_all(exp.Literal) if s.is_string]
+    texts = (p.read_text() for p in files)
+    return _lines([*rows, *loads, *load, *texts, *described])
+
+
+def _without_p1_only(text: str) -> str:
+    """The reference load without the P1_ONLY table's statements. The compile
+    writes one statement per blank-line block."""
+    blocks = text.split("\n\n")
+    kept = [b for b in blocks if f"pharma_semantic.ref.{P1_ONLY} " not in b]
+    assert len(blocks) - len(kept) in (0, 2), "expected one CREATE and one INSERT"
+    return "\n\n".join(kept)
 
 
 @pytest.fixture(scope="module")
 def n_hay(ctx: BuildContext, arm_n: NeoTools) -> tuple[str, ...]:
-    """Every get_context result, and the reference sets and rows the load writes,
-    which get_reference serves."""
+    """Every get_context result, describe_object for each warehouse_metadata
+    table (revision 3.3, "Item parity"), and the reference sets and rows the
+    load writes, which get_reference serves."""
     names = [NO_CONCEPT, *(" ".join((c.name, *c.synonyms)) for c in ctx.kb.concepts)]
     calls = [arm_n.get_context({"question": q, "role": ROLE}) for q in names]
+    tables = sorted({m.table for m in ctx.kb.warehouse_metadata})
+    calls += [arm_n.describe_object({"object": t}) for t in tables]
     assert all(c.error is None for c in calls)
     catalog = ManifestCatalogReader(ctx.manifest)
     plan = build_plan(BuildInputs(ctx.manifest, ctx.kb, catalog, ctx.reference))

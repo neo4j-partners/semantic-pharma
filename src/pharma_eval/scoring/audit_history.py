@@ -28,10 +28,8 @@ class QueryHistorySource(Protocol):
     def statements(
         self, identities: Sequence[str], start: datetime, end: datetime
     ) -> list[HistoryStatement]:
-        """Statements any of identities ran in the window.
-
-        For a service principal, executed_by holds its application id.
-        """
+        """Statements any of identities ran in the window. For a service principal,
+        executed_by holds its application id."""
         ...
 
 
@@ -54,11 +52,8 @@ class QueryHistoryIncompleteError(RuntimeError):
 
 @dataclass
 class DatabricksQueryHistory:
-    """Reads ``system.query.history`` through a SQL backend as an auditing principal.
-
-    It pages on statement_id with a keyset cursor and raises rather than return a
-    partial history.
-    """
+    """Reads ``system.query.history`` as an auditing principal, paging on statement_id
+    with a keyset cursor. It raises rather than return a partial history."""
 
     backend: SqlBackend
     auditor: Principal

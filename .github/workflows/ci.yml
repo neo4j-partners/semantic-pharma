@@ -7,7 +7,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, next]
   pull_request:
   workflow_dispatch:
 
@@ -76,5 +76,14 @@ jobs:
           uv run --no-sync mypy --strict
           scripts/check_ruff_baseline.py scripts/check_mypy_overrides.py
 
+      - name: Link the macOS timeout path
+        run: |
+          sudo mkdir -p /opt/homebrew/bin
+          sudo ln -sf "$(command -v timeout)" /opt/homebrew/bin/timeout
+
+      # The B3 harness names ~/projects/neo4j-field/semantic-pharma-b3, so the
+      # script runs the suite from a copy at that path.
       - name: Tests
-        run: uv run --no-sync pytest -m "not docker"
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: bash scripts/box_pytest.sh -m "not docker"

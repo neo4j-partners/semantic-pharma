@@ -1,13 +1,13 @@
 """Approved live action: reset Aura. Aura is never paused.
 
-The script takes no arguments. It calls guard.require_ready() first and writes
-nothing when the guard refuses. It then reads the expected database id, the only
-line of aura-b2.id in the scratch folder, and exits when the file is missing
-or empty. It loads the settings and builds the load plan from data/ and the
-knowledge folder under the repo root. It then calls pharma-neo's run_reset on
-the scored instance. run_reset writes nothing unless db.info() returns the
-recorded id. It wipes the graph, loads the plan and exports the snapshot, and the
-script writes it to the scored snapshot path.
+The script takes no arguments. It calls guard.require_ready() first, then
+guard.require_data(), and writes nothing when either refuses. It then reads the
+expected database id, the only line of aura-b2.id in the scratch folder, and
+exits when the file is missing or empty. It loads the settings and builds the
+load plan from data/ and the knowledge folder under the repo root. It then calls
+pharma-neo's run_reset on the scored instance. run_reset writes nothing unless
+db.info() returns the recorded id. It wipes the graph, loads the plan and exports
+the snapshot, and the script writes it to the scored snapshot path.
 
 The id is secret. While run_reset runs, stdout replaces it with <recorded id>.
 When the gate refuses, the script prints a fixed line, never the error, and
@@ -59,6 +59,7 @@ class _MaskId:
 
 def main() -> None:
     guard.require_ready()
+    guard.require_data()
     print("guard passed")
     id_path = guard.SCRATCH / ID_FILE
     try:

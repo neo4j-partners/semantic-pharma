@@ -16,7 +16,9 @@ from pharma_semantic.neo4j.model import NODE_KEYS, LoadPlan, PlanError
 from pharma_semantic.neo4j.reference import ReferenceDataError
 from pharma_semantic.shared.certified import load_certified
 from pharma_semantic.shared.knowledge import load_knowledge
+from pharma_semantic.shared.knowledge_schema import ColumnFacts
 from pharma_semantic.shared.manifest import Manifest
+from pharma_semantic.shared.tags_constraints import tags_and_constraints
 
 from .conftest import FakeGraph, make_inputs, rename_concept
 
@@ -143,12 +145,74 @@ def test_table_status_and_replacements(inputs: BuildInputs, plan: LoadPlan) -> N
     tables = plan.nodes["Table"]
     for status in inputs.kb.table_status:
         assert tables[status.table]["props"]["status"] == status.status
+    # steps.md "Lane C round 3 merged", NIT 2: a table is listed when the status
+    # knowledge has an entry for it, whatever the status says.
+    listed = {t for t, n in tables.items() if n["props"]["statusListed"]}
+    assert listed == {s.table for s in inputs.kb.table_status}
     replaced = {
         (r["start"], r["end"]) for r in plan.rel_rows("REPLACED_BY:Table->Table")
     }
     assert replaced == {
         (s.table, s.replaced_by) for s in inputs.kb.table_status if s.replaced_by
     }
+
+
+def test_the_shared_function_knows_every_table_and_metric_node(
+    inputs: BuildInputs, plan: LoadPlan
+) -> None:
+    """neo-layer-5 rule 2 (lane C round 4 review NIT 1): P2 looks up a found
+    node's exact name, so ``tags_and_constraints`` accepts every one."""
+    assert keys(plan, "Metric") and keys(plan, "Table")
+    for name in keys(plan, "Table") | keys(plan, "Metric"):
+        tags_and_constraints(inputs.kb, str(name))  # an unknown name raises
+
+
+def test_p2_facts_reach_the_column_and_table_nodes(
+    inputs: BuildInputs, plan: LoadPlan
+) -> None:
+    """Revision 3, P2: lane A's column facts, and each table's frozen comment
+    from warehouse_metadata.yaml for its warehouse_comment."""
+    kb = inputs.kb
+    first, *rest = kb.table_descriptions
+    column = next(iter(first.columns))
+    facts = {column: ColumnFacts(("A", "B"), "case", "certified")}
+    described = dataclasses.replace(first, facts=facts)
+    kb = dataclasses.replace(kb, table_descriptions=(described, *rest))
+    columns = build_plan(dataclasses.replace(inputs, kb=kb)).nodes["Column"]
+    props = columns[f"{first.table}.{column}"]["props"]
+    assert [props[k] for k in ("allowedValues", "unit", "status")] == [
+        ["A", "B"],
+        "case",
+        "certified",
+    ]
+    bare = next(c for c in columns.values() if c["key"] != f"{first.table}.{column}")
+    assert [bare["props"][k] for k in ("allowedValues", "unit", "status")] == [
+        [],
+        None,
+        None,
+    ]
+    tables = plan.nodes["Table"]
+    frozen = {m.table: m.comment for m in kb.warehouse_metadata if m.table in tables}
+    assert frozen
+    assert {t: tables[t]["props"]["warehouseComment"] for t in frozen} == frozen
+
+
+def test_each_platform_is_on_its_database_node(
+    inputs: BuildInputs, plan: LoadPlan
+) -> None:
+    """Rule 6: P1's platforms list reads each platform's description and its
+    schemas' and federated namespace's names from its Database node."""
+    databases = plan.nodes["Database"]
+    fabric, *_ = (p for p in inputs.kb.platforms if p.federated_namespace)
+    for p in inputs.kb.platforms:
+        props = databases[p.namespace_prefix]["props"]
+        assert (props["platform"], props["description"]) == (p.name, p.description)
+        assert props["physicalNames"][: len(p.schemas)] == [
+            f"{p.namespace_prefix}.{s}" for s in p.schemas
+        ]
+    assert databases[fabric.namespace_prefix]["props"]["physicalNames"][-1] == (
+        fabric.federated_namespace
+    )
 
 
 def test_reference_rows_and_decision_trace(plan: LoadPlan) -> None:

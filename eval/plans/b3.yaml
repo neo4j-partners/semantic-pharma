@@ -1,0 +1,28 @@
+# The B3 scored batch, step R7: preregistration-3.md "Runs". Every arm runs once on
+# each pool question on Sonnet. Up to 3 questions run at once, and each question's
+# arms run back to back in the order this seed gives (seq's workers ruling). G runs
+# in its own plan, b3-g.yaml, at one worker. The cap is a placeholder: the user sets
+# the batch cap after the R6 dry run, and the figure changes this file before the tag.
+manifest: runs-local/b3/b3-manifest.json
+harness: eval/config/sonnet/harness.yaml
+questions: []
+holdout_dir: /Users/ryanknight/projects/neo4j-field/semantic-pharma-b3-sealed/run
+holdout_questions:
+  - /Users/ryanknight/projects/neo4j-field/semantic-pharma-b3-sealed/run/scored.yaml
+phases:
+  - name: b3
+    sections: [s1]
+    questions: [
+      PQ01, PQ02, PQ03, PQ04, PQ05, PQ06, PQ07, PQ08, PQ09, PQ10,
+      PQ11, PQ12, PQ13, PQ14, PQ15, PQ16, PQ17, PQ18, PQ19, PQ20,
+      PQ21, PQ22, PQ23, PQ24, PQ25, PQ26, PQ27, PQ28, PQ29, PQ30,
+      PQ31, PQ32, PQ33, PQ34, PQ35, PQ36, PQ37, PQ38, PQ39, PQ40,
+      PQ41, PQ42, PQ43, PQ44, PQ45, PQ46, PQ47, PQ48, PQ49, PQ50,
+      PQ51, PQ52, PQ53, PQ54, PQ55, PQ56, PQ57, PQ58, PQ59, PQ60,
+      PQ61, PQ62, PQ63, PQ64, PQ65, PQ66, PQ67, PQ68, PQ69, PQ70,
+      PQ71, PQ72, PQ73, PQ74, PQ75, PQ76, PQ77, PQ78, PQ79, PQ80,
+      PQ81, PQ82, PQ83, PQ84, PQ85, PQ86, PQ87, PQ88, PQ89, PQ90]
+    arms: [W, K, D, N]
+    seed: 1542980334
+    workers: 3
+    cap_usd: 78  # The user kept $78 after the R6 dry run, 2026-12-10.

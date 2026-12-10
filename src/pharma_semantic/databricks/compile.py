@@ -24,6 +24,7 @@ from pharma_semantic.databricks import (
 from pharma_semantic.databricks.artifacts import SqlFile, write_sql_artifact, write_text
 from pharma_semantic.databricks.artifacts import dump_json as dump_json
 from pharma_semantic.databricks.common import (
+    CERTIFICATION_TAG,
     CERTIFIED,
     LAYER_CATALOG,
     ApiCall,
@@ -31,7 +32,8 @@ from pharma_semantic.databricks.common import (
     uc_table,
 )
 from pharma_semantic.databricks.context import BuildContext
-from pharma_semantic.databricks.snapshot import layer_snapshot
+from pharma_semantic.databricks.snapshot import layer_snapshot, sql_parts
+from pharma_semantic.shared.tags_constraints import tags_and_constraints
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
 METADATA_SECTIONS = (
@@ -51,14 +53,24 @@ governed tag must exist before a ``SET TAG`` uses its key."""
 GOVERNANCE_VARIANTS = {"governance_direct": "direct", "governance_abac": "abac"}
 
 
+def _view_certification(
+    ctx: BuildContext, views: list[metric_views.MetricView]
+) -> dict[str, str]:
+    """Each metric view's certification tag, from the shared rule."""
+    return {
+        v.fq_name: value
+        for v in views
+        if (value := tags_and_constraints(ctx.kb, v.name).tag(CERTIFICATION_TAG))
+    }
+
+
 def _certification(
     ctx: BuildContext, views: list[metric_views.MetricView]
 ) -> list[Statement]:
     out = uc_metadata.certification_statements(ctx)
     out.extend(
-        uc_metadata.tag_statement("VIEW", v.fq_name, CERTIFIED)
-        for v in views
-        if v.ratified
+        uc_metadata.tag_statement("VIEW", name, value)
+        for name, value in _view_certification(ctx, views).items()
     )
     return out
 
@@ -95,7 +107,7 @@ def _layer(
 
     edges = joins.join_edges(ctx.kb, ctx.catalog)
     comments, docs = uc_metadata.comment_statements(ctx)
-    constraints, constraint_dump = uc_metadata.constraint_statements(ctx, edges)
+    constraints, constraint_dump = uc_metadata.constraint_statements(ctx)
     views = metric_views.compile_metric_views(ctx)
     certification = _certification(ctx, views)
     policy_tags = uc_metadata.policy_tag_statements(ctx)
@@ -111,7 +123,13 @@ def _layer(
     domain_tags = pages.domain_tag_statements(domain_list)
     mv_statements = metric_views.metric_view_statements(views)
     fn_statements = functions.function_statements(
-        [*fns, functions.docs_function()], "functions"
+        [
+            *fns,
+            functions.docs_function(),
+            functions.join_paths_function(ctx),
+            functions.context_store_function(),
+        ],
+        "functions",
     )
 
     dev_questions = genie.load_dev_questions(dev_questions_path)
@@ -167,7 +185,7 @@ def _layer(
         "constraints": constraint_dump,
         "certification": {
             **uc_metadata.certification(ctx),
-            **{v.fq_name: CERTIFIED for v in views if v.ratified},
+            **_view_certification(ctx, views),
         },
         "policy_tags": uc_metadata.policy_tags(ctx),
         "table_status": uc_metadata.table_status_dump(ctx),
@@ -247,6 +265,10 @@ def _layer(
         physical_space,
         json.loads(names.physical(dump_json(uc_dump))),
         {v.name: names.physical(v.yaml_text) for v in views},
+        sql_parts(
+            (s.section, s.sql)
+            for s in map(physical_statement, [*loads, *fn_statements])
+        ),
     )
 
     report: dict[str, Any] = {
@@ -276,6 +298,7 @@ def _layer(
             "trims": space.trims,
             "dev_examples": space.dev_examples,
             "dev_questions_without_example": space.dev_skipped,
+            "dropped_items": genie.dropped_items(ctx.kb, space),
         },
         "not_in_genie": _not_in_genie(ctx, views),
         "metric_view_notes": {v.name: list(v.notes) for v in views if v.notes},
@@ -392,6 +415,15 @@ def render_report(report: dict[str, Any]) -> str:
         "- Benchmarks are one generated question per ratified metric view. They "
         "are placeholders until the eval owner supplies a benchmark set."
     )
+    lines += [
+        "",
+        "### Shared items not in the space",
+        "",
+        f"{len(g['dropped_items'])} shared items are not in the space, by "
+        "`<kind>:<key>`. The space does not hold their key and main text:",
+        "",
+        *[f"- `{item}`" for item in g["dropped_items"]],
+    ]
     lines += ["", "## Left out of the Genie space", ""]
     lines += [f"- `{o['object']}`: {o['reason']}" for o in report["not_in_genie"]]
     lines += ["", "## Governance", ""]

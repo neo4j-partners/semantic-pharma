@@ -1,0 +1,18 @@
+{
+  "run_id": "t_W_QX1_r2",
+  "question": "synthetic",
+  "tool_calls": [
+    {
+      "step": 1,
+      "name": "describe_table",
+      "input": {"table": "pharma_demo.core.product"},
+      "envelope": {"result": {"table": "pharma_demo.core.product", "columns": []}, "error": null}
+    },
+    {
+      "step": 1,
+      "name": "describe_table",
+      "input": {"table": "pharma_demo.core.territory"},
+      "envelope": {"result": null, "error": "not found"}
+    }
+  ]
+}

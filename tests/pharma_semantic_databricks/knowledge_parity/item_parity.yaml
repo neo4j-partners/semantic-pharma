@@ -22,20 +22,7 @@ main_text:
 
 # Items a layer does not carry yet but could: an fnmatch pattern and a platform.
 # A pair that matches no missing item fails, so a fix removes its pairs.
-open_gaps:
-  - {pattern: "platforms:*", platform: databricks}
-  - {pattern: "platforms:*", platform: neo4j}
-  - {pattern: "roles:*", platform: databricks}
-  - {pattern: "roles:*", platform: neo4j}
-  - {pattern: "standards:*", platform: databricks}
-  - {pattern: "standards:*", platform: neo4j}
-  - {pattern: "teams:*", platform: databricks}
-  - {pattern: "teams:*", platform: neo4j}
-  - {pattern: "warehouse_metadata:pharma_demo.core.account", platform: databricks}
-  - {pattern: "warehouse_metadata:pharma_demo.core.account", platform: neo4j}
-  - {pattern: "warehouse_metadata:pharma_demo.core.call_act", platform: databricks}
-  - {pattern: "warehouse_metadata:pharma_demo.core.call_act", platform: neo4j}
-  - {pattern: "warehouse_metadata:pharma_demo.core.call_plan", platform: databricks}
-  - {pattern: "warehouse_metadata:pharma_demo.core.call_plan", platform: neo4j}
-  - {pattern: "warehouse_metadata:pharma_demo.core.territory", platform: databricks}
-  - {pattern: "warehouse_metadata:pharma_demo.core.territory", platform: neo4j}
+# dbx-layer-8 closed the two join_paths gaps: ref.join_paths holds every path.
+# dbx-layer-11 closed the four warehouse_metadata gaps: D's P2 serves
+# warehouse_comment, and d_hay reads it.
+open_gaps: []

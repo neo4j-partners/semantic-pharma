@@ -36,7 +36,7 @@
   "properties": {
     "run_id": {"type": "string", "minLength": 1},
     "batch": {"type": "string", "minLength": 1},
-    "arm": {"enum": ["W", "D", "N"], "description": "W warehouse only, D Databricks semantic layer, N Neo4j knowledge layer."},
+    "arm": {"enum": ["W", "D", "N", "K", "G"], "description": "W warehouse only, D Databricks semantic layer, N Neo4j knowledge layer, K warehouse plus the shared knowledge in its prompt, G genie_ask only."},
     "question_id": {"type": "string", "minLength": 1},
     "category": {"type": "string"},
     "role": {"enum": ["FIELD_SALES", "COMP_ANALYST", "MARKET_ACCESS", "SUPPLY_PLANNER"]},
@@ -96,13 +96,14 @@
       }
     },
     "ToolUse": {
-      "description": "One tool call of a run: the tool and the 1-based model turn that called it.",
+      "description": "One tool call of a run: the tool, the 1-based model turn that called it, and whether the call returned an error.",
       "type": "object",
       "additionalProperties": false,
       "required": ["tool", "turn"],
       "properties": {
         "tool": {"type": "string", "minLength": 1},
-        "turn": {"type": "integer", "minimum": 1}
+        "turn": {"type": "integer", "minimum": 1},
+        "is_error": {"type": "boolean"}
       }
     }
   }

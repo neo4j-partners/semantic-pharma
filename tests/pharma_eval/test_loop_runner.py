@@ -11,7 +11,7 @@ import pytest
 from pharma_eval.agent import config as agent_config
 from pharma_eval.agent import runner as runner_module
 from pharma_eval.agent.base_tools import BaseTools
-from pharma_eval.agent.cli import _registries, print_record
+from pharma_eval.agent.cli import _registries, print_record, read_layer_snapshot
 from pharma_eval.agent.cli import main as eval_main
 from pharma_eval.agent.config import ConfigError, HarnessConfig, Prices, load_principals
 from pharma_eval.agent.cost import Usage, cost_usd
@@ -26,11 +26,24 @@ from pharma_eval.agent.fakes import (
 )
 from pharma_eval.agent.llm import LLMContextTooLongError, LLMError, LLMResponse
 from pharma_eval.agent.loop import MODEL_CONTEXT_WINDOW_EXCEEDED, run_agent
-from pharma_eval.agent.prompts import FINAL_ANSWER, system_prompt, user_message
+from pharma_eval.agent.prompts import (
+    FINAL_ANSWER,
+    KNOWLEDGE_HEADER,
+    knowledge_text,
+    system_prompt,
+    user_message,
+)
 from pharma_eval.agent.registry import ToolContext, ToolRegistry, ToolSpec
 from pharma_eval.agent.runner import Runner, RunSpec
 from pharma_eval.questions import load_questions
-from pharma_eval.records import CONTEXT_TOO_LONG, Arm, Role, ToolUse, read_runs
+from pharma_eval.records import (
+    B2_ARMS,
+    CONTEXT_TOO_LONG,
+    Arm,
+    Role,
+    ToolUse,
+    read_runs,
+)
 from pharma_semantic.shared.tool_contract import Platform, ToolResult
 
 
@@ -52,9 +65,7 @@ def test_cost_matches_price_sheet() -> None:
 def test_loop_runs_tools_and_returns_answer(ctx: ToolContext) -> None:
     sql, tables = tool_use("run_sql", {"sql": "SELECT 1"}), tool_use("list_tables", {})
     llm = ScriptedLLM([tool_response(sql, tables), text_response("The answer is 1.")])
-    run = run_agent(
-        llm=llm, registry=_registry(), system="sys", user="question", ctx=ctx
-    )
+    run = run_agent(llm=llm, registry=_registry(), system="sys", user="q", ctx=ctx)
     assert run.answer == "The answer is 1." and run.usage.output_tokens == 400
     assert (run.stop_reason, run.model_turns) == ("end_turn", 2)
     assert [c.name for c in run.tool_calls] == ["run_sql", "list_tables"]
@@ -76,9 +87,13 @@ def _arm_prompts(root: Path) -> list[tuple[str, str]]:
     arms = agent_config.load_arms_config(root / "eval/config/arms.yaml")
     base = BaseTools(dry_run_catalog(), FakeSqlBackend(Platform.DATABRICKS))
     out, genie = [], lambda *_: ToolResult(None)
-    for arm, reg in _registries(arms, list(arms), base, genie).items():
+    shared: list[Arm] = [a for a in arms if a is not Arm.GENIE]  # G swaps (M3)
+    for arm, reg in _registries(arms, shared, base, genie).items():
         tools = "".join(f"\n- {s.name}: {s.description}" for s in reg.specs.values())
-        out.append((system_prompt(arms[arm].prompt, "2031-01-15"), tools))
+        prompt = system_prompt(arms[arm].prompt, "2031-01-15")
+        out.append(
+            (prompt.replace(KNOWLEDGE_HEADER + knowledge_text("2031-01-15"), ""), tools)
+        )
     return out
 
 
@@ -94,12 +109,10 @@ def test_every_arm_prompt_has_one_shape_with_date_and_role(root: Path) -> None:
     assert "FIELD_SALES" in message and "What is X?" in message
 
 
-@pytest.mark.parametrize(
-    "word", ["start", "first", "prefer", "only", "before", "carefully"]
-)
-def test_no_tool_paragraph_holds_a_hint_word(root: Path, word: str) -> None:
+def test_no_tool_paragraph_holds_a_hint_word(root: Path) -> None:
     words = " ".join(tools for _, tools in _arm_prompts(root)).lower().split()
-    assert word not in {w.strip(".,:;()") for w in words}
+    hints = {"start", "first", "prefer", "only", "before", "carefully"}
+    assert not hints & {w.strip(".,:;()") for w in words}
 
 
 class FailingLLM:
@@ -111,8 +124,8 @@ def _runner(root: Path, tmp_path: Path, llm: object) -> Runner:
     return Runner(
         results_dir=tmp_path,
         harness=HarnessConfig(),
-        arm_prompts={Arm.WAREHOUSE: "warehouse"},
-        registries={Arm.WAREHOUSE: _registry()},
+        arm_prompts={Arm.WAREHOUSE: "warehouse", Arm.DATABRICKS: "databricks"},
+        registries={Arm.WAREHOUSE: _registry(), Arm.DATABRICKS: _registry()},
         principals=load_principals(root / "eval/config/principals.yaml"),
         llm=llm,  # type: ignore[arg-type]
         as_of="2026-10-01",
@@ -133,6 +146,31 @@ def test_runner_writes_record_and_transcript(root: Path, tmp_path: Path) -> None
     transcript = json.loads((tmp_path / record.transcript_path).read_text())
     assert transcript["agent"] == "W" and (tmp_path / record.raw_path).exists()
     assert transcript["tool_calls"][0]["envelope"]["meta"]["sql"]
+
+
+def test_arm_d_records_carry_the_layer_snapshot(root: Path, tmp_path: Path) -> None:
+    (tmp_path / "snapshot.json").write_text('{"layer_snapshot": "sha256:ab", "x": 1}')
+    runner = _runner(root, tmp_path, ScriptedLLM([text_response("")] * 2))
+    runner.layer_snapshot = read_layer_snapshot(list(Arm), tmp_path / "sql/a.sql")
+    question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
+    specs = [RunSpec("B1", arm, question, 1) for arm in (Arm.DATABRICKS, Arm.WAREHOUSE)]
+    assert [r.layer_snapshot for r in runner.run_all(specs)] == ["sha256:ab", "none"]
+
+
+BAD_SNAPSHOTS = {None: "No such file", "{secret": "Invalid JSON"}
+BAD_SNAPSHOTS |= {'{"parts": "secret"}': "Field required"}
+BAD_SNAPSHOTS |= {'{"layer_snapshot": "secret"}': "should match pattern"}
+
+
+@pytest.mark.parametrize("text", BAD_SNAPSHOTS)
+def test_a_bad_snapshot_stops_arm_d_setup(tmp_path: Path, text: str | None) -> None:
+    if text is not None:
+        (tmp_path / "snapshot.json").write_text(text)
+    assert read_layer_snapshot([Arm.WAREHOUSE], tmp_path / "sql/a.sql") == "none"
+    with pytest.raises(ConfigError, match=BAD_SNAPSHOTS[text]) as caught:
+        read_layer_snapshot([Arm.DATABRICKS], tmp_path / "sql/a.sql")
+    [message] = str(caught.value).splitlines()
+    assert str(tmp_path / "snapshot.json") in message and "secret" not in message
 
 
 def test_runner_records_tokens_and_genie_latency(
@@ -159,6 +197,34 @@ def test_runner_records_tokens_and_genie_latency(
     assert got == (3 * 1000, 3 * (10 + 500), 2.5) and read == record
     uses = [*map(ToolUse, ["genie_ask", "run_sql", "genie_ask", "slow"], [1, 1, 2, 2])]
     assert (list(read.tool_uses), [s.turn for s in read.executed_sql]) == (uses, [1])
+
+
+def test_runner_flags_the_tool_call_that_failed(root: Path, tmp_path: Path) -> None:
+    sql, unknown = tool_use("run_sql", {"sql": "SELECT 1"}), tool_use("no_such", {})
+    llm = ScriptedLLM([tool_response(sql, unknown), text_response("Done.")])
+    runner = _runner(root, tmp_path, llm)
+    question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
+    runner.run_one(RunSpec("B1", Arm.WAREHOUSE, question, 1))
+    [read] = read_runs(runner.runs_path)
+    assert read.tool_uses == (ToolUse("run_sql", 1), ToolUse("no_such", 1, True))
+
+
+def test_a_record_written_before_is_error_reads_it_as_false(
+    root: Path, tmp_path: Path
+) -> None:
+    runner = _runner(root, tmp_path, ScriptedLLM([text_response("Made up.")]))
+    question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
+    record = runner.run_one(RunSpec("B1", Arm.WAREHOUSE, question, 1))
+    old = json.loads(record.to_json())
+    old["tool_uses"] = [{"tool": "run_sql", "turn": 1}, {"tool": "fake", "turn": 2}]
+    path = tmp_path / "old" / "runs.jsonl"
+    path.parent.mkdir()
+    path.write_text(json.dumps(old) + "\n")
+    [read] = read_runs(path)
+    assert [(u.tool, u.is_error) for u in read.tool_uses] == [
+        ("run_sql", False),
+        ("fake", False),
+    ]
 
 
 class OutgrowsTheWindowLLM:
@@ -200,7 +266,7 @@ def test_loop_ends_a_run_when_the_model_fills_the_context_window(
 
 
 def test_runner_goes_on_after_a_run_over_the_context_window(
-    root: Path, tmp_path: Path
+    root: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     qs = load_questions(root / "eval/questions/questions.yaml")
     schedule = [RunSpec("B1", Arm.WAREHOUSE, qs.by_id(q), 1) for q in ("Q1", "Q2")]
@@ -215,14 +281,7 @@ def test_runner_goes_on_after_a_run_over_the_context_window(
     assert runner.run_all(schedule) == []
     raw = (tmp_path / records[0].raw_path).read_text().splitlines()
     assert json.loads(raw[-1])["stop_reason"] == CONTEXT_TOO_LONG
-
-
-def test_run_progress_names_a_run_over_the_context_window(
-    root: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
-    runner = _runner(root, tmp_path, OutgrowsTheWindowLLM())
-    print_record(runner.run_one(RunSpec("B1", Arm.WAREHOUSE, question, 1)))
+    print_record(records[0])  # The progress line names why the run ended.
     assert capsys.readouterr().out.rstrip().endswith(f" {CONTEXT_TOO_LONG}")
 
 
@@ -232,8 +291,11 @@ def test_dry_run_cli(
     monkeypatch.chdir(root)
     assert eval_main(["dry-run", "--results-dir", str(tmp_path)]) == 0
     records = read_runs(tmp_path / "runs.jsonl")
-    assert {r.arm for r in records} == set(Arm)
-    assert all(r.infra_error is None for r in records)
+    assert {r.arm for r in records} == set(B2_ARMS)
+    assert all((r.infra_error, r.layer_snapshot) == (None, "none") for r in records)
+    [d] = [r for r in records if r.arm is Arm.DATABRICKS]
+    system = json.loads((tmp_path / d.transcript_path).read_text())["system"]
+    assert "\n- genie_ask: " not in system  # arms-wire rule 1: D has no genie_ask
 
 
 INPUTS: tuple[str, ...] = ("manifest_hash", "model", "model_endpoint", "effort")

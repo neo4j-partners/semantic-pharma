@@ -1,0 +1,19 @@
+# B3 W calibration round 1: preregistration-2.md "Calibration". W runs once on each
+# of KQ01 to KQ30 on Sonnet. The user's go of 2026-12-05 covers up to 2 rounds, about
+# $12, so the cap is $7 for this round, extraction included.
+manifest: runs-local/b3/cal1-manifest.json
+harness: eval/config/sonnet/harness.yaml
+questions: []
+holdout_dir: /Users/ryanknight/projects/neo4j-field/semantic-pharma-b3-sealed/run
+holdout_questions:
+  - /Users/ryanknight/projects/neo4j-field/semantic-pharma-b3-sealed/run/dev.yaml
+phases:
+  - name: b3-cal1
+    sections: [k1]
+    questions: [KQ01, KQ02, KQ03, KQ04, KQ05, KQ06, KQ07, KQ08, KQ09, KQ10,
+                KQ11, KQ12, KQ13, KQ14, KQ15, KQ16, KQ17, KQ18, KQ19, KQ20,
+                KQ21, KQ22, KQ23, KQ24, KQ25, KQ26, KQ27, KQ28, KQ29, KQ30]
+    arms: [W]
+    seed: 1154208369
+    workers: 1
+    cap_usd: 7

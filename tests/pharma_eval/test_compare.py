@@ -75,11 +75,12 @@ EXTRA = [_fact("ids", "set", [1, 2.5]), _fact("ranks", "ranked_list", [3, 1])]
 EXTRA += [_fact("tags", "set", [" Alpha", 2]), _fact("count", "value", 4217)]
 EXTRA += [_fact("either", "value", "Plant A", also="Plant B")]
 REL, PCT = {"rel": 0.001}, [("percent", 12.5), ("fraction", 0.125), ("bare", 12.5)]
+EXTRA += [_fact("code", "value", "0002"), _fact("twelve", "value", 12, REL)]
 EXTRA += [_fact("lot", "value", "Q-12"), _fact("n", "value", 4217, REL)]
 EXTRA += [_fact(f, "value", k, REL, unit=f if f != "bare" else None) for f, k in PCT]
 MORE = _schema([], *EXTRA, _fact("pair", "set", ["X"], also=["X", "Y"]))
 Case = tuple[str, KeyValue | None, bool]
-OTHER: list[Case] = [("ids", [2.5, 1.0], True), ("ids", ["1", 2.5], False)]
+OTHER: list[Case] = [("ids", [2.5, 1.0], True), ("ids", ["1", 2.5], True)]
 OTHER += [("ranks", [3.0, 1], True), ("ranks", [1, 3], False)]
 OTHER += [("tags", ["alpha ", 2.0], True), ("count", 4217.0, True)]
 OTHER += [("either", " plant b", True), ("either", "Plant A", True)]
@@ -94,6 +95,13 @@ OTHER += [("n", " 4,217 ", True), ("n", "4,217 units", True), ("n", "42 17", Fal
 OTHER += [("n", "4, 217", False), ("percent", "12.5%", True), ("bare", "12.5%", False)]
 OTHER += [("fraction", "12.5%", True), ("bare", "12.5", True), ("bare", "Q12.5", False)]
 OTHER += [("n", "4,217 of 5,000", False), ("bare", "\N{MINUS SIGN}12.5", False)]
+# A scale word after the number reads no number. A number key reads a text member.
+OTHER += [("twelve", "12 thousand", False), ("twelve", "12 Million", False)]
+OTHER += [("twelve", "12 units", True), ("count", "4217.0", True), ("code", "2", False)]
+OTHER += [("count", "4,217", True), ("count", "4217 units", False)]
+# An ISO date key matches that date at midnight, as a Databricks TIMESTAMP gives it.
+OTHER += [("due", "2026-03-31 00:00:00", True), ("due", "2026-03-31T00:00:00", True)]
+OTHER += [("due", "2026-03-31 13:00:00", False), ("due", "2026-04-01", False)]
 
 
 @pytest.mark.parametrize(("name", "value", "holds"), [*CASES, *OTHER])
@@ -102,16 +110,20 @@ def test_each_fact_compares(name: str, value: KeyValue | None, holds: bool) -> N
     assert score_run(facts[name], HOLDING | {name: value}, []).holds[name] is holds
 
 
+@pytest.mark.parametrize(
+    ("value", "named"), [("4,217 of 5,000", "unparsed R1 n\n"), ([4217], "")]
+)
 def test_the_scores_step_names_unparsed_facts_and_counts_unparsed_sql(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], value: KeyValue, named: str
 ) -> None:
-    """Neither stderr line holds the value, the key or the SQL."""
+    """Neither stderr line holds the value, the key or the SQL. A list is a shape
+    mismatch, not an unparsed text, so it is not named."""
     sql = [READ, READ + " WHERE ("]  # the second parses in neither dialect
     sent = [ExecutedStatement(Platform.DATABRICKS, s, "sp", "x", "agent") for s in sql]
     run, schema = replace(_record("R1"), executed_sql=sent), _schema([], EXTRA[-4])
-    extract = Extraction({"n": "4,217 of 5,000"}, (), 1, Usage())
+    extract = Extraction({"n": value}, (), 1, Usage())
     write_scores(tmp_path / "s.csv", [run], {"Q1": (schema, None)}, {"R1": extract}, {})
-    want = "unparsed R1 n\nsql unparsed: 1 of 2 statements\n"
+    want = named + "sql unparsed: 1 of 2 statements\n"
     assert capsys.readouterr().err == want
 
 

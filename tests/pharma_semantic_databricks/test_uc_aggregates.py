@@ -54,6 +54,7 @@ def _all_functions(ctx: BuildContext) -> list[functions.UcFunction]:
     return [
         *functions.compile_functions(ctx, edges),
         functions.docs_function(),
+        functions.join_paths_function(ctx),
     ]
 
 

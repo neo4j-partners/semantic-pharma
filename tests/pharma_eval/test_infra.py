@@ -320,10 +320,10 @@ def test_sql_statement_errors_hide_the_sdk_config_dump(principal: Principal) -> 
 def test_neo4j_lost_connection_is_infra(
     ctx: ToolContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def unavailable(tool_input: dict[str, Any]) -> ToolResult:
+    def unavailable(tool_input: dict[str, Any], _: ToolContext) -> ToolResult:
         raise ServiceUnavailable("no route to Aura")
 
-    def misconfigured(tool_input: dict[str, Any]) -> ToolResult:
+    def misconfigured(tool_input: dict[str, Any], _: ToolContext) -> ToolResult:
         raise ConfigurationError("bad option")
 
     monkeypatch.setattr(

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import BeforeValidator, Field, StrictBool, model_validator
 
 from .knowledge_input import Input, Strs
 from .knowledge_schema import (
     BusinessRule,
+    ColumnFacts,
     Concept,
     ConceptMapping,
     ConceptRelationship,
@@ -231,13 +232,31 @@ class ReferenceSetsFile(Input):
     warehouse: tuple[_WarehouseSetIn, ...]
 
 
+class _ColumnFactsIn(Input):
+    allowed_values: Strs = ()
+    unit: str | None = None
+    status: Literal["certified", "deprecated", "sandbox"] | None = None
+
+    def build(self) -> ColumnFacts:
+        return ColumnFacts(**self.model_dump())
+
+
 class _TableDescriptionIn(Input):
     table: str
     description: str
     columns: dict[str, str] | None = None
+    facts: dict[str, _ColumnFactsIn] | None = None
+
+    @model_validator(mode="after")
+    def _facts_name_columns(self) -> Self:
+        if unknown := sorted(set(self.facts or {}) - set(self.columns or {})):
+            raise ValueError(f"facts for columns not in columns: {unknown}")
+        return self
 
     def build(self) -> TableDescription:
-        return TableDescription(self.table, self.description, dict(self.columns or {}))
+        facts = {c: f.build() for c, f in (self.facts or {}).items()}
+        columns = dict(self.columns or {})
+        return TableDescription(self.table, self.description, columns, facts)
 
 
 class TableDescriptionsFile(Input):

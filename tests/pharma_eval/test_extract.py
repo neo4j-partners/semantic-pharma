@@ -7,8 +7,10 @@ from typing import Any
 
 import pytest
 
+from pharma_eval.agent.config import load_arms_config
 from pharma_eval.agent.fakes import FAKE_USAGE, text_response
 from pharma_eval.agent.llm import LLMError, LLMRequestError, LLMResponse
+from pharma_eval.records import Arm
 from pharma_eval.scoring.answer_schema import AnswerSchema, KeyValue
 from pharma_eval.scoring.extract import (
     EXTRACTOR_TAGS,
@@ -27,6 +29,7 @@ SCRUBBER = Scrubber(tools=("genie_ask",), terms=())
 class _LLM:
     steps: list[str | Exception]
     requests: list[dict[str, Any]] = field(default_factory=list)
+    model: str = "claude-opus-5-5"
 
     def create(self, **request: object) -> LLMResponse:
         self.requests.append(request)
@@ -78,6 +81,13 @@ def test_scrubber_hides_arm_identity(  # noqa: PLR0913, PLR0917
     if recorded is not None:
         scrubber = scrubber.for_resources(ResourceNames(semantic_catalog=recorded))
     assert scrubber.scrub(text) == scrubbed
+
+
+@pytest.mark.parametrize("arm", list(Arm))
+def test_scrub_yaml_lists_every_arm_tool(root: Path, arm: Arm) -> None:
+    tools = load_arms_config(root / "eval/config/arms.yaml")[arm].tools
+    scrubbed = Scrubber.load(root / "eval/grader/scrub.yaml").tools
+    assert [t.name for t in tools if t.name not in scrubbed] == []
 
 
 ZZ_UNITS: dict[str, Any] = {"tolerance": {"rel": 0.137}, "sql": "queries/zz_marker.sql"}

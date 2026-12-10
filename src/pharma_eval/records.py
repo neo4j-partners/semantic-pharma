@@ -26,6 +26,14 @@ class Arm(StrEnum):
     WAREHOUSE = "W"
     DATABRICKS = "D"
     NEO4J = "N"
+    KNOWLEDGE = "K"
+    GENIE = "G"
+
+
+# The arms B2 ran and reports on, and the arms each layer's setup serves.
+B2_ARMS = (Arm.WAREHOUSE, Arm.DATABRICKS, Arm.NEO4J)
+DATABRICKS_LAYER_ARMS = frozenset({Arm.DATABRICKS})
+NEO4J_ARMS = frozenset({Arm.NEO4J})
 
 
 class Role(StrEnum):
@@ -49,6 +57,7 @@ NEW_SCORES_COLUMNS += ("route_recall", "decoy_use", "crossing", "failure")
 NEW_SCORES_COLUMNS += ("cached_input_tokens", "uncached_input_tokens", "layer_calls")
 NEW_SCORES_COLUMNS += ("first_data_turn", "genie_latency_s", "first_sql_ok")
 NEW_SCORES_COLUMNS += ("sql_origins", "gov04_deprecated", "gov04_sandbox")
+NEW_SCORES_COLUMNS += ("lenient_fact_score", "lenient_strict")
 
 SCORES_COLUMNS: tuple[str, ...] = ORIGINAL_SCORES_COLUMNS + NEW_SCORES_COLUMNS
 
@@ -78,10 +87,13 @@ class ExecutedStatement:
 
 @dataclass(frozen=True)
 class ToolUse:
-    """One tool call of a run: the tool and the model turn that called it."""
+    """One tool call of a run: the tool, the model turn that called it and
+    whether its result was an error."""
 
     tool: str
     turn: int
+    # Records written before the field existed read as False.
+    is_error: bool = False
 
 
 @dataclass

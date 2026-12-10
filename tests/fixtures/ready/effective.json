@@ -1,0 +1,7 @@
+{"privilege_assignments": [
+  {"principal": "FIELD_SALES", "privileges": [{"privilege": "SELECT"}]},
+  {"principal": "COMP_ANALYST", "privileges": [{"privilege": "ALL_PRIVILEGES"}]},
+  {"principal": "MARKET_ACCESS", "privileges": [{"privilege": "USE_SCHEMA"}, {"privilege": "SELECT"}]},
+  {"principal": "SUPPLY_PLANNER", "privileges": [{"privilege": "USE_SCHEMA"}]},
+  {"principal": "someone@example.com", "privileges": [{"privilege": "SELECT"}]}
+]}

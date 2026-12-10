@@ -33,7 +33,7 @@ P0 = {"sections": ["a", "b"], "questions": ["Q1", "Q2", "Q3", "Q4"]}
 @pytest.mark.parametrize(
     "case",
     [
-        ({"phases": [PHASE | {"workers": 2}]}, "phases.0.workers"),
+        ({"phases": [PHASE | {"workers": 4}]}, "phases.0.workers"),
         ({"phases": [PHASE | {"questions": ["Q1", "Q99"]}]}, "ids ['Q99']"),
         ({"manifest": "none.json"}, "cannot read none.json"),
         ({}, "manifest stop: holdout_dir differs"),
@@ -53,6 +53,7 @@ def test_run_checks_the_plan_and_the_manifest_before_any_backend(
         monkeypatch.setenv(key, SECRET)
     fields: dict[str, object] = {"commit": "a" * 40, "genie_space_id": SECRET}
     fields |= {"holdout_dir": "/x", "holdout_sha256": "b" * 64}
+    fields |= {"knowledge_snapshot": "sha256:" + "c" * 64, "knowledge_chars": 1}
     fields["run_setup"] = run_setup(cli.load_harness_config(Path()))
     (tmp_path / "m.json").write_text(Manifest.model_validate(fields).model_dump_json())
     monkeypatch.delattr(cli, "databricks_backend")
