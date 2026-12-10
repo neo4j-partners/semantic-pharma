@@ -9,6 +9,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+import numpy as np
 import pytest
 
 from pharma_eval.records import Role
@@ -186,6 +187,55 @@ def test_read_calls_reads_what_write_wrote(tmp_path: Path) -> None:
 )
 def test_no_computed_dimension_filter_raises(calls: list[Any]) -> None:
     never = _fixed(_rows({"a": 1}))
-    with pytest.raises(ValueError) as raised:
+    with pytest.raises(eq.CoverageError) as raised:
         eq.run_equality(calls, never, never, [Role.FIELD_SALES])
     assert str(raised.value) == "no P3 call filters on a computed dimension"
+
+
+# The connector returns an ARRAY cell as a numpy array and a number as numpy's
+# own type; the model sees both as JSON [seq fix-scope ruling (b)].
+JSON_EQUAL = {
+    "array and list": ([{"a": np.array(["x", "y"])}], [{"a": ["x", "y"]}], True),
+    "arrays with other items": (
+        [{"a": np.array(["x", "y"])}],
+        [{"a": np.array(["x", "z"])}],
+        False,
+    ),
+    "arrays in another order": (
+        [{"a": np.array(["x", "y"])}],
+        [{"a": ["y", "x"]}],
+        False,
+    ),
+    "nested arrays in a dict": (
+        [{"s": {"k": np.array([np.array([1, 2]), np.array([3])], dtype=object)}}],
+        [{"s": {"k": [[1, 2], [3]]}}],
+        True,
+    ),
+    "nested arrays in a dict that differ": (
+        [{"s": {"k": np.array([np.array([1, 2]), np.array([4])], dtype=object)}}],
+        [{"s": {"k": [[1, 2], [3]]}}],
+        False,
+    ),
+    "numpy integer": ([{"n": np.int64(7)}], [{"n": 7}], True),
+    "numpy float in tolerance": (
+        [{"r": np.float64(1 / 3)}],
+        [{"r": Decimal("0.3333333333333")}],
+        True,
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("d_rows", "n_rows", "equal"), JSON_EQUAL.values(), ids=JSON_EQUAL
+)
+def test_values_are_equal_as_the_model_sees_them(
+    d_rows: list[dict[str, Any]], n_rows: list[dict[str, Any]], equal: bool
+) -> None:
+    assert _run(_rows(*d_rows), _rows(*n_rows)).equal is equal
+    assert _run(_rows(*n_rows), _rows(*d_rows)).equal is equal
+
+
+def test_rows_with_arrays_sort_and_compare_on_both_sides() -> None:
+    d = _rows({"k": 2, "a": np.array(["b"])}, {"k": 1, "a": np.array(["a"])})
+    n = _rows({"k": 1, "a": ["a"]}, {"k": 2, "a": ["b"]})
+    assert (_run(d, n).equal, _run(d, n).reason) == (True, "same rows")

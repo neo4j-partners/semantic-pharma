@@ -515,3 +515,18 @@ def test_rebuild_prunes_stale_nodes(
     # Only the node whose label the build does not manage is left.
     assert gone == [{"labels": ["Scratch"]}]
     neo4j_graph.write("CYPHER 25 MATCH (n:Scratch) DELETE n")
+
+
+def test_context_decisions_returns_each_stored_list_in_stored_order(
+    neo4j_graph: Neo4jGraph, loaded: dict[str, Any]
+) -> None:
+    """N's used is the stored artifactsUsed, entries no node backs included, in
+    the order the row gave [seq P1 ruling]."""
+    plan: LoadPlan = loaded["plan"]
+    stored = {
+        key: list(row["props"]["artifactsUsed"])
+        for key, row in plan.nodes["DecisionTrace"].items()
+    }
+    rows = neo4j_graph.read(cypher.query("tools.cypher", "context_decisions"))
+    assert {r["id"]: r["used"] for r in rows} == stored
+    assert stored

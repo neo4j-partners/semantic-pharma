@@ -87,15 +87,21 @@ def genie_probe(
     read_space: Callable[[], GenieSpace], expected_sha256: str
 ) -> ProbeResult:
     """G's read-back hashes to the expected value. A failed read fails the probe,
-    named by the error's type only, because its text can name the space."""
+    named by the error's type only, because its text can name the space. A
+    different hash names both hashes' first 8 characters and the space's
+    ``update_time``, which seq's fix-scope ruling (a) allows."""
     try:
         space = read_space()
     except Exception as error:  # noqa: BLE001 - any read error fails the probe
         return ProbeResult(
             "genie read-back", False, f"read failed: {type(error).__name__}"
         )
-    if genie_baseline.space_sha256(space) != expected_sha256:
-        return ProbeResult("genie read-back", False, "read-back hash differs")
+    if (live := genie_baseline.space_sha256(space)) != expected_sha256:
+        reason = (
+            f"read-back hash differs: live {live[:8]}, pinned {expected_sha256[:8]},"
+            f" update_time {space.update_time}"
+        )
+        return ProbeResult("genie read-back", False, reason)
     return ProbeResult("genie read-back", True, "hash equal")
 
 

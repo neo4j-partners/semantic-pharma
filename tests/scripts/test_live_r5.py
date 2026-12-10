@@ -3,14 +3,17 @@ fake guard. No test runs the four R5 modules' checks or makes a live call;
 test_live_r5_wiring.py runs them on fakes."""
 
 import importlib
+import json
+import logging
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
+from databricks.sdk.service.dashboards import GenieSpace
 
 from pharma_eval.agent import fakes
 from pharma_eval.agent.base_tools import BaseTools
@@ -21,6 +24,7 @@ from pharma_eval.agent.registry import ToolRegistry, ToolSpec
 from pharma_eval.records import Arm, Role
 from pharma_infra.databricks.warehouse import SHARED_WAREHOUSE_ID
 from pharma_semantic.shared.tool_contract import Platform, ToolResult
+from pharma_settings.resources import DEFAULT_NAMES
 
 ROOT = Path(__file__).resolve().parents[2]
 WAREHOUSE_ENV = DATABRICKS_ENV_DEFAULTS["warehouse_id_env"]
@@ -35,13 +39,18 @@ W, G = Arm.WAREHOUSE, Arm.GENIE
 
 
 @pytest.fixture
-def r5(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> ModuleType:
+def r5(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[ModuleType]:
     monkeypatch.syspath_prepend(str(ROOT / "scripts" / "live"))
     monkeypatch.delitem(sys.modules, "r5", raising=False)
     module = importlib.import_module("r5")
     # The dev pass writes its log here, in a folder it must create.
     monkeypatch.setattr(module, "DEV_PASS_LOG", tmp_path / "b3" / "r5-dev-pass.log")
-    return module
+    monkeypatch.setattr(module, "READBACK", tmp_path / "r5-genie-readback.json")
+    # main() quiets the driver's logger, so the level goes back after each test.
+    driver_logger = logging.getLogger(module.DRIVER_LOGGER)
+    level = driver_logger.level
+    yield module
+    driver_logger.setLevel(level)
 
 
 @dataclass(frozen=True)
@@ -637,3 +646,104 @@ def test_planned_counts_count_each_arm_of_planned_runs(
         encoding="utf-8",
     )
     assert r5.planned_counts(plan) == {Arm.WAREHOUSE: 5, Arm.GENIE: 4}
+
+
+def _never(*_args: object) -> ToolResult:
+    raise AssertionError("no call expected")
+
+
+def _live_steps(
+    r5: ModuleType,
+    driver: dict[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    replaced: dict[str, object],
+) -> Any:  # noqa: ANN401 - the module loads at run time
+    """The live steps on the driver files, with fake clients and the named
+    step modules replaced."""
+    live: list[Any] = []
+    monkeypatch.setattr(r5, "_live", _recorder(live))
+    with pytest.raises(SystemExit):
+        r5.main()
+    [given] = live
+    mods = r5._modules()
+    monkeypatch.setattr(r5, "_modules", lambda: mods | replaced)
+    space = GenieSpace("01f1fake0space0id", "fake", serialized_space="{}")
+    clients = r5.Clients(
+        dict.fromkeys(Arm, _never),
+        _never,
+        lambda: space,
+        [Role.FIELD_SALES],
+        DEFAULT_NAMES,
+    )
+    return r5.steps(given, clients)
+
+
+def test_the_genie_read_back_is_kept_as_canonical_json(
+    r5: ModuleType, driver: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def run_probes(*args: Any) -> tuple[()]:  # noqa: ANN401
+        args[3]()
+        return ()
+
+    baseline = r5._modules()["r5_probes"].genie_baseline
+    probes = SimpleNamespace(
+        POSITIVE_CONTROL="SELECT 1", genie_baseline=baseline, run_probes=run_probes
+    )
+    steps = _live_steps(r5, driver, monkeypatch, {"r5_probes": probes})
+    assert steps.probes() == []
+    kept = r5.READBACK.read_text(encoding="utf-8")
+    assert kept.endswith("\n")
+    assert json.loads(kept)["title"] == "fake"
+    space = GenieSpace("01f1fake0space0id", "fake", serialized_space="{}")
+    assert kept == baseline.canonical(space) + "\n"
+
+
+@pytest.mark.parametrize(
+    ("raised", "check"),
+    [
+        ("coverage", ("coverage", "no P3 call filters on a computed dimension")),
+        (TypeError(f"{SQL} gave {ROW_VALUE}"), ("error", "TypeError")),
+        (ValueError(f"{SUPPLIER} not found"), ("error", "ValueError")),
+    ],
+    ids=["coverage", "type error", "value error"],
+)
+def test_only_the_coverage_error_is_labelled_coverage(
+    r5: ModuleType,
+    driver: dict[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    raised: object,
+    check: tuple[str, str],
+) -> None:
+    mods = r5._modules()
+    error = (
+        mods["r5_equality"].CoverageError("no P3 call filters on a computed dimension")
+        if raised == "coverage"
+        else raised
+    )
+
+    def run_equality(*_args: object) -> tuple[()]:
+        raise error  # type: ignore[misc]
+
+    equality = SimpleNamespace(
+        CoverageError=mods["r5_equality"].CoverageError, run_equality=run_equality
+    )
+    steps = _live_steps(r5, driver, monkeypatch, {"r5_equality": equality})
+    assert steps.equality() == [r5.Check("equality", check[0], False, check[1])]
+
+
+def test_a_driver_log_record_does_not_reach_the_output(
+    r5: ModuleType,
+    driver: dict[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(r5, "_live", _recorder([]))
+    with pytest.raises(SystemExit):
+        r5.main()
+    host = "fake-host.databases.neo4j.io"
+    logging.getLogger("neo4j.io").warning("[#0000]  _: <CONNECTION> %s", host)
+    logging.getLogger("neo4j.pool").error("read timeout on %s", host)
+    out = capsys.readouterr()
+    assert host not in out.out + out.err
+    assert not [r for r in caplog.records if r.name.startswith("neo4j")]

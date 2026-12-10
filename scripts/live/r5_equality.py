@@ -6,8 +6,14 @@ role as its ``role`` input. Equal means the same refusal on both sides, whatever
 its text, or the same rows under the row rule: both sides' rows sorted by every
 output column and cut at the same cap, integers, strings, dates and ``None``
 exactly equal, and a number that is a ``Decimal`` or a ``float`` on either side
-within a relative 1e-9 [contract 3.3]. A reason names columns, never values or
-error text. FB-05 calls it with the live executors; it has no command line.
+within a relative 1e-9 [contract 3.3]. Two values are equal when they are equal
+as the model sees them, that is, as JSON: a numpy array and a list with the same
+items are equal, and so are a numpy number and its Python value. Each side's
+cells, D, N and the direct result alike, pass through ``plain_value`` before the
+sort [seq fix-scope ruling (b)]. A reason names columns, never values or error
+text. ``run_equality`` raises ``CoverageError`` when no P3 call filters on a
+computed dimension. FB-05 calls it with the live executors; it has no command
+line.
 """
 
 import math
@@ -26,11 +32,16 @@ sys.path.append(str(Path(__file__).resolve().parents[2]))
 
 from scripts.b2.r5_calls import R5Call, is_column
 
+from pharma_eval.agent.sql_backends import plain_value
 from pharma_eval.records import Role
 from pharma_semantic.shared.metric_specs import load_metric_specs
 from pharma_semantic.shared.tool_contract import ROW_LIMIT, ToolResult
 
 Executor = Callable[[str, dict[str, Any], Role], ToolResult]
+
+
+class CoverageError(ValueError):
+    """No P3 call filters on a computed dimension, so the calls miss rule 10."""
 
 
 @dataclass(frozen=True)
@@ -78,7 +89,8 @@ def _same(a: object, b: object) -> bool:
 
 
 def _sorted(rows: list[dict[str, Any]], columns: list[str]) -> list[dict[str, Any]]:
-    by = sorted(rows, key=lambda row: [_key(row[c]) for c in columns])
+    plain = [{c: plain_value(v) for c, v in row.items()} for row in rows]
+    by = sorted(plain, key=lambda row: [_key(row[c]) for c in columns])
     return by[:ROW_LIMIT]
 
 
@@ -107,7 +119,7 @@ def run_equality(
 ) -> tuple[EqualityResult, ...]:
     """One result per call and principal, in call order."""
     if not _filters_computed(calls):
-        raise ValueError("no P3 call filters on a computed dimension")
+        raise CoverageError("no P3 call filters on a computed dimension")
     out: list[EqualityResult] = []
     for call in calls:
         for role in roles:

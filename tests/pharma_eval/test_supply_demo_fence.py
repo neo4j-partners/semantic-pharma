@@ -57,15 +57,17 @@ def test_every_arm_reads_supply_demo_and_the_auditor_flags_none(
 # that changes a layer updates its pin. ARM_N_LAYER: B3 lane C's P2, P4, P5 and
 # P6 statements in semantic/neo4j/tools.cypher, round 2's P2 facts and P3, then
 # round 3's P1 platforms, organization and aligned_with, then neo-layer-4's
-# table status_listed (round 3 review NIT 2). Per docs/b3/briefs/n-pin-certified.md,
-# ARM_N_LAYER also covers the certified SQL that pharma-neo build loads, each file
-# framed as its repo path, a zero byte, its bytes and a zero byte. Per
-# docs/b3/briefs/n-pin-inputs.md it covers every repo file pharma-neo build reads
-# outside data/, which test_n_layer_inputs.py checks (seq M1): the knowledge YAML,
-# with the metric specs, and the imported reference sets as well. The build skips
-# reference/index.json, but it stays: import_reference writes it with the sets.
+# table status_listed (round 3 review NIT 2), then R5's P1 fix: context_decisions
+# returns the stored artifactsUsed (seq P1 ruling). Per
+# docs/b3/briefs/n-pin-certified.md, ARM_N_LAYER also covers the certified SQL
+# that pharma-neo build loads, each file framed as its repo path, a zero byte, its
+# bytes and a zero byte. Per docs/b3/briefs/n-pin-inputs.md it covers every repo
+# file pharma-neo build reads outside data/, which test_n_layer_inputs.py checks
+# (seq M1): the knowledge YAML, with the metric specs, and the imported reference
+# sets as well. The build skips reference/index.json, but it stays:
+# import_reference writes it with the sets.
 ARM_D_LAYER = "sha256:bd3d92bd5a4b7f34764532e5f9e8dd0721cb568f9c0aec3b42ee63a7c2cb7c09"
-ARM_N_LAYER = "690ee6f57e7eca23321cd8a2bfc674ceb69b241d8b99355318108ab5ad96776e"
+ARM_N_LAYER = "e58b96705bcf3925980688ed06fe96ff238577686a1303d35c5cc33b4b86ae1f"
 ARM_N_INPUTS = (
     "semantic/neo4j/*.cypher",
     "semantic/shared/certified/*.sql",
@@ -119,7 +121,7 @@ RUNTIME_INPUTS = {
     ),
     Arm.NEO4J: (*SETUP_AND_KNOWLEDGE, CERTIFIED, "semantic/neo4j/*.cypher"),
 }
-RUNTIME_LAYER = "005c5a412850fce4cbadb59e4813346d56d37e5683cf5f8e9e350c40310a2421"
+RUNTIME_LAYER = "56f5e760b9c60c265b4fc866252fa5e0273cfaea706f50d8592c24998cc4ac9e"
 
 
 def runtime_files(root: Path, globs: tuple[str, ...]) -> list[str]:

@@ -167,7 +167,8 @@ def test_genie_probe_hashes_the_read_back(probes: ModuleType) -> None:
     assert probes.genie_probe(lambda: SPACE, sha).ok
     other = GenieSpace("01f1fake0space0id", "other", serialized_space="{}")
     failed = probes.genie_probe(lambda: other, sha)
-    assert (failed.ok, failed.reason.endswith("differs")) == (False, True)
+    assert failed.ok is False
+    assert failed.reason.startswith("read-back hash differs: live ")
 
 
 def test_genie_probe_fails_on_another_hash(
@@ -175,8 +176,12 @@ def test_genie_probe_fails_on_another_hash(
 ) -> None:
     out, _ = _run(probes, monkeypatch, {}, live_sha=OTHER)
     assert [r.ok for r in out] == [True, True, True, True, True, False]
-    assert out[5].reason == "read-back hash differs"
-    assert not any(part in out[5].reason for part in ("bf8299f8", OTHER[:8], "1111"))
+    assert out[5].reason == (
+        f"read-back hash differs: live {OTHER[:8]}, pinned {PINNED[:8]},"
+        " update_time None"
+    )
+    assert OTHER not in out[5].reason
+    assert PINNED not in out[5].reason
 
 
 def test_a_genie_read_error_is_one_failed_probe_after_the_others(
