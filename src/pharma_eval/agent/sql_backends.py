@@ -14,6 +14,8 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+import numpy as np
+
 from pharma_eval.agent.config import ConfigError, DatabricksEndpoint, Principal
 from pharma_eval.agent.infra import error_text, infra_error, is_infra_failure
 from pharma_semantic.shared.manifest import DATABRICKS_PREFIX
@@ -75,6 +77,25 @@ class DbApiConnection(Protocol):
     def close(self) -> None: ...
 
 
+def plain_value(value: Any) -> Any:
+    """``value`` with numpy types made plain Python, so a cell reaches the model
+    as JSON shows it. databricks-sql-connector returns each ARRAY cell as a numpy
+    array, which ``to_json`` would print as its repr. An array becomes a list and
+    a numpy scalar its Python value, through lists, tuples and dict values. Every
+    other value is returned exactly as it is."""
+    if isinstance(value, np.ndarray):
+        return plain_value(value.tolist())
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, list):
+        return [plain_value(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(plain_value(item) for item in value)
+    if isinstance(value, dict):
+        return {key: plain_value(item) for key, item in value.items()}
+    return value
+
+
 def fetch_limited(
     cursor: DbApiCursor,
     sql: str,
@@ -91,7 +112,7 @@ def fetch_limited(
     columns = [col[0] for col in cursor.description or ()]
     fetched = cursor.fetchmany(max_rows + 1) if columns else []
     kept, truncated = trim_rows(fetched, max_rows)
-    rows = [list(row) for row in kept]
+    rows = [[plain_value(cell) for cell in row] for row in kept]
     return QueryResult(columns=columns, rows=rows, truncated=truncated)
 
 
