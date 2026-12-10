@@ -18,4 +18,4 @@ phases:
     arms: [G]
     seed: 1542980334
     workers: 1  # G stays at one worker by seq's ruling, whatever b3.yaml sets.
-    cap_usd: 5  # DRIVER: the user sets G's cap at R6.
+    cap_usd: 5  # The user kept $5 after the R6 dry run, 2026-12-10.
