@@ -540,14 +540,15 @@ def test_live_runs_are_refused_on_b3_even_with_the_b1_marker(
 _BENCH = "uv run python scripts/live/bench.py"
 _SCORE_ARGS = "--schemas s --manifest m"
 # The live steps open to the lead: the W calibration steps the user opened on
-# 2026-12-06, and the dry run steps and the batch manifest of task 4.3. The
-# batch run itself, step 5.1, opens with its own patch at the user's go.
+# 2026-12-06, and the dry run steps and the batch manifests of task 4.3. The
+# batch runs of step 5.1 have their own tests below, because they need the tag.
 LEAD_STEPS = (
     "uv run python scripts/live/ready.py",
     "timeout 900 uv run python scripts/live/reset_aura.py",
     "timeout 3600 uv run python scripts/live/deploy_layers.py --databricks-only",
     "timeout 900 uv run python scripts/live/fresh_genie.py",
     "timeout 5400 uv run python scripts/live/r5.py",
+    "timeout 300 uv run python scripts/live/genie_hash.py",
     f"{_BENCH} pharma-bench manifest --plan eval/plans/b3-cal1.yaml",
     f"timeout 5400 {_BENCH} pharma-bench run --plan eval/plans/b3-cal2.yaml",
     f"{_BENCH} pharma-score extract --results-dir eval/results/b3-cal1 {_SCORE_ARGS}"
@@ -563,6 +564,12 @@ LEAD_STEPS = (
     f"{_BENCH} pharma-score audit --results-dir eval/results/b3/",
     f"{_BENCH} pharma-score scores --results-dir eval/results/b3-dry {_SCORE_ARGS}"
     " --plan eval/plans/b3-dry.yaml",
+    # Arm G's scored block, phase R6: its manifest and score steps.
+    f"{_BENCH} pharma-bench manifest --plan eval/plans/b3-g.yaml",
+    f"{_BENCH} pharma-score extract --results-dir eval/results/b3-g {_SCORE_ARGS}"
+    " --max-calls 40 --plan eval/plans/b3-g.yaml --config-dir eval/config/sonnet",
+    f"{_BENCH} pharma-score scores --results-dir eval/results/b3-g {_SCORE_ARGS}"
+    " --plan eval/plans/b3-g.yaml",
 )
 NOT_LEAD_STEPS = (
     "uv run python scripts/live/ready.py x",
@@ -578,14 +585,22 @@ NOT_LEAD_STEPS = (
     # R5 takes no argument.
     "uv run python scripts/live/r5.py --x",
     "uv run python scripts/live/r5.py --resume",
+    "uv run python scripts/live/genie_hash.py --x",
     f"{_BENCH} pharma-bench run --plan eval/plans/b2.yaml",
     f"{_BENCH} pharma-bench run --plan eval/plans/b3-cal3.yaml",
     f"{_BENCH} pharma-bench run --plan eval/plans/b3x.yaml",
     f"{_BENCH} pharma-bench run --plan eval/plans/b3.yaml.bak",
-    # The batch run waits for the user's go, step 5.1.
+    # Off the b3-batch tag, the batch runs stay refused.
     f"timeout 36000 {_BENCH} pharma-bench run --plan eval/plans/b3.yaml",
     f"{_BENCH} pharma-bench run --plan eval/plans/b3.yaml",
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3-g.yaml",
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3.yaml --workers 1",
     f"{_BENCH} pharma-bench run --plan eval/plans/../plans/b3.yaml",
+    # Only the batch plans take --workers, and the smoke plan stays shut.
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3-dry.yaml --workers 1",
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3-cal2.yaml --workers 1",
+    f"{_BENCH} pharma-bench manifest --plan eval/plans/b3-g.yaml --workers 1",
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3-smoke.yaml",
     # No resume: each resume needs the user's own go and its own opening.
     f"{_BENCH} pharma-bench run --plan eval/plans/b3.yaml --resume s1",
     f"{_BENCH} pharma-bench run --plan eval/plans/b3-dry.yaml --resume d1",
@@ -695,6 +710,128 @@ def test_other_live_steps_stay_refused_for_the_lead(
 def test_live_runs_in_disguise_are_refused(
     command: str, who: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    assert _reason(_check("Bash", command, who), capsys) != ""
+
+
+# The batch runs of step 5.1, phase R6. They run only when the lead tree's HEAD
+# carries the b3-batch tag and the batch inputs are as committed.
+BATCH_RUNS = (
+    f"timeout 36000 {_BENCH} pharma-bench run --plan eval/plans/b3.yaml",
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3.yaml",
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3-g.yaml",
+    # The rerun after a load stop, at the user's go.
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3.yaml --workers 1",
+    f"timeout 36000 {_BENCH} pharma-bench run --plan eval/plans/b3-g.yaml --workers 1",
+)
+# Refused at the tag too: other worker counts, resumes and other plans.
+NOT_BATCH_RUNS = (
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3.yaml --workers 3",
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3.yaml --workers 2",
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3.yaml --workers 1 --workers 3",
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3.yaml --workers=1",
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3.yaml --workers 01",
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3.yaml --resume s1",
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3-g.yaml --resume s1",
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3.yaml --workers 1 --resume s1",
+    f"{_BENCH} pharma-bench run --workers 1 --plan eval/plans/b3.yaml",
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3-smoke.yaml",
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3-dry.yaml --workers 1",
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3-cal1.yaml --workers 1",
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3-gx.yaml",
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3-g.yaml.bak",
+)
+BATCH_INPUTS = (
+    "contracts",
+    "semantic",
+    "src",
+    "scripts/live",
+    "eval/plans",
+    "eval/config",
+    "pyproject.toml",
+    "uv.lock",
+)
+
+
+def _tags(
+    monkeypatch: pytest.MonkeyPatch, tags: str, dirty: str = ""
+) -> list[tuple[str, ...]]:
+    """Stub git: `git tag --points-at HEAD` prints tags, status prints dirty."""
+    seen: list[tuple[str, ...]] = []
+
+    def git_out(_: Path, *args: str) -> str:
+        seen.append(args)
+        return tags if args[:1] == ("tag",) else dirty
+
+    monkeypatch.setattr(rules, "git_out", git_out)
+    return seen
+
+
+@pytest.mark.usefixtures("_b3_branch")
+@pytest.mark.parametrize("command", BATCH_RUNS)
+def test_the_lead_may_run_the_batch_at_the_tag(
+    command: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen = _tags(monkeypatch, "b3-cal\nb3-batch\n")
+    assert _reason(_check("Bash", command, "lead"), capsys) == ""
+    assert ("tag", "--points-at", "HEAD") in seen
+    assert ("status", "--porcelain", "--", *BATCH_INPUTS) in seen
+
+
+@pytest.mark.usefixtures("_b3_branch")
+@pytest.mark.parametrize("tags", ["", "b3-batch-old\n", "b3-cal\n", "x-b3-batch\n"])
+@pytest.mark.parametrize("command", BATCH_RUNS)
+def test_the_batch_is_refused_off_the_tag(
+    command: str,
+    tags: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _tags(monkeypatch, tags)
+    assert "do not run on b3" in _reason(_check("Bash", command, "lead"), capsys)
+
+
+@pytest.mark.usefixtures("_b3_branch")
+@pytest.mark.parametrize(
+    "dirty",
+    [
+        " M eval/plans/b3.yaml\n",
+        " M eval/plans/b3-g.yaml\n",
+        " M eval/config/sonnet/harness.yaml\n",
+        " M src/pharma_eval/bench.py\n",
+        "?? semantic/x.yaml\n",
+        " M uv.lock\n",
+    ],
+)
+@pytest.mark.parametrize("command", BATCH_RUNS)
+def test_an_edited_batch_tree_is_refused_at_the_tag(
+    command: str,
+    dirty: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _tags(monkeypatch, "b3-batch\n", dirty)
+    assert "do not run on b3" in _reason(_check("Bash", command, "lead"), capsys)
+
+
+@pytest.mark.usefixtures("_b3_branch")
+@pytest.mark.parametrize("command", NOT_BATCH_RUNS)
+def test_other_batch_forms_stay_refused_at_the_tag(
+    command: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _tags(monkeypatch, "b3-batch\n")
+    assert "do not run on b3" in _reason(_check("Bash", command, "lead"), capsys)
+
+
+@pytest.mark.usefixtures("_b3_branch")
+@pytest.mark.parametrize("who", [who for who in AGENTS if who != "lead"])
+@pytest.mark.parametrize("command", BATCH_RUNS)
+def test_no_subagent_may_run_the_batch_at_the_tag(
+    command: str,
+    who: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _tags(monkeypatch, "b3-batch\n")
     assert _reason(_check("Bash", command, who), capsys) != ""
 
 
@@ -1283,6 +1420,23 @@ def test_r5_needs_the_committed_layer_plans_and_harness(
         "uv.lock",
     )
     assert ("status", "--porcelain", "--", *inputs) in seen
+
+
+@pytest.mark.usefixtures("_b3_branch")
+def test_the_genie_hash_check_needs_the_committed_batch_inputs(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    command = "uv run python scripts/live/genie_hash.py"
+    seen: list[tuple[str, ...]] = []
+
+    def dirty(_: Path, *args: str) -> str:
+        seen.append(args)
+        return " M src/x.py\n"
+
+    monkeypatch.setattr(rules, "git_out", dirty)
+    assert "do not run on b3" in _reason(_check("Bash", command, "lead"), capsys)
+    assert ("status", "--porcelain", "--", *BATCH_INPUTS) in seen
+    assert not any(args[:1] == ("tag",) for args in seen)
 
 
 @pytest.mark.parametrize("who", [who for who in AGENTS if who != "lead"])
