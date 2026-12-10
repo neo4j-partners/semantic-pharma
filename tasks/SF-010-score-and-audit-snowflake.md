@@ -11,16 +11,16 @@ allowed_paths:
   - src/pharma_eval/scoring/report.py
   - tests/pharma_eval/test_route_snowflake.py
   - tests/pharma_eval/test_auditor_snowflake.py
-depends_on: [SF-007]
+depends_on: [SF-007, SF-002]
 ---
 # Score and audit Snowflake SQL
 
 ## Goal
 Build step 3.6 of `snowflake.md`.
-- Map Snowflake names back through the SF-007 name map before route scoring and auditing.
+- Map Snowflake names back through the SF-007 name map before route scoring and auditing. The map returns physical names. Convert them with `ResourceNames.logical` before route scoring, because `route.py` builds `CATALOGS` from the default names.
 - Add the `snowflake` dialect to `DIALECTS` in `compare.py`.
-- A run whose agent SQL has platform `snowflake` gets the crossing label `not applicable`. Check the `unknown` label for missing Genie SQL first. The new label replaces the certified labels too. Keep `SNOWFLAKE` out of `CATALOGS`.
-- Report table 14 counts only `unknown`, and needs no change. Table 5 builds its columns from `CROSSINGS` in `report.py`. Add `not applicable` as the last entry of `CROSSINGS`, so Table 5 shows it before "no route score". Change nothing else in `report.py`. Add one test, in `test_route_snowflake.py`, that Table 5 counts the new label.
+- A run whose record has `warehouse_source` `snowflake` (SF-002) gets the crossing label `not applicable`, whatever its statements, even with no agent SQL. Check the `unknown` label for missing Genie SQL first. The new label replaces the certified labels too. Keep `SNOWFLAKE` out of `CATALOGS`.
+- Report table 14 counts only `unknown`, and needs no change. Table 5 builds its columns from `CROSSINGS` in `report.py`. Add `not applicable` as the last entry of `CROSSINGS`. Table 5 shows that column, before "no route score", only when some row has the label, so Databricks reports and `test_scores_report.py` stay byte for byte. Change only `CROSSINGS` and Table 5's column choice in `report.py`. Add one test, in `test_route_snowflake.py`, that Table 5 counts the new label.
 - Build the name map only when a statement has platform `snowflake`, with `SnowflakeNames.from_env()`. Scoring a Snowflake record with `SNOWFLAKE_DATABASE` unset raises. Scoring a Databricks run never builds the map.
 - When the SF-007 map does not know a name, keep it as written, in lower case. The auditor still checks it by schema and table name.
 - `auditor.py` treats a statement as Databricks when its platform is `databricks` or empty. Make a `snowflake` statement go through the same checks after the names are mapped back.
