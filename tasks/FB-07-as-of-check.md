@@ -13,12 +13,12 @@ Build `scripts/b3_as_of_check.py`. It checks that every question file in a folde
 - **Question files:** Load every `*.yaml` file directly in the folder with `load_questions` from `src/pharma_eval/questions.py`. A folder with no question file is a read error.
 - **Manifest date:** Load the manifest with `load_manifest` from `src/pharma_semantic/shared/manifest.py` and read `Manifest.as_of`. Use this model, not `src/pharma_load/manifest.py`, because it is the one `scripts/b2/question_set.py` used to write the question files' `as_of`. The check then compares the same field the files were written from. Say this in the PR.
 - **The check:** Each file's `as_of` must equal the manifest's. A file whose `as_of` is empty fails.
-- **Output:** It prints only the result: `as-of check pass: <n> files` or `as-of check FAIL: <n> files differ`. It prints no file names, question ids, text or dates.
-- **Exit codes:** 0 on pass, 1 on a mismatch or an empty `as_of`, and 2 when a file can't be read.
+- **Output:** It prints only one of three fixed lines: `as-of check pass: <n> files`, `as-of check FAIL: <n> files differ` or `as-of check ERROR: <n> files unreadable`. The ERROR line also covers an unreadable manifest and an empty folder. It prints no file names, question ids, text, dates or error messages. The loaders' error messages hold paths and ids, so never print them.
+- **Exit codes:** 0 on pass, 1 on a mismatch or an empty `as_of`, and 2 with the ERROR line when a file or the manifest can't be read or the folder is empty.
 - **No new parsers:** Add no new YAML or JSON parser.
 - **Where it runs:** The driver runs this script on the sealed folder, which you can't see. Your tests use made-up question files and a made-up manifest in `tmp_path`.
 
-Tests cover all files equal, one file different, a file whose `as_of` is empty, an unreadable file and an empty folder. Include a test that the output holds no file name, id or date from the fixtures.
+Tests cover all files equal, one file different, a file whose `as_of` is empty, an unreadable file and an empty folder. Include a test that the output holds no file name, id or date from the fixtures, on pass, on a mismatch and on exit 2.
 
 ## Rules
 - You have no network, credentials, sealed folder or run results.

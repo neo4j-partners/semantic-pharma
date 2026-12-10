@@ -15,7 +15,16 @@ Write `docs/b3/b3-report.md`, an outline for B3's executive report in the shape 
 - A place for any sensitivity row from the leak check, beside its family.
 - N's mirrors of the two certified query tools run warehouse SQL, not graph walks.
 
-Every number is `TBD`. Every table has its columns and row labels, with `TBD` cells. Don't copy any numbers, question ids or question text from other reports.
+Every measured result is `TBD`. Every table has its columns and row labels, with `TBD` cells. These fixed values may appear, because they come from `b3-improved.md`'s design, not from a run:
+- the row ids A1 to A6, G1, G2 and P1;
+- the tested-rows table's n, family sizes, alpha and detectable gaps.
+
+Don't copy any other number, any question id or any question text from other reports.
+
+Notes the sources settle:
+- **Template:** R8 names `docs/runs/b2-report.md`, which isn't on `b3`. Use `docs/runs/mb1-report.md` as the template.
+- **Per-question table:** Drop `mb1-report.md`'s per-question table. Its rows would need question ids.
+- **Reading mb1:** Read `mb1-report.md` for its shape only. Don't open the `runs-local/` paths it names.
 
 ## Rules
 - Never read, guess at or ask about the B3 question pool, its answers or any run results.
@@ -31,5 +40,5 @@ Until the agent image is fixed, 8 codex-readcheck tests fail in a box. They are 
 A credential scan checks every PR. Fixtures use obvious fakes, such as `fake-token` or AWS's documented `EXAMPLE` keys. Nothing in a fixture may look like a real AWS key, a 40-character secret beside a secret-key name, a private key, or an Anthropic or GitHub token.
 
 ## Done when
-- `docs/b3/b3-report.md` exists, covers every R8 item above, and holds no number other than section numbers, arm counts and dates from `b3-improved.md`.
+- `docs/b3/b3-report.md` exists, covers every R8 item above, and holds no number other than section numbers, arm counts, dates, the row ids A1 to A6, G1, G2 and P1, and the tested-rows table's n, family sizes, alpha and detectable gaps from `b3-improved.md`.
 - Only `docs/b3/b3-report.md` changed.

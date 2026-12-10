@@ -15,7 +15,7 @@ Build `scripts/live/r5_equality_p1_p7.py` for the two R5 equality checks that `s
 
 The two checks:
 
-1. **P1:** For each principal, make one D call to `uc_get_context` and one N call to `get_context` with the same fixed inputs. The fixed inputs are a constant in the module: a made-up generic question, plus `"role": role.value`. Map each side's whole `result` with `names.physical_value(...)`, where `names` is a `ResourceNames` from `src/pharma_settings/resources.py`. Then compare the two value for value, not only their key sets. A difference is a tool error.
+1. **P1:** For each principal, make one D call to `uc_get_context` and one N call to `get_context` with the same fixed inputs. The fixed inputs are a constant in the module: a made-up question, plus `"role": role.value`. The question must match at least one concept under the shared matcher, `match_concepts` in `src/pharma_semantic/shared/concept_match.py`, so that each side's result holds tables and certified queries. A question that matches nothing fills only policies, platforms and the organization, and P1 would pass without reading the reference tables it exists to check. The question must not paraphrase any real question. Map each side's whole `result` with `names.physical_value(...)`, where `names` is a `ResourceNames` from `src/pharma_settings/resources.py`. Then compare the two value for value, not only their key sets. A difference is a tool error.
 2. **P7:** The R5 check covers the warehouse sets of contract revision 3.8. Take each set's `name` from the entries of `load_knowledge().warehouse_sets` in `pharma_semantic.shared.knowledge`. They are the `warehouse:` sets in `semantic/shared/knowledge/reference_sets.yaml`. The imported sets under `semantic/shared/knowledge/reference/` read only the graph, so this check leaves them out. For each warehouse set and each principal:
    - Call D's `uc_get_reference` and N's `get_reference` with `{"set_name": <name>}` and no key.
    - Run N's SELECT directly as the principal, as a third result. The SQL is the `sql` of the first entry in `to_dict()["meta"]["sql"]` of N's result. That is the audit text, so don't use `model_view()`, which shows other text. The parameters are `reference_input({"set_name": <name>}).parameters()` from `pharma_semantic.shared.reference_sql`. If N's result has no `meta.sql` entry, the check fails with that reason.
@@ -26,11 +26,13 @@ Each check returns an `EqualityResult` per principal and set: a frozen dataclass
 
 The entry function for FB-05 is `run_p1_p7(d: Executor, n: Executor, direct: DirectSql, roles: Sequence[Role], names: ResourceNames) -> tuple[EqualityResult, ...]`. It returns P1's results first, then P7's, in a fixed order. Don't add a `main`.
 
+Add an offline test that the P1 question matches at least one concept under the shared matcher, with tables and certified queries in its result.
+
 Tests use fake executors and a fake `DirectSql`. Cover an equal P1 pair, a P1 pair whose key sets match but whose values differ, a P1 pair equal only after the `ResourceNames` mapping, and P7 with D wider than the principal's rights, N wider, all three equal, and an N result with no `meta.sql`.
 
 ## Rules
 - You have no network, credentials, sealed folder or run results. Never try to reach Databricks, Aura, Genie or a model.
-- Never read, guess at or ask about the B3 question pool or its answers. Use a made-up question for P1.
+- Never read, guess at or ask about the B3 question pool or its answers. Use a made-up question for P1, built from concept names in the shared knowledge, not from any real question.
 - Don't change `scripts/live/guard.py`, `src/` or `eval/`. If you need a change there, stop and say so in `open_questions`.
 
 ## How to test
