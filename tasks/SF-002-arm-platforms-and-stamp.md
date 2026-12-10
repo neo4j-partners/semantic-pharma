@@ -16,6 +16,7 @@ allowed_paths:
   - tests/pharma_eval/test_warehouse_stamp.py
   - tests/pharma_eval/test_harness_environment.py
   - tests/pharma_eval/test_b3_arms.py
+  - tests/pharma_semantic_databricks/test_tools.py
 depends_on: [SF-001]
 ---
 # Arm platforms, the run-start filter and the warehouse stamp
@@ -25,7 +26,9 @@ Build steps 1.3, 1.4 and 1.5 of `snowflake.md`.
 - Add a required `platforms:` list to each arm in `eval/config/arms.yaml`, read by `load_arms_config`. W and K list both warehouses. N, D and G list only `databricks`.
 - Check every asked arm against the warehouse source before the first model call.
 - Add the warehouse source to the run manifest and each run record, in the field `warehouse_source`. Records without it read as `databricks`. The maintainer has already added this optional field to `contracts/results.schema.json`. Scoring reads it.
-- The `platforms:` key is required. Two existing tests hold inline arm YAML without it: `tests/pharma_eval/test_harness_environment.py` and `tests/pharma_eval/test_b3_arms.py`. Add `platforms: [databricks]` to that inline YAML and change nothing else in those files. This is the one exception to the rule in `snowflake.md` that existing tests pass with no edits.
+- The `platforms:` key is required. Two existing tests hold inline arm YAML without it: `tests/pharma_eval/test_harness_environment.py` and `tests/pharma_eval/test_b3_arms.py`. Add `platforms: [databricks]` to that inline YAML and change nothing else in those files. This is one of two exceptions to the rule in `snowflake.md` that existing tests pass with no edits.
+- The other exception is the arm pin tests in `tests/pharma_semantic_databricks/test_tools.py`. They hash each raw `arms.yaml` entry, so the new key would break the recorded B2 and B3 hashes. Make the pin helper drop the `platforms` key from each entry before hashing, so `B2_ARM_PINS` and `B3_ARM_PINS` keep their recorded values. Change nothing else in that file. `test_arm_platforms.py` pins the `platforms` values themselves.
+- `tests/pharma_eval/test_scores_report.py` slices `NEW_SCORES_COLUMNS[-6:-2]`. Put `warehouse_source` earlier in the tuple than the last six entries, so that test keeps passing.
 - `eval/config/` is a sensitive path, so an agent (seq or world) merges it into `next` after a review and green checks, and the user checks it later.
 
 ## How to test
@@ -35,6 +38,7 @@ Build steps 1.3, 1.4 and 1.5 of `snowflake.md`.
 ## Done when
 - A missing or unknown platform in `arms.yaml` fails the config load with a clear error.
 - A Snowflake run that asks for N, D or G exits 2 and names the arm and the warehouse. A Databricks run is unchanged.
+- The B2 and B3 arm pin tests pass with their recorded hashes unchanged.
 - Old records with no stamp read as `databricks`. A scoring report refuses to put Snowflake and Databricks records in one number.
 
 ## Rules

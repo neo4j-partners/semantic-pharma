@@ -6,6 +6,7 @@ title: Snowflake SQL backend and error rules
 allowed_paths:
   - src/pharma_eval/agent/sql_backends.py
   - src/pharma_eval/agent/infra.py
+  - pyproject.toml
   - tests/pharma_eval/test_snowflake_backend.py
   - tests/pharma_eval/test_infra_snowflake.py
   - tests/fixtures/snowflake/backend/
@@ -17,7 +18,8 @@ depends_on: [SF-004]
 Build steps 2.4 and 2.5 of `snowflake.md`.
 - Write `snowflake_backend()` next to `databricks_backend()`, reusing `DbApiBackend`. Each connection opens with the role's user, key, role, warehouse and database, and sets `STATEMENT_TIMEOUT_IN_SECONDS`. It takes SF-004's `SnowflakeEndpoint` (account, warehouse, database) as an argument, as `databricks_backend` takes `DatabricksEndpoint`, and does not read the environment itself.
 - The backend raises if a caller passes parameters. Round 1 needs none.
-- The Snowflake backend turns a `Decimal` into a float. Leave the shared `plain_value` and `tests/pharma_eval/test_plain_value.py` unchanged: Databricks runs show decimals as strings today (`loop.py`), and a Databricks run must not change. This overrides the reason given in `snowflake.md` step 2.4.
+- The Snowflake backend turns a `Decimal` into a float. Leave the shared `plain_value` and `tests/pharma_eval/test_plain_value.py` unchanged: Databricks runs show decimals as strings today (`loop.py`), and a Databricks run must not change.
+- Remove the `DEP002` ignore for `snowflake-connector-python` that SF-004 added to `pyproject.toml`, since this task imports the driver. Change no other line in `pyproject.toml`.
 - Teach `src/pharma_eval/agent/infra.py` the driver's network errors, sign-in server errors and 429 or 5xx errors. A statement timeout becomes a `SqlTimeoutError`.
 - Build recorded driver errors under `tests/fixtures/snowflake/backend/` from the driver's own exception classes. Do not connect to anything.
 

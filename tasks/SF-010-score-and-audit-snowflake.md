@@ -8,6 +8,7 @@ allowed_paths:
   - src/pharma_eval/scoring/compare.py
   - src/pharma_eval/scoring/auditor.py
   - src/pharma_eval/scoring/audit_evidence.py
+  - src/pharma_eval/scoring/report.py
   - tests/pharma_eval/test_route_snowflake.py
   - tests/pharma_eval/test_auditor_snowflake.py
 depends_on: [SF-007]
@@ -19,10 +20,11 @@ Build step 3.6 of `snowflake.md`.
 - Map Snowflake names back through the SF-007 name map before route scoring and auditing.
 - Add the `snowflake` dialect to `DIALECTS` in `compare.py`.
 - A run whose agent SQL has platform `snowflake` gets the crossing label `not applicable`. Check the `unknown` label for missing Genie SQL first. The new label replaces the certified labels too. Keep `SNOWFLAKE` out of `CATALOGS`.
-- Report table 14 counts only `unknown`. Add one test that the crossing counts in `report.py` handle the new label.
+- Report table 14 counts only `unknown`, and needs no change. Table 5 builds its columns from `CROSSINGS` in `report.py`. Add `not applicable` as the last entry of `CROSSINGS`, so Table 5 shows it before "no route score". Change nothing else in `report.py`. Add one test, in `test_route_snowflake.py`, that Table 5 counts the new label.
+- Build the name map only when a statement has platform `snowflake`, with `SnowflakeNames.from_env()`. Scoring a Snowflake record with `SNOWFLAKE_DATABASE` unset raises. Scoring a Databricks run never builds the map.
 - When the SF-007 map does not know a name, keep it as written, in lower case. The auditor still checks it by schema and table name.
 - `auditor.py` treats a statement as Databricks when its platform is `databricks` or empty. Make a `snowflake` statement go through the same checks after the names are mapped back.
-- Scoring for Databricks runs must not change. `snowflake.md` line 31 ("Scoring code does not change") means the scoring rules: the code change in step 3.6 is intended.
+- Scoring for Databricks runs must not change. `snowflake.md` line 31 says the scoring rules stay the same, and that step 3.6 changes scoring code only so it can read Snowflake SQL.
 - No Snowflake run exists yet. Build the Snowflake statements by hand inside the test files: take an existing Databricks test case and pass it through the name map. No fixture file is needed.
 
 ## How to test
@@ -30,7 +32,7 @@ Build step 3.6 of `snowflake.md`.
 - Also run the existing `tests/pharma_eval/test_route.py`, `test_compare.py` and `test_auditor.py` tests you touch, by node id.
 
 ## Done when
-- A recorded Snowflake run scores the same route recall and audit result as the same statements in Databricks names.
+- Snowflake statements built in the test from an existing Databricks case through the name map score the same route recall and audit result as the same statements in Databricks names.
 - Snowflake-only SQL gives a violation or a flag. SQL that reads, as an excluded role, the table named in `snowflake.md` step 3.6, or a SANDBOX table, gives the POL-IC-03 or POL-GOV-04 violation. SQL that reads `INFORMATION_SCHEMA` gives a fence flag through the existing fence. The auditor does not use the SF-008 Snowflake fence in Round 1.
 
 ## Rules

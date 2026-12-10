@@ -76,7 +76,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 ### Round 1: MVP
 
 - **MVP scope:** The MVP runs arms W and K on Snowflake with the loaded data. Model calls go through the Databricks AI Gateway.
-- **Size:** The MVP is about 1,690 changed lines across twelve sandwright tasks, plus the manual Snowflake setup and a paid pilot.
+- **Size:** The MVP is about 1,720 changed lines across twelve sandwright tasks, plus the manual Snowflake setup and a paid pilot.
 - **Why this cut:** W and K use only the base tools. They prove the connection, the roles, the read-only guard, the table catalog and the scoring end to end. They need no SQL translation.
 - **Left out of the MVP:** Arm N, federation and arm D wait for Round 2. Arm G is dropped.
 
@@ -181,7 +181,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 **Step 2.4: Build the backend.** Owner: agent, task SF-005. Size: about 110 lines.
 - **Work:** The agent writes `snowflake_backend()` next to `databricks_backend()` in `src/pharma_eval/agent/sql_backends.py`. It reuses `DbApiBackend`. Each connection opens with the role's user, key, role, warehouse and database. It sets `STATEMENT_TIMEOUT_IN_SECONDS`.
 - **Parameters:** The backend raises an error if a caller passes parameters. Round 1 needs none.
-- **Numbers:** Snowflake returns many computed numbers as `Decimal`, such as averages and divisions, where Databricks returns floats. The run loop writes unknown types as text, so the model would see `"12.5"` as a string. The Snowflake backend turns a `Decimal` into a float. `plain_value` stays the same, so Databricks runs do not change.
+- **Numbers:** Snowflake returns many computed numbers as `Decimal`, such as averages and divisions. The run loop writes unknown types as text with `json.dumps(..., default=str)`, so the model would see `"12.5"` as a string. Databricks decimals reach the model as text today, and that stays. The Snowflake backend turns a `Decimal` into a float. `plain_value` stays the same, so Databricks runs do not change.
 - **Done when:** A fake connection shows the role and timeout are set. Rows stop at the row limit, and the truncation flag is right. A `Decimal` reaches the model as a number.
 
 **Step 2.5: Classify Snowflake errors.** Owner: agent, task SF-005. Size: about 70 lines.
@@ -261,10 +261,10 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Goal:** The goal is proof that W and K work end to end on Snowflake before any large batch.
 - **How to build it:** Task SF-012 builds the preflight with recorded fixtures. One operator runs the live steps after Phases 0 to 4 merge. Every paid step needs the user's go.
 
-**Step 5.1: Build the Snowflake preflight and wire the run.** Owner: agent, task SF-012. Size: about 180 lines.
-- **Wiring:** `open_runner` and `run_needs` in `cli.py` open one Snowflake backend per role and ask for the Snowflake names on a Snowflake run. No earlier task does this, so SF-012 does it last.
-- **Work:** The agent adds the command `pharma-eval snowflake-preflight`. It signs in as each role and checks `CURRENT_ROLE()`. It compares row counts with `data/manifest.json`, leaving out the VG views. It checks the mask and the row filter from step 0.3.
-- **Done when:** A recorded fixture passes. A changed row count or a missing policy stops the preflight with exit 2. A Snowflake run with a fake connection opens one backend per role, uses the Snowflake catalog, and stops before any paid call when a Snowflake name is unset.
+**Step 5.1: Build the Snowflake preflight and wire the run.** Owner: agent, task SF-012. Size: about 210 lines.
+- **Wiring:** `open_runner` and `run_needs` in `cli.py` open one Snowflake backend per run, with one connection per role, and ask for the Snowflake names on a Snowflake run. `cmd_manifest` in `bench.py` freezes a Snowflake manifest with an empty Genie space id. No earlier task does this, so SF-012 does it last.
+- **Work:** The agent adds the command `pharma-eval snowflake-preflight`. It signs in as each role and as the auditor, and checks `CURRENT_ROLE()`. It compares row counts with `data/manifest.json`, leaving out the VG views. It checks the mask and the row filter from step 0.3.
+- **Done when:** A recorded fixture passes. A changed row count or a missing policy stops the preflight with exit 2. A Snowflake run with a fake connection opens one connection per role, uses the Snowflake catalog, and stops before any paid call when a Snowflake name is unset.
 
 **Step 5.2: Check the catalog against the live database.** Owner: agent, task SF-012. Size: about 50 lines.
 - **Work:** The agent adds a check to the preflight. It compares `eval/config/tables.snowflake.json` with the live `INFORMATION_SCHEMA.COLUMNS`.
@@ -301,7 +301,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 | SF-009 | 3.4 | about 50 lines | Nothing | Guard tests and gaps. |
 | SF-010 | 3.6 | about 100 lines | SF-007 | Scoring and audit on Snowflake. |
 | SF-011 | 4.1 to 4.4 | about 240 lines | SF-007 | Prompts and K text, option (a). `semantic/` is a sensitive path. |
-| SF-012 | 5.1, 5.2 | about 230 lines | SF-003, SF-004, SF-005, SF-007, SF-008 | Wires Snowflake into the run. Recorded fixtures only, in `tests/fixtures/snowflake/preflight/`. |
+| SF-012 | 5.1, 5.2 | about 260 lines | SF-003, SF-004, SF-005, SF-007, SF-008 | Wires Snowflake into the run. Recorded fixtures only, in `tests/fixtures/snowflake/preflight/`. |
 
 - **Wave 1:** SF-001, SF-003 and SF-009 run at once.
 - **Wave 2:** SF-002 and SF-007 start after SF-001 merges.

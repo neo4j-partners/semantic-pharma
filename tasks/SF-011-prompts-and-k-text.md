@@ -27,7 +27,11 @@ Build steps 4.1 to 4.4 of `snowflake.md`.
 - `semantic_model.yaml`: the Databricks and Fabric model descriptions, and the instructions at line 112.
 - `metric_specs.yaml`: SQL on the foreign catalog. The SF-007 name map renders it, so change a line here only if the map cannot.
 
-Put the Snowflake versions in overlay files under `semantic/shared/knowledge/snowflake/`. `prompts.py` globs only `*.yaml` and `reference/*.json`, so a subfolder never reaches the Databricks text. The five base files do not change. The key names in `reference_sets.yaml` and the file `reference/prior_decisions.json` stay as written, because they are historical records.
+Put the Snowflake versions in overlay files under `semantic/shared/knowledge/snowflake/`. `prompts.py` globs only `*.yaml` and `reference/*.json`, so a subfolder never reaches the Databricks text. The five base files do not change. The key names in `reference_sets.yaml` and the file `reference/prior_decisions.json` stay as written on disk, because they are historical records. The Snowflake text still renders their table names through the SF-007 name map, which covers the Fabric form. The step 4.3 test allows their kept platform labels and key names.
+
+An overlay file holds only the changed values, merged over the base file by key or entry id. It is not a full copy. Build the overlay path from `REPO_KNOWLEDGE_DIR` each time it is used, because `tests/pharma_eval/test_manifest.py` monkeypatches that value.
+
+The runtime-input pin in `tests/pharma_eval/test_supply_demo_fence.py` does not match the overlay folder, so B3 digests do not change. Leave that pin alone. Record the gap in `open_questions` and do not stop. A Snowflake runtime pin comes later, before the pilot.
 
 The task is about 240 lines. `semantic/` is a sensitive path, so an agent (seq or world) merges it into `next` after a review and green checks, and the user checks it later.
 
@@ -38,7 +42,7 @@ The task is about 240 lines. `semantic/` is a sensitive path, so an agent (seq o
 ## Done when
 - Step 4.1: The Snowflake text says the same things as the Databricks text, in the same order, apart from the platform facts.
 - Step 4.2: The K knowledge text names each table by its Snowflake name.
-- Step 4.3: The Snowflake K text describes only Snowflake. It differs from the Databricks K text only in the lines the decision lists.
+- Step 4.3: The Snowflake K text describes only Snowflake, apart from the kept historical values. It differs from the Databricks K text only in the lines the decision lists.
 - Step 4.4: The Databricks prompts match today's text byte for byte. The Snowflake prompts hold no `pharma_demo`, `supply_demo`, Unity Catalog or foreign catalog text, in any case.
 
 ## Rules
