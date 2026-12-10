@@ -23,7 +23,7 @@ from pharma_semantic.shared.tool_contract import (
 from pharma_settings.resources import DEFAULT_NAMES
 
 ROOT = Path(__file__).resolve().parents[2]
-HASH = "bf8299f8" + "0" * 56
+HASH = "d428dfd1" + "0" * 56
 KEY = "FAKE-KEY-1"
 ROLES = [Role.FIELD_SALES, Role.SUPPLY_PLANNER]
 SPACE = GenieSpace("01f1fake0space0id", "fake", serialized_space=json.dumps({}))

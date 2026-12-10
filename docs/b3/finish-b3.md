@@ -195,7 +195,7 @@ B3 has been paused at R5 by the user since 2026-12-07.
 | R7, batch | 360 runs on W, K, D and N, plus 30 on G | Pending |
 | R8, report | Executive report, then the user merges `b3` into `main` | Pending |
 
-**Values R4 fixed:** R5 and R6 compare against these hashes. D's deployed layer is `571d233f…`. G's live space is `bf8299f8…`. N's export is `a9f7f3e3…`. seq's leak group N is `2bf5588a…`, and all checked files hash to `26308844…`.
+**Values R4 fixed:** R5 and R6 compare against these hashes. D's deployed layer is `571d233f…`. G's live space is `d428dfd1…`, re-pinned after R5 attempt 2 from `bf8299f8…`. N's export is `a9f7f3e3…`. seq's leak group N is `2bf5588a…`, and all checked files hash to `26308844…`.
 
 **Remaining estimate:** The plan estimates about 13 to 21 hours of work. Model spend is about $5 for R5 under the $15 cap, about $50 for W, K, D and N in the batch, and about $4 for G. The user sets the batch cap after the dry run.
 
