@@ -23,7 +23,7 @@ from pharma_eval.agent.config import (
 )
 from pharma_eval.agent.fakes import FakeGenieClient, FakeSqlBackend, dry_run_catalog
 from pharma_eval.agent.genie import GenieAdapter
-from pharma_eval.agent.plan import Plan
+from pharma_eval.agent.plan import Plan, load_plan
 from pharma_eval.agent.prompts import (
     FINAL_ANSWER,
     NEO4J_MEMORY_SENTENCE,
@@ -42,6 +42,8 @@ from pharma_semantic.shared.tool_contract import (
 ROOT = Path(__file__).resolve().parents[2]
 ARMS_YAML = ROOT / "eval/config/arms.yaml"
 B3_PLANS = sorted((ROOT / "eval/plans").glob("b3*.yaml"))
+B3_YAML = ROOT / "eval/plans/b3.yaml"
+B3_G_YAML = ROOT / "eval/plans/b3-g.yaml"
 G_YAML = """arms:
   G:
     prompt: genie
@@ -212,3 +214,16 @@ def test_b3_plans_leave_memory_writes_off() -> None:
     assert "memory_writes" not in Plan.model_fields
     assert Plan.model_config.get("extra") == "forbid"
     assert NEO4J_MEMORY_SENTENCE.strip() not in system_prompt("neo4j")
+
+
+def test_g_plan_names_the_b3_plan_inputs() -> None:
+    """FB-08: G's own plan reads the same harness, manifest and question files."""
+    fields = ("harness", "manifest", "questions", "holdout_dir", "holdout_questions")
+    b3, g = load_plan(B3_YAML), load_plan(B3_G_YAML)
+    assert {f: getattr(g, f) for f in fields} == {f: getattr(b3, f) for f in fields}
+
+
+def test_g_plan_runs_g_alone_at_one_worker() -> None:
+    """FB-08, seq's ruling: G stays at one worker, whatever b3.yaml sets."""
+    (phase,) = load_plan(B3_G_YAML).phases
+    assert (phase.name, phase.arms, phase.workers) == ("b3-g", [Arm.GENIE], 1)
