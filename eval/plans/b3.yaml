@@ -1,8 +1,8 @@
-# The B3 scored batch, step 5.1: preregistration-2.md "Runs". Every arm runs once on
-# each pool question on Sonnet, one run at a time, in the order this seed gives.
-# The question list is provisional: the freeze, step 3.8, writes the frozen pool ids
-# here before the dry run. The cap is the 5.1 estimate of about $78; the user's go
-# names the cap figure, and a different figure changes this file before the tag.
+# The B3 scored batch, step R7: preregistration-3.md "Runs". Every arm runs once on
+# each pool question on Sonnet. Up to 3 questions run at once, and each question's
+# arms run back to back in the order this seed gives (seq's workers ruling). G runs
+# in its own plan, b3-g.yaml, at one worker. The cap is a placeholder: the user sets
+# the batch cap after the R6 dry run, and the figure changes this file before the tag.
 manifest: runs-local/b3/b3-manifest.json
 harness: eval/config/sonnet/harness.yaml
 questions: []
@@ -24,5 +24,5 @@ phases:
       PQ81, PQ82, PQ83, PQ84, PQ85, PQ86, PQ87, PQ88, PQ89, PQ90]
     arms: [W, K, D, N]
     seed: 1542980334
-    workers: 1
-    cap_usd: 78
+    workers: 3
+    cap_usd: 78  # DRIVER: the user sets the batch cap after the dry run.
