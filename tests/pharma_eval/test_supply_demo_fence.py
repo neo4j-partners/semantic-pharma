@@ -88,13 +88,17 @@ def arm_n_files(root: Path) -> list[str]:
 # ARM_D_LAYER does not cover (n-pin-inputs review MUST-1). arms.yaml is read too,
 # but test_tools.py's B3_ARM_PINS pins it, so ALREADY_PINNED keeps it out of this
 # digest. data/ stays out: guard.require_data() covers it. Every B3 arm runs the
-# B3_PLAN plan and the harness it names, eval/config/sonnet/harness.yaml, so the
-# per-model harness files are pinned too, and the plan by name (seq S1). The cal,
-# dry and B2 plans stay out: no B3 arm runs them. eval/config/batches/ stays out:
-# it is kit config, not an arm input (driver ruling). D's start gate reads the
-# hand-written governance SQL (review SHOULD-1).
+# plan it pins by name (seq S1): W, K, D and N run B3_PLAN, and G runs
+# B3_G_PLAN, its drawn subset (seq's ruling). Both name the same harness,
+# eval/config/sonnet/harness.yaml, so the per-model harness files are pinned too.
+# The smoke, cal, dry and B2 plans stay out: no scored arm runs them.
+# eval/config/batches/ stays out: it is kit config, not an arm input (driver
+# ruling). D's start gate reads the hand-written governance SQL (review
+# SHOULD-1). This RUNTIME_LAYER pin is provisional: it covers G's drawn ids, and
+# the R6 cap and workers edits to both plans move it again.
 ALREADY_PINNED = frozenset({"eval/config/arms.yaml"})
 B3_PLAN = "eval/plans/b3.yaml"
+B3_G_PLAN = "eval/plans/b3-g.yaml"
 SETUP_AND_KNOWLEDGE = (
     "contracts/tables.json",
     "eval/config/*.yaml",
@@ -107,7 +111,7 @@ CERTIFIED = "semantic/shared/certified/*.sql"
 RUNTIME_INPUTS = {
     Arm.WAREHOUSE: SETUP_AND_KNOWLEDGE,
     Arm.KNOWLEDGE: SETUP_AND_KNOWLEDGE,
-    Arm.GENIE: SETUP_AND_KNOWLEDGE,
+    Arm.GENIE: (*SETUP_AND_KNOWLEDGE, B3_G_PLAN),
     Arm.DATABRICKS: (
         *SETUP_AND_KNOWLEDGE,
         CERTIFIED,
@@ -115,7 +119,7 @@ RUNTIME_INPUTS = {
     ),
     Arm.NEO4J: (*SETUP_AND_KNOWLEDGE, CERTIFIED, "semantic/neo4j/*.cypher"),
 }
-RUNTIME_LAYER = "fd023b1b628334ad461a11acab78ff12b3ccb91ab845cf1a3dbc8b39d9fc5996"
+RUNTIME_LAYER = "005c5a412850fce4cbadb59e4813346d56d37e5683cf5f8e9e350c40310a2421"
 
 
 def runtime_files(root: Path, globs: tuple[str, ...]) -> list[str]:

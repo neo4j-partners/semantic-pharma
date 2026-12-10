@@ -111,6 +111,22 @@ def test_summary_counts_calls_errors_and_failed_runs(
         "tool errors: W run_sql, D failed runs, K failed runs, G failed runs",
     )
     assert not summary.ok
+    assert summary.finished == {
+        Arm.WAREHOUSE: 2,
+        Arm.DATABRICKS: 1,
+        Arm.NEO4J: 1,
+        Arm.KNOWLEDGE: 1,
+        Arm.GENIE: 1,
+    }
+    # Every count line is the typed counts, written out.
+    tools = [
+        f"{a} {t} calls={n} errors={summary.errors[a, t]}"
+        for (a, t), n in summary.calls.items()
+    ]
+    arms = [f"{a} runs={n} failed={summary.failed[a]}" for a, n in summary.runs.items()]
+    assert sorted(summary.lines[:-1]) == sorted(tools + arms)
+    assert summary.errors[Arm.WAREHOUSE, "run_sql"] == 1
+    assert summary.failed[Arm.DATABRICKS] == 2
 
 
 def test_summary_prints_no_answer_text_sql_or_question_id(

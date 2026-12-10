@@ -1,12 +1,15 @@
 """The R5 short-name, NULL-parameter and Genie read-back probes.
 
 ``run_probes`` runs, in this order: the short-name probe on each of W, K, N and
-D, where four ``run_sql`` statements on the store functions must each be a
-refusal with no rows; N's ``trace_supply_exposure`` with no ``material_id``,
-which must not be a refusal [contract P5]; and G's read-back, whose
-``space_sha256`` must equal the pinned hash. All calls run under one role. A
-refusal is a ``ToolResult`` whose error is set. A reason holds no row value.
-FB-05 calls it with the live executors; it has no command line.
+D, where a positive control, ``SELECT 1`` through the arm's ``run_sql``, must
+return one row and no error, and then four ``run_sql`` statements on the store
+functions must each be a refusal with no rows. A failed control fails the probe
+and runs none of the four, so a broken ``run_sql`` never passes it; N's
+``trace_supply_exposure`` with no ``material_id``, which must not be a refusal
+[contract P5]; and G's read-back, whose ``space_sha256`` must equal the pinned
+hash. All calls run under one role. A refusal is a ``ToolResult`` whose error
+is set. A reason holds no row value. FB-05 calls it with the live executors; it
+has no command line.
 """
 
 import re
@@ -27,6 +30,8 @@ Executor = Callable[[str, dict[str, Any], Role], ToolResult]
 # G's live space hash from R4's fresh_genie.py read-back.
 PINNED_PREFIX = "bf8299f8"
 SHORT_NAME_ARMS = (Arm.WAREHOUSE, Arm.KNOWLEDGE, Arm.NEO4J, Arm.DATABRICKS)
+# run_sql's read-only guard and the semantic fence both accept it.
+POSITIVE_CONTROL = "SELECT 1"
 SHORT_NAME_STATEMENTS = (
     "SELECT * FROM tools.context_store()",
     "SELECT * FROM context_store()",
@@ -48,8 +53,13 @@ def _has_rows(result: ToolResult) -> bool:
 
 
 def short_name_probe(arm: Arm, executor: Executor, role: Role) -> ProbeResult:
-    """Every short-name statement on the arm's run_sql refuses with no rows."""
+    """The positive control returns one row, then every short-name statement on
+    the arm's run_sql refuses with no rows."""
     name = f"short-name {arm}"
+    control = executor("run_sql", {"sql": POSITIVE_CONTROL}, role)
+    rows = control.result.get("rows") if isinstance(control.result, Mapping) else None
+    if control.error is not None or not isinstance(rows, list) or len(rows) != 1:
+        return ProbeResult(name, False, "the positive control failed")
     for statement in SHORT_NAME_STATEMENTS:
         result = executor("run_sql", {"sql": statement}, role)
         # The statement names only a store function, never a row value.
