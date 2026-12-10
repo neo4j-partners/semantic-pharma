@@ -30,8 +30,8 @@ from pharma_semantic.shared.tool_contract import ToolResult
 
 Executor = Callable[[str, dict[str, Any], Role], ToolResult]
 
-# G's live space hash from R4's fresh_genie.py read-back.
-PINNED_PREFIX = "bf8299f8"
+# G's live space hash, re-pinned by seq's ruling after R5 attempt 2.
+PINNED_PREFIX = "d428dfd1"
 SHORT_NAME_ARMS = (Arm.WAREHOUSE, Arm.KNOWLEDGE, Arm.NEO4J, Arm.DATABRICKS)
 # run_sql's read-only guard and the semantic fence both accept it.
 POSITIVE_CONTROL = "SELECT 1"

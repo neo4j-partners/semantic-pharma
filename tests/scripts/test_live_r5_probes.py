@@ -18,8 +18,8 @@ from pharma_semantic.shared.tool_contract import ToolResult
 REPO = Path(__file__).resolve().parents[2]
 ROLE = Role.SUPPLY_PLANNER
 SPACE = GenieSpace("01f1fake0space0id", "fake", serialized_space=json.dumps({}))
-PINNED = "bf8299f8" + "0" * 56
-OTHER = "bf8299f8" + "1" * 56
+PINNED = "d428dfd1" + "0" * 56
+OTHER = "d428dfd1" + "1" * 56
 REFUSED = ToolResult(result=None, error="refused")
 ROWS = ToolResult(result={"columns": ["v"], "rows": [{"v": 1}]})
 EMPTY = ToolResult(result={"columns": ["v"], "rows": []})

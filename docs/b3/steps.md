@@ -1490,3 +1490,25 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **(b) Equality:** Values are compared as the model sees them, as JSON, after `plain_value`. Only a coverage error is labelled coverage. Any other error prints its type alone.
   - **(d) Driver logs:** R5 drops the neo4j driver's log records, which name the Aura host.
   - **Smoke manifest:** It is written again from the new b3 tip after the fast-forward, and its sha is logged in the next note.
+- **R5 attempt 2, 2026-12-10, on b3 `e10954af`:** The user's go was "rg attempt 2 go". #23 merged into next as `e10954af`, at the head seq CONFIRMED, `97c5dc0f`. #24 merged as `f93f8497`. b3 was fast-forwarded to `e10954af` and pushed. The ancestry check holds for `ba1543ad`, `65fc9a92`, `97c5dc0f`, `e10954af`, `4478a946` and `f93f8497`. The smoke manifest was written from `e10954af` first, sha256 `f6db1f2a776b49b94eb3049936915cf3a0ace1eff5af6c92341d69ae03e1f18d`. The same single command as attempt 1 exited 1 with `R5 FAIL: 2 checks`.
+  - **Passes:** The 4 short-name probes, the NULL probe, all 128 equality checks and all 44 P1 and P7 checks passed. P1 passed for all 4 roles, so the live graph holds the stored artifact lists.
+  - **Fails:** The Genie read-back hash differed: live `d428dfd1`, pinned `bf8299f8`. The dev pass was then skipped.
+  - **Leak lines:** Over the 182 output lines, the counts for `neo4j.io`, `azuredatabricks`, `://` and IPv4 addresses are all 0.
+  - **Spend:** Ledger entry `R5 attempt 2` is $0.00, since the dev pass made no model calls.
+  - **Next:** The user gave "attempt 3 OK" for one more run under the same $15 cap, after a fix seq CONFIRMS. A fourth attempt needs a new go.
+- **G re-pin, M8, 2026-12-10:** The ruling is `seq-b3-r5-attempt2-genie-ruling.md` in scratch.
+  - **What changed:** The Genie service added 8 joins to G's space about 0.7 s after R4's baseline. The space's update time is 14:55:14.208Z, and R4 recorded the pin at 14:55:13.468Z, after two equal read-backs. All 8 joins are on table pairs that already had a sent join, and none has a comment. The space has had no update since.
+  - **Read form only:** The 10 metric views read back under `tables`, and one empty key is absent. Neither is a content change.
+  - **No write of ours:** R4's session record holds 0 write calls by our scripts after the baseline. The one script that ran later, `reset_aura.py`, makes no Databricks call.
+  - **seq's M8 rerun on the live content:** It passed. The driver is `b3-m8-g-readback-rerun.py`, sha256 `86ebe46f…`. It ran seq's R3 script `b3-r3-leak-check.py`, sha256 `b7c750b0…`, unchanged, on the read-back, sha256 `5cb7405a…`.
+
+    | Scanned | Hits | Questions | Text | Shingle | Value |
+    |---|---|---|---|---|---|
+    | Live read-back | 1 | 1 | 0 | 0 | 1 |
+    | Committed space | 1 | 1 | 0 | 0 | 1 |
+    | The 8 added joins alone | 0 | 0 | 0 | 0 | 0 |
+
+    The live hit set equals the committed space's. Its one hit is among the 17 ruled not a leak at R3. No lane changes, and no sensitivity row is added.
+  - **The pin:** It moves from `bf8299f8…` to `d428dfd1f9a19fa75d0b189f9289810b50308aae456db42fc17b598e13002d0c`, which is `genie_baseline.space_sha256` computed offline on the saved read-back. `PINNED_PREFIX` in `r5_probes.py` and `runs-local/b3/r5-expected.yaml` both move to it. The hash function and `VOLATILE` are unchanged, so `etag` and `update_time` stay in the hash, and any later service update fails the batch-close check.
+  - **What G measures:** G's B3 records describe the space with the service's 27 joins. The 8 added joins carry join conditions that differ from the sent joins on the same table pairs. That is part of what G measures, and the report says so.
+  - **Pre-registration 3:** Its G live space hash moves to `d428dfd1…` and names this ruling.
