@@ -44,6 +44,7 @@ ARMS_YAML = ROOT / "eval/config/arms.yaml"
 B3_PLANS = sorted((ROOT / "eval/plans").glob("b3*.yaml"))
 B3_YAML = ROOT / "eval/plans/b3.yaml"
 B3_G_YAML = ROOT / "eval/plans/b3-g.yaml"
+G_SUBSET = ROOT / "docs/b3/g-subset.txt"
 G_YAML = """arms:
   G:
     prompt: genie
@@ -227,3 +228,14 @@ def test_g_plan_runs_g_alone_at_one_worker() -> None:
     """FB-08, seq's ruling: G stays at one worker, whatever b3.yaml sets."""
     (phase,) = load_plan(B3_G_YAML).phases
     assert (phase.name, phase.arms, phase.workers) == ("b3-g", [Arm.GENIE], 1)
+
+
+def test_g_plan_runs_the_drawn_ids_on_the_b3_sections_and_seed() -> None:
+    """FB-08: G's phase lists the draw file's ids in its order, and copies the
+    b3 phase's sections and seed. The draw file's lines are ids, then one
+    sha256 line."""
+    lines = G_SUBSET.read_text().splitlines()
+    drawn = [line for line in lines if line and not line.startswith(("sha256 ", "#"))]
+    (b3,), (g,) = load_plan(B3_YAML).phases, load_plan(B3_G_YAML).phases
+    assert g.questions == drawn
+    assert (g.sections, g.seed) == (b3.sections, b3.seed)

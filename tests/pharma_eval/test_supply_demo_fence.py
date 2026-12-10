@@ -93,10 +93,9 @@ def arm_n_files(root: Path) -> list[str]:
 # eval/config/sonnet/harness.yaml, so the per-model harness files are pinned too.
 # The smoke, cal, dry and B2 plans stay out: no scored arm runs them.
 # eval/config/batches/ stays out: it is kit config, not an arm input (driver
-# ruling). D's start gate reads the
-# hand-written governance SQL (review SHOULD-1). This RUNTIME_LAYER pin is
-# provisional: it covers G's drawn ids, and the R6 cap and workers edits to both
-# plans move it again.
+# ruling). D's start gate reads the hand-written governance SQL (review
+# SHOULD-1). This RUNTIME_LAYER pin is provisional: it covers G's drawn ids, and
+# the R6 cap and workers edits to both plans move it again.
 ALREADY_PINNED = frozenset({"eval/config/arms.yaml"})
 B3_PLAN = "eval/plans/b3.yaml"
 B3_G_PLAN = "eval/plans/b3-g.yaml"
