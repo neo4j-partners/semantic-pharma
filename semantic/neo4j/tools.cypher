@@ -186,6 +186,8 @@ ORDER BY table
 
 // name: context_decisions
 // Every prior decision with the artifacts it used. tools.py picks the relevant ones.
+// used is the stored list in stored order, as D serves it, with the entries no
+// USED node backs [seq P1 ruling].
 CYPHER 25
 MATCH (d:DecisionTrace)
 RETURN d.id AS id,
@@ -193,11 +195,7 @@ RETURN d.id AS id,
        d.answer AS answer,
        d.role AS role,
        d.`when` AS `when`,
-       COLLECT {
-         MATCH (d)-[:USED]->(a)
-         WITH coalesce(a.fqName, a.name) AS artifact ORDER BY artifact
-         RETURN artifact
-       } AS used,
+       coalesce(d.artifactsUsed, []) AS used,
        COLLECT {
          MATCH (d)-[:HAS_STEP]->(s:SqlStep)
          WITH s ORDER BY s.ordinal

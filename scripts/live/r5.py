@@ -55,14 +55,20 @@ check.
 It prints one line per check, ``<step> <check> pass`` or ``<step> <check> FAIL:
 <reason>``, then ``R5 pass``, ``R5 pass, <n> lines to review`` or ``R5 FAIL: <n>
 checks``. It prints no answer text, SQL, ids, row values, keys or hashes, and
-never an env value. The dev pass's stdout and stderr go to
-runs-local/b3/r5-dev-pass.log, never to stdout, because its run lines name
-question ids.
+never an env value. The one exception is a failed Genie read-back, which names
+both hashes' first 8 characters and the space's update_time [seq fix-scope ruling
+(a)]. That read-back's canonical JSON goes to runs-local/b3/r5-genie-readback.json.
+The dev pass's stdout and stderr go to runs-local/b3/r5-dev-pass.log, never to
+stdout, because its run lines name question ids. The neo4j driver's log records
+below CRITICAL are dropped, because they name the Aura host and its address. An
+equality step error other than the coverage error prints ``equality error FAIL:
+<error type>``.
 
 Exit codes: 0 when every check passes, 1 when any fails, 2 on a refusal.
 """
 
 import importlib
+import logging
 import math
 import os
 import subprocess
@@ -138,6 +144,11 @@ VALUES = ROOT / "runs-local/b3/r5-values.yaml"
 EXPECTED = ROOT / "runs-local/b3/r5-expected.yaml"
 SMOKE_MANIFEST = ROOT / "runs-local/b3/smoke-manifest.json"
 SPEND = ROOT / "runs-local/b3/r5-spend.yaml"
+# G's canonical read-back, kept for a path diff [seq fix-scope ruling (a)].
+READBACK = ROOT / "runs-local/b3/r5-genie-readback.json"
+# The neo4j driver's own log lines name the Aura host and its address
+# [seq fix-scope ruling (d)], so R5 drops every record below CRITICAL.
+DRIVER_LOGGER = "neo4j"
 SMOKE_PLAN = ROOT / "eval/plans/b3-smoke.yaml"
 SMOKE_RESULTS = ROOT / "eval/results/b3-smoke"
 SMOKE_RUNS = SMOKE_RESULTS / "runs.jsonl"
@@ -503,12 +514,19 @@ def steps(given: Setup, clients: Clients) -> R5Steps:
     run = {a: _recorded(a, e, log, control) for a, e in clients.executors.items()}
     tools = arm_tools(load_arms_config(CONFIG / "arms.yaml"))
 
+    def read_space() -> GenieSpace:
+        space = clients.read_space()
+        canonical = mods["r5_probes"].genie_baseline.canonical(space)
+        READBACK.parent.mkdir(parents=True, exist_ok=True)
+        READBACK.write_text(canonical + "\n", encoding="utf-8")
+        return space
+
     def probes() -> list[Check]:
         found = mods["r5_probes"].run_probes(
             run,
             given.expected.short_name_principal,
             given.values.certified["P5"]["supplier_id"],
-            clients.read_space,
+            read_space,
             given.expected.genie_space_sha256,
         )
         return [Check("probes", r.name, r.ok, r.reason) for r in found]
@@ -518,8 +536,10 @@ def steps(given: Setup, clients: Clients) -> R5Steps:
             found = mods["r5_equality"].run_equality(
                 given.calls, run[Arm.DATABRICKS], run[Arm.NEO4J], clients.roles
             )
-        except ValueError as error:
+        except mods["r5_equality"].CoverageError as error:
             return [Check("equality", "coverage", False, str(error))]
+        except Exception as error:  # noqa: BLE001 - the type alone names it
+            return [Check("equality", "error", False, type(error).__name__)]
         return [
             Check("equality", f"{r.call_id} {r.principal}", r.equal, r.reason)
             for r in found
@@ -588,7 +608,13 @@ def _p1_p7_name(result: Any) -> str:  # noqa: ANN401 - the module loads at run t
     return f"{named} keyed" if result.keyed else named
 
 
+def quiet_driver_logs() -> None:
+    """Keep the neo4j driver's log records off stdout and stderr."""
+    logging.getLogger(DRIVER_LOGGER).setLevel(logging.CRITICAL)
+
+
 def main() -> None:
+    quiet_driver_logs()
     sys.exit(_live(setup()))
 
 
