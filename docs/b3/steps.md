@@ -1464,3 +1464,29 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **Genie hash:** `genie_space_sha256` is `bf8299f8901b4443ab0ad6633e569b64486d716ee1d03e24c77d7e72f8ff55d7`. It is R4's live space hash, whose 8-character prefix step 2 above records. The full value came from R4's session record, where it is the only value with that prefix. It is a content hash, not pool information. Pre-registration 3 cites this line, so the batch close compares against a tracked value.
   - **Spend ledger:** It is seeded with the three R4 steps at $0.00 each. The $15 cap counts model spend, `cost_usd`, as bench's cap does, and R4 made no model calls. Each R5 attempt adds the sum of its records' `cost_usd`. An attempt that stops before its records can be summed is entered at the $5 plan cap.
   - **Smoke manifest:** `bench.py` refuses off `b3`, so the driver writes `smoke-manifest.json` right after the fast-forward, from the new `b3` tip, and logs that sha here.
+- **R5 attempt 1, 2026-12-10 07:10Z to 07:19Z, on b3 `f89f1888`:** One run, `timeout 5400 uv run python scripts/live/r5.py < /dev/null`, with DATABRICKS_HTTP_PATH unset. The smoke manifest was written from `f89f1888` first, sha256 `afec8387…1873a`. It exited 1 with `R5 FAIL: 7 checks`.
+  - **Passes:** The 4 short-name probes, the NULL probe and all 40 P7 checks passed.
+  - **Fails:** The Genie read-back hash differed from the pin. The equality step stopped on a numpy truth-value error, which the coverage catch labelled as coverage. P1 failed for all 4 roles, on the length of a prior decision's artifacts.
+  - **Aura:** There was one transient Aura read timeout during the equality steps. The driver retried it, and the P7 checks then passed. It changes no check.
+  - **Spend:** The dev pass was skipped after the earlier failures, so ledger entry `R5 attempt 1` is $0.00.
+  - **Next:** seq's fix-scope ruling `seq-b3-r5-attempt1-fix-scope.md`, in scratch, sets the fix round. A second attempt needs the user's own go.
+- **R5 fix round, harness arrays, M8, 2026-12-10:** PR #22 merged into next as `65fc9a92`, at the head seq CONFIRMED, `ba1543ad`. The ruling is `seq-b3-r5-array-harness-ruling.md` in scratch.
+  - **The bug:** The Databricks connector returns an ARRAY cell as a numpy array, and the harness turned it into its repr string, not a JSON list. W, K and D saw ARRAY cells as numpy repr strings in B2, and in B3 up to this fix. N saw lists. W's calibration rounds ran with the repr.
+  - **G:** G is not affected. Genie returns its own results, and they do not pass through `fetch_limited`.
+  - **The fix:** `plain_value` turns numpy arrays into lists and numpy scalars into Python values, once, in `fetch_limited`, on every cell. Every other value is left as it is.
+  - **Reach, counted offline:** 13 of the 26 tables and views in D's store have an ARRAY column. 0 of the 43 warehouse contract tables do. 1 of D's 4 UC functions returns an ARRAY column.
+  - **Where it fell:** The effect fell almost wholly on D's layer reads. It reached W and K only where they read those tables. B2's D numbers and B3's W calibration carry this caveat.
+  - **Leak check:** It does not rerun. The fix changes only the format of values the arms already return.
+- **R5 fix round, P1, M8, 2026-12-10:** The ruling is `seq-b3-r5-p1-ruling.md` in scratch, option (1).
+  - **The defect:** N built a prior decision's artifact list from its USED rels. It dropped the 2 tool-kind entries that no node backs, and it sorted the list. D served the stored list. The B2 N numbers carry this defect.
+  - **The fix:** N's `context_decisions` now serves the stored list in stored order, as D does. The USED rels and the other queries are unchanged.
+  - **Offline check after the fix:** D and N give lists of equal length, 16 entries each, in equal order. The same decision is selected on both sides.
+  - **Pins:** `tools.cypher` is a layer input. `ARM_N_LAYER` moves from `690ee6f5…` to `e58b9670…`. `RUNTIME_LAYER` moves from `005c5a41…` to `56f5e760…`.
+  - **Tests:** Offline tests cover the stored order, the node-less entries and empty lists on both sides. A docker test of the real query was written but not run, because Docker was busy. Attempt 2's live P1 check covers the query.
+  - **No reload:** The stored list is already in the graph's load plan. Attempt 2's live P1 check confirms it in Aura. If any decision lacks it, attempt 2 stops and reports. Aura is never reloaded inside the same go.
+  - **Leak check:** It does not rerun. The fix adds no content to N, since every added entry is one D already serves from the same row.
+- **R5 fix round, harness, 2026-12-10:** The same PR as P1 carries seq's items (a), (b) and (d).
+  - **(a) Genie read-back:** A hash mismatch now prints both hashes' first 8 characters and the space's update_time. R5 keeps the canonical read-back in the git-ignored `runs-local/b3/r5-genie-readback.json`. R4 saved no read-back, so the path diff waits until after attempt 2. The pin is unchanged.
+  - **(b) Equality:** Values are compared as the model sees them, as JSON, after `plain_value`. Only a coverage error is labelled coverage. Any other error prints its type alone.
+  - **(d) Driver logs:** R5 drops the neo4j driver's log records, which name the Aura host.
+  - **Smoke manifest:** It is written again from the new b3 tip after the fast-forward, and its sha is logged in the next note.
