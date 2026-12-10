@@ -3,46 +3,68 @@ fake guard. No test imports the four R5 modules or makes a live call."""
 
 import importlib
 import sys
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
 
-from pharma_eval.agent.config import DATABRICKS_ENV_DEFAULTS
+from pharma_eval.agent import fakes
+from pharma_eval.agent.base_tools import BaseTools
+from pharma_eval.agent.cli import _registries
+from pharma_eval.agent.config import DATABRICKS_ENV_DEFAULTS, load_arms_config
+from pharma_eval.agent.principals import Principal
+from pharma_eval.agent.registry import ToolRegistry, ToolSpec
+from pharma_eval.records import Arm, Role
 from pharma_infra.databricks.warehouse import SHARED_WAREHOUSE_ID
+from pharma_semantic.shared.tool_contract import Platform, ToolResult
 
 ROOT = Path(__file__).resolve().parents[2]
 WAREHOUSE_ENV = DATABRICKS_ENV_DEFAULTS["warehouse_id_env"]
+PATH_ENV = DATABRICKS_ENV_DEFAULTS["http_path_env"]
+HTTP_PATH = "/sql/1.0/warehouses/fake-path-value"
 HASH = "bf8299f8" + "0" * 56
 SUPPLIER = "FAKE-SUPPLIER-17"
 ROW_VALUE = "Made-up row value 4242"
 SQL = "SELECT secret_column FROM fake.table"
-RUN_LINE = "b3-smoke_W_FAKE01_r1: turns=3 tools=2 cost=$0.0100 ok"
+RUN_LINE = "b3-smoke_W_XQ01_r1: turns=3 tools=2 cost=$0.0100 ok"
+W, G = Arm.WAREHOUSE, Arm.GENIE
 
 
 @pytest.fixture
-def r5(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+def r5(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> ModuleType:
     monkeypatch.syspath_prepend(str(ROOT / "scripts" / "live"))
     monkeypatch.delitem(sys.modules, "r5", raising=False)
-    return importlib.import_module("r5")
+    module = importlib.import_module("r5")
+    # The dev pass writes its log here, in a folder it must create.
+    monkeypatch.setattr(module, "DEV_PASS_LOG", tmp_path / "b3" / "r5-dev-pass.log")
+    return module
 
 
 @dataclass(frozen=True)
 class FakeSummary:
-    lines: tuple[str, ...]
-    ok: bool
+    calls: Mapping[tuple[Arm, str], int]
+    errors: Mapping[tuple[Arm, str], int] = field(default_factory=dict)
+    finished: Mapping[Arm, int] = field(default_factory=lambda: {W: 1, G: 1})
+    failed: Mapping[Arm, int] = field(default_factory=dict)
 
 
-CLEAN = FakeSummary(
-    ("W run_sql calls=2 errors=0", "W runs=1 failed=0", "no tool errors"), True
-)
-ERRORED = FakeSummary(
-    ("W run_sql calls=2 errors=1", "W runs=1 failed=0", "tool errors: W run_sql"),
-    False,
-)
+PLANNED = {W: 1, G: 1}
+TOOLS = {W: ("list_tables", "run_sql"), G: ("genie_ask",)}
+CALLS = {(W, "list_tables"): 1, (W, "run_sql"): 2, (G, "genie_ask"): 1}
+CLEAN = FakeSummary(CALLS)
+ERRORED = FakeSummary(CALLS, {(W, "run_sql"): 1})
+
+
+def _dev_pass(
+    r5: ModuleType,
+    summary: FakeSummary,
+    direct: Sequence[tuple[Arm, str, bool]] = (),
+) -> Callable[[], Sequence[Any]]:
+    log = r5.CallLog(list(direct))
+    return lambda: r5.dev_pass(lambda _: summary, PLANNED, TOOLS, log)
 
 
 def _steps(r5: ModuleType, dev_pass: Callable[[], Sequence[Any]]) -> Any:  # noqa: ANN401
@@ -63,8 +85,8 @@ def _fake_run(
         seen.append({"argv": argv, **kwargs})
         if outcome is None:
             raise r5.subprocess.TimeoutExpired(argv, kwargs["timeout"])
-        out = f"{RUN_LINE}\n{SQL}\n".encode()
-        return r5.subprocess.CompletedProcess(argv, outcome, out, ROW_VALUE.encode())
+        kwargs["stdout"].write(f"{RUN_LINE}\n{SQL}\n{ROW_VALUE}\n".encode())
+        return r5.subprocess.CompletedProcess(argv, outcome)
 
     monkeypatch.setattr(r5.subprocess, "run", run)
     return seen
@@ -73,7 +95,8 @@ def _fake_run(
 @dataclass(frozen=True)
 class Case:
     """The probe's outcome, the dev pass's exit code (None for a timeout) and
-    summary, then the exit code, the last line and a FAIL line it must print."""
+    summary, then the exit code, the last line and the first FAIL or REVIEW line
+    it must print."""
 
     probe_ok: bool
     exit_code: int | None
@@ -87,8 +110,15 @@ class Case:
     "case",
     [
         Case(True, 0, CLEAN, 0, "R5 pass", None),
-        Case(False, 0, CLEAN, 1, "R5 FAIL: 1 checks", "probes short-name W"),
-        Case(True, 0, ERRORED, 1, "R5 FAIL: 2 checks", "dev-pass W run_sql calls=2"),
+        Case(False, 0, CLEAN, 1, "R5 FAIL: 2 checks", "probes short-name W"),
+        Case(
+            True,
+            0,
+            ERRORED,
+            0,
+            "R5 pass, 1 lines to review",
+            "dev-pass W run_sql errors=1 REVIEW",
+        ),
         Case(True, 4, CLEAN, 1, "R5 FAIL: 1 checks", "dev-pass run FAIL: cap stop"),
         Case(True, 3, CLEAN, 1, "R5 FAIL: 1 checks", "dev-pass run FAIL: infra stop"),
         Case(True, 1, CLEAN, 1, "R5 FAIL: 1 checks", "dev-pass run FAIL: exit 1"),
@@ -109,7 +139,8 @@ def test_run_r5_runs_the_steps_in_order_and_counts_failed_checks(
         return case.summary
 
     probe = r5.Check("probes", "short-name W", case.probe_ok, "rows")
-    steps = _steps(r5, lambda: r5.dev_pass(summarize))
+    log = r5.CallLog()
+    steps = _steps(r5, lambda: r5.dev_pass(summarize, PLANNED, TOOLS, log))
     steps = r5.R5Steps(lambda: [probe], steps.equality, steps.p1_p7, steps.dev_pass)
     assert r5.run_r5(steps) == case.code
     lines = capsys.readouterr().out.splitlines()
@@ -120,14 +151,120 @@ def test_run_r5_runs_the_steps_in_order_and_counts_failed_checks(
         "dev-pass",
     ]
     assert lines[-1] == case.last
-    failing = [line for line in lines[:-1] if " FAIL" in line]
-    assert bool(failing) == (case.fail_line is not None), lines
-    assert not failing or failing[0].startswith(case.fail_line or ""), lines
+    marked = [line for line in lines[:-1] if " FAIL" in line or "REVIEW" in line]
+    assert bool(marked) == (case.fail_line is not None), lines
+    assert not marked or marked[0].startswith(case.fail_line or ""), lines
+    if not case.probe_ok:
+        assert (seen, read) == ([], [])
+        return
     [call] = seen
     assert call["argv"][-6:] == r5.DEV_PASS[-6:]
     assert call["argv"][-2:] == ["--plan", "eval/plans/b3-smoke.yaml"]
     assert (call["stdin"], call["timeout"]) == (r5.subprocess.DEVNULL, 3600)
     assert read == ([r5.SMOKE_RUNS] if case.exit_code == 0 else [])
+
+
+COUNTED = {
+    "clean": (CLEAN, (), []),
+    "uncovered tool": (
+        FakeSummary({**CALLS, (W, "list_tables"): 1}, {(W, "list_tables"): 1}),
+        [(W, "list_tables", False)],
+        ["dev-pass coverage W list_tables FAIL: no error-free call"],
+    ),
+    "covered only by a direct call": (
+        FakeSummary({(W, "run_sql"): 2, (G, "genie_ask"): 1}),
+        [(W, "list_tables", True)],
+        [],
+    ),
+    "covered only by the dev pass": (CLEAN, [(W, "run_sql", False)], []),
+    "fewer finished than planned": (
+        FakeSummary(CALLS, finished={W: 0, G: 1}),
+        (),
+        ["dev-pass runs W FAIL: 0 finished of 1 planned"],
+    ),
+    "an arm with no record": (
+        FakeSummary(CALLS, finished={W: 1}),
+        (),
+        ["dev-pass runs G FAIL: 0 finished of 1 planned"],
+    ),
+    "a failed run": (
+        FakeSummary(CALLS, failed={W: 1, G: 0}),
+        (),
+        ["dev-pass failed W FAIL: 1 failed runs"],
+    ),
+}
+
+
+@pytest.mark.parametrize("case", COUNTED)
+def test_dev_pass_fails_uncovered_tools_short_arms_and_failed_runs(
+    r5: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    case: str,
+) -> None:
+    summary, direct, fails = COUNTED[case]
+    _fake_run(monkeypatch, r5, 0)
+    assert r5.run_r5(_steps(r5, _dev_pass(r5, summary, direct))) == int(bool(fails))
+    lines = capsys.readouterr().out.splitlines()
+    assert [line for line in lines[:-1] if " FAIL" in line] == fails
+    runs = [line for line in lines if line.startswith("dev-pass runs ")]
+    assert len(runs) == len(PLANNED), lines
+    assert lines[-1] == (f"R5 FAIL: {len(fails)} checks" if fails else "R5 pass")
+
+
+def test_error_calls_print_review_lines_and_still_pass(
+    r5: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _fake_run(monkeypatch, r5, 0)
+    calls = {**CALLS, (G, "genie_ask"): 2}
+    errors = {(W, "run_sql"): 1, (W, "list_tables"): 0, (G, "genie_ask"): 1}
+    assert r5.run_r5(_steps(r5, _dev_pass(r5, FakeSummary(calls, errors)))) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert [line for line in lines if "REVIEW" in line] == [
+        "dev-pass W run_sql errors=1 REVIEW",
+        "dev-pass G genie_ask errors=1 REVIEW",
+    ]
+    assert lines[-1] == "R5 pass, 2 lines to review"
+
+
+def _raises() -> list[Any]:
+    raise RuntimeError("fake outage")
+
+
+@pytest.mark.parametrize("earlier", ["failed check", "raised step"])
+def test_an_earlier_failure_skips_the_dev_pass(
+    r5: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    earlier: str,
+) -> None:
+    seen = _fake_run(monkeypatch, r5, 0)
+    steps = _steps(r5, _dev_pass(r5, CLEAN))
+    failed = [r5.Check("equality", "P5 trace FIELD_SALES", False, "rows differ")]
+    equality = _raises if earlier == "raised step" else lambda: failed
+    steps = r5.R5Steps(steps.probes, equality, steps.p1_p7, steps.dev_pass)
+    assert r5.run_r5(steps) == 1
+    lines = capsys.readouterr().out.splitlines()
+    dev = [line for line in lines if line.startswith("dev-pass")]
+    assert dev == ["dev-pass run FAIL: skipped, earlier checks failed"]
+    assert (lines[-1], seen) == ("R5 FAIL: 2 checks", [])
+    assert not r5.DEV_PASS_LOG.exists()
+
+
+def test_the_dev_pass_output_lands_in_the_log_and_not_on_stdout(
+    r5: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    seen = _fake_run(monkeypatch, r5, 0)
+    assert r5.run_r5(_steps(r5, _dev_pass(r5, CLEAN))) == 0
+    out = capsys.readouterr()
+    logged = r5.DEV_PASS_LOG.read_text(encoding="utf-8")
+    assert all(text in logged for text in (RUN_LINE, SQL, ROW_VALUE))
+    assert not any(text in out.out + out.err for text in (RUN_LINE, SQL, ROW_VALUE))
+    assert seen[0]["stderr"] == r5.subprocess.STDOUT
 
 
 def test_the_printed_lines_hold_no_value_sql_or_hash(
@@ -140,12 +277,12 @@ def test_the_printed_lines_hold_no_value_sql_or_hash(
     def raises() -> list[Any]:
         raise ValueError(f"{SQL} returned {ROW_VALUE} for {SUPPLIER}, hash {HASH}")
 
-    steps = _steps(r5, lambda: r5.dev_pass(lambda _: CLEAN))
+    steps = _steps(r5, _dev_pass(r5, CLEAN))
     steps = r5.R5Steps(raises, steps.equality, steps.p1_p7, steps.dev_pass)
     assert r5.run_r5(steps) == 1
     out = capsys.readouterr().out
     assert "probes step FAIL: raised ValueError" in out
-    for secret in (SQL, ROW_VALUE, SUPPLIER, HASH, HASH[:8], "FAKE01", "secret"):
+    for secret in (SQL, ROW_VALUE, SUPPLIER, HASH, HASH[:8], "XQ01", "secret"):
         assert secret not in out, out
 
 
@@ -161,6 +298,8 @@ def driver(
         "EXPECTED": tmp_path / "r5-expected.yaml",
         "SMOKE_MANIFEST": tmp_path / "smoke-manifest.json",
         "SMOKE_PLAN": tmp_path / "b3-smoke.yaml",
+        "SMOKE_RESULTS": tmp_path / "eval/results/b3-smoke",
+        "DEV_PASS_LOG": tmp_path / "runs-local/b3/r5-dev-pass.log",
     }
     files["env"].write_text("# fake settings\n", encoding="utf-8")
     files["CALLS"].write_text("calls: []\n", encoding="utf-8")
@@ -176,6 +315,7 @@ def driver(
     files["SMOKE_MANIFEST"].write_text("{}\n", encoding="utf-8")
     plan = r5.SMOKE_PLAN.read_text(encoding="utf-8")
     files["SMOKE_PLAN"].write_text(plan, encoding="utf-8")
+    monkeypatch.delenv(PATH_ENV, raising=False)
     for name, path in files.items():
         if name != "env":
             monkeypatch.setattr(r5, name, path)
@@ -207,6 +347,21 @@ def _shared(files: dict[str, Path], monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(WAREHOUSE_ENV, SHARED_WAREHOUSE_ID)
 
 
+def _http_path(files: dict[str, Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(PATH_ENV, HTTP_PATH)
+
+
+def _create(name: str) -> Callable[[dict[str, Path], pytest.MonkeyPatch], None]:
+    def make(files: dict[str, Path], _: pytest.MonkeyPatch) -> None:
+        files[name].parent.mkdir(parents=True)
+        if name == "SMOKE_RESULTS":
+            files[name].mkdir()
+        else:
+            files[name].write_text(RUN_LINE, encoding="utf-8")
+
+    return make
+
+
 def _recorder(live: list[Any]) -> Callable[[Any], int]:
     """A fake _live that records the setup it gets instead of building clients."""
 
@@ -229,10 +384,24 @@ Change = Callable[[dict[str, Path], pytest.MonkeyPatch], None]
             "live script refused: the B1 done marker does not exist",
         ),
         (_shared, f"r5 refused: {WAREHOUSE_ENV} is the shared warehouse"),
+        (
+            _http_path,
+            f"r5 refused: {PATH_ENV} is set; unset it, the path comes from "
+            f"{WAREHOUSE_ENV}",
+        ),
         (_delete("CALLS"), "r5 refused: r5-calls.yaml does not exist"),
         (_delete("VALUES"), "r5 refused: r5-values.yaml does not exist"),
         (_delete("EXPECTED"), "r5 refused: r5-expected.yaml does not exist"),
         (_delete("SMOKE_MANIFEST"), "r5 refused: smoke-manifest.json does not exist"),
+        (
+            _create("SMOKE_RESULTS"),
+            "r5 refused: eval/results/b3-smoke exists; move it aside under runs-local",
+        ),
+        (
+            _create("DEV_PASS_LOG"),
+            "r5 refused: runs-local/b3/r5-dev-pass.log exists; "
+            "move it aside under runs-local",
+        ),
         (
             _replace("VALUES", "supplier_id", "material_id"),
             "r5 refused: r5-values.yaml has no P5 supplier_id",
@@ -266,7 +435,7 @@ def test_a_setup_refusal_prints_one_line_and_exits_2_before_any_client(
         r5.main()
     out = capsys.readouterr().out
     assert (exit_info.value.code, out.splitlines(), live) == (2, [line], [])
-    for secret in (HASH, HASH[:8], SUPPLIER, "fake-warehouse-id"):
+    for secret in (HASH, HASH[:8], SUPPLIER, "fake-warehouse-id", HTTP_PATH):
         assert secret not in out, out
 
 
@@ -285,3 +454,71 @@ def test_setup_passes_the_driver_values_on_to_the_live_steps(
     assert given.values.certified["P5"]["supplier_id"] == SUPPLIER
     assert given.expected.genie_space_sha256 == HASH
     assert given.expected.short_name_principal.value == "FIELD_SALES"
+
+
+def test_arm_tools_match_the_registries_built_from_the_same_config(
+    r5: ModuleType,
+) -> None:
+    config = load_arms_config(ROOT / "eval/config/arms.yaml")
+    base = BaseTools(fakes.dry_run_catalog(), fakes.FakeSqlBackend(Platform.DATABRICKS))
+    arms = [Arm.WAREHOUSE, Arm.KNOWLEDGE, Arm.DATABRICKS, Arm.NEO4J]
+    tools = r5.arm_tools(config)
+    for arm, registry in _registries(config, arms, base, None).items():
+        assert list(tools[arm]) == registry.names(), arm
+    assert set(tools) == set(Arm)
+    assert tools[Arm.GENIE] == ("genie_ask",)
+    assert "run_sql" in tools[Arm.WAREHOUSE]
+
+
+def test_each_executor_records_whether_its_call_had_an_error(
+    r5: ModuleType,
+) -> None:
+    registry = ToolRegistry()
+    for name, error in (("list_tables", None), ("run_sql", "fake error")):
+        handler = lambda _i, _c, e=error: ToolResult(result=[], error=e)  # noqa: E731
+        registry.register(ToolSpec(name, "fake", {"type": "object"}, handler))
+    principals = {Role.FIELD_SALES: Principal(role=Role.FIELD_SALES, name="sp-fake")}
+    log = r5.CallLog()
+    run = r5._executor(Arm.NEO4J, registry, principals, log)
+    run("list_tables", {}, Role.FIELD_SALES)
+    run("run_sql", {"sql": "SELECT 1"}, Role.FIELD_SALES)
+    assert log.calls == [
+        (Arm.NEO4J, "list_tables", True),
+        (Arm.NEO4J, "run_sql", False),
+    ]
+
+
+QUESTIONS = """\
+as_of: "2026-09-30"
+questions:
+""" + "".join(
+    f"""\
+  - id: {qid}
+    category: made-up
+    role: FIELD_SALES
+    question: "Made-up question {qid}"
+    check: "Gives one count"
+"""
+    for qid in ("XQ01", "XQ02", "XQ03")
+)
+
+
+def test_planned_counts_count_each_arm_of_planned_runs(
+    r5: ModuleType, tmp_path: Path
+) -> None:
+    (tmp_path / "questions.yaml").write_text(QUESTIONS, encoding="utf-8")
+    (tmp_path / "holdout").mkdir()
+    plan = tmp_path / "plan.yaml"
+    plan.write_text(
+        f"manifest: {tmp_path / 'manifest.json'}\n"
+        f"questions: [{tmp_path / 'questions.yaml'}]\n"
+        f"holdout_dir: {tmp_path / 'holdout'}\n"
+        "holdout_questions: []\n"
+        "phases:\n"
+        "  - {name: a, sections: [s1, s2], questions: [XQ01, XQ02], arms: [W, G],"
+        " seed: 1, workers: 1, cap_usd: 1}\n"
+        "  - {name: b, sections: [s1], questions: [XQ03], arms: [W],"
+        " seed: 1, workers: 1, cap_usd: 1}\n",
+        encoding="utf-8",
+    )
+    assert r5.planned_counts(plan) == {Arm.WAREHOUSE: 5, Arm.GENIE: 4}

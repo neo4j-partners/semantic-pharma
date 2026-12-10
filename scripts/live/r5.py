@@ -14,15 +14,36 @@ smoke". It runs, in order:
    then ``summarize`` of r5_errors.py on its run records.
 
 Before any client it loads the env file, which must exist, checks
-guard.failures(), refuses the shared warehouse, reads the driver files
-runs-local/b3/r5-values.yaml, r5-expected.yaml and r5-calls.yaml, checks that
-runs-local/b3/smoke-manifest.json exists and refuses a smoke plan whose cap
-is over the $15 that R5 shares with R4. Each refusal is one line.
+guard.failures(), refuses the shared warehouse and a set DATABRICKS_HTTP_PATH,
+reads the driver files runs-local/b3/r5-values.yaml, r5-expected.yaml and
+r5-calls.yaml, checks that runs-local/b3/smoke-manifest.json exists, refuses
+when eval/results/b3-smoke or runs-local/b3/r5-dev-pass.log exists, so a second
+attempt never scores the first one's records, and refuses a smoke plan whose
+cap is over the $15 that R5 shares with R4. Each refusal is one line. The
+driver moves the results folder and the log aside together before each attempt.
+
+Every call the probes, equality and P1/P7 steps make through an arm's tools is
+recorded as error-free or not. After the dev pass, R5 fails:
+
+- ``runs <arm>`` when an arm of the plan finished fewer or more runs than
+  ``planned_runs`` gives it, or has no record;
+- ``failed <arm>`` when an arm has a run with a non-empty failure;
+- ``coverage <arm> <tool>`` for each tool of W, K, D, N and G that neither a
+  dev-pass call nor a direct call reached without an error.
+
+A dev-pass tool error alone does not fail R5, since the agent's own bad SQL is
+an error envelope too. Each arm and tool with errors prints
+``dev-pass <arm> <tool> errors=<n> REVIEW`` for the driver to read under
+Decision 9. When any earlier check failed or a step raised, the dev pass does
+not run, and ``dev-pass run FAIL: skipped, earlier checks failed`` is one failed
+check.
 
 It prints one line per check, ``<step> <check> pass`` or ``<step> <check> FAIL:
-<reason>``, then ``R5 pass`` or ``R5 FAIL: <n> checks``. It prints no answer
-text, SQL, ids, row values, keys or hashes, and never an env value. The dev
-pass's own output is dropped, because its run lines name question ids.
+<reason>``, then ``R5 pass``, ``R5 pass, <n> lines to review`` or ``R5 FAIL: <n>
+checks``. It prints no answer text, SQL, ids, row values, keys or hashes, and
+never an env value. The dev pass's stdout and stderr go to
+runs-local/b3/r5-dev-pass.log, never to stdout, because its run lines name
+question ids.
 
 Exit codes: 0 when every check passes, 1 when any fails, 2 on a refusal.
 """
@@ -31,9 +52,10 @@ import importlib
 import os
 import subprocess
 import sys
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
 from typing import Any, NoReturn, Protocol
@@ -57,15 +79,21 @@ from pharma_eval.agent.arm_adapters import (
     neo_warehouse,
 )
 from pharma_eval.agent.base_tools import BaseTools, TableCatalog
-from pharma_eval.agent.cli import _registries, _wire_neo
+from pharma_eval.agent.cli import (
+    _registries,
+    _wire_neo,
+    load_question_sets,
+    merge_question_sets,
+)
 from pharma_eval.agent.config import (
     DATABRICKS_ENV_DEFAULTS,
+    ArmConfig,
     ConfigError,
     load_arms_config,
     load_harness_config,
     require_env,
 )
-from pharma_eval.agent.plan import load_plan
+from pharma_eval.agent.plan import load_plan, planned_runs
 from pharma_eval.agent.principals import (
     Principal,
     load_principals,
@@ -79,7 +107,12 @@ from pharma_infra.core.context import Context
 from pharma_infra.databricks.warehouse import SHARED_WAREHOUSE_ID
 from pharma_semantic.neo4j.tool_warehouse import Warehouse
 from pharma_semantic.shared.cli_common import EXIT_INFRA
-from pharma_semantic.shared.tool_contract import Platform, ToolMeta, ToolResult
+from pharma_semantic.shared.tool_contract import (
+    BASE_TOOL_SCHEMAS,
+    Platform,
+    ToolMeta,
+    ToolResult,
+)
 from pharma_settings import EnvFileError, env_path, load_env
 from pharma_settings.resources import ResourceNames
 
@@ -90,15 +123,19 @@ VALUES = ROOT / "runs-local/b3/r5-values.yaml"
 EXPECTED = ROOT / "runs-local/b3/r5-expected.yaml"
 SMOKE_MANIFEST = ROOT / "runs-local/b3/smoke-manifest.json"
 SMOKE_PLAN = ROOT / "eval/plans/b3-smoke.yaml"
-SMOKE_RUNS = ROOT / "eval/results/b3-smoke/runs.jsonl"
+SMOKE_RESULTS = ROOT / "eval/results/b3-smoke"
+SMOKE_RUNS = SMOKE_RESULTS / "runs.jsonl"
+DEV_PASS_LOG = ROOT / "runs-local/b3/r5-dev-pass.log"
 DEV_PASS = ["uv", "run", "python", "scripts/live/bench.py", "pharma-bench", "run"]
 DEV_PASS += ["--plan", "eval/plans/b3-smoke.yaml"]
 DEV_PASS_TIMEOUT_S = 60 * 60
 CAP_USD = 15.0
 WAREHOUSE_ENV = DATABRICKS_ENV_DEFAULTS["warehouse_id_env"]
+PATH_ENV = DATABRICKS_ENV_DEFAULTS["http_path_env"]
 SPACE_ENV = DATABRICKS_ENV_DEFAULTS["genie_space_id_env"]
 MODULES = ("r5_probes", "r5_equality", "r5_equality_p1_p7", "r5_errors")
 PROBE_ARMS = (Arm.WAREHOUSE, Arm.KNOWLEDGE, Arm.NEO4J, Arm.DATABRICKS)
+COVERED_ARMS = (Arm.WAREHOUSE, Arm.KNOWLEDGE, Arm.DATABRICKS, Arm.NEO4J, Arm.GENIE)
 RUN_ID = "r5"
 
 
@@ -108,6 +145,8 @@ class Check:
     name: str
     ok: bool
     reason: str
+    review: bool = False
+    """A passing line the driver reads before it calls R5 done."""
 
 
 Step = Callable[[], Sequence[Check]]
@@ -143,52 +182,140 @@ class Summary(Protocol):
     """The part of r5_errors.ErrorSummary the dev pass reads."""
 
     @property
-    def lines(self) -> tuple[str, ...]: ...
+    def calls(self) -> Mapping[tuple[Arm, str], int]: ...
 
     @property
-    def ok(self) -> bool: ...
+    def errors(self) -> Mapping[tuple[Arm, str], int]: ...
+
+    @property
+    def finished(self) -> Mapping[Arm, int]: ...
+
+    @property
+    def failed(self) -> Mapping[Arm, int]: ...
+
+
+@dataclass(frozen=True)
+class CallLog:
+    """Each direct call through an arm's tools: (arm, tool, error is None)."""
+
+    calls: list[tuple[Arm, str, bool]] = field(default_factory=list)
 
 
 Executor = Callable[[str, dict[str, Any], Role], ToolResult]
 DirectSql = Callable[[str, Mapping[str, str | None], Role], ToolResult]
+SKIPPED = Check("dev-pass", "run", False, "skipped, earlier checks failed")
+
+
+def _run_step(name: str, step: Step) -> list[Check]:
+    """The step's checks, printed. A step that raises is one failed check, named
+    by the error's type only, because its text can quote a value."""
+    try:
+        got = list(step())
+    except Exception as error:  # noqa: BLE001 - any live error fails the step
+        got = [Check(name, "step", False, f"raised {type(error).__name__}")]
+    for check in got:
+        end = "pass" if check.ok else f"FAIL: {check.reason}"
+        end = "REVIEW" if check.review else end
+        print(f"{check.step} {check.name} {end}", flush=True)
+    return got
 
 
 def run_r5(steps: R5Steps) -> int:
     """Run the steps in order, print a line per check and return the exit code.
-    A step that raises is one failed check, named by the error's type only,
-    because its text can quote a value."""
+    The dev pass is skipped, as one failed check, once an earlier check fails."""
     checks: list[Check] = []
     named = (
         ("probes", steps.probes),
         ("equality", steps.equality),
         ("p1-p7", steps.p1_p7),
-        ("dev-pass", steps.dev_pass),
     )
     for name, step in named:
-        try:
-            got = list(step())
-        except Exception as error:  # noqa: BLE001 - any live error fails the step
-            got = [Check(name, "step", False, f"raised {type(error).__name__}")]
-        for check in got:
-            end = "pass" if check.ok else f"FAIL: {check.reason}"
-            print(f"{check.step} {check.name} {end}", flush=True)
-        checks += got
+        checks += _run_step(name, step)
+    if any(not c.ok for c in checks):
+        checks += _run_step("dev-pass", lambda: [SKIPPED])
+    else:
+        checks += _run_step("dev-pass", steps.dev_pass)
     failed = sum(not c.ok for c in checks)
-    print(f"R5 FAIL: {failed} checks" if failed else "R5 pass")
+    review = sum(c.review for c in checks)
+    if failed:
+        print(f"R5 FAIL: {failed} checks")
+    else:
+        print(f"R5 pass, {review} lines to review" if review else "R5 pass")
     return 1 if failed else 0
 
 
-def dev_pass(summarize: Callable[[Path], Summary]) -> tuple[Check, ...]:
-    """The smoke plan's run, then a check per line of its tool-error summary."""
-    try:
-        done = subprocess.run(
-            DEV_PASS,
-            cwd=ROOT,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            timeout=DEV_PASS_TIMEOUT_S,
-            check=False,
+def arm_tools(arms_cfg: Mapping[Arm, ArmConfig]) -> dict[Arm, tuple[str, ...]]:
+    """Each covered arm's tool names, as build_registry registers them: the base
+    tools for an arm that gets them, then the arm's configured tools."""
+    base = tuple(BASE_TOOL_SCHEMAS)
+    return {
+        arm: (
+            *(base if arms_cfg[arm].base_tools else ()),
+            *(tool.name for tool in arms_cfg[arm].tools),
         )
+        for arm in COVERED_ARMS
+    }
+
+
+def planned_counts(plan_path: Path) -> dict[Arm, int]:
+    """Each plan arm's planned run count, from planned_runs on the plan."""
+    plan = load_plan(plan_path)
+    paths = [ROOT / q for q in plan.questions]
+    sets = load_question_sets(paths, [ROOT / q for q in plan.holdout_questions])
+    _, questions = merge_question_sets(sets)
+    specs = [spec for p in plan.phases for spec in planned_runs(p, questions)]
+    return dict(Counter(spec.arm for spec in specs))
+
+
+def _counted(
+    summary: Summary,
+    planned: Mapping[Arm, int],
+    tools: Mapping[Arm, Sequence[str]],
+    log: CallLog,
+) -> list[Check]:
+    """The run-count, failed-run and coverage checks, then the REVIEW lines."""
+    checks = []
+    for arm, want in planned.items():
+        got = summary.finished.get(arm, 0)
+        why = f"{got} finished of {want} planned"
+        checks.append(Check("dev-pass", f"runs {arm}", got == want, why))
+    for arm, n in summary.failed.items():
+        if n:
+            checks.append(Check("dev-pass", f"failed {arm}", False, f"{n} failed runs"))
+    direct = {(arm, tool) for arm, tool, ok in log.calls if ok}
+    for arm, names in tools.items():
+        for tool in names:
+            key = (arm, tool)
+            clean = summary.calls.get(key, 0) - summary.errors.get(key, 0) > 0
+            if not clean and key not in direct:
+                name = f"coverage {arm} {tool}"
+                checks.append(Check("dev-pass", name, False, "no error-free call"))
+    for (arm, tool), n in summary.errors.items():
+        if n:
+            checks.append(Check("dev-pass", f"{arm} {tool} errors={n}", True, "", True))
+    return checks
+
+
+def dev_pass(
+    summarize: Callable[[Path], Summary],
+    planned: Mapping[Arm, int],
+    tools: Mapping[Arm, Sequence[str]],
+    log: CallLog,
+) -> tuple[Check, ...]:
+    """The smoke plan's run, its output in the log, then the checks on the
+    counts of its run records."""
+    DEV_PASS_LOG.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with DEV_PASS_LOG.open("wb") as out:
+            done = subprocess.run(
+                DEV_PASS,
+                cwd=ROOT,
+                stdin=subprocess.DEVNULL,
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                timeout=DEV_PASS_TIMEOUT_S,
+                check=False,
+            )
     except subprocess.TimeoutExpired:
         return (Check("dev-pass", "run", False, "timed out after 60 minutes"),)
     if done.returncode == EXIT_CAP:
@@ -197,14 +324,8 @@ def dev_pass(summarize: Callable[[Path], Summary]) -> tuple[Check, ...]:
         return (Check("dev-pass", "run", False, f"infra stop, exit {EXIT_INFRA}"),)
     if done.returncode:
         return (Check("dev-pass", "run", False, f"exit {done.returncode}"),)
-    summary = summarize(SMOKE_RUNS)
-    *counts, last = summary.lines
-    checks = [Check("dev-pass", "run", True, "")]
-    for line in counts:
-        clean = line.endswith(("errors=0", "failed=0"))
-        checks.append(Check("dev-pass", line, clean, "tool errors or failed runs"))
-    checks.append(Check("dev-pass", "summary", summary.ok, last))
-    return tuple(checks)
+    counted = _counted(summarize(SMOKE_RUNS), planned, tools, log)
+    return (Check("dev-pass", "run", True, ""), *counted)
 
 
 def _refuse(reason: str) -> NoReturn:
@@ -230,6 +351,8 @@ def _settings() -> None:
         sys.exit(2)
     if os.environ.get(WAREHOUSE_ENV) == SHARED_WAREHOUSE_ID:
         _refuse(f"{WAREHOUSE_ENV} is the shared warehouse")
+    if PATH_ENV in os.environ:
+        _refuse(f"{PATH_ENV} is set; unset it, the path comes from {WAREHOUSE_ENV}")
 
 
 def setup() -> Setup:
@@ -238,6 +361,9 @@ def setup() -> Setup:
     for path in (CALLS, VALUES, EXPECTED, SMOKE_MANIFEST):
         if not path.is_file():
             _refuse(f"{path.relative_to(ROOT)} does not exist")
+    for path in (SMOKE_RESULTS, DEV_PASS_LOG):
+        if path.exists():
+            _refuse(f"{path.relative_to(ROOT)} exists; move it aside under runs-local")
     # Only the error's type: its text can quote a value from the file.
     try:
         values = read_values(VALUES)
@@ -259,10 +385,19 @@ def setup() -> Setup:
     return Setup(values, expected)
 
 
-def _executor(registry: ToolRegistry, principals: Mapping[Role, Principal]) -> Executor:
+def _executor(
+    arm: Arm,
+    registry: ToolRegistry,
+    principals: Mapping[Role, Principal],
+    log: CallLog,
+) -> Executor:
+    """A dispatch on the arm's registry that records each call in log."""
+
     def run(name: str, tool_input: dict[str, Any], role: Role) -> ToolResult:
         ctx = ToolContext(RUN_ID, RUN_ID, role, principals[role])
-        return registry.dispatch(name, tool_input, ctx)
+        result = registry.dispatch(name, tool_input, ctx)
+        log.calls.append((arm, name, result.error is None))
+        return result
 
     return run
 
@@ -312,7 +447,8 @@ def _live(given: Setup) -> int:
         arms = list(PROBE_ARMS)
         _wire_neo(stack, arms, "", dbx, lambda d, w: neo_graph(neo4j_settings(), d, w))
         registries = _registries(arms_cfg, arms, base, None)
-        run = {arm: _executor(registries[arm], principals) for arm in arms}
+        log = CallLog()
+        run = {arm: _executor(arm, registries[arm], principals, log) for arm in arms}
         direct = _direct(neo_warehouse(dbx), principals)
         ws = Context.create(dry_run=False, assume_yes=False).workspace()
 
@@ -351,10 +487,12 @@ def _live(given: Setup) -> int:
             )
             return [Check("p1-p7", _p1_p7_name(r), r.equal, r.reason) for r in found]
 
-        steps = R5Steps(
-            probes, equality, p1_p7, lambda: dev_pass(mods["r5_errors"].summarize)
-        )
-        return run_r5(steps)
+        def dev() -> tuple[Check, ...]:
+            summarize = mods["r5_errors"].summarize
+            return dev_pass(summarize, planned_counts(SMOKE_PLAN), tools, log)
+
+        tools = arm_tools(arms_cfg)
+        return run_r5(R5Steps(probes, equality, p1_p7, dev))
 
 
 def _p1_p7_name(result: Any) -> str:  # noqa: ANN401 - the module loads at run time
