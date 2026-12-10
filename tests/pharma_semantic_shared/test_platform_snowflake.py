@@ -9,7 +9,11 @@ import pytest
 
 from pharma_data.spec import TABLES
 from pharma_eval.scoring.route import CATALOGS
-from pharma_semantic.shared.manifest import SOURCE_PLATFORMS
+from pharma_semantic.shared.manifest import (
+    SOURCE_PLATFORMS,
+    ManifestError,
+    parse_manifest,
+)
 from pharma_semantic.shared.tool_contract import Platform, StatementStamp, ToolMeta
 
 
@@ -40,3 +44,18 @@ def test_a_table_spec_on_snowflake_has_no_namespace() -> None:
     table = dataclasses.replace(TABLES[0], platform=Platform.SNOWFLAKE.value)
     with pytest.raises(ValueError, match="snowflake"):
         _ = table.namespace
+
+
+def test_a_manifest_table_on_snowflake_is_refused() -> None:
+    table = {
+        "platform": "snowflake",
+        "namespace": "PHARMA_DEMO.CORE",
+        "name": "T",
+        "path": "snowflake/core/t.parquet",
+        "row_count": 0,
+        "content_hash": "h",
+        "columns": [{"name": "A", "type": "STRING"}],
+    }
+    raw = {"seed": 42, "as_of": "2026-09-30", "manifest_hash": "h", "tables": [table]}
+    with pytest.raises(ManifestError, match="no source data lives on snowflake"):
+        parse_manifest(raw)

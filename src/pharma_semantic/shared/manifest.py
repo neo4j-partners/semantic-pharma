@@ -98,6 +98,9 @@ def _table(raw: dict[str, Any], *, require_hashes: bool) -> TableEntry:
         platform = Platform(platform_name)
     except ValueError as exc:
         raise ManifestError(f"{where}: {exc}") from exc
+    if platform not in SOURCE_PLATFORMS:
+        allowed = " or ".join(SOURCE_PLATFORMS)
+        raise ManifestError(f"{where}: no source data lives on {platform}, {allowed}")
     return TableEntry(
         platform=platform,
         namespace=_field(raw, "namespace", where),
