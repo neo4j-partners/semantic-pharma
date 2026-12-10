@@ -107,7 +107,7 @@ Related docs:
 - [knowledge-layers.md](knowledge-layers.md) explains how the shared knowledge becomes the two layers.
 - [pipeline.md](pipeline.md) gives the end-to-end build order.
 - [evaluation.md](evaluation.md) covers runs, scoring and the report.
-- [runbooks/local-dev.md](runbooks/local-dev.md), [runbooks/fabric-databricks.md](runbooks/fabric-databricks.md), [runbooks/neo4j-aura.md](runbooks/neo4j-aura.md) and [runbooks/eval-and-teardown.md](runbooks/eval-and-teardown.md) give the commands.
+- [runbooks/local-dev.md](runbooks/local-dev.md), [runbooks/fabric-databricks.md](runbooks/fabric-databricks.md), [runbooks/neo4j-aura.md](runbooks/neo4j-aura.md), [runbooks/run-eval.md](runbooks/run-eval.md) and [runbooks/teardown.md](runbooks/teardown.md) give the commands.
 
 ## Components
 

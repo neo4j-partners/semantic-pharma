@@ -4,7 +4,7 @@
 
 One shared knowledge source feeds both semantic layers. The source lives in `semantic/shared/knowledge/` as YAML. `pharma-knowledge` validates it against the C1 manifest and imports the reference sets. `pharma-dbx` compiles it into Unity Catalog metadata, metric views, UC functions and a Genie space. `pharma-neo` loads it into a Neo4j graph. Each layer writes a snapshot hash that the freeze records. The two layers expose mirrored tools, so arms D and N get the same knowledge through different platforms.
 
-Related docs: [architecture.md](architecture.md), [pipeline.md](pipeline.md), [evaluation.md](evaluation.md), [runbooks/local-dev.md](runbooks/local-dev.md), [runbooks/fabric-databricks.md](runbooks/fabric-databricks.md), [runbooks/neo4j-aura.md](runbooks/neo4j-aura.md) and [runbooks/eval-and-teardown.md](runbooks/eval-and-teardown.md).
+Related docs: [architecture.md](architecture.md), [pipeline.md](pipeline.md), [evaluation.md](evaluation.md), [runbooks/local-dev.md](runbooks/local-dev.md), [runbooks/fabric-databricks.md](runbooks/fabric-databricks.md), [runbooks/neo4j-aura.md](runbooks/neo4j-aura.md), [runbooks/run-eval.md](runbooks/run-eval.md) and [runbooks/teardown.md](runbooks/teardown.md).
 
 ## Overview
 

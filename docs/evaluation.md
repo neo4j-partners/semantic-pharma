@@ -2,7 +2,7 @@
 
 The evaluation asks three AI agents the same business questions and scores their answers the same way. The agents differ only in the knowledge they can reach. The test shows whether a semantic layer helps an agent give right and safe answers. The statistics are fixed in advance in `docs/analysis-plan.md` at tag `b1-start-2026-11-26`.
 
-The stage order and commands are in [pipeline.md](pipeline.md). The layers behind arms D and N are in [knowledge-layers.md](knowledge-layers.md). Batch steps are in [runbooks/eval-and-teardown.md](runbooks/eval-and-teardown.md).
+The stage order and commands are in [pipeline.md](pipeline.md). The layers behind arms D and N are in [knowledge-layers.md](knowledge-layers.md). Batch steps are in [runbooks/run-eval.md](runbooks/run-eval.md).
 
 ![One eval run](images/eval-run.svg)
 

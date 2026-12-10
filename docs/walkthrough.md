@@ -15,7 +15,7 @@ Read the repository in this order:
 3. Read [pipeline.md](pipeline.md) for the order the commands run in.
 4. Read [knowledge-layers.md](knowledge-layers.md) for how one knowledge source becomes two layers.
 5. Read [evaluation.md](evaluation.md) for the harness and the scoring.
-6. Use [runbooks/local-dev.md](runbooks/local-dev.md) to set up a machine and run the tests.
+6. Use [runbooks/local-dev.md](runbooks/local-dev.md) to set up a machine and [runbooks/running-tests.md](runbooks/running-tests.md) to run the tests.
 
 ## Top-level folders
 
@@ -28,7 +28,7 @@ Read the repository in this order:
 - **`tests/`:** The tests mirror `src/` with one folder per package. They run offline against fakes and fixtures.
 - **`docs/`:** This folder holds the plans, the schema reference and these guides.
 
-The detailed command guides live in `docs/runbooks/`. `fabric-commands.md` is the day-to-day guide for the Fabric commands. `setup-databricks.md` covers the Databricks build and the deploy design.
+The detailed command guides live in `docs/runbooks/`. [runbooks/README.md](runbooks/README.md) lists them and the order to use them.
 
 Every setting and secret lives in one root `.env`. Copy it from `.env.sample`, which lists every name. Git ignores `.env`. Every command loads it at start through `src/pharma_settings/`, and a variable set in the shell wins. The create commands write their ids and credentials into it.
 
@@ -370,7 +370,7 @@ This folder is the one knowledge source. Both layers compile from it.
 9. **Run:** `pharma-bench run --plan <plan>` in `pharma_eval/bench.py` runs each phase's questions per arm through `runner.py` and `loop.py`. It writes `eval/results/<phase>/runs.jsonl`.
 10. **Score:** `pharma-score extract` and `audit` in `pharma_eval/scoring/` write their JSONL files. `pharma-score scores` writes `scores.csv`, and `report` writes `report.md`.
 
-[pipeline.md](pipeline.md) gives the full order with flags. The runbooks give the cloud steps: [runbooks/fabric-databricks.md](runbooks/fabric-databricks.md), [runbooks/neo4j-aura.md](runbooks/neo4j-aura.md) and [runbooks/eval-and-teardown.md](runbooks/eval-and-teardown.md).
+[pipeline.md](pipeline.md) gives the full order with flags. The runbooks give the cloud steps: [runbooks/fabric-databricks.md](runbooks/fabric-databricks.md), [runbooks/neo4j-aura.md](runbooks/neo4j-aura.md), [runbooks/run-eval.md](runbooks/run-eval.md) and [runbooks/teardown.md](runbooks/teardown.md).
 
 ## Tests
 

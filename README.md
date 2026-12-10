@@ -85,11 +85,14 @@ Overviews:
 
 Runbooks:
 
-- [Local development](docs/runbooks/local-dev.md): generate, compile and test with no cloud.
+[docs/runbooks/README.md](docs/runbooks/README.md) lists every runbook and the order to use them.
+
+- [Local development](docs/runbooks/local-dev.md): generate, compile and preview with no cloud.
+- [Running the tests](docs/runbooks/running-tests.md): run the suite and the same checks as CI.
 - [Fabric and Databricks](docs/runbooks/fabric-databricks.md): stand up both platforms, load, federate and deploy arm D.
-- [Neo4j Aura](docs/runbooks/neo4j-aura.md): create the instance and build the graph for arm N.
-- [Eval and teardown](docs/runbooks/eval-and-teardown.md): run the pilot and the full batch, score, then stop and delete every resource.
-- [Fabric commands](docs/runbooks/fabric-commands.md) and [Databricks setup](docs/runbooks/setup-databricks.md): the detailed command references.
+- [Neo4j Aura](docs/runbooks/neo4j-aura.md): create the instances and build the graph for arm N.
+- [Run the evaluation](docs/runbooks/run-eval.md): run the pilot and the scored batch, then score and report.
+- [Teardown](docs/runbooks/teardown.md): stop the bill each day, or delete every cloud resource.
 
 Plans:
 

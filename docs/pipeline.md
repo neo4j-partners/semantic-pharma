@@ -97,7 +97,7 @@ uv run pharma-dbx snapshot --dir data/semantic/databricks
 
 - **Genie space id:** Leave `GENIE_SPACE_ID` unset on the first run. Deploy updates the one space with the same title and parent path, or creates a space, and prints its id. Pass `--var GENIE_SPACE_ID=<id>` on later runs.
 
-> **Known today (2026-11-24):** The Pages API is gated at the account level, so the full deploy stops at the first Pages step. Run `--only build`, `--only metadata`, then `--section domains` and `--section genie`. The `metadata` phase already runs the tag policies. [fabric-databricks.md](runbooks/fabric-databricks.md) step 15 lists the commands.
+> **Known today (2026-11-24):** The Pages API is gated at the account level, so the full deploy stops at the first Pages step. Run `--only build`, `--only metadata`, then `--section domains` and `--section genie`. The `metadata` phase already runs the tag policies. [fabric-databricks.md](runbooks/fabric-databricks.md) step 18 lists the commands.
 
 - **Compile:** `compile` reads the manifest, the data, the knowledge source and the dev questions. It writes to `data/semantic/databricks/`, which is gitignored. The committed `semantic/databricks/` is compiled from the test fixtures, and a test checks it, so never compile real data into it.
 - **Compiled SQL:** The `sql/` folder holds numbered files from `00` to `80`. They create schemas, UC comments, constraints, certification, governance, reference loads, functions, metric views and domain tags.
@@ -154,7 +154,7 @@ uv run pharma-bench run --plan <plan>
 - **Exit codes:** `pharma-bench` exits 0 when a section finishes or no run is pending. It exits 2 on a config error or a refused model request. It exits 3 on an infra stop or a model call that still fails after its retries. It exits 4 on a cap stop.
 - **Gates:** The run rules are in [benchmark-design.md](benchmark-design.md) section 6, and the go rules are in section 4.
 
-The harness and its rules are in [evaluation.md](evaluation.md). Batch steps are in [runbooks/eval-and-teardown.md](runbooks/eval-and-teardown.md).
+The harness and its rules are in [evaluation.md](evaluation.md). Batch steps are in [runbooks/run-eval.md](runbooks/run-eval.md).
 
 ## 6. Score
 
@@ -181,7 +181,7 @@ uv run pharma-score holdout-audit --results-dir eval/results/<phase>
 - **Content:** The write-up reports correctness, violations, cost and latency per arm and per category with confidence intervals. It compares arm W with the original agent A and arm N with the original agent B. It reports the holdout set on its own. It lists the known asymmetries, the preview features and the Genie compile report.
 - **Gate:** A reviewer who built neither layer must be able to trace every number to `scores.csv`.
 
-After the batch, suspend the Fabric capacity and stop the warehouse. Teardown is in [runbooks/eval-and-teardown.md](runbooks/eval-and-teardown.md).
+After the batch, suspend the Fabric capacity and stop the warehouse. Teardown is in [runbooks/teardown.md](runbooks/teardown.md).
 
 ## Phase status
 
