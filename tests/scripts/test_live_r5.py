@@ -81,7 +81,9 @@ def _steps(r5: ModuleType, dev_pass: Callable[[], Sequence[Any]]) -> Any:  # noq
     probe = r5.Check("probes", "short-name W", True, "refused, no rows")
     equal = r5.Check("equality", "P5 trace FIELD_SALES", True, "same rows")
     p1 = r5.Check("p1-p7", "P1 FIELD_SALES", True, "same values")
-    return r5.R5Steps(lambda: [probe], lambda: [equal], lambda: [p1], dev_pass)
+    return r5.R5Steps(
+        lambda: [probe], lambda: [equal], lambda: [p1], lambda: [], dev_pass
+    )
 
 
 def _fake_run(
@@ -151,7 +153,9 @@ def test_run_r5_runs_the_steps_in_order_and_counts_failed_checks(
     probe = r5.Check("probes", "short-name W", case.probe_ok, "rows")
     log = r5.CallLog()
     steps = _steps(r5, lambda: r5.dev_pass(summarize, PLANNED, TOOLS, log))
-    steps = r5.R5Steps(lambda: [probe], steps.equality, steps.p1_p7, steps.dev_pass)
+    steps = r5.R5Steps(
+        lambda: [probe], steps.equality, steps.p1_p7, steps.coverage, steps.dev_pass
+    )
     assert r5.run_r5(steps) == case.code
     lines = capsys.readouterr().out.splitlines()
     assert [line.split()[0] for line in lines[:4]] == [
@@ -254,7 +258,9 @@ def test_an_earlier_failure_skips_the_dev_pass(
     steps = _steps(r5, _dev_pass(r5, CLEAN))
     failed = [r5.Check("equality", "P5 trace FIELD_SALES", False, "rows differ")]
     equality = _raises if earlier == "raised step" else lambda: failed
-    steps = r5.R5Steps(steps.probes, equality, steps.p1_p7, steps.dev_pass)
+    steps = r5.R5Steps(
+        steps.probes, equality, steps.p1_p7, steps.coverage, steps.dev_pass
+    )
     assert r5.run_r5(steps) == 1
     lines = capsys.readouterr().out.splitlines()
     dev = [line for line in lines if line.startswith("dev-pass")]
@@ -288,7 +294,9 @@ def test_the_printed_lines_hold_no_value_sql_or_hash(
         raise ValueError(f"{SQL} returned {ROW_VALUE} for {SUPPLIER}, hash {HASH}")
 
     steps = _steps(r5, _dev_pass(r5, CLEAN))
-    steps = r5.R5Steps(raises, steps.equality, steps.p1_p7, steps.dev_pass)
+    steps = r5.R5Steps(
+        raises, steps.equality, steps.p1_p7, steps.coverage, steps.dev_pass
+    )
     assert r5.run_r5(steps) == 1
     out = capsys.readouterr().out
     assert "probes step FAIL: raised ValueError" in out
