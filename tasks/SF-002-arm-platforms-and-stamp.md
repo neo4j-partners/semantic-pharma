@@ -37,6 +37,7 @@ Build steps 1.3, 1.4 and 1.5 of `snowflake.md`.
 
 ## How to test
 - New tests in `tests/pharma_eval/test_arm_platforms.py` and `tests/pharma_eval/test_warehouse_stamp.py`.
+- SF-001 sets `warehouse_source` with `parser.set_defaults` on the top-level parser, and no test yet shows it reaching a subcommand. In `test_warehouse_stamp.py`, add one test: with `WAREHOUSE_SOURCE=snowflake`, a subcommand's `args.warehouse_source` is `WarehouseSource.SNOWFLAKE`.
 - Run each by node id through `bash scripts/box_pytest.sh`.
 
 ## Done when
