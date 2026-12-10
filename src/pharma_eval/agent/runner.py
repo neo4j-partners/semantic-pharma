@@ -276,7 +276,9 @@ class Runner:
             cached_input_tokens=u.cache_read_input_tokens,
             uncached_input_tokens=u.input_tokens + u.cache_creation_input_tokens,
             genie_latency_s=round(secs, 2),
-            tool_uses=tuple(ToolUse(c.name, c.step) for c in run.tool_calls),
+            tool_uses=tuple(
+                ToolUse(c.name, c.step, c.is_error) for c in run.tool_calls
+            ),
         )
 
     def _write(

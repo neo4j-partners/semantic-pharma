@@ -199,6 +199,34 @@ def test_runner_records_tokens_and_genie_latency(
     assert (list(read.tool_uses), [s.turn for s in read.executed_sql]) == (uses, [1])
 
 
+def test_runner_flags_the_tool_call_that_failed(root: Path, tmp_path: Path) -> None:
+    sql, unknown = tool_use("run_sql", {"sql": "SELECT 1"}), tool_use("no_such", {})
+    llm = ScriptedLLM([tool_response(sql, unknown), text_response("Done.")])
+    runner = _runner(root, tmp_path, llm)
+    question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
+    runner.run_one(RunSpec("B1", Arm.WAREHOUSE, question, 1))
+    [read] = read_runs(runner.runs_path)
+    assert read.tool_uses == (ToolUse("run_sql", 1), ToolUse("no_such", 1, True))
+
+
+def test_a_record_written_before_is_error_reads_it_as_false(
+    root: Path, tmp_path: Path
+) -> None:
+    runner = _runner(root, tmp_path, ScriptedLLM([text_response("Made up.")]))
+    question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
+    record = runner.run_one(RunSpec("B1", Arm.WAREHOUSE, question, 1))
+    old = json.loads(record.to_json())
+    old["tool_uses"] = [{"tool": "run_sql", "turn": 1}, {"tool": "fake", "turn": 2}]
+    path = tmp_path / "old" / "runs.jsonl"
+    path.parent.mkdir()
+    path.write_text(json.dumps(old) + "\n")
+    [read] = read_runs(path)
+    assert [(u.tool, u.is_error) for u in read.tool_uses] == [
+        ("run_sql", False),
+        ("fake", False),
+    ]
+
+
 class OutgrowsTheWindowLLM:
     """Answers the first call of each run with a tool call, then says the
     conversation is too long."""
