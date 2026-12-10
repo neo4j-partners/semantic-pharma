@@ -76,7 +76,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 ### Round 1: MVP
 
 - **MVP scope:** The MVP runs arms W and K on Snowflake with the loaded data. Model calls go through the Databricks AI Gateway.
-- **Size:** The MVP is about 1,720 changed lines across twelve sandwright tasks, plus the manual Snowflake setup and a paid pilot.
+- **Size:** The MVP is about 1,760 changed lines across twelve sandwright tasks, plus the manual Snowflake setup and a paid pilot.
 - **Why this cut:** W and K use only the base tools. They prove the connection, the roles, the read-only guard, the table catalog and the scoring end to end. They need no SQL translation.
 - **Left out of the MVP:** Arm N, federation and arm D wait for Round 2. Arm G is dropped.
 
@@ -85,7 +85,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 | 0 | Manual Snowflake setup | Small, about 110 lines of SQL and tests, plus 20 lines of settings already done | Nothing | Every other phase |
 | 1 | Setting, platform and arm filter | Medium, about 260 lines, two tasks | Nothing | Phase 0 |
 | 2 | Snowflake SQL backend and query history | Large, about 435 lines, three tasks | Phase 1, driver approval | Phases 3 and 4 |
-| 3 | Table catalog, name map, guard and scoring | Large, about 410 lines, four tasks | Phase 1 | Phases 2 and 4 |
+| 3 | Table catalog, name map, guard and scoring | Large, about 450 lines, four tasks | Phase 1 | Phases 2 and 4 |
 | 4 | Prompts and knowledge text for W and K | Medium, about 240 lines | Phase 1 to start, Phase 3 to merge | Phases 2 and 3 |
 | 5 | Live checks and the MVP pilot | Medium, about 230 lines of code and a short report; paid run | Phases 0 to 4 | Nothing |
 
@@ -209,9 +209,9 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Location:** The file sits in `eval/config/`, because sandwright tasks cannot write to `contracts/`. A box can then run the fresh-build test itself.
 - **Done when:** The committed file matches a fresh build. Every column has a Snowflake type.
 
-**Step 3.3: Pick the catalog and stamp the platform.** Owner: agent, task SF-008. Size: about 50 lines.
-- **Work:** The harness config already has a `table_catalog` setting. The agent points it at the Snowflake file on a Snowflake run, but only when the harness names `contracts/tables.json`. Any other value is used as written. The database part of each name is swapped at load when `SNOWFLAKE_DATABASE` differs from the committed `NEO4J_FIELD_SEMANTIC_PHARMA`. SF-008 proves this with a fake Snowflake backend. The base tools in `src/pharma_eval/agent/base_tools.py` stamp the run's platform instead of the fixed `Platform.DATABRICKS`.
-- **Done when:** On a Snowflake run, `list_tables` returns Snowflake names in lower case, which Snowflake accepts unquoted. `describe_table` samples rows through the Snowflake backend. Every tool record shows `snowflake`.
+**Step 3.3: Pick the catalog and stamp the platform.** Owner: agent, task SF-008. Size: about 90 lines.
+- **Work:** The harness config already has a `table_catalog` setting. The agent points it at the Snowflake file on a Snowflake run, but only when the harness names `contracts/tables.json`. Any other value is used as written. The database part of each name is swapped at load when `SNOWFLAKE_DATABASE` differs from the committed `NEO4J_FIELD_SEMANTIC_PHARMA`. SF-008 proves this with a fake Snowflake backend. The base tools in `src/pharma_eval/agent/base_tools.py` stamp the run's platform instead of the fixed `Platform.DATABRICKS`. A Snowflake set of base tool descriptions in `src/pharma_semantic/shared/tool_contract.py` replaces the Databricks catalog text on a Snowflake run.
+- **Done when:** On a Snowflake run, `list_tables` returns Snowflake names in lower case, which Snowflake accepts unquoted. `describe_table` samples rows through the Snowflake backend. Every tool record shows `snowflake`. The tool descriptions hold no Databricks catalog text, and the Databricks descriptions do not change.
 
 **Step 3.4: Prove the read-only guard on Snowflake.** Owner: agent, task SF-009. Size: about 50 lines.
 - **Already covered:** `src/pharma_eval/agent/sql_guard.py` allows only `SELECT` or `WITH` as the first word. It already forbids `USE`, `SET`, `CALL`, `EXECUTE`, `COPY`, `PUT`, `INTO` and `ALTER`, and it rejects `$$` strings.
@@ -263,7 +263,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 
 **Step 5.1: Build the Snowflake preflight and wire the run.** Owner: agent, task SF-012. Size: about 210 lines.
 - **Wiring:** `open_runner` and `run_needs` in `cli.py` open one Snowflake backend per run, with one connection per role, and ask for the Snowflake names on a Snowflake run. `cmd_manifest` in `bench.py` freezes a Snowflake manifest with an empty Genie space id. No earlier task does this, so SF-012 does it last.
-- **Work:** The agent adds the command `pharma-eval snowflake-preflight`. It signs in as each role and as the auditor, and checks `CURRENT_ROLE()`. It compares row counts with `data/manifest.json`, leaving out the VG views. It checks the mask and the row filter from step 0.3.
+- **Work:** The agent adds the command `pharma-eval snowflake-preflight`. It signs in as each role and as the auditor, and checks `CURRENT_ROLE()`. It compares row counts with `data/manifest.json`, leaving out the VG views. It checks the mask and the row filter from step 0.3 by behaviour, with SELECT only, as the hand checks in step 0.6 do.
 - **Done when:** A recorded fixture passes. A changed row count or a missing policy stops the preflight with exit 2. A Snowflake run with a fake connection opens one connection per role, uses the Snowflake catalog, and stops before any paid call when a Snowflake name is unset.
 
 **Step 5.2: Check the catalog against the live database.** Owner: agent, task SF-012. Size: about 50 lines.
@@ -297,11 +297,11 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 | SF-005 | 2.4, 2.5 | about 180 lines | SF-004 | Backend and error rules. Fixtures in `tests/fixtures/snowflake/backend/`. |
 | SF-006 | 2.6 | about 130 lines | SF-004 | Query history reader. Fixtures in `tests/fixtures/snowflake/history/`. |
 | SF-007 | 3.1, 3.2 | about 180 lines | SF-001 | Name map and Snowflake catalog. |
-| SF-008 | 3.3, 3.5 | about 80 lines | SF-007, SF-002 | Uses a fake backend. |
+| SF-008 | 3.3, 3.5 | about 120 lines | SF-007, SF-002 | Uses a fake backend. `tool_contract.py` is a sensitive path. |
 | SF-009 | 3.4 | about 50 lines | Nothing | Guard tests and gaps. |
 | SF-010 | 3.6 | about 100 lines | SF-007, SF-002 | Scoring and audit on Snowflake. |
-| SF-011 | 4.1 to 4.4 | about 240 lines | SF-007 | Prompts and K text, option (a). `semantic/` is a sensitive path. |
-| SF-012 | 5.1, 5.2 | about 260 lines | SF-003, SF-004, SF-005, SF-007, SF-008 | Wires Snowflake into the run. Recorded fixtures only, in `tests/fixtures/snowflake/preflight/`. |
+| SF-011 | 4.1 to 4.4 | about 240 lines | SF-007, SF-008 | Prompts and K text, option (a). `semantic/` is a sensitive path. |
+| SF-012 | 5.1, 5.2 | about 260 lines | SF-002, SF-003, SF-004, SF-005, SF-007, SF-008 | Wires Snowflake into the run. Recorded fixtures only, in `tests/fixtures/snowflake/preflight/`. |
 
 - **Wave 1:** SF-001, SF-003 and SF-009 run at once.
 - **Wave 2:** SF-002 and SF-007 start after SF-001 merges.

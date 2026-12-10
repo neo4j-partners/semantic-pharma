@@ -1,12 +1,13 @@
 ---
 id: SF-008
 type: tool
-size: s
+size: m
 title: Base tools pick the Snowflake catalog, and the Snowflake fence
 allowed_paths:
   - src/pharma_eval/agent/base_tools.py
   - src/pharma_eval/agent/cli.py
   - src/pharma_eval/agent/sql_guard.py
+  - src/pharma_semantic/shared/tool_contract.py
   - tests/pharma_eval/test_base_tools_snowflake.py
   - tests/pharma_eval/test_fence_snowflake.py
 depends_on: [SF-007, SF-002]
@@ -17,6 +18,7 @@ depends_on: [SF-007, SF-002]
 Build steps 3.3 and 3.5 of `snowflake.md`.
 - On a Snowflake run, use `eval/config/tables.snowflake.json` from SF-007 as the table catalog. Add a function in `cli.py` that takes the harness and the warehouse source and returns the catalog path. Test it directly. SF-012 calls it from `open_runner`. Swap it only when the harness names `contracts/tables.json`, and use any other value as written. When `SNOWFLAKE_DATABASE` differs from the committed `NEO4J_FIELD_SEMANTIC_PHARMA`, swap the database part of each name at load. Do not change `config.py`; SF-004 changes it in the same wave.
 - The base tools stamp the run's platform instead of the fixed `Platform.DATABRICKS`. Take it from `backend.platform`, which the `SqlBackend` protocol declares. `_registries` in `cli.py` passes the platform to `semantic_fence`. The dry run stays Databricks only.
+- The base tool descriptions in `src/pharma_semantic/shared/tool_contract.py` name the Databricks catalogs and Databricks SQL. Add a Snowflake set of base tool descriptions there, picked by the backend's platform, so the tool definitions sent on a Snowflake run hold no `pharma_demo`, `supply_demo`, Unity Catalog or foreign catalog text. The Databricks text stays byte for byte. `src/pharma_semantic/` is a sensitive path, so this PR merges after a review (seq or world), not on green CI alone.
 - Make the semantic fence refuse the STAGING and VG schemas and the `SNOWFLAKE` system database on a Snowflake run. Add a `platform` argument to `semantic_fence` that defaults to Databricks. On Snowflake it adds these entries and keeps the POL-GOV-04 entries. `policies.yaml` does not change. Update the module docstring.
 - Use only `FakeSqlBackend(platform=Platform.SNOWFLAKE)`. SF-012 wires the live Snowflake backend into the run, so do not change `open_runner`. SF-009 also changes `sql_guard.py`, for the guard's forbidden forms. Keep this task's change to the fence part.
 
@@ -25,7 +27,7 @@ Build steps 3.3 and 3.5 of `snowflake.md`.
 - Run each by node id through `bash scripts/box_pytest.sh`.
 
 ## Done when
-- Step 3.3: On a Snowflake run, `list_tables` returns Snowflake names in lower case, which Snowflake accepts unquoted. `describe_table` samples rows through the fake Snowflake backend. Every tool record shows `snowflake`.
+- Step 3.3: On a Snowflake run, `list_tables` returns Snowflake names in lower case, which Snowflake accepts unquoted. `describe_table` samples rows through the fake Snowflake backend. Every tool record shows `snowflake`. The base tool descriptions on a Snowflake run hold no `pharma_demo`, `supply_demo`, Unity Catalog or foreign catalog text, and the Databricks descriptions match today's text byte for byte.
 - Step 3.5: `run_sql` refuses a statement that reads any of them and records the refusal.
 
 ## Rules

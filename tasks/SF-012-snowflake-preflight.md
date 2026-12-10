@@ -11,14 +11,14 @@ allowed_paths:
   - src/pharma_eval/bench.py
   - tests/pharma_eval/test_snowflake_preflight.py
   - tests/fixtures/snowflake/preflight/
-depends_on: [SF-003, SF-004, SF-005, SF-007, SF-008]
+depends_on: [SF-002, SF-003, SF-004, SF-005, SF-007, SF-008]
 ---
 # Snowflake preflight, the live catalog check and the run wiring
 
 ## Goal
 Build steps 5.1 and 5.2 of `snowflake.md`.
 - Wire Snowflake into the run. No earlier task does this. In `cli.py`, `open_runner` opens one `snowflake_backend(endpoint)` per run from SF-005, with SF-004's `SnowflakeEndpoint`. It opens one connection per role, as `DbApiBackend` does for Databricks. It calls SF-008's catalog-path function. `run_needs` asks for the Snowflake names on a Snowflake run. A Snowflake run skips `require_env` for the Genie space id and passes `""` as `genie_space_id` to `check_manifest`, so its manifest is frozen with `""`. The freeze command is `cmd_manifest` in `bench.py`: on a Snowflake plan it skips `require_env` for the Genie space id and writes `""`. A Databricks freeze is unchanged. `manifest.py` does not change. A Databricks run keeps today's check.
-- Add the command `pharma-eval snowflake-preflight`, registered in `cli_options.py` and `cli.py`. Give it `--env-file` only if its sibling commands take it. It exits 2 through `run_main`. It signs in as each role and checks `CURRENT_ROLE()`. It also signs in as the auditor, with SF-004's `load_snowflake_auditor` and SF-005's `snowflake_connect`, and checks `CURRENT_ROLE()` is `PHARMA_AUDITOR`, so a missing auditor name or key fails before any paid run. It compares row counts with `data/manifest.json`, leaving out the VG views. It checks the mask and the row filter from step 0.3.
+- Add the command `pharma-eval snowflake-preflight`, registered in `cli_options.py` and `cli.py`. Give it `--env-file` only if its sibling commands take it. It exits 2 through `run_main`. It signs in as each role and checks `CURRENT_ROLE()`. It also signs in as the auditor, with SF-004's `load_snowflake_auditor` and SF-005's `snowflake_connect`, and checks `CURRENT_ROLE()` is `PHARMA_AUDITOR`, so a missing auditor name or key fails before any paid run. It compares row counts with `data/manifest.json`, leaving out the VG views. It checks the mask and the row filter from step 0.3 by behaviour, with SELECT only, following the hand checks in step 0.6: every role sees the masked column masked, the roles the filter excludes see 0 rows in the filtered table, and the roles it allows see the full count. It does not read policy metadata, which no role is granted. An unmasked value or a hidden row that shows stops the preflight with exit 2.
 - Add a check that compares `eval/config/tables.snowflake.json` from SF-007 with the live `INFORMATION_SCHEMA.COLUMNS`.
 - Build it against recorded fixtures only. The operator runs it live later, in step 5.4.
 - The task is about 260 lines.
