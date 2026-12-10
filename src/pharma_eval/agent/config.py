@@ -37,6 +37,34 @@ class Service(StrEnum):
     AI_GATEWAY = "Databricks AI Gateway"
 
 
+class WarehouseSource(StrEnum):
+    """The warehouse where the agent's SQL runs for a whole run."""
+
+    DATABRICKS = "databricks"
+    SNOWFLAKE = "snowflake"
+
+
+WAREHOUSE_SOURCE_ENV = "WAREHOUSE_SOURCE"
+
+
+def read_warehouse_source(env: Mapping[str, str] | None = None) -> WarehouseSource:
+    """WAREHOUSE_SOURCE as a WarehouseSource. Unset or empty gives databricks.
+
+    Any other value than the allowed ones is a ConfigError naming the variable
+    and the allowed values, never matched loosely.
+    """
+    env = os.environ if env is None else env
+    if not (value := env.get(WAREHOUSE_SOURCE_ENV)):
+        return WarehouseSource.DATABRICKS
+    try:
+        return WarehouseSource(value)
+    except ValueError:
+        allowed = " or ".join(s.value for s in WarehouseSource)
+        raise ConfigError(
+            f"{WAREHOUSE_SOURCE_ENV} must be {allowed}, got {value!r}"
+        ) from None
+
+
 NEO4J_KEYS = ("NEO4J_URI", "NEO4J_USERNAME", "NEO4J_PASSWORD")
 """The variables pharma_semantic.neo4j.config.Neo4jSettings.from_env requires."""
 

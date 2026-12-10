@@ -20,6 +20,8 @@ DATABRICKS_PREFIX = DEFAULT_NAMES.data_catalog
 FABRIC_NAMESPACE = f"{DEFAULT_NAMES.lakehouse}.dbo"
 FEDERATED_CATALOG = DEFAULT_NAMES.foreign_catalog
 FEDERATED_NAMESPACE = f"{FEDERATED_CATALOG}.dbo"
+SOURCE_PLATFORMS = (Platform.DATABRICKS, Platform.FABRIC)
+"""The platforms the source data lives on. Snowflake is a query target, not one."""
 
 
 @dataclass(frozen=True)

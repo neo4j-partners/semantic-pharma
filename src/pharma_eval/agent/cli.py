@@ -8,7 +8,8 @@ pharma-bench run, requires only the settings and credentials the arms and questi
 use (run_needs), and stops before any backend connects when the inputs differ from
 the manifest. The model calls go through the Databricks AI Gateway, or to the
 Anthropic API when harness.yaml llm.route is anthropic. run_main exits 2 on a config
-error or a refused request, and 3 when a model call fails for an infra reason.
+error, a bad WAREHOUSE_SOURCE or a refused request, and 3 when a model call fails
+for an infra reason.
 gateway-check sends one message on that route, or prints the gateway one redacted.
 """
 
@@ -46,6 +47,7 @@ from pharma_eval.agent.config import (
     arm_services,
     load_arms_config,
     load_principals,
+    read_warehouse_source,
     require_env,
     require_environment,
     resolve_application_ids,
@@ -312,6 +314,8 @@ def run_main(prog: str, parser: argparse.ArgumentParser, argv: list[str] | None)
     load_settings(prog)
     try:
         refuse_instance_selector()
+        # Read once here; each command finds it as args.warehouse_source.
+        parser.set_defaults(warehouse_source=read_warehouse_source())
     except ConfigError as exc:
         print(f"{prog}: {exc}", file=sys.stderr)
         return EXIT_CONFIG
