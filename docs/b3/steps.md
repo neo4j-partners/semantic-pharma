@@ -1447,3 +1447,8 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **Leak check:** The same 17 value hits as R3, all traced, none a leak under rule 4. Only N's hashes moved: group N is `2bf5588a…` and all checked files `26308844…`. Pre-registration 3 records these in place of R3's values.
   - **Rerun rule:** seq reruns the check before the batch if N's export, `data/semantic/databricks`, `semantic/`, `src/` or `contracts/` changes.
   - **Next:** The user paused B3 at R5. No R5 runner exists yet. The plan for R5 to R8 is in `b3-improved.md`, `a2ee83ca`.
+- **G's draw, step 1 of 5, 2026-12-09:** The draw runs before R5, by seq's ruling 3 in `seq-b3-r6-four-rulings.md` in scratch. The process is steps 1 to 5 of `seq-b3-g-draw-review.md`, unchanged.
+  - **Seed:** `1542980334`, B3's batch seed. It is in `eval/plans/b3.yaml`, file sha256 `2c48fcb0`, committed at `e411c4f3` before arm G existed.
+  - **Script:** `scripts/b2/g_subset_draw.py` at `94b9a1d8`, file sha256 `95fd73d227203f6093111e86442de241413f66390b18497ad17e17a65ca6f6a8`. It is unchanged on `next`.
+  - **Pool:** The sealed `run/` must hash to `e97d495f` before the draw runs.
+  - **Rules:** The draw runs once. No other seed is ever run, and the subset never changes, whatever R5 finds.
