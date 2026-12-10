@@ -3,11 +3,11 @@
 This is pre-registration 3, draft 3.0. The B3 driver wrote it on 2026-12-10 for step R6 of `docs/b3/b3-improved.md`, under the user's "r6 go". It holds no question text, no question ids, no keys, no SQL and no resource IDs.
 
 - **What it is:** It governs the B3 scored batch after the redesign of 2026-12-06. That redesign split Genie into its own arm, G, and gave D and N the same improvements.
-- **What it replaces:** Pre-registration 2.3, `docs/b3/preregistration-2.md`, was superseded by the redesign before any layer arm ran on a pool question. 2.3 and seq's READY files stay unchanged as the record, by Decision 11. The READY file for 2.3 is `seq-b3-4.7-prereg-2.3-review.md` in scratch, sha256 `04e770ed`.
-- **What carries over:** Every 2.3 rule this file does not change still holds. The sections below restate the ones the batch needs, and mark each change.
+- **What it replaces:** Pre-registration 2.3, `docs/b3/preregistration-2.md`, was superseded by the redesign before any layer arm ran on a pool question. 2.3 and seq's READY files stay unchanged as the record, by Decision 11. seq's READY files for 2.3 are `seq-b3-4.9-ready.md`, sha256 `cb1607bc`, and `seq-b3-4.9-ready-carry.md`, sha256 `179c6874`, both in scratch. seq's 4.7 review of 2.3 is `seq-b3-4.7-prereg-2.3-review.md`, sha256 `04e770ed`.
+- **What carries over:** Every 2.3 rule this file does not change still holds. The sections below restate the ones the batch needs, and mark each change. "2.3 rows superseded" at the end lists each 2.3 rule this file replaces.
 - **Review:** seq reviews this draft. No scored run starts until seq finds it READY.
 - **Before the hash:** A user decision or a seq ruling before the hash lands as version 3.x, with its reason in `docs/b3/steps.md`.
-- **The hash:** When every slot is filled, the driver hashes this file before the first scored run. After that run, nothing in either tested family changes. A later version marks each changed row as exploratory and is never an edit in place.
+- **The hash:** When every slot is filled, the driver hashes this file before the first scored run. After that run, nothing in either tested family changes. A later version marks each changed row as exploratory, logs its reason in `docs/b3/steps.md` and is never an edit in place.
 
 ## Fixed
 
@@ -36,6 +36,8 @@ This section replaces 2.3's. 2.3 ran B2's layers untuned. B3 changed the layers 
 - **N's certified query mirrors:** They run the same certified SQL on the warehouse, because the graph holds no supply or bill-of-materials rows. The report says so.
 - **The P7 view [seq C4]:** On a P7 warehouse call, N's agent sees the mapped call, not the SELECT that ran. D's agent sees its function call. Neither agent sees the join.
 - **P7 rights, contract revision 3.8 [seq M3]:** D's function may run with its owner's rights, and N runs as the principal. On any P7 difference, the principal's rights govern: D is fixed to refuse, and N is never widened to match D. All 44 P1 and P7 checks passed at R5 attempt 4.
+- **Report wording, a change from 2.3:** D and N are the improved layers under the parity rule of Decision 1, not B2's layers. There is no claim about weaker models. The pool is "written to be hard on the raw schema, and inside what B2's layers serve".
+- **Genie's model:** G's space hash check cannot prove that the model behind Genie is the same through the batch. The report says so beside G1 and G2.
 
 ### What changed after the pool froze
 
@@ -54,6 +56,7 @@ The report discloses each of these beside every row they touch.
 - **G's space re-pin, PR #25:** G's live space hash moved from R4's `bf8299f8` to `d428dfd1`, by `seq-b3-r5-attempt2-genie-ruling.md`. The service added 8 joins by itself right after create. seq's M8 rerun on the live content passed.
 - **R5 coverage step, PR #26:** R5 gained a direct coverage step. It changes no arm's tools or prompt.
 - **Two R5 lines that got no fix:** R5 attempt 4 logged `K run_sql errors=1` and `D uc_query_metric errors=1`. The first was the agent's own invalid SQL, and the second was a refused undeclared dimension, which N refuses too. Both runs recovered. seq ruled neither a tool fault, in `seq-b3-r5-attempt4-pass-ruling.md`, so no Decision 9 fix and no pin move followed.
+- **R5 was a tool check [seq R0 M5]:** R5's answers were not scored or shown to builders.
 
 ## The leak rule
 
@@ -94,7 +97,9 @@ Two families, on Sonnet, on `lenient_strict`. No other row has a p-value.
 | G | G2 | G minus D | Two-sided | G's 30 |
 
 - **G's rows:** G1 and G2 compare on G's 30 only, with W's and D's runs on those 30. The report keeps family G apart, with its n.
-- **Size:** Each gap it can find is the factor times the spread over the square root of n, at 80% power. Family A keeps 2.3's factor of 3.48, about 0.12 at spread 0.324 and n = 90. Family G uses 2.80 for G1 and 3.08 for G2, about 0.17 and 0.18 at 0.324, and about 0.23 and 0.25 at the user's 0.45. G's rows can show only a large gap, and the report says so beside each.
+- **What A4 to A6 measure [seq R1 S1]:** D and N share the matcher, the knowledge and equal tool behavior. So A4 to A6 test how each tool renders its output, the four mapped terms, and where the work runs: `MEASURE()` against plain SQL, and functions against warehouse SQL. They do not test a difference in knowledge. The cross-layer tests in `tests/pharma_semantic_shared/cross_layer/` check equal behavior on each mirrored pair [seq R0 M7].
+- **Asymmetries [seq R0 M1]:** Every asymmetry kept in `not_expressible.yaml` is disclosed beside A4 to A6.
+- **Size:** These are planning figures, and they change no rule. Each gap a row can find is the factor times the spread over the square root of n, at 80% power, with the alpha of Holm's first step. Family A keeps 2.3's factor of 3.48, at 0.05/6, about 0.12 at spread 0.324 and n = 90. Family G uses 3.08 for both rows, at 0.05/2 two-sided, about 0.18 at 0.324 and 0.25 at the user's 0.45 with n = 30. The 2.80 for G1 in `b3-improved.md` line 87 is superseded. G's rows can show only a large gap, and the report says so beside each.
 - **Labels:** Beside A1 to A3 and G1, the report gives the aiming label and the ceiling, 1 minus W's score, as 2.3 says. The redesign note goes beside every row.
 
 ## Descriptive rows
@@ -102,7 +107,7 @@ Two families, on Sonnet, on `lenient_strict`. No other row has a p-value.
 2.3's descriptive rows carry over unchanged, now with G where its 30 allow. These add to them:
 
 - **Genie's dropped items:** The list of shared items that Genie's size limits dropped sits beside G1 and G2.
-- **Run times:** Times are not comparable with B2, or with B3's serial calibration runs, because the batch runs up to 3 questions at once [seq condition 8].
+- **Run times:** Times are not comparable with B2, or with B3's serial calibration runs, because the batch runs up to 3 questions at once [seq condition 8]. The warehouse result cache is on, as in 2.3, and the report says so wherever it gives times.
 
 ## Run rules
 
@@ -116,7 +121,8 @@ Two families, on Sonnet, on `lenient_strict`. No other row has a p-value.
 - **No early stop:** Results never change the plan, the questions or the layers.
 - **Raw logs:** As in 2.3, archived in the git-ignored `runs-local/` area and never committed.
 - **Block order:** W, K, D and N run first, then G's block. Each block and each resume needs the user's own go, under the user's cap.
-- **Batch close:** At the close, G's live space hash is compared with `d428dfd1` and D's snapshot with `571d233f`. A mismatch stops G's block or flags the run.
+- **Before G's block:** G's live space hash is compared with `d428dfd1`. A mismatch means G's block does not start.
+- **Batch close:** G's live space hash and D's snapshot, `571d233f`, are compared again. A mismatch flags the runs since the last check that matched, and the report says so.
 
 ### The dry run
 
@@ -158,11 +164,27 @@ Each slot is filled by its rule and written here and, where it applies, in the r
 | K's text | Filled from the smoke manifest at `a95a47ce` | `knowledge_snapshot` `sha256:094cf1696ee8557c24d11c14059d469b0df16dc04bf1e236fa65722f63420f89`, `knowledge_chars` 79504. It equals the K snapshot the leak check read at R3. Group K is `a746713643c7a5c5a9428ec4c8023451739b6b363214cc2cb20378b15cd6d8ad`. The manifest step repeats at the tagged commit |
 | G's space | Filled at R5 | Live space content sha256 `d428dfd1f9a19fa75d0b189f9289810b50308aae456db42fc17b598e13002d0c`, re-pinned from R4's `bf8299f8` by `seq-b3-r5-attempt2-genie-ruling.md`. Group G is `80d30944e8acd4dd989025d3b8a2e983d48a5da18f5b2535f76eba149d068f23`. The space ID stays out of git, and the batch manifest pins it |
 | All checked files | Filled at the M8 rerun | 48 files, `2630884471ea18f2b352f40e7d1c24b216b442cc62a8694581042d10c7c950ff`. It replaces R3's `97c8a93d` |
-| G's subset | Filled 2026-12-09 | Seed 1542980334. Script `scripts/b2/g_subset_draw.py`, sha256 `95fd73d227203f6093111e86442de241413f66390b18497ad17e17a65ca6f6a8`. The 30 ids, 10 per skill group, are in `docs/b3/g-subset.txt`, sha256 `be512ce67f38c1e87084f64bfc431e7ff7445d83905921b49585319fd5d28531`. The seed source commit is `2c48fcb0`. seq reran the draw read only and its output was byte-equal, in `seq-b3-g-draw-recheck.md` in scratch, sha256 `4128f5e5` |
+| G's subset | Filled 2026-12-09 | Seed 1542980334. Script `scripts/b2/g_subset_draw.py`, sha256 `95fd73d227203f6093111e86442de241413f66390b18497ad17e17a65ca6f6a8`. The 30 ids, 10 per skill group, are in `docs/b3/g-subset.txt`, sha256 `be512ce67f38c1e87084f64bfc431e7ff7445d83905921b49585319fd5d28531`. The seed was committed at `e411c4f3`, as `steps.md` records. seq reran the draw read only and its output was byte-equal, in `seq-b3-g-draw-recheck.md` in scratch, sha256 `4128f5e5` |
 | Plan files | Batch tag | `eval/plans/b3.yaml` at 3 workers and `eval/plans/b3-g.yaml` at 1 worker, each with the user's cap. Their sha256 values are filled after the cap edits. Open |
+| Warehouse result cache | Batch tag | On, as in 2.3. The SQL connector sets only `STATEMENT_TIMEOUT` in the session, so the warehouse keeps its default. The connector's `connect` method in `src/pharma_eval/agent/sql_backends.py` is unchanged from `7171d031` on `next` at `a549eb2a`. The file changed elsewhere, for the thread connections and the array cells. Rechecked at the tag. Open |
 | `RUNTIME_LAYER` | Batch tag | Provisional at `ab71dc64be8765fc5d9db511b327b4b0ef5cd7a6b6e1188391675d1c9f81befa` over 38 files, by PR #29. The cap edits move it, and the final value is filled after them. Open |
 | Batch cap and G's cap | After the dry run | The user sets both. Open |
 | Dry run result | After the dry run | Cost per run per arm. Open |
 | Batch guard patch | Before the tag | The driver writes it, seq checks its sha256, and the user applies it. Open |
 | Batch tag | Batch tag | `b3-batch`, on the commit that applies the batch guard patch, after the cap edits and seq's READY on this file. That commit differs from seq's READY commit only in the patch's files, and seq checks that diff. This file cannot hold the id of a commit that contains it, so `steps.md` logs the tagged commit's id beside this file's hash. Open |
 | Raw log archive hash | Batch end | Open |
+
+## 2.3 rows superseded
+
+Each 2.3 rule below is replaced by this file. Line numbers are those of `docs/b3/preregistration-2.md`.
+
+- **Line 37, and lines 161 to 163 with row 177:** The snapshot check against B2, D's and N's snapshots equal to B2's, and the local compile giving `3e1b802b`. Replaced by the slots "D's layer" and "D's local snapshot".
+- **Line 69, and lines 74 to 76:** One family of 6 rows. Replaced by families A and G.
+- **Line 90:** The report wording that D and N are B2's layers, untuned. Replaced by "Report wording" under "Layers and arms". Its Genie model sentence moves to G.
+- **Line 109, Order's first sentence:** "Runs go one at a time." Replaced by "Workers" under "Run rules".
+- **Line 157, the N export rule:** A hash other than `7a1434a6` drops N. Replaced by the slot "2.3's N export rule".
+- **Row 175:** K's text `06e8cea6`, 55035 chars. Replaced by the slot "K's text".
+- **Row 181:** Workers 1 and the plan sha256 `2c48fcb0`. Replaced by "Workers" and the slot "Plan files". The seed and the cache rule carry over.
+- **Row 185:** The scorer commit `61b00c95`. Replaced by "The scorer".
+
+Any other 2.3 row that this file restates with a new value is superseded by it.
