@@ -2,23 +2,29 @@ from __future__ import annotations
 
 import json
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import asdict, replace
+from hashlib import sha256
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 import yaml
 
-from pharma_eval.agent.config import ConfigError, Prices, load_harness_config
+from pharma_eval.agent.config import ConfigError, LLMRoute, Prices, load_harness_config
 from pharma_eval.agent.fakes import FAKE_USAGE
+from pharma_eval.agent.llm import AnthropicMessagesClient
 from pharma_eval.agent.manifest import holdout_sha256
+from pharma_eval.bench import EXIT_CAP
 from pharma_eval.records import CONTEXT_TOO_LONG, Arm, RunRecord, append_run
 from pharma_eval.scoring import cli as score_cli
 from pharma_eval.scoring.cli import main as score_main
 from pharma_eval.scoring.report import question_tags
-from pharma_eval.scoring.scores import SAMPLE_FILE, read_jsonl, write_jsonl
+from pharma_eval.scoring.scores import CHECK_SHEET, SAMPLE_FILE, read_jsonl, write_jsonl
 from pharma_eval.scoring.scoring_files import load_key_with_manifest
 from pharma_semantic.shared.cli_common import EXIT_CONFIG, EXIT_INFRA, EXIT_OK
 
+from ._gateway_fakes import HOST, _ask
 from .scores_fixtures import TAGS, _record
 from .test_extract import _LLM, GOOD, OUTAGE
 from .test_scores_report import _hashed, _schema_files
@@ -82,7 +88,7 @@ def test_a_bad_holdout_or_schema_file_stops_before_any_call(
     was = holdout_sha256(holdout)
     _schema_files(schemas, ["Q3"] if case == "mismatch" else [])
     (holdout / "holdout.yaml").write_text("b" if case == "beside" else "a")
-    more = ["--max-calls", "5"] if case == "extract" else []
+    more = ["--max-calls", "5", "--plan", "p.yaml"] if case == "extract" else []
     command = [case if case == "extract" else "scores", "--results-dir", str(tmp_path)]
     assert score_main([*command, *args, *more]) == EXIT_CONFIG
     err = capsys.readouterr().err
@@ -104,26 +110,34 @@ RUNS = {
     "empty": replace(_record("B1_W_Q1_r6"), final_answer=""),
 }
 DONE_ROW = {"run_id": "B1_W_Q1_r3", "values": {}, "failed": [], "calls": 1}
+DONE_ROW["usage"] = asdict(FAKE_USAGE)
+IDS = "new run,has row,E1 run,skipped,max-calls,under cap,at cap,crosses cap,old rows"
 
 
 @pytest.mark.parametrize(
-    ("kinds", "steps", "max_calls", "code", "rows", "calls"),
+    ("kinds", "steps", "max_calls", "cap", "code", "rows", "calls"),
     [
-        (["new"], [GOOD], 1, EXIT_OK, ["new"], 1),
-        (["done", "new"], [GOOD], 1, EXIT_OK, ["done", "new"], 1),
-        (["e1", "new"], [OUTAGE] * 3 + [GOOD], 2, EXIT_INFRA, ["new"], 4),
-        (["infra", "too_long", "empty", "new"], [GOOD], 1, EXIT_OK, ["new"], 1),
-        (["new", "e1"], [GOOD, GOOD], 1, EXIT_CONFIG, [], 0),
+        (["new"], [GOOD], 1, 25, EXIT_OK, ["new"], 1),
+        (["done", "new"], [GOOD], 1, 25, EXIT_OK, ["done", "new"], 1),
+        (["e1", "new"], [OUTAGE] * 3 + [GOOD], 2, 25, EXIT_INFRA, ["new"], 4),
+        (["infra", "too_long", "empty", "new"], [GOOD], 1, 25, EXIT_OK, ["new"], 1),
+        (["new", "e1"], [GOOD, GOOD], 1, 25, EXIT_CONFIG, [], 0),
+        (["e1", "new"], [GOOD, GOOD], 2, 0.21, EXIT_OK, ["e1", "new"], 2),
+        (["e1", "new"], [GOOD, GOOD], 2, 0.2, EXIT_CAP, [], 0),
+        (["e1", "new"], [GOOD, GOOD], 2, 0.205, EXIT_CAP, ["e1"], 1),
+        (["done", "new"], [GOOD], 1, 0.205, EXIT_CAP, ["done"], 0),
     ],
-    ids=["new run", "run with a row", "E1 run", "skipped runs", "max-calls stop"],
+    ids=IDS.split(","),
 )
 def test_extract_writes_one_row_per_run(  # noqa: PLR0913, PLR0917
     root: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
     kinds: list[str],
     steps: list[str | Exception],
     max_calls: int,
+    cap: float,
     code: int,
     rows: list[str],
     calls: int,
@@ -139,14 +153,25 @@ def test_extract_writes_one_row_per_run(  # noqa: PLR0913, PLR0917
     schemas = str(_schema_files(tmp_path / "h/schemas", ["Q1"]))
     args = ["extract", "--results-dir", str(tmp_path), *_hashed(schemas)]
     args += ["--max-calls", str(max_calls), "--config-dir", str(root / "eval/config")]
+    args += ["--plan", str(_plan(tmp_path / "plan.yaml", cap_usd=cap))]
     assert (score_main(args), len(llm.requests)) == (code, calls)
+    assert capsys.readouterr().err.count("cap stop: phase B1 ") == (code == EXIT_CAP)
     written = read_jsonl(tmp_path / "extract.jsonl")
     assert sorted(written) == sorted(RUNS[kind].run_id for kind in rows)
     assert "done" not in kinds or written[str(DONE_ROW["run_id"])] == DONE_ROW
     if "new" in rows:
         new = DONE_ROW | {"run_id": "B1_W_Q1_r1", "values": {"units": 4217}}
-        new |= {"usage": asdict(FAKE_USAGE), "model": "system.ai.claude-opus-5-5"}
+        new |= {"usage": asdict(FAKE_USAGE), "model": "claude-opus-5-5"}
         assert written["B1_W_Q1_r1"] == new
+
+
+def _plan(path: Path, name: str = "B1", cap_usd: float = 25) -> Path:
+    phase = {"name": name, "sections": ["a", "b"], "questions": ["Q1"], "seed": 7}
+    phase |= {"arms": ["W", "N"], "workers": 1, "cap_usd": cap_usd}
+    doc = {"manifest": "m.json", "phases": [phase], "holdout_dir": "h"}
+    doc |= {"holdout_questions": [], "questions": ["q.yaml"]}
+    path.write_text(yaml.safe_dump(doc))
+    return path
 
 
 def _sampled(arm: str, rep: int, i: int, infra: str | None = None) -> RunRecord:
@@ -169,20 +194,16 @@ def test_extract_sample_draws_8_runs_per_section_and_arm(
     """A group under 8 gives all its runs, never the infra run. A rerun draws the same
     runs, skips the drawn runs with a row, and never reads or writes extract.jsonl."""
     monkeypatch.chdir(root)
-    llm = _LLM([GOOD] * 60)
+    llm = _LLM([GOOD] * 60, model=SONNET)
     monkeypatch.setattr(score_cli, "_messages_client", lambda harness: llm)
-    phase = {"name": "p0", "sections": ["a", "b"], "questions": ["Q1"], "seed": 7}
-    phase |= {"arms": ["W", "N"], "workers": 1, "cap_usd": 25}
-    doc = {"manifest": "m.json", "phases": [phase], "holdout_dir": "h"}
-    doc |= {"holdout_questions": [], "questions": ["q.yaml"]}
-    (plan := tmp_path / "plan.yaml").write_text(yaml.safe_dump(doc))
+    plan = _plan(tmp_path / "plan.yaml", "p0")
     schemas = _schema_files(tmp_path / "h/s", {r.question_id for r in SAMPLED})
     first, second = tmp_path / "first", tmp_path / "second"
     for record in SAMPLED:
         append_run(first / "runs.jsonl", record)
         append_run(second / "runs.jsonl", record)
     args = f"{' '.join(_hashed(schemas))} --max-calls 27 --sample {plan} --config-dir"
-    args += " eval/config/sonnet --results-dir"
+    args += f" eval/config/sonnet --plan {plan} --results-dir"
     assert score_main(["extract", *args.split(), str(first)]) == EXIT_OK
     drawn = read_jsonl(first / SAMPLE_FILE)
     sizes = Counter(i.split("_")[1] + i[-1] for i in drawn)
@@ -197,6 +218,42 @@ def test_extract_sample_draws_8_runs_per_section_and_arm(
     assert read_jsonl(second / "extract.jsonl") == before
 
 
+TOOLED = [
+    replace(_sampled(a, 1, i), final_answer=f"Via get_context: {ANSWER}")
+    for i, a in enumerate("WNW")
+]
+HIDDEN: dict[str, Callable[[RunRecord], str]] = {"run id": lambda r: r.run_id}
+HIDDEN |= {"arm": lambda r: f'"{r.arm.value}"', "question id": lambda r: r.question_id}
+HIDDEN["tool name"] = lambda _: "get_context"
+
+
+@pytest.mark.parametrize("hidden", HIDDEN.values(), ids=list(HIDDEN))
+def test_check_sheet_shows_each_sampled_answer_blind(
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    hidden: Callable[[RunRecord], str],
+) -> None:
+    """One row per sampled run, by item, with the scrubbed answer and no arm trace."""
+    monkeypatch.chdir(root)
+    for record in TOOLED:
+        append_run(tmp_path / "runs.jsonl", record)
+    drawn = TOOLED[:2]  # the third run is not sampled
+    write_jsonl(
+        tmp_path / SAMPLE_FILE, [SONNET_ROW | {"run_id": r.run_id} for r in drawn]
+    )
+    schemas = _schema_files(tmp_path / "h/s", {r.question_id for r in TOOLED})
+    args = ["check-sheet", "--results-dir", str(tmp_path), *_hashed(schemas)]
+    assert score_main(args) == EXIT_OK
+    lines = (tmp_path / CHECK_SHEET).read_text().splitlines()
+    facts = [{"name": "units", "prompt": "How many?", "value": 4217}]
+    items = sorted(sha256(r.run_id.encode()).hexdigest()[:12] for r in drawn)
+    rest = {"answer": f"Via [tool]: {ANSWER}", "facts": facts}
+    want = [{"item": item} | rest for item in items]
+    assert [json.loads(line) for line in lines] == want
+    assert not [r.run_id for r in TOOLED for line in lines if hidden(r) in line]
+
+
 def test_the_sonnet_harness_differs_only_in_model_and_prices(root: Path) -> None:
     sonnet = load_harness_config(root / "eval/config/sonnet/harness.yaml")
     opus = load_harness_config(root / "eval/config/harness.yaml")
@@ -205,12 +262,23 @@ def test_the_sonnet_harness_differs_only_in_model_and_prices(root: Path) -> None
     assert replace(sonnet, model=opus.model, llm=opus.llm, prices=opus.prices) == opus
 
 
-def test_the_haiku_harness_differs_only_in_model_and_prices(root: Path) -> None:
-    haiku = load_harness_config(root / "eval/config/haiku/harness.yaml")
+@pytest.mark.parametrize(
+    ("route", "sent", "fence"),
+    [
+        (LLMRoute.GATEWAY, "system.ai.claude-opus-5-5", "Gateway"),
+        (LLMRoute.ANTHROPIC, "claude-opus-5-5", "HTTP"),
+    ],
+)
+def test_the_extractor_client_follows_the_route_offline(
+    root: Path, monkeypatch: pytest.MonkeyPatch, route: LLMRoute, sent: str, fence: str
+) -> None:
+    for name in ("DATABRICKS_HOST", "DATABRICKS_CONFIG_PROFILE", "ANTHROPIC_API_KEY"):
+        monkeypatch.setenv(name, HOST)
     opus = load_harness_config(root / "eval/config/harness.yaml")
-    assert (haiku.model, haiku.llm.endpoint) == (
-        "claude-haiku-5-5",
-        "system.ai.claude-haiku-5-5",
-    )
-    assert haiku.prices == Prices(0.1, 0.5, 0.01, 0.125)  # input, output, cache r/w
-    assert replace(haiku, model=opus.model, llm=opus.llm, prices=opus.prices) == opus
+    harness = replace(opus, llm=replace(opus.llm, route=route))
+    spy = Mock(wraps=getattr(AnthropicMessagesClient, f"for_{route}"))
+    monkeypatch.setattr(AnthropicMessagesClient, f"for_{route}", spy)
+    with pytest.raises(BaseException, match=f"live {fence} in tests"):
+        _ask(score_cli._messages_client(harness))
+    kwargs = spy.call_args.kwargs
+    assert (kwargs["model"], kwargs["max_tokens"]) == (sent, opus.max_tokens)

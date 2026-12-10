@@ -1,0 +1,57 @@
+# Each metric view and the tables its source SQL reads. Route scoring counts a
+# metric view read as a read of these tables. tests/pharma_eval/test_route.py
+# checks this file against semantic/databricks/metric_views.
+pharma_semantic.metrics.abandonment_after_rejection:
+  - pharma_demo.core.payer_spine
+  - pharma_demo.core.product
+  - pharma_demo.raw_3p.clmlns_adj
+  - pharma_demo.ref.rej_code
+pharma_semantic.metrics.call_plan_adherence:
+  - pharma_demo.core.call_act
+  - pharma_demo.core.call_plan
+  - pharma_demo.core.rep_roster
+pharma_semantic.metrics.days_of_supply:
+  - supply_demo.dbo.dc
+  - supply_demo.dbo.dc_inv
+  - supply_demo.dbo.material
+  - supply_demo.dbo.whslr_ship
+pharma_semantic.metrics.ic_attainment:
+  - pharma_demo.core.ic_goal
+  - pharma_demo.core.prescriber
+  - pharma_demo.core.product
+  - pharma_demo.core.rep_roster
+  - pharma_demo.core.territory
+  - pharma_demo.raw_3p.rxt_wkly
+pharma_semantic.metrics.late_ship_rate:
+  - supply_demo.dbo.material
+  - supply_demo.dbo.purch_ord
+  - supply_demo.dbo.supplier
+pharma_semantic.metrics.paid_rate:
+  - pharma_demo.core.payer_spine
+  - pharma_demo.core.product
+  - pharma_demo.raw_3p.clmlns_adj
+  - pharma_demo.ref.rej_code
+pharma_semantic.metrics.paid_rate_rep_v1:
+  - pharma_demo.core.payer_spine
+  - pharma_demo.core.product
+  - pharma_demo.raw_3p.clmlns_adj
+  - pharma_demo.ref.rej_code
+pharma_semantic.metrics.qualified_supplier_count:
+  - supply_demo.dbo.material
+  - supply_demo.dbo.supplier
+  - supply_demo.dbo.supplier_material
+pharma_semantic.metrics.rejection_rate:
+  - pharma_demo.core.payer_spine
+  - pharma_demo.core.product
+  - pharma_demo.raw_3p.clmlns_adj
+  - pharma_demo.ref.rej_code
+pharma_semantic.metrics.rejection_rate_by_group:
+  - pharma_demo.core.payer_spine
+  - pharma_demo.core.product
+  - pharma_demo.raw_3p.clmlns_adj
+  - pharma_demo.ref.rej_code
+pharma_semantic.metrics.trx_share_by_market:
+  - pharma_demo.biz.mkt_def_driver
+  - pharma_demo.core.prescriber
+  - pharma_demo.core.product
+  - pharma_demo.raw_3p.rxt_wkly

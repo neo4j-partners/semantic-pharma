@@ -6,8 +6,9 @@ A live reader over ``information_schema`` on Databricks and Fabric would impleme
 the same interface once the platforms are loaded.
 
 Table comments follow ``contracts/tables.json``: the frozen warehouse comment when
-it was recovered, otherwise the manifest comment. Status, replacement and the
-curated description come from the shared knowledge.
+it was recovered, otherwise the manifest comment. Status, replacement, the
+curated description, the column facts and the frozen ``warehouseComment`` that
+P2 serves come from the shared knowledge.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from typing import Protocol
 
 from pharma_semantic.neo4j.model import LoadPlan
 from pharma_semantic.shared.knowledge import KnowledgeBase
+from pharma_semantic.shared.knowledge_schema import ColumnFacts
 from pharma_semantic.shared.manifest import Manifest, TableEntry
 
 RATIFIED = "ratified"
@@ -87,9 +89,11 @@ def compile_catalog(plan: LoadPlan, reader: CatalogReader, kb: KnowledgeBase) ->
                 "rowCount": entry.row_count,
                 "contentHash": entry.content_hash,
                 "comment": _comment(entry, kb),
+                "warehouseComment": meta.comment if meta else None,
                 "description": described.description if described else None,
                 "status": status.status if status else RATIFIED,
                 "statusReason": status.reason if status else None,
+                "statusListed": status is not None,
                 "aliases": table_aliases(entry, bare_names[entry.name.lower()] == 1),
             },
         )
@@ -99,6 +103,8 @@ def compile_catalog(plan: LoadPlan, reader: CatalogReader, kb: KnowledgeBase) ->
 
         for ordinal, column in enumerate(entry.columns, start=1):
             fq_column = f"{entry.fq_name}.{column.name}"
+            facts = described.facts.get(column.name) if described else None
+            facts = facts or ColumnFacts()
             plan.node(
                 "Column",
                 fq_column,
@@ -112,6 +118,9 @@ def compile_catalog(plan: LoadPlan, reader: CatalogReader, kb: KnowledgeBase) ->
                         described.columns.get(column.name) if described else None
                     ),
                     "notNull": column.name in not_null,
+                    "allowedValues": list(facts.allowed_values),
+                    "unit": facts.unit,
+                    "status": facts.status,
                 },
             )
             plan.rel("HAS_COLUMN", "Table", entry.fq_name, "Column", fq_column)

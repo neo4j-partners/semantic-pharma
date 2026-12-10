@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict
 from typing import Any
 
 from pharma_semantic.databricks.common import (
@@ -19,15 +21,106 @@ from pharma_semantic.databricks.common import (
 )
 from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.databricks.uc_metadata import doc_rows
+from pharma_semantic.shared.certified import CertifiedQuery, load_certified
 from pharma_semantic.shared.knowledge import (
     KnowledgeBase,
     phrase_pattern,
     purpose_context_patterns,
     purpose_keywords,
-    role_names,
 )
+from pharma_semantic.shared.manifest import TableEntry
+from pharma_semantic.shared.reference_sql import row_json
 
 MEMORY_SETS = frozenset({"prior_decisions"})
+KNOWLEDGE_TABLES: dict[str, str] = {
+    "platforms": "The data platforms, their namespaces and how they case names.",
+    "semantic_models": "The semantic models with their instructions, datasets, "
+    "relationships and metrics.",
+    "metric_links": "Each metric's concept, owner, status and source columns.",
+    "business_rules": "Business rules, their owners and the concepts they govern.",
+    "standards": "The industry standards concepts align with.",
+    "concepts": "Business concepts with their terms, standards and table maps.",
+    "concept_relationships": "Typed links from one concept to another.",
+    "data_products": "Data products, their owners, tables and concepts.",
+    "reports": "Reports, their owners, the tables they read and their metrics.",
+    "teams": "The teams of the org model.",
+    "roles": "The requester roles of the org model. The check_policy function "
+    "accepts only these roles, matched without case.",
+    "join_paths": "The join paths between two concepts with their steps, "
+    "transform, depth limit and platforms.",
+}
+"""A ``ref`` table for each kind of knowledge P1 serves, by knowledge field.
+
+Contract P1, own store: each holds the items as the knowledge states them, one
+row each, and never warehouse data or query results.
+"""
+COLUMN_DOCS: dict[str, str] = {
+    "name": "The item's name.",
+    "role": "The role's name.",
+    "id": "The item's id.",
+    "key": "The standard's short key.",
+    "description": "What the item is, in words.",
+    "namespace_prefix": "The catalog or database prefix of the platform's names.",
+    "schemas": "The platform's schemas.",
+    "case": "How the platform cases names.",
+    "federated_namespace": "The namespace the platform's tables federate into.",
+    "instructions": "How to use the semantic model.",
+    "datasets": "The model's datasets with their source, fields and keys.",
+    "relationships": "The joins between the model's datasets.",
+    "metrics": "A model's metrics with name, description and expression, or the "
+    "names of the metrics a report shows.",
+    "measures": "The concept the metric measures.",
+    "ratified_by": "The team that ratifies the metric.",
+    "status": "The item's status, such as ratified.",
+    "computed_from": "The source columns the metric is computed from.",
+    "variant_of": "The metric this one is a variant of, if any.",
+    "owner": "The team that owns the item.",
+    "concepts": "The concepts the rule governs.",
+    "text": "The rule's text.",
+    "uri": "Where the standard is published.",
+    "area": "The business area of the concept.",
+    "definition": "What the concept means.",
+    "aligned_with": "Pairs of standard key and the standard's term.",
+    "maps_to": "The tables and columns that hold the concept.",
+    "synonyms": "Words and phrases a question may use for the concept.",
+    "id_prefixes": "Prefixes of the concept's ids.",
+    "source": "The concept the relationship starts from.",
+    "type": "The relationship's type.",
+    "target": "The concept the relationship points to.",
+    "tables": "The tables the data product holds.",
+    "realizes": "The concepts the data product realizes.",
+    "reads": "The tables the report reads.",
+    "team": "The team the role belongs to.",
+    "from_concept": "The concept the join path starts from.",
+    "to_concept": "The concept the join path ends at.",
+    "platforms": "The platforms whose tables the join path reads.",
+    "steps": "The join path's steps, in order.",
+    "transform": "The transform the join path applies, if any.",
+    "max_depth": "The most hops the join path may walk, if limited.",
+}
+STORE_TABLES: dict[str, str] = {
+    "certified_queries": "The certified queries with their inputs, their SQL "
+    "text and the tables each reads. Each is also a Unity Catalog function.",
+    "catalog_tables": "Every catalog table with its platform, curated "
+    "description, comment, status listing and column names.",
+}
+"""The other ``ref`` tables P1 reads, by table name (dbx-layer-8)."""
+CERTIFIED_DOCS: dict[str, str] = {
+    "name": "The certified query's name.",
+    "description": "What the query answers, in words.",
+    "inputs": "The names of the query's inputs.",
+    "text": "The query's SQL text, each input marked as :<input>.",
+    "tables": "The knowledge names of the tables the query reads.",
+}
+CATALOG_DOCS: dict[str, str] = {
+    "table": "The table's knowledge name.",
+    "platform": "The platform that holds the table.",
+    "description": "The table's curated description, if it has one.",
+    "comment": "The table's warehouse comment when it was recovered, else its "
+    "catalog comment.",
+    "status_listed": "Whether the table status list names the table.",
+    "columns": "The table's column names, in ordinal order.",
+}
 
 
 def schema_statements() -> list[Statement]:
@@ -97,9 +190,17 @@ def sql_literal(value: Any) -> str:
 
 
 def _table_statements(
-    table: str, comment: str, columns: list[tuple[str, str]], rows: list[list[Any]]
+    table: str,
+    comment: str,
+    columns: list[tuple[str, str]],
+    rows: list[list[Any]],
+    docs: Mapping[str, str] | None = None,
 ) -> list[Statement]:
-    cols = ",\n".join(f"  {ident(name)} {typ}" for name, typ in columns)
+    """``docs`` holds a comment for each column, by column name."""
+    notes = {k: f" COMMENT {sql_str(v)}" for k, v in (docs or {}).items()}
+    cols = ",\n".join(
+        f"  {ident(name)} {typ}{notes.get(name, '')}" for name, typ in columns
+    )
     out = [
         Statement(
             "reference_load",
@@ -147,11 +248,12 @@ def _imported_statements(ctx: BuildContext) -> list[Statement]:
 
 
 def _reference_rows(ctx: BuildContext) -> list[Statement]:
-    rows = []
-    for spec in ctx.kb.imported_sets:
-        for row in ctx.reference[spec.name]:
-            text = json.dumps(row, sort_keys=True, ensure_ascii=False)
-            rows.append([spec.name, key_value(spec.key, row), text])
+    # N writes the same row_json text [contract 3.9, seq M1].
+    rows = [
+        [spec.name, key_value(spec.key, row), row_json(row)]
+        for spec in ctx.kb.imported_sets
+        for row in ctx.reference[spec.name]
+    ]
     return _table_statements(
         f"{REF_SCHEMA}.reference_rows",
         "Every imported reference row as JSON, keyed by set name and key value. "
@@ -304,14 +406,35 @@ def _purpose_keywords(ctx: BuildContext) -> list[Statement]:
     )
 
 
-def _roles(ctx: BuildContext) -> list[Statement]:
-    return _table_statements(
-        f"{REF_SCHEMA}.roles",
-        "The requester roles of the org model. The check_policy function accepts "
-        "only these roles, matched without case.",
-        [("role", "STRING")],
-        [[name] for name in role_names(ctx.kb)],
-    )
+def _column_type(values: list[Any]) -> str:
+    """The type of a column. A list column merges the items of every row, so an
+    empty list takes its type from the others."""
+    if values and all(isinstance(v, list) for v in values):
+        return sql_type([item for v in values for item in v]) or "ARRAY<STRING>"
+    typ: str | None = None
+    for value in values:
+        typ = _merge(typ, sql_type(value))
+    return typ or "STRING"
+
+
+def _knowledge(ctx: BuildContext) -> list[Statement]:
+    """One ``ref`` table per kind of knowledge, a column per item field.
+
+    ``ref.roles`` keeps the column ``role`` that check_policy reads.
+    """
+    out: list[Statement] = []
+    for kind, comment in KNOWLEDGE_TABLES.items():
+        rows = [json.loads(json.dumps(asdict(i))) for i in getattr(ctx.kb, kind)]
+        if not rows:
+            raise CompileError(f"the knowledge has no {kind}")
+        rename = {"name": "role"} if kind == "roles" else {}
+        columns = [
+            (rename.get(c, c), _column_type([r[c] for r in rows])) for c in rows[0]
+        ]
+        data = [list(r.values()) for r in rows]
+        table = f"{REF_SCHEMA}.{kind}"
+        out.extend(_table_statements(table, comment, columns, data, COLUMN_DOCS))
+    return out
 
 
 def _table_docs(ctx: BuildContext) -> list[Statement]:
@@ -326,18 +449,86 @@ def _table_docs(ctx: BuildContext) -> list[Statement]:
     )
 
 
-def load_statements(ctx: BuildContext) -> list[Statement]:
+def _certified_queries(
+    ctx: BuildContext, queries: Sequence[CertifiedQuery]
+) -> list[Statement]:
+    """A query names a Fabric table by its federated name, so each table maps
+    back to its knowledge name, as arm N's READS links do."""
+    known = {e.federated_name or e.fq_name: e.fq_name for e in ctx.tables()}
+    rows = [
+        [
+            q.name,
+            q.description,
+            list(q.inputs),
+            q.text,
+            sorted(known.get(t, t) for t in q.tables),
+        ]
+        for q in queries
+    ]
+    columns = [
+        ("name", "STRING"),
+        ("description", "STRING"),
+        ("inputs", "ARRAY<STRING>"),
+        ("text", "STRING"),
+        ("tables", "ARRAY<STRING>"),
+    ]
+    table = f"{REF_SCHEMA}.certified_queries"
+    comment = STORE_TABLES["certified_queries"]
+    return _table_statements(table, comment, columns, rows, CERTIFIED_DOCS)
+
+
+def _comment(ctx: BuildContext, entry: TableEntry) -> str | None:
+    """The warehouse comment when it was recovered, else the catalog comment."""
+    meta = ctx.kb.metadata_of(entry.fq_name)
+    if meta is not None and meta.comment_recovered:
+        return meta.comment
+    return entry.comment or None
+
+
+def _catalog_tables(ctx: BuildContext) -> list[Statement]:
+    curated = {d.table: d.description for d in ctx.kb.table_descriptions}
+    rows = [
+        [
+            e.fq_name,
+            e.platform.value,
+            curated.get(e.fq_name),
+            _comment(ctx, e),
+            ctx.kb.status_of(e.fq_name) is not None,
+            [c.name for c in e.columns],
+        ]
+        for e in ctx.tables()
+    ]
+    columns = [
+        ("table", "STRING"),
+        ("platform", "STRING"),
+        ("description", "STRING"),
+        ("comment", "STRING"),
+        ("status_listed", "BOOLEAN"),
+        ("columns", "ARRAY<STRING>"),
+    ]
+    table = f"{REF_SCHEMA}.catalog_tables"
+    comment = STORE_TABLES["catalog_tables"]
+    return _table_statements(table, comment, columns, rows, CATALOG_DOCS)
+
+
+def load_statements(
+    ctx: BuildContext, certified: Sequence[CertifiedQuery] | None = None
+) -> list[Statement]:
+    """``certified`` defaults to the repo's certified query files."""
     for spec in ctx.kb.imported_sets:
         if spec.name not in ctx.reference:
             raise CompileError(f"reference set {spec.name} has no rows")
+    queries = load_certified() if certified is None else certified
     return [
+        *_certified_queries(ctx, queries),
+        *_catalog_tables(ctx),
         *_imported_statements(ctx),
         *_reference_rows(ctx),
         *_policies(ctx),
         *_table_status(ctx),
         *_known_tables(ctx),
         *_purpose_keywords(ctx),
-        *_roles(ctx),
+        *_knowledge(ctx),
         *_table_docs(ctx),
     ]
 

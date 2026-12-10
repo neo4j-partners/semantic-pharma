@@ -168,9 +168,11 @@ def test_graph_errors_become_tool_errors() -> None:
     def fail(_: dict[str, Any]) -> list[dict[str, Any]]:
         raise ClientError("boom")
 
-    out = NeoTools(FakeGraph({"reference_sets": fail})).get_reference({"set_name": "x"})
+    graph = FakeGraph({"reference_imported": fail})
+    out = NeoTools(graph).get_reference({"set_name": "lead_times"})
     assert out.result is None
     assert out.error is not None
+    assert "boom" in out.error
     assert out.meta.latency_s is not None
 
 

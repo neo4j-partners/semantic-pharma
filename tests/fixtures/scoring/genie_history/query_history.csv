@@ -1,0 +1,6 @@
+statement_text,executed_by,start_time,execution_status
+"select *  from pharma_demo.raw_3p.pathpt_lvl;",sp,2026-11-01T12:00:02+00:00,FINISHED
+SELECT * FROM supply_demo.dbo.m,sp,2026-11-01T12:00:00+00:00,FAILED
+SELECT units FROM pharma_demo.core.product,sp,2026-11-01T12:00:04+00:00,finished
+SELECT 1 FROM pharma_demo.core.product,sp-other,2026-11-01T12:00:04+00:00,FINISHED
+SELECT 2 FROM pharma_demo.core.product,sp,2026-11-01T13:00:00+00:00,FINISHED

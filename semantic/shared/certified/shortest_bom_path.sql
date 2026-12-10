@@ -17,7 +17,7 @@ WITH RECURSIVE
       AND w.depth < 10
   ),
   best AS (
-    SELECT MIN_BY(w.path, w.depth) AS path
+    SELECT MIN_BY(w.path, STRUCT(w.depth, w.path)) AS path
     FROM walk AS w
     WHERE w.material = :finished_good
     HAVING COUNT(*) > 0

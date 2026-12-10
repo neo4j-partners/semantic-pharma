@@ -1,11 +1,23 @@
 """Approved live action: build and deploy both layers.
 
-It takes no argument. After guard.require_ready() it refuses the shared
-warehouse, as the configured warehouse or as the Genie space's, before any
-write. It then runs the Databricks deploy as four calls, with every input path
-absolute under the repository root: the build phase, the metadata phase, the
-domains and the Genie space. The knowledge pages stay out. A failed call exits
-nonzero before any later call and the key check.
+With no argument it deploys and then runs the key check. After
+guard.require_ready() it refuses the shared warehouse, as the configured
+warehouse or as the Genie space's, before any write. It then runs the
+Databricks deploy as four calls, with every input path absolute under the
+repository root: the build phase, the metadata phase, the domains and the Genie
+space. The knowledge pages stay out. A failed call exits nonzero before any
+later call and the key check. With --key-check-only it skips the four deploy
+calls but keeps every refusal before the key check.
+
+With --databricks-only it redeploys arm D's layer and grants it, never touching
+Genie or running the key check. After guard.require_ready() it calls
+guard.require_data(). It then refuses, before any call, when PHARMA_ENV_FILE is
+not guard.LIVE_ENV_FILE and when the warehouse is the shared one.
+Arm D and the deploy read the same live env file, so their catalogs match by
+construction, default names included. It runs the build phase, the metadata
+phase and the domains with the same absolute paths, then grants each role group
+the semantic-catalog statements of grants.py. Each step prints one line and
+nothing it logs, and a failed step exits nonzero before any later one.
 
 The live key check reads each question under the sealed question-author/ and
 codex/ folders and skips a dropped one. It runs each sql fact's query, as
@@ -22,10 +34,16 @@ seconds only, never SQL, a key, a value or question text. The last line is the
 results path. It exits 0 when no question fails, slow ones included, else 1.
 """
 
+import argparse
+import io
 import json
+import os
 import sys
+from collections.abc import Callable
+from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from time import monotonic
 
@@ -55,6 +73,7 @@ from pharma_eval.agent.config import DATABRICKS_ENV_DEFAULTS
 from pharma_infra.core.context import Context, InfraError
 from pharma_infra.core.openssl import require_openssl3
 from pharma_infra.core.sql import databricks_sql, fabric_sql
+from pharma_infra.databricks import grants
 from pharma_infra.databricks.warehouse import (
     SHARED_WAREHOUSE_ID,
     verify_named_warehouse,
@@ -68,6 +87,7 @@ from pharma_semantic.shared.cli_common import (
     DEFAULT_MANIFEST,
 )
 from pharma_semantic.shared.knowledge import DEFAULT_KNOWLEDGE_DIR
+from pharma_settings import ENV_FILE_VAR
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
 WAREHOUSE_ENV = DATABRICKS_ENV_DEFAULTS["warehouse_id_env"]
@@ -83,6 +103,7 @@ DEPLOY_SELECTIONS = (
     ("--section", "domains"),
     ("--section", "genie"),
 )
+DATABRICKS_ONLY = DEPLOY_SELECTIONS[:3]
 
 
 class QueryError(Exception):
@@ -105,9 +126,9 @@ def log(path: Path, line: str) -> None:
 
 def fact_tree(half: Path, fact: Fact, fabric_only: bool) -> exp.Expr:
     """The fact's parsed query. A missing, broken or unportable one raises, and
-    so does any statement but one read-only query."""
+    so does any statement but one read-only query, a SELECT INTO included."""
     tree, rule = parse_sql(half / fact.sql, fabric_only) if fact.sql else (None, None)
-    if rule is not None or not isinstance(tree, exp.Query):
+    if rule is not None or not isinstance(tree, exp.Query) or tree.args.get("into"):
         raise QueryError(fact.name)
     return tree
 
@@ -210,7 +231,9 @@ def key_check(ctx: Context) -> int:
     return int(any(o.status == "fail" for o in outcomes))
 
 
-def deploy_argv() -> list[list[str]]:
+def deploy_argv(
+    selections: tuple[tuple[str, str], ...] = DEPLOY_SELECTIONS,
+) -> list[list[str]]:
     """The deploy calls in order, each with every default input path absolute
     under the root. No call runs the knowledge pages."""
     paths = {
@@ -221,11 +244,65 @@ def deploy_argv() -> list[list[str]]:
     }
     pairs = [(flag, str(guard.ROOT / rel)) for flag, rel in paths.items()]
     inputs = [part for pair in pairs for part in pair]
-    return [["deploy", *inputs, *selection] for selection in DEPLOY_SELECTIONS]
+    return [["deploy", *inputs, *selection] for selection in selections]
 
 
-def main() -> None:
+def _step(name: str, call: Callable[[], object]) -> None:
+    """Run one step with its output held back, print one line, and exit nonzero
+    when it fails."""
+    held = io.StringIO()
+    try:
+        with redirect_stdout(held), redirect_stderr(held):
+            code = call()
+    except SystemExit as stop:
+        code = stop.code if isinstance(stop.code, int) else 1
+    except (DatabricksError, InfraError, OSError, ValueError):
+        code = None
+        print(f"{name}: failed")
+    else:
+        code = code if isinstance(code, int) else 0
+    if code is None or code:
+        if code:
+            print(f"{name}: exit {code}")
+        sys.exit(f"databricks-only stopped at {name}")
+    print(f"{name}: ok")
+
+
+def databricks_only() -> None:
+    """Redeploy and grant arm D's layer in the catalogs of the live env file.
+    Arm D reads the same file, so their catalogs match by construction."""
+    guard.require_data()
+    named = os.environ.get(ENV_FILE_VAR)
+    if not named or Path(named).expanduser().resolve() != guard.LIVE_ENV_FILE.resolve():
+        sys.exit(f"deploy refused: {ENV_FILE_VAR} is not the live env file")
+    ctx = Context.create(dry_run=False, assume_yes=False)
+    try:
+        ctx.require_env(WAREHOUSE_ENV)
+    except InfraError as err:
+        sys.exit(f"deploy refused: {err}")
+    warehouse_id: str = ctx.get(WAREHOUSE_ENV)
+    if warehouse_id == SHARED_WAREHOUSE_ID:
+        sys.exit(f"deploy refused: {warehouse_id} is the shared warehouse")
+    try:
+        verify_named_warehouse(ctx, warehouse_id)
+    except (DatabricksError, InfraError, ValueError):
+        sys.exit("deploy could not check the warehouse name")
+    print("checks passed")
+    for call in deploy_argv(DATABRICKS_ONLY):
+        _step(f"deploy {call[-1]}", partial(cli.main, call))
+    _step("grants", partial(grants.run, ctx, semantic_only=True))
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    only = parser.add_mutually_exclusive_group()
+    only.add_argument("--key-check-only", action="store_true")
+    only.add_argument("--databricks-only", action="store_true")
+    args = parser.parse_args(argv)
     guard.require_ready()
+    if args.databricks_only:
+        databricks_only()
+        return
     require_openssl3()
     ctx = Context.create(dry_run=False, assume_yes=False)
     try:
@@ -246,8 +323,8 @@ def main() -> None:
             f"deploy refused: Genie space {space_id} runs on {space_warehouse}, "
             "the shared warehouse"
         )
-    for argv in deploy_argv():
-        if code := cli.main(argv):
+    for call in [] if args.key_check_only else deploy_argv():
+        if code := cli.main(call):
             sys.exit(f"deploy failed with exit code {code}")
     try:
         sys.exit(key_check(ctx))

@@ -1,0 +1,4 @@
+run_id,agent,question,replicate,strict
+c12_W_QX1_r1,W,QX1,1,1
+c12_D_QX1_r1,D,QX1,1,0
+c12_N_QX1_r1,N,QX1,1,1

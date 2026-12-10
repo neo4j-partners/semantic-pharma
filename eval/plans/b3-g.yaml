@@ -1,0 +1,21 @@
+# Arm G's scored block, step 5.1: preregistration-2.md "Runs", Decision 7. G runs
+# once on each of the 30 questions that scripts/b2/g_subset_draw.py drew, listed
+# here in the order of docs/b3/g-subset.txt. The manifest, harness, questions and
+# holdouts are b3.yaml's, and the sections and seed copy b3.yaml's phase.
+manifest: runs-local/b3/b3-manifest.json
+harness: eval/config/sonnet/harness.yaml
+questions: []
+holdout_dir: /Users/ryanknight/projects/neo4j-field/semantic-pharma-b3-sealed/run
+holdout_questions:
+  - /Users/ryanknight/projects/neo4j-field/semantic-pharma-b3-sealed/run/scored.yaml
+phases:
+  - name: b3-g
+    sections: [s1]
+    questions: [
+      PQ02, PQ05, PQ06, PQ07, PQ13, PQ16, PQ20, PQ23, PQ28, PQ29,
+      PQ33, PQ35, PQ39, PQ50, PQ52, PQ54, PQ56, PQ58, PQ59, PQ60,
+      PQ63, PQ64, PQ66, PQ69, PQ70, PQ73, PQ76, PQ77, PQ78, PQ85]
+    arms: [G]
+    seed: 1542980334
+    workers: 1  # G stays at one worker by seq's ruling, whatever b3.yaml sets.
+    cap_usd: 5  # The user kept $5 after the R6 dry run, 2026-12-10.

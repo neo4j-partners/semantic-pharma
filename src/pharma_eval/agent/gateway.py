@@ -120,7 +120,7 @@ def _cli_missing(settings: DatabricksProfile) -> bool:
 
 
 @contextmanager
-def _env_hidden(name: str) -> Iterator[None]:
+def env_hidden(name: str) -> Iterator[None]:
     """Unset one environment variable for the block, then restore it."""
     saved = os.environ.pop(name, None)
     try:
@@ -282,7 +282,7 @@ class Gateway:
         http_kwargs: dict[str, Any] = {"auth": auth}
         if transport is not None:
             http_kwargs["transport"] = transport
-        with _env_hidden(SDK_HEADERS_ENV):
+        with env_hidden(SDK_HEADERS_ENV):
             return anthropic.Anthropic(
                 api_key=UNUSED_API_KEY,
                 base_url=self.base_url,

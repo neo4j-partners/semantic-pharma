@@ -1,5 +1,6 @@
-# Arm wiring for the P5 harness. Every arm gets the base tools list_tables, describe_table
-# and run_sql on both platforms. This file lists only the tools each arm adds.
+# Arm wiring for the P5 harness. Every arm but G gets the base tools list_tables,
+# describe_table and run_sql on both platforms. This file lists only the tools each
+# arm adds.
 #
 # impl values:
 #   stub        returns a C3 error envelope. Tests and dry runs can still use it.
@@ -8,8 +9,15 @@
 #               a factory that takes the arm tool name and returns a C3 handler.
 #               pharma-eval run configures their backends before the first question.
 #
-# Arm D's mirrored tools match the input shapes of their arm N counterparts.
-# C3 does not fix their names. The uc_ prefix is this harness's proposal.
+# D and N carry the contract pairs P1 to P8 (docs/b3/tool-contract.md). Each D tool
+# names its N tool in `mirrors:`, and both serve the pair's input schema.
+#
+# The arms:
+#   W  the warehouse only.
+#   D  the Databricks semantic layer.
+#   N  the Neo4j knowledge layer.
+#   K  the warehouse only, with the shared knowledge text in its prompt.
+#   G  genie_ask only, with no base tools.
 arms:
   W:
     prompt: warehouse
@@ -17,13 +25,24 @@ arms:
   D:
     prompt: databricks
     tools:
-      - {name: genie_ask, impl: genie}
-      - {name: uc_describe, impl: "py:pharma_semantic.databricks.tools:tool_handler"}
+      - name: uc_get_context
+        impl: "py:pharma_semantic.databricks.tools:tool_handler"
+        mirrors: get_context
+      - name: uc_describe_object
+        impl: "py:pharma_semantic.databricks.tools:tool_handler"
+        mirrors: describe_object
+      - name: uc_query_metric
+        impl: "py:pharma_semantic.databricks.tools:tool_handler"
+        mirrors: query_metric
+      - name: uc_join_path
+        impl: "py:pharma_semantic.databricks.tools:tool_handler"
+        mirrors: join_path
       - name: uc_trace_supply_exposure
         impl: "py:pharma_semantic.databricks.tools:tool_handler"
         mirrors: trace_supply_exposure
       - name: uc_shortest_bom_path
         impl: "py:pharma_semantic.databricks.tools:tool_handler"
+        mirrors: shortest_bom_path
       - name: uc_get_reference
         impl: "py:pharma_semantic.databricks.tools:tool_handler"
         mirrors: get_reference
@@ -34,5 +53,18 @@ arms:
     prompt: neo4j
     tools:
       - {name: get_context, impl: "py:pharma_eval.agent.arm_adapters:neo_tool"}
+      - {name: describe_object, impl: "py:pharma_eval.agent.arm_adapters:neo_tool"}
+      - {name: query_metric, impl: "py:pharma_eval.agent.arm_adapters:neo_tool"}
+      - {name: join_path, impl: "py:pharma_eval.agent.arm_adapters:neo_tool"}
+      - {name: trace_supply_exposure, impl: "py:pharma_eval.agent.arm_adapters:neo_tool"}
+      - {name: shortest_bom_path, impl: "py:pharma_eval.agent.arm_adapters:neo_tool"}
       - {name: get_reference, impl: "py:pharma_eval.agent.arm_adapters:neo_tool"}
       - {name: check_policy, impl: "py:pharma_eval.agent.arm_adapters:neo_tool"}
+  K:
+    prompt: knowledge
+    tools: []
+  G:
+    prompt: genie
+    base_tools: false
+    tools:
+      - {name: genie_ask, impl: genie}

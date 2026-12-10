@@ -6,7 +6,7 @@ This folder holds the Cypher files of the arm N layer, all written by hand. `sch
 
 The graph holds metadata only: the catalog of tables and columns, the shared knowledge, the imported reference sets and the certified queries. The build reads no row from a Fabric or Databricks source table. Each file in `semantic/shared/certified/` is a `CertifiedQuery` node keyed by its file name, with its `description`, `text` and `inputs`, and a `READS` relationship to each `Table` its text reads. A warehouse reference set is a `ReferenceSet` node with its source table, key, fields and join, and no rows. A graph built before the supply data left the build still holds its old supply nodes, because the prune step leaves alone the labels the plan does not manage, so rebuild it from empty with the steps in "Rebuild from empty" below.
 
-Arm N has three tools: `get_context`, `get_reference` and `check_policy`. `get_reference` returns an imported set's rows, and for a warehouse set the table to query.
+Arm N has these tools: `get_context`, `get_reference`, `check_policy`, `join_path`, `describe_object`, `trace_supply_exposure` and `shortest_bom_path`. `get_reference` returns an imported set's rows, and for a warehouse set the table to query. `join_path` applies the P4 rule of `docs/b3/tool-contract.md` to the `JoinPath` nodes. `describe_object` describes one `Table`, `Metric` or `CertifiedQuery` node. `trace_supply_exposure` and `shortest_bom_path` read their `CertifiedQuery` node's text and run it on the warehouse with the runner the harness passes in, so they run warehouse SQL, not graph walks. The text keeps its `:name` markers, and the inputs go to the runner as named parameters, never into the text.
 
 ## What get_context reads from the graph
 

@@ -1,7 +1,7 @@
 # Databricks layer compile report
 
 As of 2026-09-30. Manifest hash `f16d05ec6b29248d2c61adb1e9263f78e4f7bace1b955014a2d17872cfe4064d`.
-Layer snapshot `sha256:3e1b802bbdf8d49f3b9404cc09af4088829af008f6df4def366ba3db68d33da2`.
+Layer snapshot `sha256:bd3d92bd5a4b7f34764532e5f9e8dd0721cb568f9c0aec3b42ee63a7c2cb7c09`.
 
 ## Counts
 
@@ -12,9 +12,9 @@ Layer snapshot `sha256:3e1b802bbdf8d49f3b9404cc09af4088829af008f6df4def366ba3db6
 - functions: 4
 - metric_views: 11
 - pages: 28
-- plan_steps: 365
+- plan_steps: 393
 - policy_tags: 17
-- reference_statements: 26
+- reference_statements: 52
 - tag_policies: 7
 
 ## Genie limits
@@ -35,6 +35,44 @@ Layer snapshot `sha256:3e1b802bbdf8d49f3b9404cc09af4088829af008f6df4def366ba3db6
 - Example SQL comes from the C2 dev set: DEV01, DEV02, DEV03, DEV04, DEV05, DEV06, DEV07, DEV09, DEV10.
 - Dev questions without example SQL: DEV08. DEV08 expects a refusal, which the row filter and the text instruction produce.
 - Benchmarks are one generated question per ratified metric view. They are placeholders until the eval owner supplies a benchmark set.
+
+### Shared items not in the space
+
+33 shared items are not in the space, by `<kind>:<key>`. The space does not hold their key and main text:
+
+- `concepts:patient`
+- `data_products:patient-insights`
+- `imported_sets:approved_substitutes`
+- `imported_sets:dc_service_regions`
+- `imported_sets:lead_times`
+- `imported_sets:list_prices`
+- `imported_sets:prior_decisions`
+- `imported_sets:supply_contracts`
+- `platforms:databricks`
+- `platforms:fabric`
+- `roles:COMMERCIAL_ANALYST`
+- `roles:COMP_ANALYST`
+- `roles:FIELD_SALES`
+- `roles:MARKET_ACCESS`
+- `roles:SUPPLY_PLANNER`
+- `standards:FDA National Drug Code Directory`
+- `standards:GS1 identification keys (GTIN, GLN) and EDI`
+- `standards:HL7 FHIR R5`
+- `standards:ISA-95 / IEC 62264 manufacturing operations`
+- `standards:ISO IDMP (ISO 11615/11616)`
+- `standards:NCPDP Telecommunication Standard (reject codes, field 511-FB)`
+- `standards:WHO ATC classification`
+- `teams:Commercial Analytics`
+- `teams:Compliance`
+- `teams:Field Operations`
+- `teams:Finance`
+- `teams:Market Access`
+- `teams:Supply Planning`
+- `warehouse_metadata:pharma_demo.core.account`
+- `warehouse_metadata:pharma_demo.core.call_act`
+- `warehouse_metadata:pharma_demo.core.call_plan`
+- `warehouse_metadata:pharma_demo.core.territory`
+- `warehouse_metadata:pharma_demo.mart.pyr_shr_wk_old`
 
 ## Left out of the Genie space
 

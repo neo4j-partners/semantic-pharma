@@ -1,6 +1,8 @@
 """The reset-Aura live script, with the guard, settings and graph faked."""
 
 import importlib.util
+import json
+import re
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -8,8 +10,12 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, cast
 
+import pyarrow.parquet as pq
 import pytest
 
+from pharma_data.master import Tables
+from pharma_data.spec import TABLES
+from pharma_data.writer import to_arrow, write_all
 from pharma_semantic.neo4j import cli
 from pharma_semantic.neo4j.config import Neo4jSettings
 from pharma_semantic.neo4j.reset import WIPE_QUERY, ResetRefusedError
@@ -54,6 +60,7 @@ def _fake(
     fakes = Fakes(db_id)
     mp.setattr(script.guard, "require_ready", guard or (lambda: None))
     mp.setattr(script.guard, "SCRATCH", tmp)
+    mp.setattr(script.guard, "require_data", lambda: None)
     mp.setattr(script, "load_settings", fakes.settings_loads.append)
     mp.setattr(script, "connect", fakes.connect)
     mp.setattr(script, "build_plan", lambda inputs: inputs)
@@ -131,3 +138,61 @@ def test_resets_scored_behind_the_recorded_id(
     assert "reset: instance scored, database id <recorded id>" in out.splitlines()
     assert out.splitlines()[-1] == f"done: snapshot abc123hash in {cli.SNAPSHOT_OUT}"
     assert len(out.splitlines()) == 7, out
+
+
+def test_a_refused_data_tie_stops_the_reset_right_after_the_guard(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """r4-dbx-only rule 7 [seq M1]: the data tie runs right after the guard, and
+    its refusal comes before the id file, the settings or a connection."""
+    calls: list[str] = []
+    script, fakes = _fake(monkeypatch, tmp_path, guard=lambda: calls.append("guard"))
+    monkeypatch.setattr(script.guard, "require_data", _refuse)
+    with pytest.raises(SystemExit, match="live script refused: test"):
+        script.main()
+    assert calls == ["guard"]
+    assert not (fakes.settings_loads or fakes.connects or fakes.writes)
+
+
+SPEC = TABLES[0]
+NAMED = {"table": SPEC.path, "knowledge": "knowledge/glossary.json"}
+NAMED |= {"agree": "", "pin": "tables.json", "combine": "manifest.json"}
+
+
+@pytest.mark.parametrize("case", NAMED)
+def test_require_data_names_the_first_file_that_differs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, case: str
+) -> None:
+    """r4-dbx-only rule 7 [seq M1]: the files, their combined hash and the pin must
+    agree. A refusal names the file that differs and never prints a hash."""
+    monkeypatch.syspath_prepend(str(_LIVE))
+    guard = importlib.import_module("guard")
+    assert guard.DATA == guard.ROOT / "data"
+    assert guard.PINNED == guard.ROOT / "contracts" / "tables.json"
+    data, pin, other = tmp_path / "data", tmp_path / "tables.json", "1" * 64
+    tables: Tables = {s.key: {c: [] for c in s.column_names} for s in TABLES}
+    manifest = write_all(tables, {"glossary": [{"term": "x"}]}, 0, data)
+    pin.write_text(json.dumps({"manifest_hash": manifest["manifest_hash"]}))
+    monkeypatch.setattr(guard, "DATA", data)
+    monkeypatch.setattr(guard, "PINNED", pin)
+    if case == "table":
+        changed = to_arrow(SPEC, {c: [None] for c in SPEC.column_names})
+        pq.write_table(changed, data / SPEC.path)
+    if case == "knowledge":
+        (data / NAMED[case]).write_text("[]\n")
+    if case == "combine":
+        entries = json.loads((data / "manifest.json").read_text())
+        (data / "manifest.json").write_text(
+            json.dumps(entries | {"manifest_hash": other})
+        )
+    if case in {"pin", "combine"}:
+        pin.write_text(json.dumps({"manifest_hash": other}))
+    if case == "agree":
+        assert guard.require_data() is None
+        return
+    with pytest.raises(SystemExit) as stop:
+        guard.require_data()
+    message = str(stop.value.code)
+    assert message.startswith("live script refused: ")
+    assert NAMED[case] in message
+    assert not re.search(r"[0-9a-f]{64}", message), "a refusal never prints a hash"

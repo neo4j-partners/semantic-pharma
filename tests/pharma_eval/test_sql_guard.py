@@ -10,7 +10,6 @@ from pharma_eval.agent.sql_guard import (
     semantic_fence,
     strip_sql,
 )
-from pharma_eval.scoring.auditor import table_refs
 
 
 @pytest.mark.parametrize(
@@ -179,13 +178,6 @@ def test_tsql_admin_keywords_are_rejected(sql: str) -> None:
         check_read_only(sql)
 
 
-def test_table_refs_ignore_comment_markers_in_strings() -> None:
-    refs = table_refs("SELECT '--' AS a FROM core.ic_goal")
-    assert "core.ic_goal" in [r.name for r in refs]
-    refs = table_refs("SELECT '/*' AS a FROM core.ic_goal WHERE b = '*/'")
-    assert "core.ic_goal" in [r.name for r in refs]
-
-
 FENCE = SemanticFence(
     arms=frozenset({"W", "N"}),
     names=frozenset({"pharma_semantic"}),
@@ -198,7 +190,7 @@ FENCE = SemanticFence(
 
 def test_the_fence_comes_from_policies_yaml() -> None:
     fence = semantic_fence()
-    assert fence.arms == {"W", "N"}
+    assert fence.arms == {"W", "N", "K"}
     assert "pharma_semantic" in fence.names
     assert "information_schema" in fence.schemas
     assert "system" in fence.catalogs

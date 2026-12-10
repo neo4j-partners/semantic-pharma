@@ -3,10 +3,10 @@
 Usage: uv run python scripts/questions/leak_scan.py --schemas <folder> < /dev/null
 
 The folder holds one <qid>.yaml question file per question, the --schemas
-layout. A set: eval question is scored. Its terms are its question, its reading
-and each multi-word text key, as exact texts and as 6-word shingles. A single
-value is not a term. A term that is also in a set: dev question or a PUBLIC doc
-is not a leak.
+layout. A file with dropped: true is skipped. A set: eval question is scored.
+Its terms are its question, its reading and each multi-word text key, as exact
+texts and as 6-word shingles. A single value is not a term. A term that is also
+in a set: dev question or a PUBLIC doc is not a leak.
 
 It scans every file git ls-files tracks under SCANNED: semantic/, with the
 knowledge inputs, both compiled layers, the certified SQL and the parity list,
@@ -50,6 +50,7 @@ class QuestionFile(AnswerSchema):
     set_: Literal["dev", "eval"] = Field(alias="set")
     question: str
     reading: str
+    dropped: bool = False
 
 
 class CannotRunError(Exception):
@@ -63,15 +64,18 @@ def _read(path: Path) -> str:
         raise CannotRunError(path) from exc
 
 
-def _texts(path: Path) -> tuple[str, list[str]]:
-    """The question's set, and its texts of more than one word."""
+def _question(path: Path) -> QuestionFile:
     try:
-        q = QuestionFile.model_validate(yaml.safe_load(_read(path)))
+        return QuestionFile.model_validate(yaml.safe_load(_read(path)))
     except (yaml.YAMLError, ValidationError) as exc:
         raise CannotRunError(path) from exc
+
+
+def _texts(q: QuestionFile) -> list[str]:
+    """The question's texts of more than one word."""
     keys = [v for fact in q.answer_schema for v in _leaves(fact.key)]
     texts = (t.strip() for t in (q.question, q.reading, *keys))
-    return q.set_, [t for t in texts if len(t.split()) > 1]
+    return [t for t in texts if len(t.split()) > 1]
 
 
 def _tracked() -> list[str]:
@@ -85,11 +89,12 @@ def _tracked() -> list[str]:
 
 def hits(folder: Path) -> list[str]:
     """The sorted `<qid> <path>` line of each scanned file that holds a term."""
-    files = {p.stem: _texts(p) for p in sorted(folder.glob("*.yaml"))}
-    scored = {qid: texts for qid, (set_, texts) in files.items() if set_ == "eval"}
+    files = {p.stem: _question(p) for p in sorted(folder.glob("*.yaml"))}
+    live = {qid: q for qid, q in files.items() if not q.dropped}
+    scored = {qid: _texts(q) for qid, q in live.items() if q.set_ == "eval"}
     if not folder.is_dir() or not scored:
         raise CannotRunError(folder)
-    dev = [t for set_, texts in files.values() if set_ == "dev" for t in texts]
+    dev = [t for q in live.values() if q.set_ == "dev" for t in _texts(q)]
     public = [*dev, *map(_read, PUBLIC)]
     public_shingles = set[tuple[str, ...]]().union(*map(_shingles, public))
     terms = {

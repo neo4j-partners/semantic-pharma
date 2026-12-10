@@ -3,7 +3,9 @@
 The text is every string arm N's graph holds (each node and relationship
 property of the full load plan), the strings arm N's tool code puts in a result,
 the tool Cypher without its comments, and the arm N prompt. "Databricks" names a
-platform both arms query, so it is allowed.
+platform both arms query, so it is allowed. A Database node's description that is
+its platforms.yaml text is a shared platform fact both arms serve, so the scan
+skips it (steps.md "Platform text").
 """
 
 from __future__ import annotations
@@ -14,8 +16,11 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from pharma_eval.agent.prompts import system_prompt
 from pharma_semantic.neo4j import cypher, tools
+from pharma_semantic.neo4j.build import BuildInputs
 from pharma_semantic.neo4j.model import LoadPlan
 
 ARM_D_WORDS = re.compile(
@@ -39,9 +44,15 @@ def _strings(value: Any) -> Iterator[str]:
             yield from _strings(item)
 
 
-def _plan_text(plan: LoadPlan) -> Iterator[str]:
-    for rows in plan.nodes.values():
-        yield from _strings(list(rows.values()))
+def _plan_text(plan: LoadPlan, platform_text: set[str] | None = None) -> Iterator[str]:
+    for label, rows in plan.nodes.items():
+        for row in rows.values():
+            props = row["props"]
+            if label == "Database" and props.get("description") in (
+                platform_text or ()
+            ):
+                props = {k: v for k, v in props.items() if k != "description"}
+            yield from _strings({**row, "props": props})
     for rows in plan.rels.values():
         yield from _strings(list(rows.values()))
 
@@ -72,10 +83,34 @@ def _findings(texts: Iterator[str]) -> list[str]:
     return sorted({m.group(0) for text in texts for m in ARM_D_WORDS.finditer(text)})
 
 
-def test_no_arm_n_graph_text_names_arm_d(plan: LoadPlan) -> None:
-    texts = list(_plan_text(plan))
+def _platform_text(inputs: BuildInputs) -> set[str]:
+    return {p.description for p in inputs.kb.platforms}
+
+
+def test_no_arm_n_graph_text_names_arm_d(plan: LoadPlan, inputs: BuildInputs) -> None:
+    texts = list(_plan_text(plan, _platform_text(inputs)))
     assert len(texts) > 1000
     assert not _findings(iter(texts))
+
+
+@pytest.mark.parametrize(
+    ("label", "key", "text", "found"),
+    [
+        ("Database", "pharma_demo", None, False),
+        ("Database", "pharma_demo", "Tables in Unity Catalog.", True),
+        ("Team", "Supply Chain", None, True),
+    ],
+)
+def test_only_the_platforms_yaml_text_on_a_database_is_skipped(
+    inputs: BuildInputs, label: str, key: str, text: str | None, found: bool
+) -> None:
+    """steps.md "Platform text": the one exception is a Database node whose
+    description is its platforms.yaml text; any other text still fails."""
+    shared = _platform_text(inputs)
+    (named,) = [t for t in shared if _findings(iter([t]))]
+    plan = LoadPlan()
+    plan.node(label, key, {"description": text or named})
+    assert bool(_findings(_plan_text(plan, shared))) is found
 
 
 def test_no_arm_n_tool_text_names_arm_d() -> None:

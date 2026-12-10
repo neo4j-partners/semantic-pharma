@@ -82,7 +82,7 @@ def tools(root: Path) -> frozenset[str]:
 
 def test_tool_list_covers_every_arm(tools: frozenset[str]) -> None:
     assert {"run_sql", "get_context", "check_policy", "genie_ask"} <= tools
-    assert {"uc_describe", "uc_check_policy"} <= tools
+    assert {"uc_describe_object", "uc_check_policy"} <= tools
 
 
 def test_mentions_finds_a_tool_name_as_a_whole_word(tools: frozenset[str]) -> None:

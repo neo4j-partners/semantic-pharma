@@ -9,6 +9,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from pharma_eval.agent.config import ConfigError, HarnessConfig
+from pharma_eval.agent.prompts import knowledge_snapshot, knowledge_text
 
 OUTSIDE_DOCS = ("--", ":/", ":(top,exclude)docs")
 
@@ -31,6 +32,8 @@ class Manifest(BaseModel):
     genie_space_id: str
     holdout_dir: str = Field(pattern="^/")  # an absolute path
     holdout_sha256: str = Field(pattern="^[0-9a-f]{64}$")
+    knowledge_chars: int
+    knowledge_snapshot: str = Field(pattern="^sha256:[0-9a-f]{64}$")
 
 
 def run_setup(harness: HarnessConfig) -> RunSetup:
@@ -71,8 +74,14 @@ def _refuse_tree_changes(root: Path, commit: str) -> None:
         raise ConfigError(f"manifest stop: {names[0]} differs from commit {commit}")
 
 
-def check_manifest(
-    path: Path, harness: HarnessConfig, genie_space_id: str, holdout: Path, root: Path
+def check_manifest(  # noqa: PLR0913
+    path: Path,
+    harness: HarnessConfig,
+    genie_space_id: str,
+    holdout: Path,
+    root: Path,
+    *,
+    as_of: str,
 ) -> str:
     """The manifest hash, once the run setup, the holdout and the tree match."""
     try:
@@ -87,6 +96,8 @@ def check_manifest(
         "genie_space_id": genie_space_id,
         "holdout_dir": str(holdout.resolve()),
         "holdout_sha256": holdout_sha256(holdout),
+        "knowledge_chars": len(knowledge_text(as_of)),
+        "knowledge_snapshot": knowledge_snapshot(as_of),
     }
     if changed := [k for k, v in current.items() if recorded[k] != v]:
         raise ConfigError(f"manifest stop: {changed[0]} differs from {path}")
@@ -94,8 +105,14 @@ def check_manifest(
     return hashlib.sha256(data).hexdigest()
 
 
-def write_manifest(
-    path: Path, harness: HarnessConfig, genie_space_id: str, holdout: Path, root: Path
+def write_manifest(  # noqa: PLR0913
+    path: Path,
+    harness: HarnessConfig,
+    genie_space_id: str,
+    holdout: Path,
+    root: Path,
+    *,
+    as_of: str,
 ) -> Manifest:
     """Write the manifest for HEAD. Refuses when the tree outside docs/ changed."""
     [commit] = _git(root, "rev-parse", "HEAD")
@@ -106,6 +123,8 @@ def write_manifest(
         genie_space_id=genie_space_id,
         holdout_dir=str(holdout.resolve()),
         holdout_sha256=holdout_sha256(holdout),
+        knowledge_chars=len(knowledge_text(as_of)),
+        knowledge_snapshot=knowledge_snapshot(as_of),
     )
     path.write_text(manifest.model_dump_json(indent=1) + "\n", encoding="utf-8")
     return manifest

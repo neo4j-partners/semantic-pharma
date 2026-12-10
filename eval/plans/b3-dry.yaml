@@ -1,0 +1,18 @@
+# The B3 dry run, step R6: one dev question on each of the five arms, so 5 runs,
+# in its own results folder. The user's "dry run cap $5" of 2026-12-10 caps it.
+# It measures the cost per run of each arm, which the batch caps are set from.
+# workers 3 runs the batch's pool path, by seq's PR #29 review.
+manifest: runs-local/b3/dry-manifest.json
+harness: eval/config/sonnet/harness.yaml
+questions: []
+holdout_dir: /Users/ryanknight/projects/neo4j-field/semantic-pharma-b3-sealed/run
+holdout_questions:
+  - /Users/ryanknight/projects/neo4j-field/semantic-pharma-b3-sealed/run/dev.yaml
+phases:
+  - name: b3-dry
+    sections: [d1]
+    questions: [KQ01]
+    arms: [W, K, D, N, G]
+    seed: 647153806
+    workers: 3
+    cap_usd: 5

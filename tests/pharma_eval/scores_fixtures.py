@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from pharma_eval.records import Arm, Role, RunRecord
-from pharma_eval.scoring.report import Tags
+from pharma_eval.scoring.report import SKILL_GROUPS, Tags
 
 _GOLDEN_KEY = Path(__file__).resolve().parents[2] / "eval/golden/golden_answers.json"
 _MANIFEST_HASH = json.loads(_GOLDEN_KEY.read_text())["manifest_hash"]
@@ -17,9 +17,11 @@ UNITS |= {"weight": "main", "key_source": "sql", "prompt": "How many?"}
 
 def _tags(n: int) -> Tags:
     """S01-S20 are cross-source. S01-S10 are on both platforms and not tool_shaped
-    tagged. GPT wrote S01-S10 and S21-S30. Hop counts by ten go 1, 2, 1, 2, S40 4."""
+    tagged. GPT wrote S01-S10 and S21-S30. Hop counts by ten go 1, 2, 1, 2, S40 4.
+    The skill groups take turns, from Graph at S01."""
     band = (n - 1) // 10
     doc: dict[str, Any] = {"w_answerable": True, "skill": "C1" if band < 2 else "S2"}
+    doc |= {"skill_group": SKILL_GROUPS[n % 3]}
     doc |= {"platforms": ["fabric", "databricks"] if band == 0 else ["fabric"]}
     doc |= {"hop_count": 4 if n == 40 else band % 2 + 1}
     doc |= {"tool_shaped": (None, False, True, True)[band], "answer_schema": [UNITS]}

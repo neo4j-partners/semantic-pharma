@@ -44,6 +44,10 @@ EnvRequirement = tuple[str, ...]
 """Environment variable names of which at least one must be set. Most hold one."""
 
 
+LONG_PROMPT_TOKENS = 100_000
+"""A call whose prompt is longer is priced on the long_context card, if any."""
+
+
 @dataclass(frozen=True)
 class Prices:
     """USD per million tokens."""
@@ -52,14 +56,39 @@ class Prices:
     output: float = 20.0
     cache_read: float = 0.20
     cache_write: float = 5.0
+    long_context: Prices | None = None
+
+    def for_prompt(self, tokens: int) -> Prices:
+        """The card for a call whose prompt holds this many input tokens."""
+        if self.long_context is not None and tokens > LONG_PROMPT_TOKENS:
+            return self.long_context
+        return self
+
+
+class LLMRoute(StrEnum):
+    """Where the model calls go: the Databricks AI Gateway or the Anthropic API."""
+
+    GATEWAY = "gateway"
+    ANTHROPIC = "anthropic"
 
 
 @dataclass(frozen=True)
 class LLMSettings:
     """Where the model calls go. endpoint is the model name the Databricks AI
-    Gateway serves. harness.yaml model stays the name the results record."""
+    Gateway serves. The anthropic route sends harness.yaml model instead, which the
+    results record on both routes."""
 
     endpoint: str = "system.ai.claude-opus-5-5"
+    route: LLMRoute = LLMRoute.GATEWAY
+
+
+def _llm_settings(data: Mapping[str, Any]) -> LLMSettings:
+    settings = dict(data)
+    try:
+        route = LLMRoute(settings.pop("route", LLMRoute.GATEWAY))
+    except ValueError as exc:
+        raise ConfigError(f"llm.route must be gateway or anthropic: {exc}") from exc
+    return LLMSettings(route=route, **settings)
 
 
 @dataclass(frozen=True)
@@ -178,14 +207,16 @@ def _retries(value: Any) -> int:
 
 def load_harness_config(path: Path) -> HarnessConfig:
     data = _load_yaml(path)
+    prices = dict(data.get("prices", {}))
+    long = prices.pop("long_context", None)
     return HarnessConfig(
         model=str(data.get("model", "claude-opus-5-5")),
         effort=str(data.get("effort", "high")),
         max_turns=int(data.get("max_turns", 25)),
         max_tokens=int(data.get("max_tokens", 16000)),
         thinking_display=str(data.get("thinking_display", "summarized")),
-        llm=LLMSettings(**data.get("llm", {})),
-        prices=Prices(**data.get("prices", {})),
+        llm=_llm_settings(data.get("llm", {})),
+        prices=Prices(**prices, long_context=None if long is None else Prices(**long)),
         databricks=dict(data.get("databricks", {})),
         table_catalog=str(data.get("table_catalog", "contracts/tables.json")),
         describe_sample_rows=int(data.get("describe_sample_rows", 3)),
@@ -207,6 +238,14 @@ class ArmConfig:
     arm: Arm
     prompt: str
     tools: tuple[ArmToolConfig, ...] = ()
+    base_tools: bool = True
+    """Whether the arm gets list_tables, describe_table and run_sql. G does not."""
+
+
+_ARM_KEYS = frozenset({"prompt", "tools", "base_tools"})
+_TOOL_KEYS = frozenset({"name", "impl", "mirrors"})
+_GENIE_PROMPT = "genie"
+"""The prompt of the arm with no base tools, G (contract M3)."""
 
 
 def load_arms_config(path: Path) -> dict[Arm, ArmConfig]:
@@ -217,11 +256,26 @@ def load_arms_config(path: Path) -> dict[Arm, ArmConfig]:
             arm = Arm(key)
         except ValueError as exc:
             raise ConfigError(f"unknown arm {key!r} in {path}") from exc
+        tool_entries = entry.get("tools") or ()
+        for keys, known in [
+            (entry, _ARM_KEYS),
+            *((t, _TOOL_KEYS) for t in tool_entries),
+        ]:
+            if extra := sorted(set(keys) - known):
+                raise ConfigError(f"arm {key} in {path}: unknown key {extra[0]!r}")
         tools = tuple(
             ArmToolConfig(str(t["name"]), str(t["impl"]), t.get("mirrors"))
-            for t in entry.get("tools") or ()
+            for t in tool_entries
         )
-        arms[arm] = ArmConfig(arm=arm, prompt=str(entry["prompt"]), tools=tools)
+        base_tools = entry.get("base_tools", True)
+        if not isinstance(base_tools, bool):
+            raise ConfigError(f"arm {key} in {path}: base_tools must be true or false")
+        prompt = str(entry["prompt"])
+        if (prompt == _GENIE_PROMPT) == base_tools:
+            raise ConfigError(
+                f"arm {key} in {path}: prompt genie and base_tools false go together"
+            )
+        arms[arm] = ArmConfig(arm, prompt, tools, base_tools)
     return arms
 
 
@@ -247,9 +301,9 @@ stops the run, so a new impl cannot skip the credential check."""
 
 
 def arm_services(arm: ArmConfig) -> frozenset[Service]:
-    """The services an arm's tools connect to: its base tools, which run on the
-    Databricks SQL warehouse, and its own tools."""
-    services = {Service.DATABRICKS_SQL}
+    """The services an arm's tools connect to: its base tools, if it has them,
+    which run on the Databricks SQL warehouse, and its own tools."""
+    services = {Service.DATABRICKS_SQL} if arm.base_tools else set()
     for tool in arm.tools:
         try:
             services |= TOOL_IMPL_SERVICES[tool.impl]

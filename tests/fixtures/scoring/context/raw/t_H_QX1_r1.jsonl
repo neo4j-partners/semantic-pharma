@@ -1,0 +1,4 @@
+{"type": "start", "run_id": "t_H_QX1_r1", "model": "claude-haiku-5-5"}
+{"type": "model", "step": 1, "usage": {"input": 5000, "output": 1000, "cache_read": 90000, "cache_write": 10000}}
+{"type": "model", "step": 2, "usage": {"input": 2000, "output": 1000, "cache_read": 80000, "cache_write": 5000}}
+{"type": "end", "run_id": "t_H_QX1_r1", "usage": {"input": 7000, "output": 2000, "cache_read": 170000, "cache_write": 15000}}

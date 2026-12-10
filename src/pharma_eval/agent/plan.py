@@ -2,7 +2,8 @@
 
 A plan names its phases. Each phase lists its sections, its question ids, its arms,
 its seed, its workers and its cap per section in dollars. Pydantic validates the file.
-Runs go one at a time, so workers must be 1.
+workers is 1 to 3, the questions a phase runs at once. A higher count needs a new
+ruling, so the maximum is fixed here. pharma_eval.agent.runner says how they run.
 A plan may name its harness file, which defaults to eval/config/harness.yaml.
 
 Each section shuffles its questions with a generator seeded by the phase name, the
@@ -13,7 +14,10 @@ that already have a finished record.
 
 cap_stop and infra_stop read one section's run records. Each gives the reason to
 stop as one line, or None. A record with infra_error set is an F1 attempt, as the
-runner writes it under the rule in pharma_eval.agent.infra.
+runner writes it under the rule in pharma_eval.agent.infra. infra_stop reads the
+records in the order they were written, which is finish order. A record whose
+infra_error starts with LOAD_STOP counts toward none of its limits, nor toward a
+run's exhaustion: one load event above 1 worker writes up to 3 of them.
 """
 
 from __future__ import annotations
@@ -23,7 +27,7 @@ from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated
 
 import pydantic
 import yaml
@@ -39,6 +43,8 @@ INFRA_MIN = 2
 INFRA_SHARE = 10  # the infra limit is a tenth of the planned runs, rounded down
 F1_IN_A_ROW = 3
 RESERVE_USD = 50  # the most a resume of one section spends, on top of its cap
+MAX_WORKERS = 3
+LOAD_STOP = "load stop: "
 
 
 def _unique[T](values: list[T]) -> list[T]:
@@ -60,7 +66,7 @@ class Phase(BaseModel):
     questions: Annotated[list[str], Field(min_length=1), AfterValidator(_unique)]
     arms: Annotated[list[Arm], Field(min_length=1), AfterValidator(_unique)]
     seed: int
-    workers: Literal[1]
+    workers: int = Field(ge=1, le=MAX_WORKERS)
     cap_usd: float = Field(gt=0)
     """The cap in dollars per section: each section of the phase gets this cap."""
 
@@ -133,6 +139,11 @@ def pending_runs(planned: Iterable[RunSpec], finished: set[str]) -> list[RunSpec
     return [spec for spec in planned if spec.run_id not in finished]
 
 
+def is_load_stop(record: RunRecord) -> bool:
+    """True for an attempt a load stop ended, above 1 worker."""
+    return (record.infra_error or "").startswith(LOAD_STOP)
+
+
 def cap_stop(phase: Phase, records: Iterable[RunRecord], replicate: int) -> str | None:
     """Why section replicate stops: its records' spend reached the per section cap."""
     spent = round(sum(r.cost_usd for r in records if r.replicate == replicate), 4)
@@ -144,7 +155,7 @@ def infra_stop(
     planned: int, records: Iterable[RunRecord], attempts_per_run: int, replicate: int
 ) -> str | None:
     """Why section replicate, of planned runs, stops on its infra attempts in order."""
-    records = [r for r in records if r.replicate == replicate]
+    records = [r for r in records if r.replicate == replicate and not is_load_stop(r)]
     limit = max(INFRA_MIN, planned // INFRA_SHARE)
     if (failed := sum(1 for r in records if r.infra_error)) >= limit:
         cap = f"the limit of {limit} for {planned} planned runs"

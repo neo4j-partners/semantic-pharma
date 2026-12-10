@@ -40,3 +40,10 @@ def cost_usd(usage: Usage, prices: Prices) -> float:
         + usage.cache_creation_input_tokens * prices.cache_write
     )
     return round(total / 1_000_000, 6)
+
+
+def call_cost(usage: Usage, prices: Prices) -> float:
+    """Price one call on its prompt's card. The prompt is every input token."""
+    u = usage
+    prompt = u.input_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens
+    return cost_usd(usage, prices.for_prompt(prompt))

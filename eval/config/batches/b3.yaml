@@ -1,0 +1,29 @@
+# The B3 batch, read by scripts/questions/batch_config.py. Folders are absolute and
+# written with ~. state, records and plan are relative to tree. results is
+# left out, so it defaults to <scratch>/results.
+name: b3
+tree: ~/projects/neo4j-field/semantic-pharma-b3
+worktrees: ~/projects/neo4j-field/semantic-pharma-b3-wp
+scratch: ~/projects/neo4j-field/semantic-pharma-b3-scratch
+sealed: ~/projects/neo4j-field/semantic-pharma-b3-sealed
+lead_tmux: b3-lead
+watcher_tmux: b3-watcher
+state: runs-local/b3
+records: docs/b3
+plan: docs/plans/b3-plan.md
+modules:
+  - pharma_eval.bench
+  - pharma_eval.scoring
+# The allow rules each stage needs, copied exactly from .claude/settings.json.
+# On b3, the kit's scripts/b2/rules.py <stage> prints the ones the settings lack.
+stages:
+  O2:
+    - Bash(gh workflow run b3.yml --ref b3)
+    - Bash(uv run python scripts/b2/*)
+# The live setup items scripts/live/ready.py checks, in this order.
+ready:
+  - host
+  - settings
+  - role_keys
+  - grants
+  - governance

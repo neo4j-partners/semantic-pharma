@@ -1,4 +1,5 @@
-// Read statements behind the three arm N tools (contracts/tools.md, C3).
+// Read statements behind the arm N tools (contracts/tools.md, C3, and the
+// B3 pairs of docs/b3/tool-contract.md).
 // src/pharma_semantic/neo4j/tools.py runs them and shapes the results.
 // Every value travels as a parameter.
 
@@ -24,7 +25,8 @@ ORDER BY concept
 // The concept's synonyms and id prefixes, the words a question may use for it.
 // Every metric of the concept, ratified or not, with its status, its semantic
 // model and that model's instructions. The join paths that start or end at the
-// concept, and its domain.yaml relationships as [source, TYPE, target].
+// concept, its domain.yaml relationships as [source, TYPE, target], and the
+// standard terms it aligns with.
 CYPHER 25
 UNWIND $names AS conceptName
 MATCH (c:Concept {name: conceptName})
@@ -85,7 +87,34 @@ RETURN c.id AS id,
          MATCH (c)-[r]-(:Concept)
          WITH DISTINCT r
          RETURN [startNode(r).name, type(r), endNode(r).name]
-       } AS relationships
+       } AS relationships,
+       COLLECT {
+         MATCH (c)-[:ALIGNED_WITH]->(st:StandardTerm)-[:IN_STANDARD]->(s:Standard)
+         WITH s, st ORDER BY s.key, st.term
+         RETURN {standard: s.key, name: s.name, uri: s.uri, term: st.term}
+       } AS aligned_with
+
+// name: context_platforms
+// Each platform get_context lists: its description and its physical names.
+CYPHER 25
+MATCH (d:Database)
+WHERE d.description IS NOT NULL
+RETURN d.platform AS name,
+       d.description AS description,
+       d.physicalNames AS physical_names
+ORDER BY name
+
+// name: context_teams
+CYPHER 25
+MATCH (t:Team)
+RETURN t.name AS name, t.description AS description
+ORDER BY name
+
+// name: context_roles
+CYPHER 25
+MATCH (r:Role)
+RETURN r.name AS name, r.team AS team, r.description AS description
+ORDER BY name
 
 // name: context_products
 CYPHER 25
@@ -132,6 +161,7 @@ RETURN t.fqName AS table,
        t.status AS status,
        replacement.fqName AS replaced_by,
        t.statusReason AS reason,
+       t.statusListed AS status_listed,
        t.description AS description,
        t.comment AS comment,
        COLLECT {
@@ -156,6 +186,8 @@ ORDER BY table
 
 // name: context_decisions
 // Every prior decision with the artifacts it used. tools.py picks the relevant ones.
+// used is the stored list in stored order, as D serves it, with the entries no
+// USED node backs [seq P1 ruling].
 CYPHER 25
 MATCH (d:DecisionTrace)
 RETURN d.id AS id,
@@ -163,11 +195,7 @@ RETURN d.id AS id,
        d.answer AS answer,
        d.role AS role,
        d.`when` AS `when`,
-       COLLECT {
-         MATCH (d)-[:USED]->(a)
-         WITH coalesce(a.fqName, a.name) AS artifact ORDER BY artifact
-         RETURN artifact
-       } AS used,
+       coalesce(d.artifactsUsed, []) AS used,
        COLLECT {
          MATCH (d)-[:HAS_STEP]->(s:SqlStep)
          WITH s ORDER BY s.ordinal
@@ -184,6 +212,57 @@ WITH DISTINCT q
 RETURN q.name AS name, q.description AS description, q.inputs AS inputs,
        q.text AS text
 ORDER BY name
+
+// name: certified_query
+// One certified query by name, with its inputs and its text.
+CYPHER 25
+MATCH (q:CertifiedQuery {name: $queryName})
+RETURN q.name AS name, q.description AS description, q.inputs AS inputs,
+       q.text AS text
+
+// name: describe_object
+// The table, metric or certified query whose name matches $objectName without
+// regard to case, a table first. tools.py shapes the first row as P2 asks.
+// An unratified metric is never served [contract revision 3].
+CYPHER 25
+CALL () {
+  MATCH (t:Table) WHERE toLower(t.fqName) = toLower($objectName)
+  RETURN 0 AS rank, t.fqName AS name,
+         t.description AS description, t.comment AS comment,
+         t.warehouseComment AS warehouse_comment,
+         COLLECT {
+           MATCH (t)-[:HAS_COLUMN]->(col:Column)
+           WITH col ORDER BY col.ordinal
+           RETURN col {
+             .name, .description, .comment, .unit, .status,
+             data_type: col.dataType, not_null: col.notNull,
+             allowed_values: coalesce(col.allowedValues, [])
+           }
+         } AS columns,
+         null AS definition
+  UNION
+  MATCH (m:Metric {status: $ratified})
+  WHERE toLower(m.name) = toLower($objectName)
+  RETURN 1 AS rank, m.name AS name,
+         m.description AS description, null AS comment,
+         null AS warehouse_comment, [] AS columns, m.measure AS definition
+  UNION
+  MATCH (q:CertifiedQuery) WHERE toLower(q.name) = toLower($objectName)
+  RETURN 2 AS rank, q.name AS name,
+         q.description AS description, null AS comment,
+         null AS warehouse_comment, [] AS columns, q.text AS definition
+}
+RETURN rank, name, description, comment, warehouse_comment, columns, definition
+ORDER BY rank, name
+
+// name: metric_spec
+// One $ratified metric's shared spec for query_metric [contract P3]: its source
+// query, measure, filter and declared dimensions with their expressions.
+CYPHER 25
+MATCH (m:Metric {name: $metricName, status: $ratified})
+RETURN m.name AS name, m.source AS source, m.measure AS measure,
+       m.filter AS filter, m.dimensions AS dimensions,
+       m.dimensionExprs AS dimension_exprs
 
 // name: table_descriptions
 // Every table's curated description and warehouse comment. tools.py picks the
@@ -205,13 +284,11 @@ RETURN s.name AS name, s.kind AS kind, s.source AS source, s.key AS key,
 ORDER BY name
 
 // name: reference_imported
-// Keys match without regard to case.
+// Every row of one imported set. tools.py joins the key parts, matches the key,
+// orders the rows and cuts them as D's get_reference does (contract 3.9).
 CYPHER 25
 MATCH (:ReferenceSet {name: $setName})-[:HAS_ROW]->(r:ReferenceRow)
-WHERE $key IS NULL OR toLower($key) IN [v IN r.keyValues | toLower(v)]
-RETURN r.data AS data, r.ordinal AS ordinal
-ORDER BY ordinal
-LIMIT $limit
+RETURN r.keyValues AS keyValues, r.data AS data
 
 // name: policy_tables
 // Resolve each requested name against the lower-case aliases of every table.
@@ -223,6 +300,21 @@ OPTIONAL MATCH (t:Table)
   WHERE toLower(requested) IN t.aliases
 RETURN position, requested, t.fqName AS table, t.status AS status
 ORDER BY position
+
+// name: join_paths
+// Every approved join path with its end concepts and ordered steps. tools.py
+// applies the P4 rule of docs/b3/tool-contract.md to pick the paths.
+CYPHER 25
+MATCH (j:JoinPath)-[:FROM_CONCEPT]->(f:Concept),
+      (j)-[:TO_CONCEPT]->(t:Concept)
+RETURN j.name AS name,
+       f.name AS from_concept,
+       t.name AS to_concept,
+       j.description AS description,
+       j.steps AS steps,
+       j.transform AS transform,
+       j.maxDepth AS max_depth
+ORDER BY name
 
 // name: policy_roles
 CYPHER 25

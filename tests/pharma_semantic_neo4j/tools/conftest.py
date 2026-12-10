@@ -14,8 +14,12 @@ CONTEXT_KEYS = {
     "policies",
     "prior_decisions",
     "certified_queries",
+    "platforms",
+    "organization",
+    "knowledge_keys",
 }
 CONTEXT_POLICY_KEYS = {
+    "key",
     "policy",
     "name",
     "effect",
@@ -31,6 +35,7 @@ CONTEXT_POLICY_KEYS = {
     "alternative",
 }
 DECISION_KEYS = {
+    "key",
     "id",
     "question",
     "answer",
@@ -70,6 +75,13 @@ def term(concept: str, **kw: Any) -> dict[str, Any]:
         "products": kw.get("products", []),
         "reports": kw.get("reports", []),
     }
+
+
+def concept(name: str, **kw: Any) -> dict[str, Any]:
+    """One context_concepts row with empty lists unless given."""
+    lists = ("business_rules", "metrics", "maps_to", "join_paths", "relationships")
+    row = {"id": f"C-{name}", "name": name, "area": "a", "definition": "d"}
+    return row | {k: [] for k in (*lists, "aligned_with")} | kw
 
 
 def ok(out: ToolResult) -> Any:

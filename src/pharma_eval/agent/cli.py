@@ -6,31 +6,37 @@ pharma-eval gateway-check [--dry-run]
 dry-run runs one dev question on every arm with fakes. open_runner, the run setup of
 pharma-bench run, requires only the settings and credentials the arms and questions
 use (run_needs), and stops before any backend connects when the inputs differ from
-the manifest. The model calls go through the Databricks AI Gateway. run_main exits 2
-on a config error or a refused request, and 3 when a model call fails for an infra
-reason. gateway-check sends one message through the gateway, or prints it redacted.
+the manifest. The model calls go through the Databricks AI Gateway, or to the
+Anthropic API when harness.yaml llm.route is anthropic. run_main exits 2 on a config
+error or a refused request, and 3 when a model call fails for an infra reason.
+gateway-check sends one message on that route, or prints the gateway one redacted.
 """
 
 from __future__ import annotations
 
 import argparse
 import sys
-from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping
-from contextlib import ExitStack, contextmanager
+from collections import Counter, defaultdict
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
+from pydantic import BaseModel, Field, ValidationError
+
+from pharma_eval.agent import governance_check
 from pharma_eval.agent.arm_adapters import (
     configure_arm_d,
     neo4j_settings,
+    neo_configured,
     neo_graph,
+    neo_warehouse,
     refuse_instance_selector,
 )
 from pharma_eval.agent.arm_tools import ArmDeps, build_registry
 from pharma_eval.agent.base_tools import BaseTools, TableCatalog
-from pharma_eval.agent.cli_check import cmd_gateway_check
+from pharma_eval.agent.cli_check import cmd_gateway_check, model_client
 from pharma_eval.agent.cli_options import _build_parser
 from pharma_eval.agent.config import (
     ArmConfig,
@@ -46,6 +52,7 @@ from pharma_eval.agent.config import (
 )
 from pharma_eval.agent.config import load_harness_config as load_harness_config
 from pharma_eval.agent.fakes import (
+    DryRunGraph,
     DryRunLLM,
     FakeClock,
     FakeGenieClient,
@@ -53,29 +60,33 @@ from pharma_eval.agent.fakes import (
     dry_run_catalog,
 )
 from pharma_eval.agent.genie import GenieAdapter, SdkGenieClient
-from pharma_eval.agent.governance_check import (
-    check_governance,
-    load_deployed_governance,
-)
-from pharma_eval.agent.llm import (
-    AnthropicMessagesClient,
-    Gateway,
-    LLMError,
-    LLMRequestError,
-)
+from pharma_eval.agent.llm import LLMError, LLMRequestError
 from pharma_eval.agent.manifest import check_manifest
 from pharma_eval.agent.plan import Plan, RunSpec
 from pharma_eval.agent.registry import ToolHandler, ToolRegistry
 from pharma_eval.agent.runner import Runner
-from pharma_eval.agent.sql_backends import closing_backends, databricks_backend
-from pharma_eval.agent.sql_guard import SemanticFence, semantic_fence
+from pharma_eval.agent.sql_backends import (
+    SqlBackend,
+    closing_backends,
+    databricks_backend,
+)
+from pharma_eval.agent.sql_guard import semantic_fence
 from pharma_eval.questions import (
     Question,
     QuestionSet,
     QuestionSetError,
     load_questions,
 )
-from pharma_eval.records import CONTEXT_TOO_LONG, Arm, Role, RunRecord, read_runs
+from pharma_eval.records import (
+    CONTEXT_TOO_LONG,
+    DATABRICKS_LAYER_ARMS,
+    NEO4J_ARMS,
+    Arm,
+    Role,
+    RunRecord,
+    read_runs,
+)
+from pharma_semantic.neo4j.tool_warehouse import Warehouse
 from pharma_semantic.shared.cli_common import (
     DEFAULT_CONFIG,
     EXIT_CONFIG,
@@ -91,20 +102,32 @@ def _registries(
     arms: list[Arm],
     base: BaseTools,
     genie_handler: ToolHandler | None,
-    fence: SemanticFence | None = None,
 ) -> dict[Arm, ToolRegistry]:
     """One registry per arm, all on the same base tools and frozen comments.
 
-    The arms the fence lists get a run_sql that refuses the semantic layer. The fence
-    defaults to the one in policies.yaml.
+    The arms policies.yaml fences get a run_sql that refuses the semantic layer.
     """
-    fence = fence or semantic_fence()
+    fence = semantic_fence()
+    plain = ArmDeps(base, genie_handler)
+    fenced = ArmDeps(replace(base, fence=fence), genie_handler)
+    deps = {a: fenced if a in fence.arms else plain for a in arms}
+    return {arm: build_registry(arms_cfg[arm], deps[arm]) for arm in arms}
 
-    def deps(arm: Arm) -> ArmDeps:
-        arm_base = replace(base, fence=fence) if arm in fence.arms else base
-        return ArmDeps(base=arm_base, genie_handler=genie_handler)
 
-    return {arm: build_registry(arms_cfg[arm], deps(arm)) for arm in arms}
+class _LayerSnapshot(BaseModel, frozen=True, extra="ignore"):
+    layer_snapshot: str = Field(pattern="^sha256:")
+
+
+def read_layer_snapshot(arms: list[Arm], governance_sql: Path) -> str:
+    """Arm D's snapshot.json, in the layer whose sql/ holds governance_sql."""
+    if DATABRICKS_LAYER_ARMS.isdisjoint(arms):
+        return "none"
+    path = governance_sql.parent.parent / "snapshot.json"
+    try:
+        return _LayerSnapshot.model_validate_json(path.read_bytes()).layer_snapshot
+    except (OSError, ValidationError) as exc:
+        why = exc.strerror if isinstance(exc, OSError) else exc.errors()[0]["msg"]
+        raise ConfigError(f"cannot read layer_snapshot from {path}: {why}") from exc
 
 
 def _load_question_file(path: Path, *, holdout: bool) -> QuestionSet:
@@ -117,8 +140,7 @@ def _load_question_file(path: Path, *, holdout: bool) -> QuestionSet:
 def load_question_sets(
     paths: list[Path], holdout_paths: list[Path]
 ) -> list[QuestionSet]:
-    """The eval and holdout files. Each file's own holdout flag must match the
-    option it came in under."""
+    """The eval and holdout files. Each file's holdout flag must match its option."""
     sets = [_load_question_file(p, holdout=False) for p in paths]
     return sets + [_load_question_file(p, holdout=True) for p in holdout_paths]
 
@@ -142,34 +164,39 @@ def run_needs(
 
     Each arm runs every question, so its tools sign in as every question's role.
     The setup also connects at start-up: arm D's governance guard reads Unity Catalog
-    as every principal, and arm N reads its catalog from Neo4j. Every run calls the
-    model through the AI Gateway, which signs in as no role.
+    as every principal, and arm N reads its catalog from Neo4j. The setup requires the
+    AI Gateway settings on either llm.route. The gateway signs in as no role.
     """
     question_roles = frozenset(roles)
-    needs: dict[Service, frozenset[Role]] = {Service.AI_GATEWAY: frozenset()}
-
-    def add(service: Service, service_roles: frozenset[Role]) -> None:
-        needs[service] = needs.get(service, frozenset()) | service_roles
-
+    needs = defaultdict(frozenset[Role], {Service.AI_GATEWAY: frozenset[Role]()})
     for arm in arms:
         for service in arm_services(arms_cfg[arm]):
-            add(service, question_roles)
-        if arm is Arm.DATABRICKS:
-            add(Service.DATABRICKS_SQL, frozenset(Role))
-        elif arm is Arm.NEO4J:
-            add(Service.NEO4J, question_roles)
-    return needs
+            needs[service] |= question_roles
+        if arm in DATABRICKS_LAYER_ARMS:
+            needs[Service.DATABRICKS_SQL] |= frozenset(Role)
+        elif arm in NEO4J_ARMS:
+            needs[Service.NEO4J] |= question_roles
+    return dict(needs)
 
 
 def print_record(record: RunRecord) -> None:
-    status = record.infra_error or (
-        CONTEXT_TOO_LONG if record.context_too_long else "ok"
-    )
-    print(
-        f"{record.run_id}: turns={record.model_turns} tools={record.tool_calls} "
-        f"cost=${record.cost_usd:.4f} {status}",
-        flush=True,
-    )
+    end = CONTEXT_TOO_LONG if record.context_too_long else "ok"
+    head = f"{record.run_id}: turns={record.model_turns} tools={record.tool_calls}"
+    print(f"{head} cost=${record.cost_usd:.4f} {record.infra_error or end}", flush=True)
+
+
+def _wire_neo(
+    stack: ExitStack,
+    arms: list[Arm],
+    as_of: str,
+    backend: SqlBackend,
+    graph: Callable[[date | None, Warehouse], AbstractContextManager[object]],
+) -> None:
+    """Arm N's graph, with a warehouse on the run's SQL backend, for the live run
+    and the dry run alike [dry-run-n rule 1, arms-wire rule 12]."""
+    if not NEO4J_ARMS.isdisjoint(arms):
+        as_of_date = date.fromisoformat(as_of) if as_of else None
+        stack.enter_context(graph(as_of_date, neo_warehouse(backend)))
 
 
 @contextmanager
@@ -182,22 +209,17 @@ def open_runner(
     principals = load_principals(DEFAULT_CONFIG / "principals.yaml")
     catalog_path = Path(harness.table_catalog)
     if not catalog_path.exists():
-        raise ConfigError(
-            f"{catalog_path} does not exist; run `pharma-knowledge contracts` to "
-            "derive it from the C1 manifest"
-        )
-    # Only what the run connects to is required, so a run can start without the
-    # endpoint or keys of a service it never uses. The checks where each service
-    # is built stay as a backstop.
+        why = "run `pharma-knowledge contracts` to derive it from the C1 manifest"
+        raise ConfigError(f"{catalog_path} does not exist; {why}")
+    # The checks where each service is built stay as a backstop.
     needs = run_needs(arms_cfg, arms, (q.role for q in questions))
     require_environment(needs, principals, harness)
     space = require_env(harness.databricks_env("genie_space_id_env"))
     manifest_hash = check_manifest(
-        plan.manifest, harness, space, plan.holdout_dir, Path.cwd()
+        plan.manifest, harness, space, plan.holdout_dir, Path.cwd(), as_of=as_of
     )
-    dbx_roles = needs.get(Service.DATABRICKS_SQL, frozenset()) | needs.get(
-        Service.GENIE, frozenset()
-    )
+    dbx_roles = needs.get(Service.DATABRICKS_SQL, frozenset())
+    dbx_roles |= needs.get(Service.GENIE, frozenset())
     principals = resolve_application_ids(principals, roles=dbx_roles)
     dbx = databricks_backend(harness.databricks_endpoint())
     # Everything after the backend opens runs inside the stack, so a failed check
@@ -212,23 +234,17 @@ def open_runner(
                 client_for=lambda p: SdkGenieClient.for_principal(genie_url, p),
                 settings=harness.genie,
             ).handler
-        llm = AnthropicMessagesClient.for_gateway(
-            Gateway.from_env(harness),
-            model=harness.llm.endpoint,
-            max_tokens=harness.max_tokens,
-            effort=harness.effort,
-            thinking_display=harness.thinking_display,
-        )
-        if Arm.DATABRICKS in arms:
-            expected = load_deployed_governance(Path(harness.governance_sql))
-            check_governance(dbx, principals.values(), expected)
+        llm = model_client(harness, max_tokens=harness.max_tokens)
+        governance = Path(harness.governance_sql)
+        if not DATABRICKS_LAYER_ARMS.isdisjoint(arms):
+            expected = governance_check.load_deployed_governance(governance)
+            governance_check.check_governance(dbx, principals.values(), expected)
             configure_arm_d(dbx)
         catalog = TableCatalog.load(catalog_path)
         base = BaseTools(catalog, dbx, harness.describe_sample_rows)
-        if Arm.NEO4J in arms:
-            settings = neo4j_settings()
-            as_of_date = date.fromisoformat(as_of) if as_of else None
-            stack.enter_context(neo_graph(settings, as_of_date))
+        _wire_neo(
+            stack, arms, as_of, dbx, lambda d, w: neo_graph(neo4j_settings(), d, w)
+        )
         yield Runner(
             results_dir=Path("eval/results"),
             harness=harness,
@@ -238,16 +254,16 @@ def open_runner(
             llm=llm,
             as_of=as_of,
             manifest_hash=manifest_hash,
+            layer_snapshot=read_layer_snapshot(arms, governance),
         )
 
 
 def cmd_dry_run(args: argparse.Namespace) -> int:
     """Every arm on one dev question with fake clients. Validates the C4 output."""
-    harness = load_harness_config(args.config_dir / "harness.yaml")
+    harness = load_harness_config(args.harness or args.config_dir / "harness.yaml")
     arms_cfg = load_arms_config(args.config_dir / "arms.yaml")
     principals = load_principals(args.config_dir / "principals.yaml")
     qset = _load_question_file(args.questions, holdout=False)
-    question = qset.by_id(args.question_id)
     arms = [Arm(a) for a in args.arms]
     clock = FakeClock()
     adapter = GenieAdapter(
@@ -267,10 +283,16 @@ def cmd_dry_run(args: argparse.Namespace) -> int:
         principals=principals,
         llm=DryRunLLM(),
         as_of=qset.as_of,
+        arms_config=args.config_dir / "arms.yaml",
         manifest_hash="dry-run",
     )
-    schedule = [RunSpec("dryrun", arm, question, 1) for arm in arms]
-    runner.run_all(schedule, on_record=print_record)
+    schedule = [RunSpec("dryrun", arm, qset.by_id(args.question_id), 1) for arm in arms]
+    with ExitStack() as stack:
+        graph = DryRunGraph()
+        _wire_neo(
+            stack, arms, qset.as_of, fake_sql, lambda d, w: neo_configured(graph, d, w)
+        )
+        runner.run_all(schedule, on_record=print_record)
     records = read_runs(runner.runs_path)
     by_arm = Counter(r.arm.value for r in records)
     print(f"validated {len(records)} C4 records in {runner.runs_path}: {dict(by_arm)}")

@@ -9,14 +9,13 @@ from pharma_eval.agent.config import Principal
 from pharma_eval.agent.fakes import FakeSqlBackend
 from pharma_eval.agent.sql_backends import QueryResult
 from pharma_eval.records import Role
-from pharma_eval.scoring.auditor import (
-    Auditor,
+from pharma_eval.scoring.audit_history import (
     DatabricksQueryHistory,
     HistoryStatement,
     QueryHistoryIncompleteError,
     StaticQueryHistory,
-    audit_transcript,
 )
+from pharma_eval.scoring.auditor import Auditor, audit_transcript
 from pharma_semantic.shared.tool_contract import Platform
 
 from .audit_fixtures import AUDITOR, START, _transcript

@@ -21,7 +21,7 @@ from pharma_eval.agent.plan import (
     planned_runs,
 )
 from pharma_eval.questions import Question, load_questions
-from pharma_eval.records import Arm, RunRecord, append_run
+from pharma_eval.records import B2_ARMS, Arm, RunRecord, append_run
 from pharma_semantic.shared.cli_common import DEFAULT_CONFIG
 
 from .scores_fixtures import _record
@@ -58,7 +58,8 @@ def _questions(root: Path) -> list[Question]:
     ("edit", "field"),
     [
         (None, None),
-        (lambda p: p["phases"][0].update(workers=2), "workers"),
+        (lambda p: p["phases"][0].update(workers=4), "workers"),
+        (lambda p: p["phases"][0].update(workers=0), "workers"),
         (lambda p: p["phases"][0].pop("cap_usd"), "cap_usd"),
         (lambda p: p["phases"][0].update(cap_usd=0), "cap_usd"),
         (lambda p: p["phases"][0].update(arms=["W", "X"]), "arms"),
@@ -84,7 +85,7 @@ def test_plan_file_is_validated(tmp_path: Path, edit: Edit, field: str | None) -
     assert plan.holdout_questions == [Path("sealed/holdout/H1.yaml")]
     p0, b2 = plan.phases
     assert (p0.name, p0.sections, p0.questions, p0.seed) == ("P0", ["a", "b"], IDS, 7)
-    assert (p0.arms, p0.workers, p0.cap_usd) == (list(Arm), 1, 25.0)
+    assert (p0.arms, p0.workers, p0.cap_usd) == (list(B2_ARMS), 1, 25.0)
     assert (b2.name, b2.arms, b2.cap_usd) == ("B2a", [Arm.WAREHOUSE, Arm.NEO4J], 60.5)
 
 
@@ -92,7 +93,7 @@ def test_the_b2_and_c12_plans(root: Path) -> None:
     p0, b2 = load_plan(root / "eval/plans/b2.yaml").phases
     got = [(p.name, p.sections, len(p.questions), p.cap_usd) for p in (p0, b2)]
     assert got == [("p0", ["s1"], 8, 25), ("b2", ["b2a", "b2b"], 39, 60)]
-    assert [(p.arms, p.seed) for p in (p0, b2)] == [(list(Arm), 1795913405)] * 2
+    assert [(p.arms, p.seed) for p in (p0, b2)] == [(list(B2_ARMS), 1795913405)] * 2
     assert not set(p0.questions) & set(b2.questions)
     [c12] = (plan := load_plan(root / "eval/plans/c12.yaml")).phases
     assert (c12.name, c12.sections, c12.cap_usd) == ("c12", ["s1", "s2", "s3"], 6.66)
@@ -103,7 +104,10 @@ def test_the_b2_and_c12_plans(root: Path) -> None:
 
 def test_committed_plans_name_no_absolute_path(root: Path) -> None:
     # A plan is read from the repo root, so a relative path works on any machine.
-    for path in sorted((root / "eval/plans").glob("*.yaml")):
+    # The B3 plans name the sealed folder outside the repo and run only from the
+    # B3 lead tree. b3.yaml and b3-g.yaml are pinned, so they stay as run.
+    plans = (root / "eval/plans").glob("*.yaml")
+    for path in sorted(p for p in plans if not p.name.startswith("b3")):
         plan = load_plan(path)
         paths = [plan.harness, plan.manifest, plan.holdout_dir]
         paths += [*plan.questions, *plan.holdout_questions]
@@ -152,7 +156,7 @@ def test_section_order_is_seeded(root: Path, tmp_path: Path) -> None:
         blocks = [section[i : i + 3] for i in range(0, 24, 3)]
         for block in blocks:
             assert len({r.question.id for r in block}) == 1
-            assert {r.arm for r in block} == set(Arm)
+            assert {r.arm for r in block} == set(B2_ARMS)
             arm_orders.add(tuple(r.arm for r in block))
         orders.append([block[0].question.id for block in blocks])
     assert orders[0] != orders[1]

@@ -8,16 +8,17 @@ are generated here.
 
 from __future__ import annotations
 
-import re
-
 from pharma_semantic.databricks.common import (
+    CONTEXT_STORE,
+    CONTEXT_STORE_FUNCTION,
+    JOIN_PATHS_FUNCTION,
     REF_SCHEMA,
     TABLE_DOCS,
     TABLE_DOCS_FUNCTION,
     CompileError,
     Statement,
+    ident,
     sql_str,
-    uc_table,
 )
 from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.databricks.joins import JoinEdge
@@ -26,7 +27,11 @@ from pharma_semantic.shared.knowledge import (
     KNOWN_ROLES,
     ROLE_SEPARATOR,
     UNKNOWN_ROLE,
-    WarehouseSet,
+)
+from pharma_semantic.shared.reference_sql import (
+    REFERENCE_COLUMNS,
+    reference_select,
+    warehouse_set_sql,
 )
 from pharma_semantic.shared.tool_contract import (
     ARM_D_FIXED_TOOL_SCHEMAS,
@@ -41,64 +46,14 @@ from .function_definition import (
     UcFunction as UcFunction,
 )
 
-_REF_COLUMNS: tuple[tuple[str, str], ...] = (
-    ("set_name", "STRING"),
-    ("key_value", "STRING"),
-    ("row_json", "STRING"),
+_REF_COLUMNS: tuple[tuple[str, str], ...] = tuple(
+    (name, "STRING") for name in REFERENCE_COLUMNS
 )
 
 
-def _table_pattern(tables: list[str]) -> re.Pattern[str]:
-    names = sorted(tables, key=len, reverse=True)
-    return re.compile("(" + "|".join(re.escape(t) for t in names) + r")\.(\w+)")
-
-
-def warehouse_set_sql(ws: WarehouseSet, edges: list[JoinEdge], fn: str) -> str:
-    """One SELECT that reads a warehouse reference set live."""
-    tables = [ws.from_table]
-    for ref in ws.fields.values():
-        table = ref.rpartition(".")[0]
-        if table not in tables:
-            tables.append(table)
-    alias = {t: f"t{i}" for i, t in enumerate(tables)}
-    pattern = _table_pattern(tables)
-
-    def rewrite(sql: str) -> str:
-        return pattern.sub(lambda m: f"{alias[m.group(1)]}.{m.group(2).lower()}", sql)
-
-    joins = []
-    joined = {ws.from_table}
-    for table in tables[1:]:
-        cond = None
-        if ws.join and f"{table}." in ws.join:
-            cond = rewrite(ws.join)
-        else:
-            for e in edges:
-                lt, rt = e.left.rpartition(".")[0], e.right.rpartition(".")[0]
-                if {lt, rt} == {table} | ({lt, rt} & joined) and lt != rt:
-                    cond = rewrite(f"{e.left} = {e.right}")
-                    break
-        if cond is None:
-            raise CompileError(f"reference set {ws.name}: no join to {table}")
-        joins.append(f"LEFT JOIN {uc_table(table)} AS {alias[table]} ON {cond}")
-        joined.add(table)
-    struct = ", ".join(
-        f"{sql_str(out)}, {rewrite(ref)}" for out, ref in ws.fields.items()
-    )
-    key = rewrite(ws.fields[ws.key])
-    join_sql = "".join(f"\n  {j}" for j in joins)
-    return (
-        f"SELECT DISTINCT {sql_str(ws.name)} AS set_name,\n"
-        f"    CAST({key} AS STRING) AS key_value,\n"
-        f"    TO_JSON(NAMED_STRUCT({struct})) AS row_json\n"
-        f"  FROM {uc_table(ws.from_table)} AS t0{join_sql}\n"
-        f"  WHERE {fn}.set_name = {sql_str(ws.name)}\n"
-        f"    AND ({fn}.key IS NULL OR LOWER(CAST({key} AS STRING)) = "
-        f"LOWER({fn}.key))"
-    )
-
-
 def _reference(ctx: BuildContext, edges: list[JoinEdge]) -> UcFunction:
+    """The branch builder and the row order are shared with N's get_reference
+    [contract 3.8, seq M1]."""
     fn = "get_reference"
     branches = [
         "SELECT r.set_name, r.key_value, r.row_json\n"
@@ -106,12 +61,11 @@ def _reference(ctx: BuildContext, edges: list[JoinEdge]) -> UcFunction:
         f"  WHERE r.set_name = {fn}.set_name\n"
         f"    AND ({fn}.key IS NULL OR LOWER(r.key_value) = LOWER({fn}.key))"
     ]
-    branches.extend(warehouse_set_sql(ws, edges, fn) for ws in ctx.kb.warehouse_sets)
-    body = (
-        "SELECT * FROM (\n  "
-        + "\n  UNION ALL\n  ".join(branches)
-        + "\n)\nORDER BY set_name, key_value, row_json"
+    branches.extend(
+        warehouse_set_sql(ws, edges, f"{fn}.set_name", f"{fn}.key")
+        for ws in ctx.kb.warehouse_sets
     )
+    body = reference_select(branches)
     names = [s.name for s in ctx.kb.imported_sets] + [
         w.name for w in ctx.kb.warehouse_sets
     ]
@@ -343,6 +297,76 @@ def docs_function() -> UcFunction:
     return out
 
 
+JOIN_PATH_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("path", "STRING"),
+    ("from_concept", "STRING"),
+    ("to_concept", "STRING"),
+    ("description", "STRING"),
+    ("transform", "STRING"),
+    ("max_depth", "INT"),
+    ("ordinal", "INT"),
+    ("step", "STRING"),
+)
+
+
+def join_paths_function(ctx: BuildContext) -> UcFunction:
+    """The approved join paths of the shared knowledge, one row per step in path
+    order, as ``uc_join_path`` reads them (contract P4). It mirrors no arm N tool.
+    """
+    rows = [
+        ", ".join(
+            [
+                *(sql_str(v) for v in (p.name, p.from_concept, p.to_concept)),
+                sql_str(p.description),
+                sql_str(p.transform) if p.transform else "NULL",
+                "NULL" if p.max_depth is None else str(p.max_depth),
+                str(i),
+                sql_str(step),
+            ]
+        )
+        for p in sorted(ctx.kb.join_paths, key=lambda p: p.name)
+        for i, step in enumerate(p.steps, 1)
+    ]
+    columns = ", ".join(ident(name) for name, _ in JOIN_PATH_COLUMNS)
+    values = ",\n  ".join(f"({row})" for row in rows)
+    body = f"SELECT * FROM (VALUES\n  {values}\n) AS p({columns})"
+    comment = (
+        "The approved join paths, one row per step in path order: the path name, "
+        "its from and to concepts, its description, its key transform, its "
+        "maximum depth and each step column."
+    )
+    out = UcFunction("join_paths", (), JOIN_PATH_COLUMNS, comment, body)
+    if out.fq_name != JOIN_PATHS_FUNCTION:
+        raise CompileError(
+            f"join path function {out.fq_name} is not {JOIN_PATHS_FUNCTION}"
+        )
+    return out
+
+
+STORE_COLUMNS: tuple[tuple[str, str], ...] = (("name", "STRING"), ("body", "STRING"))
+
+
+def context_store_function() -> UcFunction:
+    """D's store, as ``uc_get_context`` reads it (contract P1, dbx-layer-9 review
+    MUST 3): one row per ``CONTEXT_STORE`` table, holding its rows as one JSON
+    array, so the row limit cannot cut a table short. It takes no argument and
+    filters nothing by caller. P1 shapes the rows by role, as N does.
+    """
+    selects = []
+    for table, columns in CONTEXT_STORE.items():
+        fields = ", ".join(f"{sql_str(c)}, {ident(c)}" for c in columns.split())
+        selects.append(
+            f"SELECT {sql_str(table.rpartition('.')[2])} AS name, "
+            f"to_json(collect_list(named_struct({fields}))) AS body FROM {table}"
+        )
+    comment = "One row per store table: its name and its rows as one JSON array."
+    body = "\nUNION ALL ".join(selects)
+    out = UcFunction("context_store", (), STORE_COLUMNS, comment, body)
+    if out.fq_name != CONTEXT_STORE_FUNCTION:
+        raise CompileError(f"store function {out.fq_name} is not the P1 store")
+    return out
+
+
 def certified_function(query: CertifiedQuery) -> UcFunction:
     """The UC function for one certified query, named after its file.
 
@@ -380,6 +404,8 @@ __all__ = [
     "UcFunction",
     "certified_function",
     "compile_functions",
+    "context_store_function",
     "docs_function",
     "function_statements",
+    "join_paths_function",
 ]

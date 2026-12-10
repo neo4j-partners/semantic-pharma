@@ -12,12 +12,17 @@ from pydantic import BaseModel, ValidationError
 
 from pharma_eval.agent.config import ConfigError
 from pharma_eval.questions import Question, load_questions
-from pharma_eval.records import RunRecord, read_runs
+from pharma_eval.records import Arm, ExecutedStatement, RunRecord, read_runs
 from pharma_eval.scoring.answer_schema import AnswerSchema, load_answer_schema
-from pharma_eval.scoring.auditor import load_transcript
+from pharma_eval.scoring.audit_evidence import new_history
+from pharma_eval.scoring.audit_history import QueryHistorySource
+from pharma_eval.scoring.auditor import load_transcript, run_history
 from pharma_eval.scoring.route import RouteKey, load_route_key
-from pharma_eval.scoring.scores import latest_runs
+from pharma_eval.scoring.scores import genie_missing, latest_runs
+from pharma_semantic.shared.tool_contract import Platform
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
+
+DB = Platform.DATABRICKS
 
 
 def questions(paths: Sequence[Path]) -> dict[str, Question]:
@@ -108,6 +113,19 @@ def keys(args: argparse.Namespace, records: Sequence[RunRecord]) -> AnswerKeys:
     if shared := sorted(key.keys() & holdout.keys()):
         raise ConfigError(f"holdout key {holdout_file} repeats eval questions {shared}")
     return AnswerKeys({**key, **holdout}, frozenset(holdout))
+
+
+def genie_history(
+    results_dir: Path, records: Sequence[RunRecord], history: QueryHistorySource
+) -> dict[str, list[ExecutedStatement]]:
+    """The new history rows, as Genie SQL, of each arm D run with no Genie SQL."""
+    out: dict[str, list[ExecutedStatement]] = {}
+    for r in (r for r in records if r.arm is Arm.DATABRICKS and genie_missing(r)):
+        rows = run_history(load_transcript(results_dir / r.transcript_path), history)
+        new = new_history(rows, [s.sql for s in r.executed_sql])
+        sent = [(h.sql, h.executed_by, h.start_time, "genie", None, e) for h, e in new]
+        out[r.run_id] = [ExecutedStatement(DB, *s, tool="genie_ask") for s in sent]
+    return out
 
 
 def _run_resources(results_dir: Path, record: RunRecord) -> ResourceNames:

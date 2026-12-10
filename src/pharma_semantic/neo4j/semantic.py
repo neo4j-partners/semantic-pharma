@@ -22,6 +22,7 @@ from pharma_semantic.shared.knowledge import (
     KnowledgeBase,
     split_column,
 )
+from pharma_semantic.shared.metric_specs import load_metric_specs
 
 
 def ids_by_name(kind: str, entries: Iterable[Concept | DataProduct]) -> dict[str, str]:
@@ -67,6 +68,7 @@ def join_id(model: str, name: str) -> str:
 
 
 def compile_semantics(plan: LoadPlan, kb: KnowledgeBase) -> None:
+    _platforms(plan, kb)
     _org(plan, kb)
     _domain(plan, kb)
     _models(plan, kb)
@@ -74,6 +76,24 @@ def compile_semantics(plan: LoadPlan, kb: KnowledgeBase) -> None:
     _governance(plan, kb)
     _products(plan, kb)
     _certified(plan)
+
+
+def compile_metric_specs(plan: LoadPlan, kb: KnowledgeBase, as_of: str) -> None:
+    """Each metric's shared spec on its Metric node, for query_metric and P2's
+    definition (contract P3 and revision 3). ``as_of`` fills the source's date,
+    as arm D's compile fills it."""
+    for name, spec in load_metric_specs(as_of, kb.root).items():
+        plan.node(
+            "Metric",
+            name,
+            {
+                "source": spec.source,
+                "measure": spec.measure,
+                "filter": spec.filter,
+                "dimensions": [d.name for d in spec.dimensions],
+                "dimensionExprs": [d.expr for d in spec.dimensions],
+            },
+        )
 
 
 def _certified(plan: LoadPlan) -> None:
@@ -85,6 +105,16 @@ def _certified(plan: LoadPlan) -> None:
         plan.node("CertifiedQuery", q.name, props)
         for table in q.tables:
             plan.rel("READS", "CertifiedQuery", q.name, "Table", fq.get(table, table))
+
+
+def _platforms(plan: LoadPlan, kb: KnowledgeBase) -> None:
+    """Each platform on its Database node, for P1's platforms list (rule 6):
+    its description and its schemas' and federated namespace's names."""
+    for p in kb.platforms:
+        names = [f"{p.namespace_prefix}.{s}" for s in p.schemas]
+        federated = [p.federated_namespace] if p.federated_namespace else []
+        props = {"description": p.description, "physicalNames": names + federated}
+        plan.node("Database", p.namespace_prefix, {"platform": p.name} | props)
 
 
 def _org(plan: LoadPlan, kb: KnowledgeBase) -> None:

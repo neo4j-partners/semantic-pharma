@@ -234,6 +234,7 @@ def run(
     *,
     revoke_legacy: bool = False,
     make_role_client: RoleClientFactory = role_workspace_client,
+    semantic_only: bool = False,
 ) -> int:
     """Grant the role groups their access, then check each role's Genie access.
 
@@ -241,27 +242,29 @@ def run(
     the Genie space. Then each role must open the space. With
     ``revoke_legacy`` it also revokes the legacy catalog grants on
     pharma_semantic. Without it, it lists them as a warning. Returns 1 when a
-    role cannot open the space.
+    role cannot open the space. ``semantic_only`` runs only the grants on the
+    semantic catalog, with no prompt (r4-dbx-only rule 3).
     """
     ctx.require_env("DATABRICKS_WAREHOUSE_ID")
     warehouse = ctx.get("DATABRICKS_WAREHOUSE_ID")
     resources = ctx.resources
-    question = f"Run the UC grants on warehouse {warehouse}?"
-    if revoke_legacy:
-        question = (
-            "Run the UC grants and revoke the legacy grants on "
-            f"{resources.semantic_catalog} on warehouse {warehouse}?"
-        )
-    space_id = ctx.get(GENIE_SPACE_ENV)
-    if space_id:
-        question += (
-            f" It also adds CAN_RUN on Genie space {space_id} and checks that "
-            "each role can open it."
-        )
-    ctx.confirm(f"{question} This starts the warehouse if it is stopped.")
-    verify_named_warehouse(ctx, warehouse)
-    if space_id:
-        _verify_genie_target(ctx, space_id)
+    if not semantic_only:
+        space_id = ctx.get(GENIE_SPACE_ENV)
+        question = f"Run the UC grants on warehouse {warehouse}?"
+        if revoke_legacy:
+            question = (
+                "Run the UC grants and revoke the legacy grants on "
+                f"{resources.semantic_catalog} on warehouse {warehouse}?"
+            )
+        if space_id:
+            question += (
+                f" It also adds CAN_RUN on Genie space {space_id} and checks that "
+                "each role can open it."
+            )
+        ctx.confirm(f"{question} This starts the warehouse if it is stopped.")
+        verify_named_warehouse(ctx, warehouse)
+        if space_id:
+            _verify_genie_target(ctx, space_id)
 
     # Genie reads these tables as the user, so each needs a table grant once
     # pharma-dbx deploy has created it.
@@ -282,7 +285,7 @@ def run(
                 f"{', '.join(unexpected)}. "
                 "Recompile for this environment before grants."
             )
-    has_supply = _found(
+    has_supply = not semantic_only and _found(
         ctx,
         catalog_exists(ctx, resources.foreign_catalog),
         f"Catalog {resources.foreign_catalog}",
@@ -305,6 +308,10 @@ def run(
         statements = sql_statements(
             GRANTS_PHARMA_SQL, {"ROLE": role}, resources=ctx.resources
         )
+        if semantic_only:  # The word before TO names the object of a grant.
+            layer = resources.semantic_catalog
+            on = [s.split(" TO ")[0].split()[-1].partition(".")[0] for s in statements]
+            statements = [s for s, c in zip(statements, on, strict=True) if c == layer]
         for table in found_tables:
             statements += sql_statements(
                 GRANTS_LAYER_TABLE_SQL,
@@ -317,6 +324,8 @@ def run(
             )
         for statement in statements:
             run_sql(ctx, statement, warehouse_id=warehouse)
+    if semantic_only:
+        return 0
 
     _legacy(ctx, warehouse, revoke_legacy)
     _warehouse_can_use(ctx, warehouse)
@@ -326,7 +335,7 @@ def run(
             "check. Set it to the id pharma-dbx deploy prints, then re-run."
         )
         return 0
-    _genie_can_run(ctx, space_id)
+    genie_can_run(ctx, space_id)
     return 0 if _check_genie_access(ctx, space_id, make_role_client) else 1
 
 
@@ -359,7 +368,7 @@ def _verify_genie_target(ctx: Context, space_id: str) -> None:
         )
 
 
-def _genie_can_run(ctx: Context, space_id: str) -> None:
+def genie_can_run(ctx: Context, space_id: str) -> None:
     """Add CAN_RUN on the Genie space for every role group.
 
     pharma-dbx deploy creates the space with no grants, and Genie refuses a
@@ -371,7 +380,7 @@ def _genie_can_run(ctx: Context, space_id: str) -> None:
         for role in ctx.resources.role_groups
     ]
     ctx.change(
-        f"update permissions on genie space {space_id}: CAN_RUN for "
+        "update permissions on the genie space: CAN_RUN for "
         + ", ".join(ctx.resources.role_groups),
         lambda: ctx.workspace().permissions.update(
             "genie", space_id, access_control_list=acl

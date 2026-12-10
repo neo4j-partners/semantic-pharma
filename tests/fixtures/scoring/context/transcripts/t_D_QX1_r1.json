@@ -1,0 +1,30 @@
+{
+  "run_id": "t_D_QX1_r1",
+  "question": "synthetic",
+  "tool_calls": [
+    {
+      "step": 1,
+      "name": "genie_ask",
+      "input": {"question": "synthetic"},
+      "envelope": {"result": {"tables": [{"table": "pharma_demo.core.product"}]}}
+    },
+    {
+      "step": 1,
+      "name": "uc_describe",
+      "input": {"object": "pharma_semantic.metrics.late_ship_rate"},
+      "envelope": {"result": {"name": "late_ship_rate"}, "error": null}
+    },
+    {
+      "step": 1,
+      "name": "uc_describe",
+      "input": {"object": "pharma_demo.core.product"},
+      "envelope": {"result": null, "error": "not found"}
+    },
+    {
+      "step": 1,
+      "name": "describe_table",
+      "input": {"table": "pharma_demo.core.rep_roster"},
+      "envelope": {"result": {"columns": []}, "error": null}
+    }
+  ]
+}

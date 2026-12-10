@@ -32,7 +32,7 @@ from pharma_semantic.neo4j.catalog import CatalogReader, compile_catalog
 from pharma_semantic.neo4j.graph import Graph
 from pharma_semantic.neo4j.model import NODE_KEYS, LoadPlan, PlanError, chunks
 from pharma_semantic.neo4j.reference import compile_reference
-from pharma_semantic.neo4j.semantic import compile_semantics
+from pharma_semantic.neo4j.semantic import compile_metric_specs, compile_semantics
 from pharma_semantic.shared.knowledge import KnowledgeBase
 from pharma_semantic.shared.manifest import Manifest
 
@@ -78,6 +78,7 @@ def build_plan(inputs: BuildInputs) -> LoadPlan:
     )
     compile_catalog(plan, inputs.catalog, inputs.kb)
     compile_semantics(plan, inputs.kb)
+    compile_metric_specs(plan, inputs.kb, inputs.manifest.as_of)
     compile_reference(plan, inputs.kb, inputs.imported)
     return plan
 

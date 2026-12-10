@@ -1,0 +1,8 @@
+{"ts": "2026-11-01T12:01:00Z", "type": "start", "run_id": "t_D_QX1_r1", "agent": "D", "qid": "QX1", "tools": ["run_sql", "describe_table", "genie_ask"]}
+{"ts": "2026-11-01T12:01:05Z", "type": "model", "step": 1, "usage": "{'input': 2000, 'output': 1000, 'cache_read': 0, 'cache_write': 30000}"}
+{"ts": "2026-11-01T12:01:20Z", "type": "tool", "step": 1, "tool": "genie_ask", "input": {"question": "q"}, "is_error": false, "result_chars": 1500, "elapsed_s": 14.0}
+{"ts": "2026-11-01T12:01:21Z", "type": "tool", "step": 1, "tool": "describe_table", "input": {"table": "t"}, "is_error": false, "result_chars": 700, "elapsed_s": 0.5}
+{"ts": "2026-11-01T12:01:25Z", "type": "model", "step": 2, "usage": "{'input': 300, 'output': 2000, 'cache_read': 30000, 'cache_write': 5000}"}
+{"ts": "2026-11-01T12:01:26Z", "type": "tool", "step": 2, "tool": "run_sql", "input": {"sql": "SELECT 1"}, "is_error": true, "result_chars": 2500, "elapsed_s": 0.5}
+{"ts": "2026-11-01T12:01:35Z", "type": "model", "step": 3, "usage": "{'input': 100, 'output': 1000, 'cache_read': 36000, 'cache_write': 3000}"}
+{"ts": "2026-11-01T12:01:40Z", "type": "end", "run_id": "t_D_QX1_r1", "agent": "D", "qid": "QX1", "answer": "answer", "stop_reason": "end_turn", "model_turns": 3, "tool_calls": ["genie_ask", "describe_table", "run_sql"], "usage": "{'input': 2400, 'output': 4000, 'cache_read': 66000, 'cache_write': 38000}", "cost_usd": 0.2928, "latency_s": 40.0, "infra_error": null}

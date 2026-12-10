@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import contextlib
 import logging
-from collections.abc import Callable, Iterator
+import threading
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol
+
+import numpy as np
 
 from pharma_eval.agent.config import ConfigError, DatabricksEndpoint, Principal
 from pharma_eval.agent.infra import error_text, infra_error, is_infra_failure
@@ -19,6 +22,10 @@ from pharma_semantic.shared.manifest import DATABRICKS_PREFIX
 from pharma_semantic.shared.tool_contract import Platform, trim_rows
 
 log = logging.getLogger(__name__)
+
+# How every SqlTimeoutError's message starts. The runner finds a SQL timeout in the
+# tool envelopes by it, for the load stop above 1 worker and the timeout count.
+SQL_TIMEOUT_TEXT = "query timed out after"
 
 
 class SqlExecutionError(Exception):
@@ -37,17 +44,27 @@ class QueryResult:
 
 
 class SqlBackend(Protocol):
+    """Runs one statement. ``parameters`` are the values of the statement's
+    ``:name`` markers. A backend sends them beside the text and never writes a
+    value into it (B3 tool contract revision 3.1, P5 and P6 binding)."""
+
     platform: Platform
 
     def execute(
-        self, sql: str, principal: Principal, max_rows: int, timeout_s: int
+        self,
+        sql: str,
+        principal: Principal,
+        max_rows: int,
+        timeout_s: int,
+        *,
+        parameters: Mapping[str, object] | None = None,
     ) -> QueryResult: ...
 
 
 class DbApiCursor(Protocol):
     description: Any
 
-    def execute(self, operation: str) -> Any: ...
+    def execute(self, operation: str, parameters: object = None, /) -> Any: ...
 
     def fetchmany(self, size: int) -> list[Any]: ...
 
@@ -60,13 +77,42 @@ class DbApiConnection(Protocol):
     def close(self) -> None: ...
 
 
-def fetch_limited(cursor: DbApiCursor, sql: str, max_rows: int) -> QueryResult:
-    """Execute and fetch at most max_rows rows; flag truncation."""
-    cursor.execute(sql)
+def plain_value(value: Any) -> Any:
+    """``value`` with numpy types made plain Python, so a cell reaches the model
+    as JSON shows it. databricks-sql-connector returns each ARRAY cell as a numpy
+    array, which ``to_json`` would print as its repr. An array becomes a list and
+    a numpy scalar its Python value, through lists, tuples and dict values. Every
+    other value is returned exactly as it is."""
+    if isinstance(value, np.ndarray):
+        return plain_value(value.tolist())
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, list):
+        return [plain_value(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(plain_value(item) for item in value)
+    if isinstance(value, dict):
+        return {key: plain_value(item) for key, item in value.items()}
+    return value
+
+
+def fetch_limited(
+    cursor: DbApiCursor,
+    sql: str,
+    max_rows: int,
+    *,
+    parameters: Mapping[str, object] | None = None,
+) -> QueryResult:
+    """Execute and fetch at most max_rows rows; flag truncation. ``parameters``
+    go to the cursor beside the text, as the DB-API named-parameter dict."""
+    if parameters is None:
+        cursor.execute(sql)
+    else:
+        cursor.execute(sql, dict(parameters))
     columns = [col[0] for col in cursor.description or ()]
     fetched = cursor.fetchmany(max_rows + 1) if columns else []
     kept, truncated = trim_rows(fetched, max_rows)
-    rows = [list(row) for row in kept]
+    rows = [[plain_value(cell) for cell in row] for row in kept]
     return QueryResult(columns=columns, rows=rows, truncated=truncated)
 
 
@@ -79,6 +125,9 @@ class DbApiBackend:
     infrastructure failure, mean the cached connection may be broken, so it is closed
     and dropped and the next call reconnects.
 
+    A DB-API connection is not safe across threads, so each thread gets its own
+    connection per principal. The lock guards only the cache.
+
     pharma_eval.agent.infra decides which errors are infrastructure failures. Those
     raise InfraError and end the run. The rest are statement errors the model sees.
     """
@@ -89,22 +138,34 @@ class DbApiBackend:
     connect_errors: tuple[type[BaseException], ...] = (ConfigError,)
     connection_errors: tuple[type[BaseException], ...] = ()
     timeout_markers: tuple[str, ...] = ("timeout", "timed out", "time limit")
-    _connections: dict[str, DbApiConnection] = field(default_factory=dict)
+    _connections: dict[tuple[int, str], DbApiConnection] = field(default_factory=dict)
+    _lock: threading.Lock = field(default_factory=threading.Lock)
+
+    @staticmethod
+    def _key(principal: Principal) -> tuple[int, str]:
+        return threading.get_ident(), principal.name
 
     def _connection(self, principal: Principal, timeout_s: int) -> DbApiConnection:
-        if principal.name not in self._connections:
+        key = self._key(principal)
+        with self._lock:
+            conn = self._connections.get(key)
+        if conn is None:
             try:
-                self._connections[principal.name] = self.connect(principal, timeout_s)
+                conn = self.connect(principal, timeout_s)
             except (*self.connect_errors, *self.driver_errors) as exc:
                 if is_infra_failure(exc):
                     raise infra_error(f"{self.platform} connect", exc) from exc
                 raise SqlExecutionError(
                     f"could not connect as {principal.name}: {error_text(exc)}"
                 ) from exc
-        return self._connections[principal.name]
+            with self._lock:
+                self._connections[key] = conn
+        return conn
 
     def _drop(self, principal: Principal) -> None:
-        if (conn := self._connections.pop(principal.name, None)) is None:
+        with self._lock:
+            conn = self._connections.pop(self._key(principal), None)
+        if conn is None:
             return
         try:
             conn.close()
@@ -120,16 +181,22 @@ class DbApiBackend:
         if is_infra_failure(exc):
             return infra_error(str(self.platform), exc)
         if any(marker in str(exc).lower() for marker in self.timeout_markers):
-            return SqlTimeoutError(f"query timed out after {timeout_s} s")
+            return SqlTimeoutError(f"{SQL_TIMEOUT_TEXT} {timeout_s} s")
         return SqlExecutionError(error_text(exc))
 
     def execute(
-        self, sql: str, principal: Principal, max_rows: int, timeout_s: int
+        self,
+        sql: str,
+        principal: Principal,
+        max_rows: int,
+        timeout_s: int,
+        *,
+        parameters: Mapping[str, object] | None = None,
     ) -> QueryResult:
         conn = self._connection(principal, timeout_s)
         try:
             with contextlib.closing(conn.cursor()) as cursor:
-                return fetch_limited(cursor, sql, max_rows)
+                return fetch_limited(cursor, sql, max_rows, parameters=parameters)
         except self.driver_errors as exc:
             if isinstance(exc, self.connection_errors) or is_infra_failure(exc):
                 self._drop(principal)
@@ -138,8 +205,10 @@ class DbApiBackend:
     def close(self) -> None:
         """Close every cached connection. A connection that fails to close is
         logged and skipped, so the others still close."""
-        while self._connections:
-            name, conn = self._connections.popitem()
+        with self._lock:
+            connections = list(self._connections.items())
+            self._connections.clear()
+        for (_, name), conn in connections:
             # The cleanup boundary: a dead socket can raise an OSError or another
             # non-driver error here, and the other connections must still close.
             try:

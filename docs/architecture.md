@@ -32,7 +32,7 @@ Databricks holds the commercial data, the Databricks layer and the SQL warehouse
 - **`supply_demo` foreign catalog:** The catalog shows the 14 Fabric tables inside Databricks. It reads OneLake directly, so no data is copied.
 - **SQL warehouse:** A serverless SQL warehouse runs every Databricks statement, including the SQL that Genie writes.
 - **Query history:** `system.query.history` records every statement. The auditor can match it to the run records.
-- **AI Gateway:** Every model call from the harness and the extractor goes through the Databricks AI Gateway.
+- **AI Gateway:** Every model call from the harness goes through the Databricks AI Gateway. The extractor's calls go on the route that `llm.route` in `harness.yaml` picks, the AI Gateway or the Anthropic API.
 
 ### Microsoft Fabric
 
@@ -183,7 +183,7 @@ Every tool returns the same envelope with `result`, `error` and `meta`. `meta.sq
 - **Fabric credentials:** Each role has an Entra app. Its client id and secret sit in `.env` as `PHARMA_FABRIC_<ROLE>_CLIENT_ID` and `PHARMA_FABRIC_<ROLE>_CLIENT_SECRET`. `pharma-infra fabric principals create` writes them. The harness signs in with mssql-python and a client secret credential.
 - **Fabric sign-in mode:** `fabric.auth` in `eval/config/harness.yaml` takes `azure_cli` or `service_principal`. In `azure_cli` mode, every Fabric query runs as the operator's `az login`, and the `PHARMA_FABRIC_*` keys are not needed. Only the read-only SQL guard blocks writes, so Fabric has no per-role security in that mode.
 - **Aura credentials:** `.env` holds the Neo4j URI, user name and password as `NEO4J_URI`, `NEO4J_USERNAME` and `NEO4J_PASSWORD`. `pharma-infra neo4j aura create` writes them.
-- **Model calls:** The harness and the extractor call Claude through the Databricks AI Gateway at `https://<DATABRICKS_HOST>/ai-gateway/anthropic`. They use no Anthropic API key. They sign in as the operator's `DATABRICKS_CONFIG_PROFILE` profile. That profile must be a `databricks auth login` profile. The role principals never call the model. `llm.endpoint` in `eval/config/harness.yaml` names the gateway model.
+- **Model calls:** The harness, and the extractor on the `gateway` route, call Claude through the Databricks AI Gateway at `https://<DATABRICKS_HOST>/ai-gateway/anthropic`. They use no Anthropic API key. They sign in as the operator's `DATABRICKS_CONFIG_PROFILE` profile. That profile must be a `databricks auth login` profile. The role principals never call the model. `llm.endpoint` in `eval/config/harness.yaml` names the gateway model. When `llm.route` there is `anthropic`, the extractor calls the Anthropic API instead and sends `model`.
 - **Column mask:** Unity Catalog masks `pat_key` for POL-PHI-02. The mask function is `pharma_semantic.tools.gov_mask_pol_phi_02`.
 - **Row filter:** Unity Catalog filters `core.ic_goal` for POL-IC-03. The filter function is `pharma_semantic.tools.gov_filter_pol_ic_03`. Only FIELD_SALES and COMP_ANALYST see rows.
 - **ABAC variant:** `pharma-dbx deploy --governance abac` tags the governed columns with `pharma_governance`. It then runs `CREATE POLICY` with a `has_tag_value` match on that tag to apply the same mask and filter. The `governance_abac` section creates that governed tag in its first step. The tag allows only the values `pol_phi_02` and `pol_ic_03`, which are the policy ids in use. The default is `direct`, which sets the mask and filter on each table.

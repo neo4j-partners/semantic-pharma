@@ -6,19 +6,18 @@ or the original graph use them: supply contracts, DC service states, lead times,
 approved substitutes and the prior decision as a ``DecisionTrace``.
 
 Warehouse sets get a ``ReferenceSet`` node with their source table, key, fields
-and join, and no rows. ``get_reference`` returns that metadata, and the agent
-queries the table itself.
+and join, and no rows. ``get_reference`` reads their rows on the warehouse.
 """
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from typing import Any
 
 from pharma_semantic.neo4j.model import LoadPlan
 from pharma_semantic.neo4j.semantic import concept_ids, node_key, product_ids
 from pharma_semantic.shared.knowledge import ImportedSet, KnowledgeBase
+from pharma_semantic.shared.reference_sql import row_json
 
 LEAD_TIMES = "lead_times"
 PRIOR_DECISIONS = "prior_decisions"
@@ -102,7 +101,8 @@ def _imported_set(
                 "set": spec.name,
                 "ordinal": ordinal,
                 "keyValues": key_values(spec, row),
-                "data": json.dumps(row, sort_keys=True),
+                # D's row_json text [contract 3.9, seq M1].
+                "data": row_json(row),
             },
         )
         plan.rel("HAS_ROW", "ReferenceSet", spec.name, "ReferenceRow", rid)

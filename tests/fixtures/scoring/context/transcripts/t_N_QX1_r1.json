@@ -1,0 +1,22 @@
+{
+  "run_id": "t_N_QX1_r1",
+  "question": "synthetic",
+  "tool_calls": [
+    {
+      "step": 1,
+      "name": "get_context",
+      "input": {"question": "synthetic", "role": "FIELD_SALES"},
+      "envelope": {
+        "result": {
+          "tables": [
+            {"table": "PHARMA_DEMO.CORE.PRODUCT"},
+            {"table": "pharma_demo.core.territory"},
+            {"table": "pharma_demo.core.prescriber"},
+            {"table": "pharma_demo.core.rep_roster"}
+          ]
+        },
+        "error": null
+      }
+    }
+  ]
+}

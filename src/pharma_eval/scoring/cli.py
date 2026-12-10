@@ -1,17 +1,22 @@
 """pharma-score: extract, audit, score and report a batch.
 
 pharma-score extract --results-dir <d> --schemas <s> --manifest <m> --max-calls 74
-pharma-score extract ... --sample <plan> --config-dir eval/config/sonnet
+    --plan <plan>
+pharma-score extract ... --plan <plan> --sample <plan> --config-dir eval/config/sonnet
+pharma-score check-sheet --results-dir <d> --schemas <s> --manifest <m>
 pharma-score audit --results-dir <d> [--query-history-csv history.csv]
-pharma-score scores --results-dir <d> --schemas <s> --manifest <m>
+pharma-score scores --results-dir <d> --schemas <s> --manifest <m> [--query-history-csv]
 pharma-score report --results-dir <d> --schemas <s> --manifest <m> --plan <plan>
 pharma-score holdout-audit --results-dir <d>
 
-extract calls the AI Gateway once per run that needs it; nothing else calls a model.
+extract calls the model once per run that needs it, until the run's section spends
+its --plan cap; nothing else calls a model. The calls go on the route harness.yaml
+llm.route names, the AI Gateway or the Anthropic API, as the runs' calls do.
 <d> is a results folder such as eval/results/B1. <s> holds one ``<qid>.yaml`` question
 file per question; the folder that holds <s> must match the holdout_sha256 of <m>.
-report also reads the parity files, extract-sample.jsonl and
-../c12/scores.csv. It exits 1 when a go rule fails, after it writes the whole report.
+report also reads the parity files, extract-sample.jsonl, ../c12/scores.csv, the raw
+logs and each harness.yaml under eval/config. It exits 1 when a go rule fails, after it
+writes the whole report.
 """
 
 from __future__ import annotations
@@ -20,38 +25,36 @@ import argparse
 import csv
 import json
 import sys
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 from pydantic import ValidationError
 
+from pharma_eval.agent.cli_check import model_client
 from pharma_eval.agent.config import ConfigError, HarnessConfig, load_harness_config
+from pharma_eval.agent.cost import cost_usd
 from pharma_eval.agent.llm import AnthropicMessagesClient, LLMError, LLMRequestError
-
-# tests/conftest.py patches Gateway here to refuse live clients.
-from pharma_eval.agent.llm import Gateway as Gateway
 from pharma_eval.agent.manifest import Manifest, holdout_sha256
-from pharma_eval.agent.plan import load_plan
+from pharma_eval.agent.plan import cap_stop, load_plan
+from pharma_eval.records import read_runs
 from pharma_eval.scoring import auditor as audit
-from pharma_eval.scoring import report, scores, scoring_files
+from pharma_eval.scoring import context, report, scores, scoring_files
+from pharma_eval.scoring.audit_history import HistoryStatement, StaticQueryHistory
 from pharma_eval.scoring.extract import ExtractionError, Extractor, Scrubber
 from pharma_eval.scoring.holdout_audit import AuditInputs, holdout_audit
+from pharma_eval.scoring.lenient import load_aliases
 from pharma_semantic.shared import cli_common as common
 from pharma_settings import EnvFileError
 
 SCRUB = Path("eval/grader/scrub.yaml")
 NOT_EXPRESSIBLE = Path("semantic/shared/parity/not_expressible.yaml")
 PARITY = Path("tests/pharma_semantic_databricks/knowledge_parity/item_parity.yaml")
+DATA = Path("data")
+EXIT_CAP = 4  # the cap stop code, as pharma_eval.bench.EXIT_CAP, which sits above here
 
 
 def _messages_client(harness: HarnessConfig) -> AnthropicMessagesClient:
-    return AnthropicMessagesClient.for_gateway(
-        Gateway.from_env(harness),
-        model=harness.llm.endpoint,
-        max_tokens=harness.max_tokens,
-        effort=harness.effort,
-        thinking_display=harness.thinking_display,
-    )
+    return model_client(harness, max_tokens=harness.max_tokens)
 
 
 def cmd_extract(args: argparse.Namespace) -> int:
@@ -68,10 +71,22 @@ def cmd_extract(args: argparse.Namespace) -> int:
     todo = [r for r in todo if r.run_id not in done]
     if len(todo) > (cap := args.max_calls):
         raise ConfigError(f"{len(todo)} runs to extract, more than --max-calls {cap}")
+    phases = {p.name: p for p in load_plan(args.plan).phases}
+    if lost := sorted({r.batch for r in todo} - phases.keys()):
+        raise ConfigError(f"plan {args.plan} has no phase {lost}")
     harness = load_harness_config(args.config_dir / "harness.yaml")
+    files = [scores.read_extracts(d / n) for n in ("extract.jsonl", scores.SAMPLE_FILE)]
+    used = [(r, e[r.run_id].usage) for e in files for r in records if r.run_id in e]
+    ran = read_runs(d / "runs.jsonl")
+    stops: list[str] = []
     llm, scrubber, failed = _messages_client(harness), Scrubber.load(SCRUB), 0
     with out_path.open("a", encoding="utf-8") as handle:
         for record in todo:
+            priced = [replace(r, cost_usd=cost_usd(u, harness.prices)) for r, u in used]
+            section = [r for r in [*ran, *priced] if r.batch == record.batch]
+            if line := cap_stop(phases[record.batch], section, record.replicate):
+                stops.append(line)
+                continue
             scrub = scrubber.for_resources(scoring_files._run_resources(d, record))
             schema = question_schemas[record.question_id][0]
             try:
@@ -81,11 +96,43 @@ def cmd_extract(args: argparse.Namespace) -> int:
                 print(f"{record.run_id}: {exc}", file=sys.stderr)
                 continue
             row = asdict(extraction) | {"run_id": record.run_id}
-            row["model"] = harness.llm.endpoint
+            row["model"] = llm.model
             handle.write(json.dumps(row, sort_keys=True, default=str) + "\n")
             handle.flush()
-    print(f"extracted {len(todo) - failed} runs, {failed} failed, into {out_path}")
-    return common.EXIT_INFRA if failed else common.EXIT_OK
+            used.append((record, extraction.usage))
+    extracted = len(todo) - failed - len(stops)
+    print(f"extracted {extracted} runs, {failed} failed, into {out_path}")
+    sys.stderr.write("".join(f"{line}\n" for line in dict.fromkeys(stops)))
+    return EXIT_CAP if stops else common.EXIT_INFRA if failed else common.EXIT_OK
+
+
+def cmd_check_sheet(args: argparse.Namespace) -> int:
+    """The blind reader's sheet: per sampled run, its item, its answer scrubbed as the
+    extractor saw it, and each fact's name, prompt and sampled value, sorted by item."""
+    if not (path := (d := args.results_dir) / scores.SAMPLE_FILE).exists():
+        raise ConfigError(f"{path} is missing")
+    sample = scores.read_extracts(path)
+    records = [r for r in scoring_files.runs(d) if r.run_id in sample]
+    if lost := sorted(sample.keys() - {r.run_id for r in records}):
+        raise ConfigError(f"runs {lost} in {path} have no record")
+    question_schemas = scoring_files.schemas(args.schemas, records)
+    scrubber, rows = Scrubber.load(SCRUB), list[dict[str, object]]()
+    for r in records:
+        scrub = scrubber.for_resources(scoring_files._run_resources(d, r)).scrub
+        got, facts = sample[r.run_id].values, question_schemas[r.question_id][0]
+        row: dict[str, object] = {
+            "item": scores.check_item(r.run_id),
+            "answer": scrub(r.final_answer),
+        }
+        row["facts"] = [
+            {"name": f.name, "prompt": f.prompt, "value": got.get(f.name)}
+            for f in facts.answer_schema
+        ]
+        rows.append(row)
+    rows.sort(key=lambda row: str(row["item"]))
+    count = scores.write_jsonl(out := d / scores.CHECK_SHEET, rows)
+    print(f"wrote {count} rows to {out}")
+    return common.EXIT_OK
 
 
 def _check_schemas(manifest: Path, folder: Path) -> None:
@@ -98,11 +145,11 @@ def _check_schemas(manifest: Path, folder: Path) -> None:
         raise ConfigError(f"{folder} hashes to {got}, not {want} as in {manifest}")
 
 
-def _history_csv(path: Path) -> audit.StaticQueryHistory:
+def _history_csv(path: Path) -> StaticQueryHistory:
     columns = ("statement_text", "executed_by", "start_time", "execution_status")
     with path.open(encoding="utf-8", newline="") as handle:
         rows = [[row[c] for c in columns] for row in csv.DictReader(handle)]
-    return audit.StaticQueryHistory([audit.HistoryStatement(*row) for row in rows])
+    return StaticQueryHistory([HistoryStatement(*row) for row in rows])
 
 
 def cmd_audit(args: argparse.Namespace) -> int:
@@ -118,13 +165,19 @@ def cmd_audit(args: argparse.Namespace) -> int:
 
 def cmd_scores(args: argparse.Namespace) -> int:
     """Every latest run's scores, with no model call. A run with no question file, or
-    with no extract.jsonl row when it needs one, stops it before it writes."""
+    with no extract.jsonl row when it needs one, or a missing audit.jsonl stops it
+    before it writes."""
     records = scoring_files.runs(d := args.results_dir)
     schemas = scoring_files.schemas(args.schemas, records)
     extracts = scores.read_extracts(d / "extract.jsonl")
-    audits = scores.read_jsonl(d / "audit.jsonl")
-    rows = scores.write_scores(d / "scores.csv", records, schemas, extracts, audits)
-    print(f"wrote {len(rows)} rows to {d / 'scores.csv'}")
+    if not (audit_file := d / "audit.jsonl").exists():
+        raise ConfigError(f"{audit_file} is missing")
+    audits, h = scores.read_jsonl(audit_file), args.query_history_csv
+    genie = scoring_files.genie_history(d, records, _history_csv(h)) if h else {}
+    found, aliases = (schemas, extracts, audits), load_aliases(DATA)
+    out = d / "scores.csv"
+    rows = scores.write_scores(out, records, *found, genie=genie, aliases=aliases)
+    print(f"wrote {len(rows)} rows to {out}")
     return common.EXIT_OK
 
 
@@ -137,7 +190,11 @@ def cmd_report(args: argparse.Namespace) -> int:
     table24 = report.table_24(NOT_EXPRESSIBLE, PARITY)
     harness = load_harness_config(common.DEFAULT_CONFIG / "harness.yaml")
     go, failed = report.go_rules(load_plan(args.plan), d, harness)
-    tail = [*report.table_15(d, rows, tags), *report.table_18(d, rows), *go, ""]
+    tail = [*report.table_15(d, rows, tags), *report.table_18(d, rows)]
+    prices = context.price_tables(common.DEFAULT_CONFIG)
+    tail += [*report.table_25(d, rows, prices)]
+    tail += report.b3_families(d, rows, prices, tags)
+    tail += [*go, ""]
     text = report.build_report(rows, tags, table24, title=title) + "\n".join(tail)
     (out := args.out or d / "report.md").write_text(text, encoding="utf-8")
     print(f"wrote {out}")
@@ -154,7 +211,7 @@ def cmd_holdout_audit(args: argparse.Namespace) -> int:
     return common.EXIT_OK if audited.passed else common.EXIT_FAILED
 
 
-def build_parser() -> argparse.ArgumentParser:
+def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
     parser = argparse.ArgumentParser("pharma-score", description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -173,7 +230,8 @@ def build_parser() -> argparse.ArgumentParser:
         sha = "run manifest; the folder holding --schemas must match its holdout_sha256"
         p.add_argument("--manifest", type=Path, required=True, help=sha)
 
-    what = "blind extractor over the final answers; calls the AI Gateway"
+    what = "blind extractor over the final answers; calls the model on the route "
+    what += "harness.yaml llm.route names"
     p = sub.add_parser("extract", help=what)
     schema_folder(p)
     cap = "the most runs this run may extract. When more runs need it, it extracts "
@@ -182,17 +240,24 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--config-dir", type=Path, default=common.DEFAULT_CONFIG)
     draw = f"plan file: extract {scores.SAMPLE} drawn runs per phase, section and arm "
     p.add_argument("--sample", type=Path, help=draw + f"into {scores.SAMPLE_FILE}")
+    p.add_argument("--plan", type=Path, required=True, help="the plan the runs ran")
     p.set_defaults(func=cmd_extract)
 
-    p = sub.add_parser("audit", help="governance audit over the run transcripts")
-    batch(p, key=False)
+    what = f"write {scores.CHECK_SHEET}, the sampled answers with no arm, for a blind "
+    p = sub.add_parser("check-sheet", help=f"{what}reader to fill {scores.CHECK_FILE}")
+    schema_folder(p)
+    p.set_defaults(func=cmd_check_sheet)
+
     csv_help = "exported system.query.history with statement_text, executed_by, "
     csv_help += "start_time and execution_status columns"
+    p = sub.add_parser("audit", help="governance audit over the run transcripts")
+    batch(p, key=False)
     p.add_argument("--query-history-csv", type=Path, help=csv_help)
     p.set_defaults(func=cmd_audit)
 
     p = sub.add_parser("scores", help="merge everything into scores.csv")
     schema_folder(p)
+    p.add_argument("--query-history-csv", type=Path, help=csv_help)
     p.set_defaults(func=cmd_scores)
 
     p = sub.add_parser("report", help="B2 report tables from scores.csv and the tags")
@@ -228,7 +293,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"model request refused: {exc}", file=sys.stderr)
         return common.EXIT_CONFIG
     except LLMError as exc:
-        # The gateway or network failed after the client's retries; a restart resumes.
+        # The llm.route service or network failed after the retries; rerun to resume.
         print(f"model call failed with an infra error: {exc}", file=sys.stderr)
         return common.EXIT_INFRA
 

@@ -150,7 +150,6 @@ def test_run_needs_signs_in_as_the_question_roles(root: Path) -> None:
     assert cli.run_needs(_arms(root), [Arm.DATABRICKS], roles) == {
         Service.AI_GATEWAY: frozenset(),
         Service.DATABRICKS_SQL: EVERY_ROLE,
-        Service.GENIE: frozenset(roles),
     }
 
 
@@ -206,7 +205,12 @@ DBX_SPACE = {"DATABRICKS_CONFIG_PROFILE", "PHARMA_GENIE_SPACE_ID"}
     [
         ("W", [], DBX),
         ("N", [], DBX | set(NEO4J_KEYS)),
-        ("D", ["DATABRICKS_HOST", "DATABRICKS_HTTP_PATH"], DBX_SPACE),
+        (
+            "D",
+            ["DATABRICKS_HOST", "DATABRICKS_HTTP_PATH"],
+            {"DATABRICKS_CONFIG_PROFILE"},
+        ),
+        ("G", [], DBX_SPACE | {"DATABRICKS_HOST"}),
     ],
 )
 def test_run_requires_only_what_its_arm_uses(

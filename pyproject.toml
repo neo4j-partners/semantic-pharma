@@ -2,7 +2,7 @@
 name = "semantic-pharma"
 version = "0.1.0"
 description = "Databricks semantic layer versus Neo4j knowledge layer comparison over two-platform pharma data"
-requires-python = ">=3.13,<3.14"
+requires-python = ">=3.13,<3.15"
 dependencies = [
     "anthropic",
     "azure-core>=1.41.0",
@@ -127,6 +127,7 @@ max-complexity = 10
 "scripts/questions/**" = ["S108", "S603", "S607", "S608", "T201", "TID251"]
 "scripts/live/**" = ["S603", "S607", "T201", "TID251"]
 "tests/scripts/test_duck.py" = ["S608"]
+"tests/scripts/test_b2_*.py" = ["PLR0913", "PLR0917", "S603", "S607", "S608", "TID251"]
 # Baseline: violations that existed when these rules were turned on.
 # Delete a code from a file's entry when that file is fixed.
 "infra/smoke/make_smoke_parquet.py" = ["T201"]
@@ -194,12 +195,10 @@ max-complexity = 10
 "src/pharma_semantic/databricks/genie_examples.py" = ["S608"]
 "src/pharma_semantic/databricks/genie_instructions.py" = ["PERF401"]
 "src/pharma_semantic/databricks/governance.py" = ["PERF401"]
-"src/pharma_semantic/databricks/metric_specs.py" = ["S608"]
-"src/pharma_semantic/databricks/metric_views.py" = ["C901"]
 "src/pharma_semantic/databricks/pages.py" = ["PERF401"]
 "src/pharma_semantic/databricks/reference_load.py" = ["ANN401", "PLR0911"]
 "src/pharma_semantic/databricks/snapshot.py" = ["ANN401"]
-"src/pharma_semantic/databricks/tools.py" = ["ANN401", "C901", "PLR0912", "PLW0603", "S608"]
+"src/pharma_semantic/databricks/tools.py" = ["ANN401", "PLW0603", "S608"]
 "src/pharma_semantic/databricks/uc_metadata.py" = ["C901", "PERF401", "PLR0912"]
 "src/pharma_semantic/neo4j/model.py" = ["ANN401", "PLR0913", "PLR0917"]
 "src/pharma_semantic/neo4j/snapshot.py" = ["ANN401", "C901", "PLR0911"]
@@ -263,7 +262,6 @@ max-complexity = 10
 "tests/pharma_semantic_databricks/test_compile_isolation.py" = ["PLR0915"]
 "tests/pharma_semantic_databricks/test_deploy.py" = ["ANN401"]
 "tests/pharma_semantic_databricks/test_deploy_scope.py" = ["PLR0913", "PLR0917"]
-"tests/pharma_semantic_databricks/test_foreign_docs.py" = ["ANN401"]
 "tests/pharma_semantic_databricks/test_tools.py" = ["ANN401"]
 "tests/pharma_semantic_databricks/test_validate.py" = ["ANN401", "S608"]
 "tests/pharma_semantic_databricks/test_validate_cli.py" = ["ANN401"]

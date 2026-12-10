@@ -2,11 +2,13 @@
 
 The agent loop and the grader call Claude only through LLMClient.
 
-AnthropicMessagesClient calls the Anthropic Messages API through the Databricks AI
-Gateway at https://<workspace host>/ai-gateway/anthropic. It uses no Anthropic API
-key. Each HTTP attempt carries a fresh Databricks token from the operator's profile,
-DATABRICKS_CONFIG_PROFILE. The role principals stay data-only. The client ignores
-ANTHROPIC_CUSTOM_HEADERS, so a run sends the same request whatever shell starts it.
+AnthropicMessagesClient calls the Anthropic Messages API. for_gateway goes through
+the Databricks AI Gateway at https://<workspace host>/ai-gateway/anthropic with no
+Anthropic API key. Each HTTP attempt carries a fresh Databricks token from the
+operator's profile, DATABRICKS_CONFIG_PROFILE. for_anthropic calls the Anthropic API
+itself, and the SDK reads its key from the environment. The role principals stay
+data-only. The client ignores ANTHROPIC_CUSTOM_HEADERS, so a run sends the same
+request whatever shell starts it.
 
 Errors split two ways:
 
@@ -28,6 +30,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Generator, Mapping
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -35,6 +38,7 @@ import httpx2
 
 from pharma_eval.agent.cost import Usage
 from pharma_eval.agent.gateway import AI_GATEWAY_PATH as AI_GATEWAY_PATH
+from pharma_eval.agent.gateway import SDK_HEADERS_ENV, env_hidden
 from pharma_eval.agent.gateway import DatabricksTokenAuth as DatabricksTokenAuth
 from pharma_eval.agent.gateway import Gateway as Gateway
 from pharma_eval.agent.gateway import GatewayAuthError as GatewayAuthError
@@ -54,6 +58,10 @@ CONTEXT_TOO_LONG_STATUSES = frozenset({400, PAYLOAD_TOO_LARGE})
 PROMPT_TOO_LONG = "prompt is too long"
 CACHE_USAGE_FIELDS = ("cache_read_input_tokens", "cache_creation_input_tokens")
 
+# The environment the SDK would read for its headers, host and bearer token. The
+# direct client hides them while it builds, and reads only its key.
+DIRECT_HIDDEN_ENV = (SDK_HEADERS_ENV, "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN")
+
 REDACTED = "<redacted>"
 SECRET_HEADERS = frozenset({"authorization", "proxy-authorization", "x-api-key"})
 
@@ -61,7 +69,12 @@ log = logging.getLogger(__name__)
 
 
 class LLMError(Exception):
-    """The API call failed after the SDK's retries. The runner records it as infra."""
+    """The API call failed after the SDK's retries. The runner records it as infra.
+    status is the HTTP status, or None when no response came."""
+
+    def __init__(self, message: str, *, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 class LLMRequestError(Exception):
@@ -142,6 +155,23 @@ class _RequestCapturedError(Exception):
         self.request = request
 
 
+def _capture(request: httpx2.Request) -> httpx2.Response:
+    raise _RequestCapturedError(request)
+
+
+def _direct_sdk(transport: httpx2.BaseTransport | None, max_retries: int) -> Any:
+    """An anthropic.Anthropic client for the SDK's own host and key. The shell's
+    headers, host and bearer token are hidden while it builds, so none reach it."""
+    import anthropic
+
+    with ExitStack() as hidden:
+        for name in DIRECT_HIDDEN_ENV:
+            hidden.enter_context(env_hidden(name))
+        http = anthropic.DefaultHttpxClient
+        client = http() if transport is None else http(transport=transport)
+        return anthropic.Anthropic(http_client=client, max_retries=max_retries)
+
+
 @dataclass(frozen=True)
 class RequestPreview:
     """A request the client would send, with its credentials redacted."""
@@ -169,8 +199,9 @@ class AnthropicMessagesClient:
     tool choice and no prefill. The SDK retries 408, 409, 429, 5xx and connection
     errors itself.
 
-    model is the name the request sends: the gateway endpoint, harness.yaml
-    llm.endpoint. The results record harness.yaml model instead.
+    model is the name the request sends: on the gateway, harness.yaml llm.endpoint,
+    and on the Anthropic API, harness.yaml model. The results record harness.yaml
+    model on both. Only the gateway gets the request-tags header.
     """
 
     def __init__(
@@ -181,12 +212,14 @@ class AnthropicMessagesClient:
         *,
         client: Any,
         thinking_display: str = "summarized",
+        send_tags: bool = True,
     ) -> None:
         self._client = client
         self.model = model
         self.max_tokens = max_tokens
         self.effort = effort
         self.thinking_display = thinking_display
+        self.send_tags = send_tags
         self._warned_missing: set[str] = set()
 
     @classmethod
@@ -220,6 +253,45 @@ class AnthropicMessagesClient:
             ),
         )
 
+    @classmethod
+    def for_anthropic(
+        cls,
+        *,
+        model: str,
+        max_tokens: int,
+        effort: str,
+        thinking_display: str = "summarized",
+        transport: httpx2.BaseTransport | None = None,
+    ) -> AnthropicMessagesClient:
+        """A client for the Anthropic API at the SDK's own host, with the gateway's 5
+        retries.
+
+        The SDK reads its key from the environment itself. It builds one request
+        that never leaves the process first, so a missing key raises
+        LLMRequestError here with the SDK's own error: CredentialsError when its
+        config dir names no usable profile, else TypeError. The requests carry no
+        Databricks tags. transport, when given, carries every request.
+        """
+        import anthropic
+
+        def build(
+            sdk_transport: httpx2.BaseTransport | None, retries: int
+        ) -> AnthropicMessagesClient:
+            return cls(
+                model=model,
+                max_tokens=max_tokens,
+                effort=effort,
+                thinking_display=thinking_display,
+                client=_direct_sdk(sdk_transport, retries),
+                send_tags=False,
+            )
+
+        try:
+            build(httpx2.MockTransport(_capture), 0).preview(system="", messages=[])
+        except (TypeError, anthropic.CredentialsError) as exc:
+            raise LLMRequestError(f"the Anthropic SDK cannot sign in: {exc}") from exc
+        return build(transport, 5)
+
     def request_kwargs(
         self,
         *,
@@ -244,7 +316,7 @@ class AnthropicMessagesClient:
         }
         if tools:
             kwargs["tools"] = tools
-        if tags:
+        if tags and self.send_tags:
             kwargs["extra_headers"] = request_tags_header(tags)
         return kwargs
 
@@ -291,7 +363,7 @@ class AnthropicMessagesClient:
             return LLMContextTooLongError(text)
         if status in CLIENT_ERROR and status not in RETRIED_CLIENT_STATUSES:
             return LLMRequestError(f"{text}{self._hint(status)}")
-        return LLMError(text)
+        return LLMError(text, status=status)
 
     def _transport_error(self, exc: BaseException) -> Exception:
         auth = _auth_failure(exc)
@@ -374,12 +446,8 @@ class AnthropicMessagesClient:
     ) -> AnthropicMessagesClient:
         """A client whose requests stop before they leave the process. It never
         signs in."""
-
-        def capture(request: httpx2.Request) -> httpx2.Response:
-            raise _RequestCapturedError(request)
-
         client = gateway.sdk_client(
-            _PreviewAuth(), max_retries=0, transport=httpx2.MockTransport(capture)
+            _PreviewAuth(), max_retries=0, transport=httpx2.MockTransport(_capture)
         )
         return cls(
             model=model,

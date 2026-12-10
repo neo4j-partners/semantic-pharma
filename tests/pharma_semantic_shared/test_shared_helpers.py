@@ -12,6 +12,8 @@ from pharma_semantic.shared.tool_contract import (
     Platform,
     SqlStatement,
     StatementStamp,
+    ToolMeta,
+    ToolResult,
     trim_rows,
 )
 
@@ -42,6 +44,28 @@ def test_statement_stamp_keeps_its_start_time() -> None:
         principal="sp-x",
         started_at="2026-01-01T00:00",
     )
+
+
+def test_a_shown_statement_reaches_the_model_and_the_audit_keeps_both() -> None:
+    """neo-layer-9 rule 22 R2 [seq C1]: ``model_view`` swaps a statement's SQL
+    for its ``shown`` text and drops ``shown``. ``to_dict`` keeps both."""
+    shown = StatementStamp(
+        Platform.DATABRICKS, "SELECT a JOIN b", "sp", "t", shown="f()"
+    )
+    plain = StatementStamp(Platform.DATABRICKS, "SELECT 2", "sp", "t")
+    assert shown.ok(1).shown == shown.failed("x").shown == "f()"
+    assert plain.ok(1).shown is None
+    out = ToolResult(result={"n": 1}, meta=ToolMeta(sql=[shown.ok(1), plain.ok(0)]))
+    full = out.to_dict()
+    assert [(s["sql"], s["shown"]) for s in full["meta"]["sql"]] == [
+        ("SELECT a JOIN b", "f()"),
+        ("SELECT 2", None),
+    ]
+    view = out.model_view()
+    assert [s["sql"] for s in view["meta"]["sql"]] == ["f()", "SELECT 2"]
+    assert all("shown" not in s for s in view["meta"]["sql"])
+    assert view["result"] == full["result"]
+    assert out.to_dict() == full
 
 
 @pytest.mark.parametrize(

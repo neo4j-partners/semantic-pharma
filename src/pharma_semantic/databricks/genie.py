@@ -25,8 +25,8 @@ rejected with INVALID_PARAMETER_VALUE.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass, field
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass, field, fields
 from typing import Any
 
 from pharma_semantic.databricks.common import (
@@ -46,6 +46,7 @@ from pharma_semantic.databricks.uc_metadata import (
     TableDoc,
     certification,
 )
+from pharma_semantic.shared.knowledge import KnowledgeBase
 from pharma_semantic.shared.question_file import question_key as question_key
 from pharma_settings.resources import DEFAULT_NAMES
 
@@ -93,6 +94,32 @@ CODE_COLUMNS = frozenset(
     {"brand_nm", "spclty", "team", "region", "status", "mkt_def", "fqtr", "tier"}
 )
 """Low-cardinality columns that get format assistance and entity matching."""
+
+ITEM_KEYS = ("id", "name", "table")
+RELATIONSHIP_KEY = ("source", "type", "target")
+"""A concept relationship has no id, name or table: its three fields are its key."""
+MAIN_TEXT = {
+    "platforms": "description",
+    "semantic_models": "instructions",
+    "join_paths": "description",
+    "metric_links": "ratified_by",
+    "business_rules": "text",
+    "policies": "text",
+    "standards": "uri",
+    "concepts": "definition",
+    "concept_relationships": "type",
+    "data_products": "description",
+    "reports": "description",
+    "teams": "description",
+    "roles": "description",
+    "table_status": "reason",
+    "imported_sets": "source",
+    "warehouse_sets": "from_table",
+    "table_descriptions": "description",
+    "warehouse_metadata": "comment",
+    "metrics": "description",
+}
+"""The main text field of each kind of shared item, as in ``item_parity.yaml``."""
 
 _ROW_TYPES = {
     MANY_TO_ONE: "FROM_RELATIONSHIP_TYPE_MANY_TO_ONE",
@@ -414,6 +441,63 @@ def build_space(
     return GenieBuild(space, trims, counts, used, skipped)
 
 
+def _uc_or_text(value: str) -> str:
+    try:
+        return uc_table(value)
+    except CompileError:
+        return value
+
+
+def _items(kb: KnowledgeBase) -> dict[str, list[str]]:
+    """Each shared item by ``<kind>:<key>``, with the key and main text it needs."""
+    groups = {f.name: getattr(kb, f.name) for f in fields(kb) if f.name != "root"}
+    groups["metrics"] = tuple(kb.metrics().values())
+    if unknown := sorted(groups.keys() ^ MAIN_TEXT.keys()):
+        raise CompileError(f"knowledge kinds without a main text field: {unknown}")
+    out = {}
+    for kind, items in groups.items():
+        for item in items:
+            names = [a for a in ITEM_KEYS if hasattr(item, a)][:1] or RELATIONSHIP_KEY
+            key = [getattr(item, a) for a in names]
+            values = (*key, getattr(item, MAIN_TEXT[kind]))
+            if (name := f"{kind}:{' '.join(key)}") in out:
+                raise CompileError(f"knowledge item key repeated: {name}")
+            out[name] = [_uc_or_text(" ".join(v.split())) for v in values if v]
+    return out
+
+
+def _strings(value: object) -> Iterator[str]:
+    if isinstance(value, dict | list):
+        for v in value.values() if isinstance(value, dict) else value:
+            yield from _strings(v)
+    elif value is not None:
+        yield str(value)
+
+
+def dropped_items(kb: KnowledgeBase, build: GenieBuild) -> list[str]:
+    """The shared items the space leaves out, by ``<kind>:<key>``, sorted [S4].
+
+    It reads ``build.space``, the logical space with the frozen catalog names,
+    never the physical serialized space, so the catalog names a compile uses
+    do not change the list [genie-arm review SHOULD 1]. An item is in the space
+    when its key and main text appear in it, the item parity test's rule for
+    arm D. A concept relationship needs them on one line.
+    """
+    lines = [
+        " ".join(ln.split()) for s in _strings(build.space) for ln in s.splitlines()
+    ]
+    text = " ".join(lines)
+    dropped = []
+    for item, needles in _items(kb).items():
+        if item.startswith("concept_relationships:"):
+            served = any(all(v in line for v in needles) for line in lines)
+        else:
+            served = all(v in text for v in needles)
+        if not served:
+            dropped.append(item)
+    return sorted(dropped)
+
+
 def space_request(serialized: str, *, title: str = SPACE_TITLE) -> dict[str, Any]:
     """The body of the create and update calls. ``serialized`` is the JSON string."""
     return {
@@ -433,6 +517,7 @@ __all__ = [
     "DevQuestion",
     "GenieBuild",
     "build_space",
+    "dropped_items",
     "load_dev_questions",
     "question_key",
     "space_request",

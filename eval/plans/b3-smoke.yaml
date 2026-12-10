@@ -1,0 +1,19 @@
+# The B3 smoke run, step R5: one dev pass on each of the five arms, in its own
+# results folder. It records tool errors only, which scripts/live/r5_errors.py
+# summarizes.
+manifest: runs-local/b3/smoke-manifest.json
+harness: eval/config/sonnet/harness.yaml
+questions: []
+holdout_dir: /Users/ryanknight/projects/neo4j-field/semantic-pharma-b3-sealed/run
+holdout_questions:
+  - /Users/ryanknight/projects/neo4j-field/semantic-pharma-b3-sealed/run/dev.yaml
+phases:
+  - name: b3-smoke
+    sections: [r5]
+    # The first dev question of each of the four roles, in file order, so the
+    # pool's 3 workers are all busy and one question waits for a free worker.
+    questions: [KQ01, KQ03, KQ04, KQ06]
+    arms: [W, K, D, N, G]
+    seed: 647153806
+    workers: 3
+    cap_usd: 5
