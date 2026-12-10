@@ -17,11 +17,15 @@ depends_on: [SF-001]
 Build steps 3.1 and 3.2 of `snowflake.md`.
 - Write one module, `src/pharma_eval/warehouse_names.py`, that maps Databricks names to Snowflake names and back. Start from the physical names after `ResourceNames.physical`. The committed catalog uses the database `NEO4J_FIELD_SEMANTIC_PHARMA`, which the load script creates. At run time the map reads `SNOWFLAKE_DATABASE` and raises when it is unset.
 - The public API is one frozen dataclass, `SnowflakeNames(resources, database)`, with `from_env()`, `snowflake_name(fq)`, `databricks_name(fq)`, `knows(fq)` and `render(text)`.
-  - `databricks_name` takes two- or three-part names in any case, and raises on an unknown name.
+  - `databricks_name` takes two- or three-part names in any case, and raises on an unknown name. It accepts both the Fabric form and the federated form of a supply table, and returns the federated physical form in lower case, which route scoring uses.
   - `knows` says whether the map has a name. SF-010 uses it to let unknown names pass.
   - `render` rewrites the names in prompt text and in SQL.
   - The map also covers the Fabric form `SUPPLY_DEMO.dbo.<TABLE>`, which `contracts/tables.json` lists as `fq_name`. SF-011 needs it.
 - Write a build command that makes `eval/config/tables.snowflake.json` from `contracts/tables.json` through the name map and a type map. The comments stay word for word the same. Commit the built file.
+  - Each record keeps its column names as `contracts/tables.json` writes them, so arms see the same columns on both warehouses. SF-012 compares column names without regard to case.
+  - `fq_name` is the Snowflake name in upper case. `federated_name` is null. `platform` is `snowflake`.
+  - `manifest_hash`, `path` and `content_hash` stay as they are, because they describe the source data.
+  - The type map writes the forms that Snowflake's `INFORMATION_SCHEMA.COLUMNS.DATA_TYPE` reports, such as `TEXT` and `NUMBER`, so SF-012 can compare types as plain text.
 - `eval/config/` is a sensitive path, so an agent (seq or world) merges it into `next` after a review and green checks, and the user checks it later.
 - SF-008, SF-010, SF-011 and SF-012 import this name map, so keep its public names small and stable.
 
