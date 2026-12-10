@@ -8,14 +8,14 @@ allowed_paths:
   - tests/pharma_eval/test_prompts_snowflake.py
   - tests/fixtures/prompts/
   - semantic/shared/knowledge/
-depends_on: [SF-007]
+depends_on: [SF-007, SF-008]
 ---
 # Prompts and K knowledge text on Snowflake
 
 ## Goal
 Build steps 4.1 to 4.4 of `snowflake.md`.
 - Add a Snowflake version of the "Data platforms" block in `prompts.py`.
-- On a Snowflake run, `system_prompt` and `knowledge_text` apply `ResourceNames.from_env().physical` first, then render names through the SF-007 name map.
+- On a Snowflake run, `system_prompt` and `knowledge_text` apply `ResourceNames.from_env().physical` first, then render names through the SF-007 name map. Two-part `schema.table` names stay as written in the K text, as SF-007 says.
 - Fix the platform facts in K's knowledge text per the decision below, which is step 4.3.
 - Lock the W and K prompts on both warehouses with snapshot tests.
 - `prompts.py` reads SF-001's `WarehouseSource` itself, the way it calls `ResourceNames.from_env()`. An optional keyword lets tests set it. `knowledge_snapshot` follows the same setting.
@@ -43,7 +43,7 @@ The task is about 240 lines. `semantic/` is a sensitive path, so an agent (seq o
 - Step 4.1: The Snowflake text says the same things as the Databricks text, in the same order, apart from the platform facts.
 - Step 4.2: The K knowledge text names each table by its Snowflake name.
 - Step 4.3: The Snowflake K text describes only Snowflake, apart from the kept historical values. A test shows the Snowflake platforms list has no `fabric` or `databricks` entry. It differs from the Databricks K text only in the lines the decision lists.
-- Step 4.4: The Databricks prompts match today's text byte for byte. The Snowflake prompts hold no `pharma_demo`, `supply_demo`, Unity Catalog or foreign catalog text, in any case.
+- Step 4.4: The Databricks prompts match today's text byte for byte. The Snowflake prompts hold no `pharma_demo`, `supply_demo`, Unity Catalog or foreign catalog text, in any case. The test also reads, without changing, the base tool descriptions that SF-008 sends on a Snowflake run, and checks the same.
 
 ## Rules
 - Read `CLAUDE.md` and the named steps in `snowflake.md` before you start. The doc is the source of truth. If this file and the doc disagree, follow the doc and say so in `open_questions`.

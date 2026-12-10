@@ -16,18 +16,19 @@ depends_on: [SF-004]
 
 ## Goal
 Build steps 2.4 and 2.5 of `snowflake.md`.
-- Write `snowflake_backend()` next to `databricks_backend()`, reusing `DbApiBackend`. Each connection opens with the role's user, key, role, warehouse and database, and sets `STATEMENT_TIMEOUT_IN_SECONDS`. It takes SF-004's `SnowflakeEndpoint` (account, warehouse, database) as an argument, as `databricks_backend` takes `DatabricksEndpoint`, and does not read the environment itself.
+- Write `snowflake_backend()` next to `databricks_backend()`, reusing `DbApiBackend`. Each connection opens with the role's user, key, role, warehouse and database, and sets `STATEMENT_TIMEOUT_IN_SECONDS`. It takes SF-004's `SnowflakeEndpoint` (account, warehouse, database) as an argument, as `databricks_backend` takes `DatabricksEndpoint`, and does not read the endpoint from the environment. `snowflake_connect` reads the role's user and key path from the environment when it opens the connection, the way `sdk_config` does, and raises `missing_credentials_error` when one is unset. `principals.py` does not change.
 - The backend raises if a caller passes parameters. Round 1 needs none.
 - The Snowflake backend turns a `Decimal` into a float. Leave the shared `plain_value` and `tests/pharma_eval/test_plain_value.py` unchanged: Databricks runs show decimals as strings today (`loop.py`), and a Databricks run must not change.
 - Expose `snowflake_connect(credentials, endpoint, timeout_s)` in `sql_backends.py`. It opens one driver connection and sets `role=` explicitly. `snowflake_backend` uses it, and SF-012 reuses it for the auditor's sign-in.
 - The private key is unencrypted, and there is no passphrase setting. Pass the key path to the driver's own private-key-file connect argument, with no password. Do not import `cryptography`, which is not a direct dependency.
 - Remove the `DEP002` ignore for `snowflake-connector-python` that SF-004 added to `pyproject.toml`, since this task imports the driver. Change no other line in `pyproject.toml`.
 - Teach `src/pharma_eval/agent/infra.py` the driver's network errors, sign-in server errors and 429 or 5xx errors. A statement timeout becomes a `SqlTimeoutError`.
+- Also teach `_rate_limited` in `infra.py` the driver's 429, so a Snowflake run with more than 1 worker trips the load stop as a Databricks run does. Keep the Databricks 429 handling unchanged.
 - Build recorded driver errors under `tests/fixtures/snowflake/backend/` from the driver's own exception classes. Do not connect to anything.
 
 ## How to test
 - New tests in `tests/pharma_eval/test_snowflake_backend.py` and `tests/pharma_eval/test_infra_snowflake.py`.
-- Also run the existing `tests/pharma_eval/test_infra.py` tests that cover what you change, by node id, as a regression check. Do not edit that file. New cases go only in `test_infra_snowflake.py`.
+- Also run the existing `tests/pharma_eval/test_infra.py` tests that cover what you change, by node id, as a regression check, including the Databricks 429 cases. Do not edit that file. New cases go only in `test_infra_snowflake.py`.
 
 ## Done when
 - Step 2.4: A fake connection shows the role and timeout are set. Rows stop at the row limit, and the truncation flag is right. On a Snowflake run, a `Decimal` reaches the model as a number. A Databricks value is unchanged.
