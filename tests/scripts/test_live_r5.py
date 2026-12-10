@@ -1,5 +1,6 @@
 """FB-05: the one R5 command, with fake steps, a fake dev-pass subprocess and a
-fake guard. No test imports the four R5 modules or makes a live call."""
+fake guard. No test runs the four R5 modules' checks or makes a live call;
+test_live_r5_wiring.py runs them on fakes."""
 
 import importlib
 import sys
@@ -297,6 +298,7 @@ def driver(
         "VALUES": tmp_path / "r5-values.yaml",
         "EXPECTED": tmp_path / "r5-expected.yaml",
         "SMOKE_MANIFEST": tmp_path / "smoke-manifest.json",
+        "SPEND": tmp_path / "r5-spend.yaml",
         "SMOKE_PLAN": tmp_path / "b3-smoke.yaml",
         "SMOKE_RESULTS": tmp_path / "eval/results/b3-smoke",
         "DEV_PASS_LOG": tmp_path / "runs-local/b3/r5-dev-pass.log",
@@ -313,6 +315,7 @@ def driver(
         encoding="utf-8",
     )
     files["SMOKE_MANIFEST"].write_text("{}\n", encoding="utf-8")
+    files["SPEND"].write_text(SPEND, encoding="utf-8")
     plan = r5.SMOKE_PLAN.read_text(encoding="utf-8")
     files["SMOKE_PLAN"].write_text(plan, encoding="utf-8")
     monkeypatch.delenv(PATH_ENV, raising=False)
@@ -324,6 +327,9 @@ def driver(
     monkeypatch.setenv(WAREHOUSE_ENV, "fake-warehouse-id")
     monkeypatch.setattr(r5.guard, "failures", list)
     return files
+
+
+SPEND = "- {step: R4 fresh genie, usd: 2.5}\n- {step: R5 attempt 1, usd: 7}\n"
 
 
 def _delete(name: str) -> Callable[[dict[str, Path], pytest.MonkeyPatch], None]:
@@ -418,6 +424,33 @@ Change = Callable[[dict[str, Path], pytest.MonkeyPatch], None]
             _replace("SMOKE_PLAN", "cap_usd: 5", "cap_usd: 16"),
             "r5 refused: the smoke plan's cap is over the $15 R5 cap",
         ),
+        (
+            _replace("CALLS", "calls: []", "calls: [{id: x}]"),
+            "r5 refused: r5-calls.yaml is invalid: TypeError",
+        ),
+        (
+            _delete("SPEND"),
+            "r5 refused: r5-spend.yaml is missing or invalid: FileNotFoundError",
+        ),
+        *(
+            (
+                _replace("SPEND", SPEND, bad),
+                "r5 refused: r5-spend.yaml is missing or invalid: ValidationError",
+            )
+            for bad in (
+                "{step: R4 fresh genie, usd: 2.5}\n",
+                "- {step: '', usd: 2.5}\n",
+                "- {step: R4 fresh genie, usd: -0.5}\n",
+                "- {step: R4 fresh genie, usd: '2.5'}\n",
+                "- {step: R4 fresh genie, usd: 2.5, note: x}\n",
+                "- {usd: 2.5}\n",
+            )
+        ),
+        (
+            _replace("SPEND", "usd: 7", "usd: 7.51"),
+            "r5 refused: the spend so far plus the smoke plan's cap is over the "
+            "$15 cap",
+        ),
     ],
 )
 def test_a_setup_refusal_prints_one_line_and_exits_2_before_any_client(
@@ -437,6 +470,12 @@ def test_a_setup_refusal_prints_one_line_and_exits_2_before_any_client(
     assert (exit_info.value.code, out.splitlines(), live) == (2, [line], [])
     for secret in (HASH, HASH[:8], SUPPLIER, "fake-warehouse-id", HTTP_PATH):
         assert secret not in out, out
+    for ledger in ("R4 fresh genie", "2.5", "7.51", "10.01", "15.01"):
+        assert ledger not in out, out
+
+
+def test_the_dev_pass_never_resumes(r5: ModuleType) -> None:
+    assert not any(arg.startswith("--resume") for arg in r5.DEV_PASS)
 
 
 def test_setup_passes_the_driver_values_on_to_the_live_steps(
@@ -451,6 +490,7 @@ def test_setup_passes_the_driver_values_on_to_the_live_steps(
         r5.main()
     assert (exit_info.value.code, capsys.readouterr().out) == (0, "")
     [given] = live
+    assert given.calls == ()
     assert given.values.certified["P5"]["supplier_id"] == SUPPLIER
     assert given.expected.genie_space_sha256 == HASH
     assert given.expected.short_name_principal.value == "FIELD_SALES"
@@ -470,22 +510,97 @@ def test_arm_tools_match_the_registries_built_from_the_same_config(
     assert "run_sql" in tools[Arm.WAREHOUSE]
 
 
-def test_each_executor_records_whether_its_call_had_an_error(
+OK_SQL = "SELECT 2"
+RECORDED = {
+    "only the control succeeds": (
+        ["SELECT 1", SQL],
+        [(Arm.NEO4J, "list_tables", True), (Arm.NEO4J, "run_sql", False)],
+        ["coverage N run_sql"],
+    ),
+    "a real statement succeeds": (
+        ["SELECT 1", SQL, OK_SQL],
+        [
+            (Arm.NEO4J, "list_tables", True),
+            (Arm.NEO4J, "run_sql", False),
+            (Arm.NEO4J, "run_sql", True),
+        ],
+        [],
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("sql", "logged", "uncovered"), RECORDED.values(), ids=RECORDED
+)
+def test_each_executor_records_whether_its_call_had_an_error_but_the_control(
     r5: ModuleType,
+    sql: list[str],
+    logged: list[tuple[Arm, str, bool]],
+    uncovered: list[str],
 ) -> None:
+    def run_sql(tool_input: dict[str, Any], _c: object) -> ToolResult:
+        ok = tool_input["sql"] in ("SELECT 1", OK_SQL)
+        return ToolResult(
+            result={"rows": [{"v": 1}]} if ok else None,
+            error=None if ok else "fake error",
+        )
+
     registry = ToolRegistry()
-    for name, error in (("list_tables", None), ("run_sql", "fake error")):
-        handler = lambda _i, _c, e=error: ToolResult(result=[], error=e)  # noqa: E731
-        registry.register(ToolSpec(name, "fake", {"type": "object"}, handler))
+    list_tables = lambda _i, _c: ToolResult(result=[])  # noqa: E731
+    registry.register(ToolSpec("list_tables", "fake", {"type": "object"}, list_tables))
+    registry.register(ToolSpec("run_sql", "fake", {"type": "object"}, run_sql))
     principals = {Role.FIELD_SALES: Principal(role=Role.FIELD_SALES, name="sp-fake")}
     log = r5.CallLog()
-    run = r5._executor(Arm.NEO4J, registry, principals, log)
+    run = r5._recorded(Arm.NEO4J, r5._dispatch(registry, principals), log, "SELECT 1")
     run("list_tables", {}, Role.FIELD_SALES)
-    run("run_sql", {"sql": "SELECT 1"}, Role.FIELD_SALES)
-    assert log.calls == [
-        (Arm.NEO4J, "list_tables", True),
-        (Arm.NEO4J, "run_sql", False),
-    ]
+    results = [run("run_sql", {"sql": q}, Role.FIELD_SALES) for q in sql]
+    assert results[0].error is None
+    assert log.calls == logged
+    tools = {Arm.NEO4J: ("list_tables", "run_sql")}
+    checks = r5._counted(FakeSummary({}, finished={}), {}, tools, log)
+    assert [c.name for c in checks if not c.ok] == uncovered
+
+
+CLIENT_ERRORS = {
+    "an unset variable": (None, "ConfigError"),
+    "a connection error": ("databricks_backend", "ConnectionError"),
+    "a Neo4j wiring error": ("_wire_neo", "ConnectionError"),
+}
+
+
+@pytest.mark.parametrize(("target", "error"), CLIENT_ERRORS.values(), ids=CLIENT_ERRORS)
+def test_a_client_build_error_prints_its_type_only_and_exits_2(
+    r5: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    target: str | None,
+    error: str,
+) -> None:
+    host = "https://fake-host.invalid/sql/1.0/warehouses/fake-path-value"
+
+    def fails(*_args: object) -> None:
+        raise ConnectionError(f"cannot reach {host}")
+
+    monkeypatch.setattr(r5, "resolve_application_ids", dict)
+    monkeypatch.setenv("DATABRICKS_HOST", "https://fake-host.invalid")
+    monkeypatch.setenv(WAREHOUSE_ENV, "fake-warehouse-id")
+    monkeypatch.delenv(PATH_ENV, raising=False)
+    monkeypatch.setattr(
+        r5,
+        "databricks_backend",
+        lambda _endpoint: fakes.FakeSqlBackend(Platform.DATABRICKS),
+    )
+    if target is None:
+        monkeypatch.delenv(r5.SPACE_ENV, raising=False)
+    else:
+        monkeypatch.setenv(r5.SPACE_ENV, "fake-space-id")
+        monkeypatch.setattr(r5, target, fails)
+    with pytest.raises(SystemExit) as exit_info:
+        r5._live(None)
+    out = capsys.readouterr()
+    line = f"r5 refused: client setup failed: {error}"
+    assert (exit_info.value.code, out.out.splitlines(), out.err) == (2, [line], "")
+    assert "fake-host" not in out.out
 
 
 QUESTIONS = """\

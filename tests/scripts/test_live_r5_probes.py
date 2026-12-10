@@ -175,7 +175,33 @@ def test_genie_probe_fails_on_another_hash(
 ) -> None:
     out, _ = _run(probes, monkeypatch, {}, live_sha=OTHER)
     assert [r.ok for r in out] == [True, True, True, True, True, False]
-    assert out[5].reason == "hash bf8299f8 differs"
+    assert out[5].reason == "read-back hash differs"
+    assert not any(part in out[5].reason for part in ("bf8299f8", OTHER[:8], "1111"))
+
+
+def test_a_genie_read_error_is_one_failed_probe_after_the_others(
+    probes: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def read_space() -> GenieSpace:
+        raise ConnectionError(
+            "cannot reach https://fake-host.invalid/01f1fake0space0id"
+        )
+
+    monkeypatch.setattr(probes.genie_baseline, "space_sha256", lambda space: PINNED)
+    executors = {
+        arm: _executor([], _refuse_all)
+        for arm in (Arm.DATABRICKS, Arm.NEO4J, Arm.KNOWLEDGE, Arm.WAREHOUSE)
+    }
+    out = probes.run_probes(executors, ROLE, "fake-supplier", read_space, PINNED)
+    assert [(r.name, r.ok) for r in out] == [
+        ("short-name W", True),
+        ("short-name K", True),
+        ("short-name N", True),
+        ("short-name D", True),
+        ("null material_id", True),
+        ("genie read-back", False),
+    ]
+    assert out[5].reason == "read failed: ConnectionError"
 
 
 BAD_SHA = {
