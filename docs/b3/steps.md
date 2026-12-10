@@ -1447,3 +1447,14 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **Leak check:** The same 17 value hits as R3, all traced, none a leak under rule 4. Only N's hashes moved: group N is `2bf5588a…` and all checked files `26308844…`. Pre-registration 3 records these in place of R3's values.
   - **Rerun rule:** seq reruns the check before the batch if N's export, `data/semantic/databricks`, `semantic/`, `src/` or `contracts/` changes.
   - **Next:** The user paused B3 at R5. No R5 runner exists yet. The plan for R5 to R8 is in `b3-improved.md`, `a2ee83ca`.
+- **G's draw, step 1 of 5, 2026-12-09:** The draw runs before R5, by seq's ruling 3 in `seq-b3-r6-four-rulings.md` in scratch. The process is steps 1 to 5 of `seq-b3-g-draw-review.md`, unchanged.
+  - **Seed:** `1542980334`, B3's batch seed. It is in `eval/plans/b3.yaml`, file sha256 `2c48fcb0`, committed at `e411c4f3` before arm G existed.
+  - **Script:** `scripts/b2/g_subset_draw.py` at `94b9a1d8`, file sha256 `95fd73d227203f6093111e86442de241413f66390b18497ad17e17a65ca6f6a8`. It is unchanged on `next`.
+  - **Pool:** The sealed `run/` must hash to `e97d495f` before the draw runs.
+  - **Rules:** The draw runs once. No other seed is ever run, and the subset never changes, whatever R5 finds.
+- **G's draw, steps 2 to 5, 2026-12-09:**
+  - **Pool recheck:** The sealed `run/` hashes to `e97d495f1b03395756f34fd60cb567be1f40b2c9e7798211ef80ba18f5724165`, by `holdout_sha256`.
+  - **Draw:** It ran once on `next` at `9ecb874c`, with `< /dev/null` and a 300 s timeout. The exit code was 0, and stderr was empty. The output is 31 lines: 30 ids, then the sha256 line.
+  - **Output sha256 line:** `sha256 e4c4709a6a9d0a455e715c7713e7682ab180c49e802384f7c8496ed2c08c377e`.
+  - **Files:** The stdout is in the sealed folder as `g-subset-draw.txt`. `docs/b3/g-subset.txt` is a byte-equal copy. Both files hash to `be512ce67f38c1e87084f64bfc431e7ff7445d83905921b49585319fd5d28531`.
+  - **Next:** seq reruns the draw read only and compares the sha256 line before FB-08 merges. Pre-registration 3 records that the draw ran before R5, with this date and commit, because of the schedule.
