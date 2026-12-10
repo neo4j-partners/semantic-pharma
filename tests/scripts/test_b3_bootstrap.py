@@ -547,6 +547,7 @@ LEAD_STEPS = (
     "timeout 900 uv run python scripts/live/reset_aura.py",
     "timeout 3600 uv run python scripts/live/deploy_layers.py --databricks-only",
     "timeout 900 uv run python scripts/live/fresh_genie.py",
+    "timeout 5400 uv run python scripts/live/r5.py",
     f"{_BENCH} pharma-bench manifest --plan eval/plans/b3-cal1.yaml",
     f"timeout 5400 {_BENCH} pharma-bench run --plan eval/plans/b3-cal2.yaml",
     f"{_BENCH} pharma-score extract --results-dir eval/results/b3-cal1 {_SCORE_ARGS}"
@@ -574,6 +575,9 @@ NOT_LEAD_STEPS = (
     # Arm G's fresh space takes no argument, and the old redeploy stays shut.
     "uv run python scripts/live/fresh_genie.py --x",
     "uv run python scripts/live/redeploy_genie.py",
+    # R5 takes no argument.
+    "uv run python scripts/live/r5.py --x",
+    "uv run python scripts/live/r5.py --resume",
     f"{_BENCH} pharma-bench run --plan eval/plans/b2.yaml",
     f"{_BENCH} pharma-bench run --plan eval/plans/b3-cal3.yaml",
     f"{_BENCH} pharma-bench run --plan eval/plans/b3x.yaml",
@@ -1251,6 +1255,33 @@ def test_the_databricks_redeploy_needs_the_committed_layer(
     monkeypatch.setattr(rules, "git_out", dirty)
     assert "do not run on b3" in _reason(_check("Bash", command, "lead"), capsys)
     inputs = ("contracts", "semantic", "src", "scripts/live")
+    assert ("status", "--porcelain", "--", *inputs) in seen
+
+
+@pytest.mark.usefixtures("_b3_branch")
+def test_r5_needs_the_committed_layer_plans_and_harness(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    command = "uv run python scripts/live/r5.py"
+    seen: list[tuple[str, ...]] = []
+
+    def dirty(_: Path, *args: str) -> str:
+        seen.append(args)
+        return " M eval/plans/b3-smoke.yaml\n"
+
+    monkeypatch.setattr(rules, "git_out", dirty)
+    assert "do not run on b3" in _reason(_check("Bash", command, "lead"), capsys)
+    inputs = (
+        "contracts",
+        "semantic",
+        "src",
+        "scripts/live",
+        "eval/plans",
+        "eval/config",
+        "scripts/b2/r5_calls.py",
+        "pyproject.toml",
+        "uv.lock",
+    )
     assert ("status", "--porcelain", "--", *inputs) in seen
 
 
