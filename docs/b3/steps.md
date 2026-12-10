@@ -1512,3 +1512,21 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **The pin:** It moves from `bf8299f8…` to `d428dfd1f9a19fa75d0b189f9289810b50308aae456db42fc17b598e13002d0c`, which is `genie_baseline.space_sha256` computed offline on the saved read-back. `PINNED_PREFIX` in `r5_probes.py` and `runs-local/b3/r5-expected.yaml` both move to it. The hash function and `VOLATILE` are unchanged, so `etag` and `update_time` stay in the hash, and any later service update fails the batch-close check.
   - **What G measures:** G's B3 records describe the space with the service's 27 joins. The 8 added joins carry join conditions that differ from the sent joins on the same table pairs. That is part of what G measures, and the report says so.
   - **Pre-registration 3:** Its G live space hash moves to `d428dfd1…` and names this ruling.
+- **R5 attempt 3, 2026-12-10, on b3 `7a25d0a3`:** The user's go was "attempt 3 OK". #25 merged into next as `7a25d0a3`, at the head seq CONFIRMED, `370f1a28`, with CI green. b3 was fast-forwarded to `7a25d0a3` and pushed. The smoke manifest was written from `7a25d0a3` first, sha256 `23b839d9f313e1d2ad5fb66097383ac5bfdd9383ebb53e0585a488cc547298bb`. The same single command exited 1 with `R5 FAIL: 3 checks`.
+  - **Passes:** The 6 probe checks passed, and that count includes the Genie read-back on the new pin. All 128 equality checks and all 44 P1 and P7 checks passed. The dev pass ran for the first time. It finished 20 of 20 runs, 4 per arm, with 0 failed runs and 0 tool errors.
+  - **Fails:** There were 3 coverage failures: D `uc_join_path`, N `join_path` and N `check_policy`. Each had 0 calls. No direct step calls them, and the agents did not choose them on the 4 smoke questions per arm.
+  - **Tool use in the dev pass, by name:** Every call was error-free.
+
+    | Arm | Calls by tool |
+    |---|---|
+    | W | `list_tables` 4, `describe_table` 23, `run_sql` 24 |
+    | K | `list_tables` 1, `describe_table` 13, `run_sql` 9 |
+    | D | `list_tables` 3, `describe_table` 16, `run_sql` 12, `uc_get_context` 4, `uc_describe_object` 1, `uc_query_metric` 2, `uc_get_reference` 2, `uc_check_policy` 2 |
+    | N | `list_tables` 3, `describe_table` 15, `run_sql` 14, `get_context` 4, `describe_object` 3, `query_metric` 3, `get_reference` 2 |
+    | G | `genie_ask` 9 |
+
+  - **Leak lines:** Over the 188 output lines, the counts for `neo4j.io`, `azuredatabricks`, `://` and IPv4 addresses are all 0.
+  - **Spend:** Ledger entry `R5 attempt 3` is $1.928. R5's total is $1.928 of the $15 cap.
+  - **Records moved aside:** They are in the git-ignored `runs-local/b3/r5-attempt3/`. The run records have sha256 `4e220e80f53beec98d98bf9a36c1414453b6ee6ed8c7dd99a3f96b4363c2ca97`. The dev-pass log has sha256 `5588e6160978d50ab0cc890380777fbbbb81f6020d9fe5098145d2bb9faa3a23`. Neither is committed, because the log names dev question ids.
+  - **seq's ruling:** It is `seq-b3-r5-attempt3-coverage-ruling.md` in scratch. The 3 failures stand. The fix is a direct coverage step in R5 that calls each W, K, D and N tool the other direct steps do not reach. Its tool list is computed from `arm_tools`, and G is exempt. Inputs come only from committed public files or the step's earlier output, and lines name tools only. No pin moves and no M8 rerun. #26 holds the step.
+  - **Next:** Attempt 4 needs the user's new go, after seq CONFIRMS #26 and CI is green.
