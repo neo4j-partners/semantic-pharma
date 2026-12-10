@@ -18,12 +18,17 @@
 #   N  the Neo4j knowledge layer.
 #   K  the warehouse only, with the shared knowledge text in its prompt.
 #   G  genie_ask only, with no base tools.
+#
+# platforms: the warehouses an arm runs on, databricks and snowflake. A run on a
+# WAREHOUSE_SOURCE the arm does not list stops before the first model call.
 arms:
   W:
     prompt: warehouse
+    platforms: [databricks, snowflake]
     tools: []
   D:
     prompt: databricks
+    platforms: [databricks]
     tools:
       - name: uc_get_context
         impl: "py:pharma_semantic.databricks.tools:tool_handler"
@@ -51,6 +56,7 @@ arms:
         mirrors: check_policy
   N:
     prompt: neo4j
+    platforms: [databricks]
     tools:
       - {name: get_context, impl: "py:pharma_eval.agent.arm_adapters:neo_tool"}
       - {name: describe_object, impl: "py:pharma_eval.agent.arm_adapters:neo_tool"}
@@ -62,9 +68,11 @@ arms:
       - {name: check_policy, impl: "py:pharma_eval.agent.arm_adapters:neo_tool"}
   K:
     prompt: knowledge
+    platforms: [databricks, snowflake]
     tools: []
   G:
     prompt: genie
+    platforms: [databricks]
     base_tools: false
     tools:
       - {name: genie_ask, impl: genie}

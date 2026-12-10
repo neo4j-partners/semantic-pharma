@@ -135,7 +135,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     if not (phases := [p for p in plan.phases if args.resume in (None, *p.sections)]):
         raise ConfigError(f"plan {args.plan} has no section {args.resume}")
     try:
-        with cli.open_runner(plan, arms, used, as_of) as r:
+        with cli.open_runner(plan, arms, used, as_of, args.warehouse_source) as r:
             for phase in phases:
                 planned = plans.planned_runs(phase, used)
                 if _run_phase(phase, planned, r, args.resume, args.workers):
@@ -154,7 +154,13 @@ def cmd_manifest(args: argparse.Namespace) -> int:
     sets = cli.load_question_sets(plan.questions, plan.holdout_questions)
     as_of, _ = cli.merge_question_sets(sets)
     write_manifest(
-        plan.manifest, harness, space, plan.holdout_dir, Path.cwd(), as_of=as_of
+        plan.manifest,
+        harness,
+        space,
+        plan.holdout_dir,
+        Path.cwd(),
+        as_of=as_of,
+        warehouse_source=args.warehouse_source,
     )
     print(plan.manifest)
     return EXIT_OK

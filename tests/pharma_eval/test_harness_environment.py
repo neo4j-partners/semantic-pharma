@@ -164,11 +164,11 @@ def test_needed_services_follow_the_arms_config(root: Path, tmp_path: Path) -> N
     path = tmp_path / "arms.yaml"
     path.write_text(
         "arms:\n"
-        "  W:\n    prompt: warehouse\n    tools:\n"
+        "  W:\n    prompt: warehouse\n    platforms: [databricks]\n    tools:\n"
         "      - {name: genie_ask, impl: genie}\n"
-        "  D:\n    prompt: databricks\n    tools:\n"
+        "  D:\n    prompt: databricks\n    platforms: [databricks]\n    tools:\n"
         "      - {name: get_context, impl: stub}\n"
-        "  N:\n    prompt: neo4j\n    tools: []\n",
+        "  N:\n    prompt: neo4j\n    platforms: [databricks]\n    tools: []\n",
         encoding="utf-8",
     )
     arms = load_arms_config(path)

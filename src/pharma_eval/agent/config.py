@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -268,12 +268,27 @@ class ArmConfig:
     tools: tuple[ArmToolConfig, ...] = ()
     base_tools: bool = True
     """Whether the arm gets list_tables, describe_table and run_sql. G does not."""
+    platforms: frozenset[WarehouseSource] = frozenset({WarehouseSource.DATABRICKS})
+    """The warehouses the arm runs on. arms.yaml must set it for every arm."""
 
 
-_ARM_KEYS = frozenset({"prompt", "tools", "base_tools"})
+_ARM_KEYS = frozenset({"prompt", "tools", "base_tools", "platforms"})
 _TOOL_KEYS = frozenset({"name", "impl", "mirrors"})
 _GENIE_PROMPT = "genie"
 """The prompt of the arm with no base tools, G (contract M3)."""
+
+
+def _platforms(key: str, path: Path, value: Any) -> frozenset[WarehouseSource]:
+    allowed = ", ".join(s.value for s in WarehouseSource)
+    if not isinstance(value, list) or not value:
+        why = f"platforms must be a list of {allowed}"
+        raise ConfigError(f"arm {key} in {path}: {why}, got {value!r}")
+    try:
+        return frozenset(WarehouseSource(v) for v in value)
+    except ValueError:
+        bad = next(v for v in value if v not in list(WarehouseSource))
+        why = f"unknown platform {bad!r}, expected {allowed}"
+        raise ConfigError(f"arm {key} in {path}: {why}") from None
 
 
 def load_arms_config(path: Path) -> dict[Arm, ArmConfig]:
@@ -303,8 +318,20 @@ def load_arms_config(path: Path) -> dict[Arm, ArmConfig]:
             raise ConfigError(
                 f"arm {key} in {path}: prompt genie and base_tools false go together"
             )
-        arms[arm] = ArmConfig(arm, prompt, tools, base_tools)
+        if "platforms" not in entry:
+            raise ConfigError(f"arm {key} in {path}: platforms is required")
+        platforms = _platforms(key, path, entry["platforms"])
+        arms[arm] = ArmConfig(arm, prompt, tools, base_tools, platforms)
     return arms
+
+
+def refuse_unsupported_arms(
+    arms_cfg: Mapping[Arm, ArmConfig], arms: Iterable[Arm], source: WarehouseSource
+) -> None:
+    """Stop when an asked arm does not list the run's warehouse in arms.yaml."""
+    if refused := [a.value for a in arms if source not in arms_cfg[a].platforms]:
+        why = f"arms.yaml lists no {source} platform for them"
+        raise ConfigError(f"arm {', '.join(refused)} cannot run on {source}: {why}")
 
 
 Needs = Mapping[Service, frozenset[Role]]

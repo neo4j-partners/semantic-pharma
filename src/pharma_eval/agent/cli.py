@@ -44,10 +44,12 @@ from pharma_eval.agent.config import (
     ConfigError,
     Needs,
     Service,
+    WarehouseSource,
     arm_services,
     load_arms_config,
     load_principals,
     read_warehouse_source,
+    refuse_unsupported_arms,
     require_env,
     require_environment,
     resolve_application_ids,
@@ -97,6 +99,8 @@ from pharma_semantic.shared.cli_common import (
     load_settings,
 )
 from pharma_semantic.shared.tool_contract import Platform
+
+SNOWFLAKE_NOT_WIRED = "Snowflake runs are not wired until SF-012"
 
 
 def _registries(
@@ -203,11 +207,23 @@ def _wire_neo(
 
 @contextmanager
 def open_runner(
-    plan: Plan, arms: list[Arm], questions: list[Question], as_of: str
+    plan: Plan,
+    arms: list[Arm],
+    questions: list[Question],
+    as_of: str,
+    warehouse_source: WarehouseSource = WarehouseSource.DATABRICKS,
 ) -> Iterator[Runner]:
-    """The checks, then a Runner on the results root with its backends open."""
+    """The checks, then a Runner on the results root with its backends open.
+
+    warehouse_source is the value run_main read once. It picks the arms that may
+    run, the manifest it must match and the stamp on every record.
+    """
     harness = load_harness_config(plan.harness)
     arms_cfg = load_arms_config(DEFAULT_CONFIG / "arms.yaml")
+    refuse_unsupported_arms(arms_cfg, arms, warehouse_source)
+    if warehouse_source is WarehouseSource.SNOWFLAKE:
+        # Stop-gap: the SQL below still runs on Databricks. SF-012 removes it.
+        raise ConfigError(SNOWFLAKE_NOT_WIRED)
     principals = load_principals(DEFAULT_CONFIG / "principals.yaml")
     catalog_path = Path(harness.table_catalog)
     if not catalog_path.exists():
@@ -218,7 +234,13 @@ def open_runner(
     require_environment(needs, principals, harness)
     space = require_env(harness.databricks_env("genie_space_id_env"))
     manifest_hash = check_manifest(
-        plan.manifest, harness, space, plan.holdout_dir, Path.cwd(), as_of=as_of
+        plan.manifest,
+        harness,
+        space,
+        plan.holdout_dir,
+        Path.cwd(),
+        as_of=as_of,
+        warehouse_source=warehouse_source,
     )
     dbx_roles = needs.get(Service.DATABRICKS_SQL, frozenset())
     dbx_roles |= needs.get(Service.GENIE, frozenset())
@@ -257,6 +279,7 @@ def open_runner(
             as_of=as_of,
             manifest_hash=manifest_hash,
             layer_snapshot=read_layer_snapshot(arms, governance),
+            warehouse_source=warehouse_source,
         )
 
 

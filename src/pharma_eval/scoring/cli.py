@@ -185,6 +185,7 @@ def cmd_report(args: argparse.Namespace) -> int:
     """Writes the whole report, the go rules last, then one stderr line per failed
     rule. Any failed rule exits EXIT_FAILED."""
     rows = scores.read_scores((d := args.results_dir) / "scores.csv")
+    report.one_warehouse(rows)
     tags = report.question_tags(args.schemas, {row["question"] for row in rows})
     title = args.title or f"Eval report: {d.name}"
     table24 = report.table_24(NOT_EXPRESSIBLE, PARITY)

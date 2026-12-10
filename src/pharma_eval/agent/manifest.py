@@ -8,7 +8,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from pharma_eval.agent.config import ConfigError, HarnessConfig
+from pharma_eval.agent.config import ConfigError, HarnessConfig, WarehouseSource
 from pharma_eval.agent.prompts import knowledge_snapshot, knowledge_text
 
 OUTSIDE_DOCS = ("--", ":/", ":(top,exclude)docs")
@@ -34,6 +34,9 @@ class Manifest(BaseModel):
     holdout_sha256: str = Field(pattern="^[0-9a-f]{64}$")
     knowledge_chars: int
     knowledge_snapshot: str = Field(pattern="^sha256:[0-9a-f]{64}$")
+    # Written only for a Snowflake run, so a Databricks manifest keeps its bytes. A
+    # manifest without it reads as databricks.
+    warehouse_source: WarehouseSource | None = None
 
 
 def run_setup(harness: HarnessConfig) -> RunSetup:
@@ -82,6 +85,7 @@ def check_manifest(  # noqa: PLR0913
     root: Path,
     *,
     as_of: str,
+    warehouse_source: WarehouseSource = WarehouseSource.DATABRICKS,
 ) -> str:
     """The manifest hash, once the run setup, the holdout and the tree match."""
     try:
@@ -92,12 +96,15 @@ def check_manifest(  # noqa: PLR0913
     except ValidationError as exc:
         raise ConfigError(f"manifest stop: {path} {first_error(exc)}") from exc
     recorded = {f"run_setup.{k}": v for k, v in manifest.run_setup} | dict(manifest)
+    old = manifest.warehouse_source or WarehouseSource.DATABRICKS
+    recorded["warehouse_source"] = old
     current = {f"run_setup.{k}": v for k, v in run_setup(harness)} | {
         "genie_space_id": genie_space_id,
         "holdout_dir": str(holdout.resolve()),
         "holdout_sha256": holdout_sha256(holdout),
         "knowledge_chars": len(knowledge_text(as_of)),
         "knowledge_snapshot": knowledge_snapshot(as_of),
+        "warehouse_source": warehouse_source,
     }
     if changed := [k for k, v in current.items() if recorded[k] != v]:
         raise ConfigError(f"manifest stop: {changed[0]} differs from {path}")
@@ -113,9 +120,11 @@ def write_manifest(  # noqa: PLR0913
     root: Path,
     *,
     as_of: str,
+    warehouse_source: WarehouseSource = WarehouseSource.DATABRICKS,
 ) -> Manifest:
     """Write the manifest for HEAD. Refuses when the tree outside docs/ changed."""
     [commit] = _git(root, "rev-parse", "HEAD")
+    databricks = warehouse_source is WarehouseSource.DATABRICKS
     _refuse_tree_changes(root, commit)
     manifest = Manifest(
         commit=commit,
@@ -125,6 +134,8 @@ def write_manifest(  # noqa: PLR0913
         holdout_sha256=holdout_sha256(holdout),
         knowledge_chars=len(knowledge_text(as_of)),
         knowledge_snapshot=knowledge_snapshot(as_of),
+        warehouse_source=None if databricks else warehouse_source,
     )
-    path.write_text(manifest.model_dump_json(indent=1) + "\n", encoding="utf-8")
+    text = manifest.model_dump_json(indent=1, exclude_none=True)
+    path.write_text(text + "\n", encoding="utf-8")
     return manifest

@@ -55,7 +55,13 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from pharma_eval.agent.config import ConfigError, HarnessConfig, Prices, Principal
+from pharma_eval.agent.config import (
+    ConfigError,
+    HarnessConfig,
+    Prices,
+    Principal,
+    WarehouseSource,
+)
 from pharma_eval.agent.cost import Usage, call_cost, cost_usd
 from pharma_eval.agent.infra import InfraError, error_text, is_rate_limit
 from pharma_eval.agent.llm import LLMClient, LLMError, LLMRequestError, LLMResponse
@@ -228,6 +234,7 @@ class Runner:
     layer_snapshot: str = "none"  # Arms D and T: the compiled layer. K: its text hash.
     arms_config: Path = ARMS_CONFIG
     workers: int = 1
+    warehouse_source: WarehouseSource = WarehouseSource.DATABRICKS
 
     @property
     def runs_path(self) -> Path:
@@ -449,6 +456,7 @@ class Runner:
             tool_uses=tuple(
                 ToolUse(c.name, c.step, c.is_error) for c in run.tool_calls
             ),
+            warehouse_source=self.warehouse_source.value,
         )
 
     def _write(
