@@ -14,7 +14,7 @@ depends_on: []
 ## Goal
 Build steps 0.2 and 0.3 of `snowflake.md`. Step 0.4, the `.env.sample` names, is already done, so leave it out. The agent writes SQL and tests only. The operator runs the scripts in Snowsight later.
 
-**Role setup (user decision, 2026-12-10):** The roles script creates the four benchmark roles, one shared key-pair service user that holds all four role grants, and an auditor role with its own key-pair user. The shared user has no default secondary roles, so each session runs as exactly one role. The audit matches each statement on its role name.
+**Role setup (user decision, 2026-12-10):** The roles script creates the four benchmark roles, one shared key-pair service user that holds all four role grants, and an auditor role with its own key-pair user. The shared user has no default secondary roles, so each session runs as exactly one role. The audit matches each statement on its role name. Name the auditor role `PHARMA_AUDITOR`. SF-004 uses that name.
 
 **Account edition:** The edition is not yet known. Build the masking and row access policies for Enterprise Edition as planned. The governance script's header tells the operator to check the edition in Snowsight before running it. If the account is Standard Edition, the operator stops and reports, because the governance step then needs a new design.
 

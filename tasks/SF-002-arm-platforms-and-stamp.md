@@ -14,6 +14,8 @@ allowed_paths:
   - src/pharma_eval/scoring/cli.py
   - tests/pharma_eval/test_arm_platforms.py
   - tests/pharma_eval/test_warehouse_stamp.py
+  - tests/pharma_eval/test_harness_environment.py
+  - tests/pharma_eval/test_b3_arms.py
 depends_on: [SF-001]
 ---
 # Arm platforms, the run-start filter and the warehouse stamp
@@ -22,7 +24,8 @@ depends_on: [SF-001]
 Build steps 1.3, 1.4 and 1.5 of `snowflake.md`.
 - Add a required `platforms:` list to each arm in `eval/config/arms.yaml`, read by `load_arms_config`. W and K list both warehouses. N, D and G list only `databricks`.
 - Check every asked arm against the warehouse source before the first model call.
-- Add the warehouse source to the run manifest and each run record. Scoring reads it.
+- Add the warehouse source to the run manifest and each run record, in the field `warehouse_source`. Records without it read as `databricks`. The maintainer has already added this optional field to `contracts/results.schema.json`. Scoring reads it.
+- The `platforms:` key is required. Two existing tests hold inline arm YAML without it: `tests/pharma_eval/test_harness_environment.py` and `tests/pharma_eval/test_b3_arms.py`. Add `platforms: [databricks]` to that inline YAML and change nothing else in those files. This is the one exception to the rule in `snowflake.md` that existing tests pass with no edits.
 - `eval/config/` is a sensitive path, so an agent (seq or world) merges it into `next` after a review and green checks, and the user checks it later.
 
 ## How to test

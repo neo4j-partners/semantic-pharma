@@ -18,9 +18,12 @@ depends_on: [SF-007]
 Build step 3.6 of `snowflake.md`.
 - Map Snowflake names back through the SF-007 name map before route scoring and auditing.
 - Add the `snowflake` dialect to `DIALECTS` in `compare.py`.
-- Snowflake runs report crossing as not applicable. Keep `SNOWFLAKE` out of `CATALOGS`.
+- A run whose agent SQL has platform `snowflake` gets the crossing label `not applicable`. Check the `unknown` label for missing Genie SQL first. The new label replaces the certified labels too. Keep `SNOWFLAKE` out of `CATALOGS`.
+- Report table 14 counts only `unknown`. Add one test that the crossing counts in `report.py` handle the new label.
+- When the SF-007 map does not know a name, keep it as written, in lower case. The auditor still checks it by schema and table name.
 - `auditor.py` treats a statement as Databricks when its platform is `databricks` or empty. Make a `snowflake` statement go through the same checks after the names are mapped back.
-- Scoring for Databricks runs must not change.
+- Scoring for Databricks runs must not change. `snowflake.md` line 31 ("Scoring code does not change") means the scoring rules: the code change in step 3.6 is intended.
+- No Snowflake run exists yet. Build the Snowflake statements by hand inside the test files: take an existing Databricks test case and pass it through the name map. No fixture file is needed.
 
 ## How to test
 - New tests in `tests/pharma_eval/test_route_snowflake.py` and `tests/pharma_eval/test_auditor_snowflake.py`.
@@ -28,7 +31,7 @@ Build step 3.6 of `snowflake.md`.
 
 ## Done when
 - A recorded Snowflake run scores the same route recall and audit result as the same statements in Databricks names.
-- Snowflake-only SQL that reads a fenced table fails the audit.
+- Snowflake-only SQL gives a violation or a flag. SQL that reads, as an excluded role, the table named in `snowflake.md` step 3.6, or a SANDBOX table, gives the POL-IC-03 or POL-GOV-04 violation. SQL that reads `INFORMATION_SCHEMA` gives a fence flag through the existing fence. The auditor does not use the SF-008 Snowflake fence in Round 1.
 
 ## Rules
 - Read `CLAUDE.md` and the named steps in `snowflake.md` before you start. The doc is the source of truth. If this file and the doc disagree, follow the doc and say so in `open_questions`.
