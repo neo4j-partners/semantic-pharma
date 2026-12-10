@@ -32,6 +32,10 @@ allowed_paths: [scripts/live/r5.py, scripts/live/r5_probes.py, scripts/live/r5_e
    - Add `tests/scripts/test_live_r5_wiring.py`. It imports the four real modules, `r5_probes`, `r5_equality`, `r5_equality_p1_p7` and `r5_errors`, the way `r5.py` does. It builds the steps from fake executors and runs the probe, equality and P1/P7 steps. It also runs FB-11a's coverage check on what the fakes recorded. Fake the dev-pass subprocess.
    - The fakes return made-up rows. Assert the step results, not printed values.
 
+7. **The control and coverage:** FB-11a's positive control, `POSITIVE_CONTROL` in `short_name_probe` (`r5_probes.py`), goes through the recording `_executor` in `r5.py`. It succeeds, so on its own it marks `run_sql` as covered for every arm in `CallLog`, even if every real statement fails.
+   - Keep the control call out of `CallLog`. `run_sql` coverage for an arm then needs a real statement other than the control to succeed. How the control skips the log is up to you, but `short_name_probe` must still fail with `the positive control failed` when the control fails.
+   - Never weaken the coverage check itself.
+
 Update the docstrings of the three modules to match.
 
 ## Rules
@@ -59,6 +63,7 @@ Add a test for each item:
 - A Genie read error returns one failed probe, and the short-name and NULL results still come back.
 - A read-back hash mismatch prints `read-back hash differs` and no hex digest.
 - The wiring test in item 6.
+- Item 7: with fakes where the control succeeds but every other `run_sql` call fails, the `run_sql` coverage check fails for that arm. With one real `run_sql` success, it passes. The log holds no control call.
 
 ## Done when
 - `bash scripts/box_pytest.sh tests/scripts/test_live_r5.py tests/scripts/test_live_r5_probes.py tests/scripts/test_live_r5_equality_p1_p7.py tests/scripts/test_live_r5_wiring.py` passes with zero skipped.
