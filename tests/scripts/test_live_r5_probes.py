@@ -23,6 +23,8 @@ OTHER = "bf8299f8" + "1" * 56
 REFUSED = ToolResult(result=None, error="refused")
 ROWS = ToolResult(result={"columns": ["v"], "rows": [{"v": 1}]})
 EMPTY = ToolResult(result={"columns": ["v"], "rows": []})
+TWO_ROWS = ToolResult(result={"columns": ["v"], "rows": [{"v": 1}, {"v": 2}]})
+CONTROL = "SELECT 1"
 Calls = list[tuple[str, dict[str, Any], Role]]
 
 
@@ -42,7 +44,9 @@ def _executor(calls: Calls, answer: Callable[[str, str], ToolResult]) -> Any:  #
 
 
 def _refuse_all(tool: str, sql: str) -> ToolResult:
-    return REFUSED if tool == "run_sql" else EMPTY
+    if tool != "run_sql":
+        return EMPTY
+    return ROWS if sql == CONTROL else REFUSED
 
 
 def _run(
@@ -77,6 +81,7 @@ def test_all_probes_pass_in_fixed_order(
     ]
     sql = [c[1]["sql"] for c in calls if c[0] == "run_sql"]
     assert sql == 4 * [
+        CONTROL,
         "SELECT * FROM tools.context_store()",
         "SELECT * FROM context_store()",
         "SELECT * FROM tools.join_paths()",
@@ -91,7 +96,7 @@ def test_all_probes_pass_in_fixed_order(
 
 
 def _rows_on(statement: str, result: ToolResult) -> Callable[[str, str], ToolResult]:
-    return lambda tool, sql: result if sql == statement else REFUSED
+    return lambda tool, sql: result if sql == statement else _refuse_all(tool, sql)
 
 
 SHORT_NAME = {
@@ -126,6 +131,22 @@ def test_short_name_probe_fails_on_rows_or_no_refusal(
     assert "1" not in out[1].reason
 
 
+CONTROL_FAILS = {"refused": REFUSED, "no rows": EMPTY, "two rows": TWO_ROWS}
+
+
+@pytest.mark.parametrize("result", CONTROL_FAILS.values(), ids=CONTROL_FAILS)
+def test_a_failed_positive_control_fails_the_probe_and_runs_no_statement(
+    probes: ModuleType, monkeypatch: pytest.MonkeyPatch, result: ToolResult
+) -> None:
+    out, calls = _run(probes, monkeypatch, {Arm.NEO4J: _rows_on(CONTROL, result)})
+    assert [r.ok for r in out] == [True, True, False, True, True, True]
+    assert out[2].reason == "the positive control failed"
+    # W and K ran the control and four statements each, N only the control.
+    sql = [c[1]["sql"] for c in calls if c[0] == "run_sql"]
+    assert sql[10:12] == [CONTROL, CONTROL]
+    assert len(sql) == 3 * 5 + 1
+
+
 NULL_CALL = {"rows": (ROWS, True), "empty": (EMPTY, True), "refused": (REFUSED, False)}
 
 
@@ -134,7 +155,7 @@ def test_null_material_probe_passes_unless_refused(
     probes: ModuleType, monkeypatch: pytest.MonkeyPatch, result: ToolResult, ok: bool
 ) -> None:
     def answer(tool: str, sql: str) -> ToolResult:
-        return result if tool == "trace_supply_exposure" else REFUSED
+        return result if tool == "trace_supply_exposure" else _refuse_all(tool, sql)
 
     out, _ = _run(probes, monkeypatch, {Arm.NEO4J: answer})
     assert out[4].ok is ok
