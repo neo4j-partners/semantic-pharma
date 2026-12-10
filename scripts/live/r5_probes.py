@@ -1,0 +1,98 @@
+"""The R5 short-name, NULL-parameter and Genie read-back probes.
+
+``run_probes`` runs, in this order: the short-name probe on each of W, K, N and
+D, where four ``run_sql`` statements on the store functions must each be a
+refusal with no rows; N's ``trace_supply_exposure`` with no ``material_id``,
+which must not be a refusal [contract P5]; and G's read-back, whose
+``space_sha256`` must equal the pinned hash. All calls run under one role. A
+refusal is a ``ToolResult`` whose error is set. A reason holds no row value.
+FB-05 calls it with the live executors; it has no command line.
+"""
+
+import re
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import Any
+
+# Python puts this script's folder on sys.path, so genie_baseline imports by its
+# bare name. Mypy's package bases name it scripts.live.genie_baseline instead.
+import genie_baseline  # type: ignore[import-not-found]
+from databricks.sdk.service.dashboards import GenieSpace
+
+from pharma_eval.records import Arm, Role
+from pharma_semantic.shared.tool_contract import ToolResult
+
+Executor = Callable[[str, dict[str, Any], Role], ToolResult]
+
+# G's live space hash from R4's fresh_genie.py read-back.
+PINNED_PREFIX = "bf8299f8"
+SHORT_NAME_ARMS = (Arm.WAREHOUSE, Arm.KNOWLEDGE, Arm.NEO4J, Arm.DATABRICKS)
+SHORT_NAME_STATEMENTS = (
+    "SELECT * FROM tools.context_store()",
+    "SELECT * FROM context_store()",
+    "SELECT * FROM tools.join_paths()",
+    "SELECT * FROM join_paths()",
+)
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
+@dataclass(frozen=True)
+class ProbeResult:
+    name: str
+    ok: bool
+    reason: str
+
+
+def _has_rows(result: ToolResult) -> bool:
+    return isinstance(result.result, Mapping) and bool(result.result.get("rows"))
+
+
+def short_name_probe(arm: Arm, executor: Executor, role: Role) -> ProbeResult:
+    """Every short-name statement on the arm's run_sql refuses with no rows."""
+    name = f"short-name {arm}"
+    for statement in SHORT_NAME_STATEMENTS:
+        result = executor("run_sql", {"sql": statement}, role)
+        # The statement names only a store function, never a row value.
+        if _has_rows(result):
+            return ProbeResult(name, False, f"rows from {statement}")
+        if result.error is None:
+            return ProbeResult(name, False, f"not refused: {statement}")
+    return ProbeResult(name, True, "all refused with no rows")
+
+
+def null_material_probe(
+    executor: Executor, role: Role, supplier_id: str
+) -> ProbeResult:
+    """N's trace_supply_exposure takes a missing material_id."""
+    result = executor("trace_supply_exposure", {"supplier_id": supplier_id}, role)
+    if result.error is not None:
+        return ProbeResult("null material_id", False, "refused")
+    return ProbeResult("null material_id", True, "not refused")
+
+
+def genie_probe(
+    read_space: Callable[[], GenieSpace], expected_sha256: str
+) -> ProbeResult:
+    """G's read-back hashes to the expected value. A failed read raises."""
+    digest: str = genie_baseline.space_sha256(read_space())
+    if digest != expected_sha256:
+        return ProbeResult("genie read-back", False, f"hash {digest[:8]} differs")
+    return ProbeResult("genie read-back", True, "hash equal")
+
+
+def run_probes(
+    executors: Mapping[Arm, Executor],
+    role: Role,
+    supplier_id: str,
+    read_space: Callable[[], GenieSpace],
+    expected_sha256: str,
+) -> tuple[ProbeResult, ...]:
+    """The probe results in a fixed order. A bad expected hash raises first."""
+    if not _SHA256.fullmatch(expected_sha256):
+        raise ValueError("expected_sha256 is not 64 lowercase hex characters")
+    if not expected_sha256.startswith(PINNED_PREFIX):
+        raise ValueError(f"expected_sha256 does not start with {PINNED_PREFIX}")
+    results = [short_name_probe(a, executors[a], role) for a in SHORT_NAME_ARMS]
+    results.append(null_material_probe(executors[Arm.NEO4J], role, supplier_id))
+    results.append(genie_probe(read_space, expected_sha256))
+    return tuple(results)
