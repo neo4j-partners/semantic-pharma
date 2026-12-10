@@ -7,7 +7,9 @@ C3 allows a single ``SELECT`` or ``WITH ... SELECT``. ``SHOW``, ``DESCRIBE`` and
 tags to arms W and N. Forms the tokenizers cannot read as the engine does are
 rejected too. These are nested block comments, raw strings such as ``r'\\'``
 that hold a backslash, ``$$...$$`` strings, ``/*+ ... */`` hints holding quotes
-or comments, and line comments that end in a backslash.
+or comments, and line comments that end in a backslash. Inside a SELECT, the
+Snowflake reads past the tables are rejected: stage reads such as ``FROM @stage``,
+``SYSTEM$`` functions, ``GET_DDL``, ``RESULT_SCAN`` and ``INFER_SCHEMA``.
 
 Arms W and N share the role principals with arm D, so their grants also reach the
 semantic layer. SemanticFence says what those arms may not touch: pharma_semantic in
@@ -97,6 +99,13 @@ _BACKSLASH = re.compile(
 )
 _REPLACEMENT = {"string": "''", "ident": "x", "comment": " "}
 _WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# Snowflake calls that read past the tables from inside a SELECT: SYSTEM$ functions,
+# GET_DDL, RESULT_SCAN and INFER_SCHEMA, which reads a stage named in a string.
+# Snowflake names may hold a $, so a $ before the name is part of another word.
+_SNOWFLAKE_CALL = re.compile(
+    r"(?<![A-Za-z0-9_$])(?:SYSTEM\$|(?:GET_DDL|RESULT_SCAN|INFER_SCHEMA)(?![A-Za-z0-9_$]))",
+    re.I,
+)
 
 
 class ReadOnlyViolationError(ToolError, ValueError):
@@ -181,6 +190,14 @@ def _check(bare_sql: str) -> None:
         raise ReadOnlyViolationError(
             f"read-only: keyword {forbidden[0]} is not allowed"
         )
+    # Outside strings, an @ opens a Snowflake stage, as in FROM @stage.
+    if "@" in bare:
+        raise ReadOnlyViolationError("read-only: stage reads such as @stage")
+    call = _SNOWFLAKE_CALL.search(bare)
+    if call:
+        raise ReadOnlyViolationError(
+            f"read-only: {call.group(0).upper()} is not allowed"
+        )
 
 
 def _raw_prefix(sql: str, start: int) -> bool:
@@ -263,6 +280,15 @@ def check_read_only(sql: str) -> None:
     reason = unreadable(sql)
     if reason is not None:
         raise ReadOnlyViolationError(reason)
+    # Snowflake also calls a function by its quoted name, as in "GET_DDL"(...).
+    for pattern in (_BACKSLASH, _STANDARD):
+        for match in pattern.finditer(sql):
+            if match.lastgroup == "ident" and (
+                call := _SNOWFLAKE_CALL.search(match.group(0), 1)
+            ):
+                raise ReadOnlyViolationError(
+                    f"read-only: {call.group(0).upper()} is not allowed"
+                )
     _check(strip_sql(sql, backslash_escapes=True))
     _check(strip_sql(sql, backslash_escapes=False))
 

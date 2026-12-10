@@ -1,0 +1,109 @@
+"""The read-only guard on Snowflake SQL: each write form, and the reads a SELECT
+can hide, are rejected."""
+
+from __future__ import annotations
+
+import pytest
+
+from pharma_eval.agent.sql_guard import ReadOnlyViolationError, check_read_only
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "INSERT INTO core.t SELECT * FROM core.s",
+        "INSERT OVERWRITE INTO core.t SELECT * FROM core.s",
+        "INSERT ALL INTO core.t INTO core.u SELECT * FROM core.s",
+        "UPDATE core.t SET x = 1",
+        "DELETE FROM core.t",
+        "MERGE INTO core.t USING core.s ON t.id = s.id WHEN MATCHED THEN DELETE",
+        "TRUNCATE TABLE core.t",
+        "CREATE OR REPLACE TABLE core.t AS SELECT 1 AS n",
+        "CREATE TEMPORARY TABLE t AS SELECT 1 AS n",
+        "DROP TABLE core.t",
+        "UNDROP TABLE core.t",
+        "ALTER SESSION SET QUERY_TAG = 'x'",
+        "ALTER WAREHOUSE wh RESUME",
+        "USE ROLE ACCOUNTADMIN",
+        "USE SECONDARY ROLES ALL",
+        "SET v = (SELECT 1)",
+        "UNSET v",
+        "GRANT SELECT ON TABLE core.t TO ROLE r",
+        "REVOKE SELECT ON TABLE core.t FROM ROLE r",
+        "COPY INTO core.t FROM @stage",
+        "COPY INTO @stage FROM (SELECT * FROM core.t)",
+        "PUT file:///tmp/x.csv @stage",
+        "GET @stage file:///tmp/",
+        "REMOVE @stage",
+        "LIST @stage",
+        "CALL core.p()",
+        "EXECUTE IMMEDIATE 'DROP TABLE core.t'",
+        "EXECUTE TASK core.task",
+        "BEGIN DELETE FROM core.t; END",
+        "DECLARE n INT; BEGIN RETURN n; END",
+        "COMMIT",
+        "SHOW TABLES",
+        "DESCRIBE TABLE core.t",
+        "SELECT 1; DELETE FROM core.t",
+        "SELECT x INTO :v FROM core.t",
+        "WITH s AS (SELECT 1 AS n) INSERT INTO core.t SELECT n FROM s",
+        "WITH p AS PROCEDURE () RETURNS INT LANGUAGE SQL AS 'BEGIN RETURN 1; END'"
+        " CALL p()",
+        "WITH p AS PROCEDURE () RETURNS INT LANGUAGE SQL AS $$ BEGIN RETURN 1; END $$"
+        " CALL p()",
+        "SELECT $tag$ x $tag$",
+    ],
+)
+def test_snowflake_write_forms_are_rejected(sql: str) -> None:
+    with pytest.raises(ReadOnlyViolationError):
+        check_read_only(sql)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        # Stage reads.
+        "SELECT $1 FROM @stage",
+        "SELECT $1 FROM @db.sch.stage/path/ (FILE_FORMAT => 'csv')",
+        "SELECT $1 FROM @~",
+        "SELECT $1 FROM @%t",
+        'SELECT $1 FROM @"Stage"',
+        "SELECT t.$1 FROM @stage t",
+        "WITH s AS (SELECT $1 AS a FROM @stage) SELECT a FROM s",
+        "SELECT BUILD_SCOPED_FILE_URL(@stage, 'x.csv')",
+        "SELECT * FROM TABLE(INFER_SCHEMA(LOCATION => '@stage'))",
+        # SYSTEM$ functions.
+        "SELECT SYSTEM$WHITELIST()",
+        "select system$cancel_all_queries(1)",
+        "SELECT SYSTEM$GET_PRIVATELINK_CONFIG() AS c",
+        'SELECT "SYSTEM$WHITELIST"()',
+        # GET_DDL.
+        "SELECT GET_DDL('table', 'core.t')",
+        "select get_ddl ('schema', 'core')",
+        "SELECT snowflake.core.GET_DDL('table', 'core.t')",
+        "SELECT \"GET_DDL\"('table', 'core.t')",
+        # RESULT_SCAN.
+        "SELECT * FROM TABLE(RESULT_SCAN(LAST_QUERY_ID()))",
+        "SELECT * FROM TABLE(result_scan('01a2b3c4-0000-0000-0000-000000000000'))",
+        "WITH r AS (SELECT * FROM TABLE(RESULT_SCAN(LAST_QUERY_ID(-2))))"
+        " SELECT * FROM r",
+    ],
+)
+def test_reads_hidden_inside_a_select_are_rejected(sql: str) -> None:
+    with pytest.raises(ReadOnlyViolationError):
+        check_read_only(sql)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT email FROM core.t WHERE email LIKE '%@example.com'",
+        "SELECT 'SYSTEM$WHITELIST' AS note",
+        "SELECT x FROM core.t -- not GET_DDL or RESULT_SCAN or @stage",
+        "SELECT system_id, ddl_text, scan_result FROM core.t",
+        'SELECT "a@b" FROM core.t',
+        "SELECT x FROM CORE.IC_GOAL WHERE y = 1",
+    ],
+)
+def test_lookalikes_outside_code_are_accepted(sql: str) -> None:
+    check_read_only(sql)
