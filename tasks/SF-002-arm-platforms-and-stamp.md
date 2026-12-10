@@ -12,6 +12,7 @@ allowed_paths:
   - src/pharma_eval/records.py
   - src/pharma_eval/scoring/report.py
   - src/pharma_eval/scoring/cli.py
+  - src/pharma_eval/scoring/scores.py
   - tests/pharma_eval/test_arm_platforms.py
   - tests/pharma_eval/test_warehouse_stamp.py
   - tests/pharma_eval/test_harness_environment.py
@@ -25,10 +26,12 @@ depends_on: [SF-001]
 Build steps 1.3, 1.4 and 1.5 of `snowflake.md`.
 - Add a required `platforms:` list to each arm in `eval/config/arms.yaml`, read by `load_arms_config`. W and K list both warehouses. N, D and G list only `databricks`.
 - Check every asked arm against the warehouse source before the first model call.
-- Add the warehouse source to the run manifest and each run record, in the field `warehouse_source`. Records without it read as `databricks`. The maintainer has already added this optional field to `contracts/results.schema.json`. Scoring reads it.
+- Add the warehouse source to the run manifest and each run record, in the field `warehouse_source`. Records without it read as `databricks`. On `Manifest`, which forbids extra keys, the field is optional and written only for a Snowflake run, so Databricks manifests stay byte for byte and `test_manifest.py` passes unchanged. `check_manifest` refuses a manifest whose warehouse source differs from the run's. The maintainer has already added this optional field to `contracts/results.schema.json`. Scoring reads it.
 - The `platforms:` key is required. Two existing tests hold inline arm YAML without it: `tests/pharma_eval/test_harness_environment.py` and `tests/pharma_eval/test_b3_arms.py`. Add `platforms: [databricks]` to that inline YAML and change nothing else in those files. This is one of two exceptions to the rule in `snowflake.md` that existing tests pass with no edits.
-- The other exception is the arm pin tests in `tests/pharma_semantic_databricks/test_tools.py`. They hash each raw `arms.yaml` entry, so the new key would break the recorded B2 and B3 hashes. Make the pin helper drop the `platforms` key from each entry before hashing, so `B2_ARM_PINS` and `B3_ARM_PINS` keep their recorded values. Change nothing else in that file. `test_arm_platforms.py` pins the `platforms` values themselves.
+- The other exception is the arm pin tests in `tests/pharma_semantic_databricks/test_tools.py`. They hash each raw `arms.yaml` entry, so the new key would break the recorded B2 and B3 hashes. Both pin tests hash each entry inline. Add a helper that drops the `platforms` key from an entry before hashing, and call it from `test_the_b2_arms_are_pinned` and `test_the_b3_arms_are_pinned`, so `B2_ARM_PINS` and `B3_ARM_PINS` keep their recorded values. Change nothing else in that file. `test_arm_platforms.py` pins the `platforms` values themselves.
 - `tests/pharma_eval/test_scores_report.py` slices `NEW_SCORES_COLUMNS[-6:-2]`. Put `warehouse_source` earlier in the tuple than the last six entries, so that test keeps passing.
+- `src/pharma_eval/scoring/scores.py` changes only in its docstring, which lists the score columns (`docs/evaluation.md`). The row fills from the record, so no code changes there.
+- Tests build `ArmConfig(...)` directly, so give the new `platforms` field a default. `load_arms_config` enforces that `arms.yaml` sets it.
 - `eval/config/` is a sensitive path, so an agent (seq or world) merges it into `next` after a review and green checks, and the user checks it later.
 
 ## How to test

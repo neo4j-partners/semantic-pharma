@@ -27,7 +27,7 @@ Model calls keep going through the Databricks AI Gateway on both warehouses. The
 ## Key requirements
 
 - **One switch:** The `WAREHOUSE_SOURCE` variable picks the warehouse for the whole run. A missing value means `databricks`. A value other than `snowflake` or `databricks` stops the run with exit code 2.
-- **No change to Databricks runs:** A Databricks run must give the same tools, prompts and SQL as today. The existing tests must pass with no edits.
+- **No change to Databricks runs:** A Databricks run must give the same tools, prompts and SQL as today. The existing tests must pass with no edits. A task may change an existing test only where its `allowed_paths` lists the file and its Goal says what to change. Such a change keeps every Databricks assertion the test makes today. No other test changes.
 - **Same questions and answers:** Both warehouses use the same question set and the same golden answers. The scoring rules stay the same. Step 3.6 changes scoring code only so it can read Snowflake SQL.
 - **Manual data load:** The operator loads Snowflake with `infra/snowflake/snowflake_load.sql` and `infra/snowflake/snowflake_supply_load.sql`. The harness checks row counts against the data manifest before a paid run and stops if they differ.
 - **Read-only access:** The agent connects to Snowflake as one read-only role per benchmark role. The read-only SQL guard checks every statement in the Snowflake dialect before it runs.
@@ -227,7 +227,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Problem:** Route scoring in `src/pharma_eval/scoring/route.py` keys on Databricks names, so every Snowflake run would score a route recall of 0. The auditor parses SQL with only the `databricks` and `tsql` dialects in `compare.py`. Snowflake-only SQL would then read as touching no tables and pass the audit unchecked.
 - **Work:** The agent maps Snowflake names back through the name map before route scoring and auditing. The agent adds the `snowflake` dialect to the parser.
 - **Auditor checks:** `auditor.py` runs its Databricks checks only when a statement's platform is `databricks` or empty. The agent makes a `snowflake` statement go through the same checks after its names are mapped back.
-- **Crossing:** On Snowflake every table sits in one database, so the "did not cross" label has no meaning. A run whose agent SQL has platform `snowflake` gets the crossing label `not applicable`. The `unknown` label for missing Genie SQL is checked first.
+- **Crossing:** On Snowflake every table sits in one database, so the "did not cross" label has no meaning. A run whose record has warehouse source `snowflake` gets the crossing label `not applicable`, even with no agent SQL. Table 5 shows that column only when a row has the label. The `unknown` label for missing Genie SQL is checked first.
 - **Unknown names:** A name the map does not know stays as written, in lower case. The auditor still checks it by schema and table name.
 - **Done when:** A recorded Snowflake run scores the same route recall and audit result as the same statements in Databricks names. Snowflake-only SQL that reads `CORE.IC_GOAL` as an excluded role, or a SANDBOX table, gives the POL-IC-03 or POL-GOV-04 violation. Snowflake SQL that reads `INFORMATION_SCHEMA` gives a fence flag.
 
@@ -237,7 +237,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **How to build it:** Task SF-011 builds it. It touches the prompt code and the platform lines in five knowledge files. It starts when SF-007 merges, because it renders names through the map.
 
 **Step 4.1: Write the Snowflake platform text.** Owner: agent, task SF-011. Size: about 50 lines.
-- **Work:** The agent adds a Snowflake version of the "Data platforms" block in `src/pharma_eval/agent/prompts.py`. It names one Snowflake database and tells the model to write Snowflake SQL. It shows the full name form `<database>.SCHEMA.TABLE` and says the supply tables sit in the SUPPLY schema.
+- **Work:** The agent adds a Snowflake version of the "Data platforms" block in `src/pharma_eval/agent/prompts.py`. It names one Snowflake database and tells the model to write Snowflake SQL. It shows the full name form `<database>.schema.table`, in lower case as `list_tables` shows it, and says the supply tables sit in the SUPPLY schema.
 - **Done when:** The Snowflake text says the same things as the Databricks text, in the same order, apart from the platform facts.
 
 **Step 4.2: Render names through the map.** Owner: agent, task SF-011. Size: about 40 lines.
@@ -299,7 +299,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 | SF-007 | 3.1, 3.2 | about 180 lines | SF-001 | Name map and Snowflake catalog. |
 | SF-008 | 3.3, 3.5 | about 80 lines | SF-007, SF-002 | Uses a fake backend. |
 | SF-009 | 3.4 | about 50 lines | Nothing | Guard tests and gaps. |
-| SF-010 | 3.6 | about 100 lines | SF-007 | Scoring and audit on Snowflake. |
+| SF-010 | 3.6 | about 100 lines | SF-007, SF-002 | Scoring and audit on Snowflake. |
 | SF-011 | 4.1 to 4.4 | about 240 lines | SF-007 | Prompts and K text, option (a). `semantic/` is a sensitive path. |
 | SF-012 | 5.1, 5.2 | about 260 lines | SF-003, SF-004, SF-005, SF-007, SF-008 | Wires Snowflake into the run. Recorded fixtures only, in `tests/fixtures/snowflake/preflight/`. |
 

@@ -15,7 +15,7 @@ depends_on: [SF-007]
 ## Goal
 Build steps 4.1 to 4.4 of `snowflake.md`.
 - Add a Snowflake version of the "Data platforms" block in `prompts.py`.
-- On a Snowflake run, `system_prompt` and `knowledge_text` render names through the SF-007 name map instead of `ResourceNames.physical`.
+- On a Snowflake run, `system_prompt` and `knowledge_text` apply `ResourceNames.from_env().physical` first, then render names through the SF-007 name map.
 - Fix the platform facts in K's knowledge text per the decision below, which is step 4.3.
 - Lock the W and K prompts on both warehouses with snapshot tests.
 - `prompts.py` reads SF-001's `WarehouseSource` itself, the way it calls `ResourceNames.from_env()`. An optional keyword lets tests set it. `knowledge_snapshot` follows the same setting.
@@ -25,11 +25,11 @@ Build steps 4.1 to 4.4 of `snowflake.md`.
 - `domain.yaml` line 30: where each platform stores the NDC.
 - `join_paths.yaml` line 9, the `platforms` lists per path, and "no recursive CTEs in Fabric". The Snowflake text says that recursive CTEs work on Snowflake.
 - `semantic_model.yaml`: the Databricks and Fabric model descriptions, and the instructions at line 112.
-- `metric_specs.yaml`: SQL on the foreign catalog. The SF-007 name map renders it, so change a line here only if the map cannot.
+- `metric_specs.yaml`: SQL on the foreign catalog. The SF-007 name map renders it, so change a line here only if the map cannot. One line uses the two-argument Databricks `DATE_SUB`, which Snowflake lacks: overlay that line with the Snowflake form and note it in `open_questions` for Phase 6.
 
 Put the Snowflake versions in overlay files under `semantic/shared/knowledge/snowflake/`. `prompts.py` globs only `*.yaml` and `reference/*.json`, so a subfolder never reaches the Databricks text. The five base files do not change. The key names in `reference_sets.yaml` and the file `reference/prior_decisions.json` stay as written on disk, because they are historical records. The Snowflake text still renders their table names through the SF-007 name map, which covers the Fabric form. The step 4.3 test allows their kept platform labels and key names.
 
-An overlay file holds only the changed values, merged over the base file by key or entry id. It is not a full copy. Build the overlay path from `REPO_KNOWLEDGE_DIR` each time it is used, because `tests/pharma_eval/test_manifest.py` monkeypatches that value.
+An overlay file holds only the changed values, merged over the base file by key or entry id. It is not a full copy. When an overlay key holds a list without ids, such as `platforms:` in `platforms.yaml`, that list replaces the base list whole: the Snowflake `platforms:` holds one `snowflake` entry with its schemas. The "(cross-platform)" join-path id stays as written and is on the step 4.3 allow-list. Build the overlay path from `REPO_KNOWLEDGE_DIR` each time it is used, because `tests/pharma_eval/test_manifest.py` monkeypatches that value.
 
 The runtime-input pin in `tests/pharma_eval/test_supply_demo_fence.py` does not match the overlay folder, so B3 digests do not change. Leave that pin alone. Record the gap in `open_questions` and do not stop. A Snowflake runtime pin comes later, before the pilot.
 
@@ -42,7 +42,7 @@ The task is about 240 lines. `semantic/` is a sensitive path, so an agent (seq o
 ## Done when
 - Step 4.1: The Snowflake text says the same things as the Databricks text, in the same order, apart from the platform facts.
 - Step 4.2: The K knowledge text names each table by its Snowflake name.
-- Step 4.3: The Snowflake K text describes only Snowflake, apart from the kept historical values. It differs from the Databricks K text only in the lines the decision lists.
+- Step 4.3: The Snowflake K text describes only Snowflake, apart from the kept historical values. A test shows the Snowflake platforms list has no `fabric` or `databricks` entry. It differs from the Databricks K text only in the lines the decision lists.
 - Step 4.4: The Databricks prompts match today's text byte for byte. The Snowflake prompts hold no `pharma_demo`, `supply_demo`, Unity Catalog or foreign catalog text, in any case.
 
 ## Rules
