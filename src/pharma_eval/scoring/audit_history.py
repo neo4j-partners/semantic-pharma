@@ -150,10 +150,6 @@ class SnowflakeQueryHistory:
     now: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
 
     def __post_init__(self) -> None:
-        if self.auditor.role is not None:
-            raise ConfigError(
-                f"auditor {self.auditor.name} holds benchmark role {self.auditor.role}"
-            )
         if self.auditor.snowflake is None:
             raise ConfigError(
                 f"auditor {self.auditor.name} has no snowflake sign-in block"

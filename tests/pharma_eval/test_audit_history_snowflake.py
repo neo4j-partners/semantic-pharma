@@ -17,6 +17,7 @@ import pytest
 from pharma_eval.agent.config import ConfigError, Principal, SnowflakeCredentials
 from pharma_eval.agent.fakes import FakeSqlBackend
 from pharma_eval.agent.sql_backends import QueryResult
+from pharma_eval.records import Role
 from pharma_eval.scoring.audit_history import (
     SNOWFLAKE_HISTORY_LIMIT,
     QueryHistoryIncompleteError,
@@ -35,7 +36,7 @@ CREDS = SnowflakeCredentials.model_validate(
         "role": "PHARMA_AUDITOR",
     }
 )
-AUDITOR = Principal(None, "pharma-sf-auditor", snowflake=CREDS)
+AUDITOR = Principal(Role.FIELD_SALES, "pharma-sf-auditor", snowflake=CREDS)
 END = START + timedelta(minutes=1)
 NOW = START + timedelta(hours=1)
 
@@ -144,4 +145,6 @@ def test_snowflake_history_needs_roles_and_a_snowflake_auditor() -> None:
     with pytest.raises(QueryHistoryIncompleteError, match="no role"):
         _source(_backend(_recorded())).statements([], START, END)
     with pytest.raises(ConfigError, match="snowflake"):
-        SnowflakeQueryHistory(_backend(_recorded()), Principal(None, "a"), "PHARMA_SVC")
+        SnowflakeQueryHistory(
+            _backend(_recorded()), Principal(Role.FIELD_SALES, "a"), "PHARMA_SVC"
+        )

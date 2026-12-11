@@ -19,12 +19,9 @@ import pytest
 import snowflake.connector
 
 from pharma_eval.agent.config import (
-    ConfigError,
-    Principal,
-    SnowflakeCredentials,
     SnowflakeEndpoint,
 )
-from pharma_eval.agent.principals import load_auditor_principal
+from pharma_eval.agent.principals import AUDITOR_BORROWED_ROLE, load_auditor_principal
 from pharma_eval.agent.sql_backends import snowflake_backend
 from pharma_eval.records import Role, append_run
 from pharma_eval.scoring import cli
@@ -204,15 +201,8 @@ def test_a_history_read_gets_all_10000_rows_on_the_snowflake_backend(
     _sign_in(tmp_path, monkeypatch, ["PHARMA_SVC"] * 4)
     rows = [(f"q{i}",) for i in range(SNOWFLAKE_HISTORY_LIMIT)]
     monkeypatch.setattr(snowflake.connector, "connect", FakeDriver(["QUERY_ID"], rows))
-    creds = SnowflakeCredentials.model_validate(
-        {
-            "user": "PHARMA_SF_AUDITOR_USER",
-            "private_key_path": "PHARMA_SF_AUDITOR_PRIVATE_KEY_PATH",
-            "role": "PHARMA_AUDITOR",
-        }
-    )
     backend = snowflake_backend(ENDPOINT)
-    auditor = Principal(role=None, name="pharma-sf-auditor", snowflake=creds)
+    auditor = load_auditor_principal(DEFAULT_CONFIG / "principals.yaml")
     got = backend.execute("SELECT 1", auditor, SNOWFLAKE_HISTORY_LIMIT, TIMEOUT_S)
     assert (len(got.rows), got.truncated) == (SNOWFLAKE_HISTORY_LIMIT, False)
     assert got.rows[-1] == [f"q{SNOWFLAKE_HISTORY_LIMIT - 1}"]
@@ -221,11 +211,11 @@ def test_a_history_read_gets_all_10000_rows_on_the_snowflake_backend(
     assert (len(agent.rows), agent.truncated) == (ROW_LIMIT, True)
 
 
-def test_the_auditor_signs_in_with_no_benchmark_role() -> None:
+def test_the_auditor_signs_in_with_its_own_snowflake_block() -> None:
     auditor = load_auditor_principal(DEFAULT_CONFIG / "principals.yaml")
-    assert (auditor.role, auditor.name) == (None, "pharma-sf-auditor")
+    assert auditor.name == "pharma-sf-auditor"
     assert auditor.snowflake is not None
     assert auditor.snowflake.role == "PHARMA_AUDITOR"
-    borrowed = replace(auditor, role=Role.FIELD_SALES)
-    with pytest.raises(ConfigError, match="benchmark role"):
-        SnowflakeQueryHistory(snowflake_backend(ENDPOINT), borrowed, "PHARMA_SVC")
+    assert auditor.snowflake.user_key == "PHARMA_SF_AUDITOR_USER"
+    # The role is borrowed because a Principal needs one; nothing reads it.
+    assert auditor.role is AUDITOR_BORROWED_ROLE

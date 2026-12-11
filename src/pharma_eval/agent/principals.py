@@ -136,11 +136,10 @@ class Principal:
 
     name is the display name that infra creates. application_id is the OAuth client
     id of the role's Databricks service principal. system.query.history records it
-    in executed_by for a service principal. It is resolved at startup. role is None
-    for the Snowflake auditor, which is no benchmark role.
+    in executed_by for a service principal. It is resolved at startup.
     """
 
-    role: Role | None
+    role: Role
     name: str
     databricks: DatabricksCredentials | None = None
     snowflake: SnowflakeCredentials | None = None
@@ -221,11 +220,17 @@ def load_snowflake_auditor(path: Path) -> SnowflakeCredentials:
     return _auditor(path)[1]
 
 
+# The auditor holds no benchmark role, but SqlBackend and its fakes take a Principal,
+# whose role is required. The Snowflake backend signs in by name and the snowflake
+# block only, so this role is never used.
+AUDITOR_BORROWED_ROLE = Role.FIELD_SALES
+
+
 def load_auditor_principal(path: Path) -> Principal:
-    """The auditor as a Principal with no role, so the Snowflake backend signs in
-    as it without borrowing a benchmark Role."""
+    """The auditor as a Principal the Snowflake backend signs in as. Its role is
+    AUDITOR_BORROWED_ROLE, which the backend never reads."""
     name, creds = _auditor(path)
-    return Principal(role=None, name=name, snowflake=creds)
+    return Principal(role=AUDITOR_BORROWED_ROLE, name=name, snowflake=creds)
 
 
 def resolve_application_ids(
