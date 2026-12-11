@@ -1,8 +1,9 @@
 """SQL backends for the base tools. Each one runs a statement as a role principal.
 
-The base tools run on Databricks only. The Fabric supply tables reach them through
-the federated foreign catalog. Tests use fakes that satisfy SqlBackend. The real
-backend imports its driver lazily, so importing this module never opens a connection.
+The base tools run on Databricks or Snowflake. On Databricks the Fabric supply tables
+reach them through the federated foreign catalog. Tests use fakes that satisfy
+SqlBackend. The real backends import their drivers lazily, so importing this module
+never opens a connection.
 """
 
 from __future__ import annotations
@@ -12,12 +13,24 @@ import logging
 import threading
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any, Protocol
 
 import numpy as np
 
-from pharma_eval.agent.config import ConfigError, DatabricksEndpoint, Principal
-from pharma_eval.agent.infra import error_text, infra_error, is_infra_failure
+from pharma_eval.agent.config import (
+    ConfigError,
+    DatabricksEndpoint,
+    Principal,
+    SnowflakeCredentials,
+    SnowflakeEndpoint,
+)
+from pharma_eval.agent.infra import (
+    error_text,
+    infra_error,
+    is_infra_failure,
+    is_statement_timeout,
+)
 from pharma_semantic.shared.manifest import DATABRICKS_PREFIX
 from pharma_semantic.shared.tool_contract import Platform, trim_rows
 
@@ -180,7 +193,9 @@ class DbApiBackend:
         """
         if is_infra_failure(exc):
             return infra_error(str(self.platform), exc)
-        if any(marker in str(exc).lower() for marker in self.timeout_markers):
+        if is_statement_timeout(exc) or any(
+            marker in str(exc).lower() for marker in self.timeout_markers
+        ):
             return SqlTimeoutError(f"{SQL_TIMEOUT_TEXT} {timeout_s} s")
         return SqlExecutionError(error_text(exc))
 
@@ -258,6 +273,87 @@ def databricks_backend(endpoint: DatabricksEndpoint) -> DbApiBackend:
         driver_errors=(dbsql.exc.Error,),
         connect_errors=(ConfigError, DatabricksError),
         connection_errors=(dbsql.exc.InterfaceError, dbsql.exc.OperationalError),
+    )
+
+
+def snowflake_connect(
+    credentials: SnowflakeCredentials, endpoint: SnowflakeEndpoint, timeout_s: int
+) -> DbApiConnection:
+    """One snowflake-connector-python connection with key pair auth.
+
+    The user and key path come from the environment through credentials.sign_in.
+    The role is always set, so the session never runs as the user's default role.
+    The key is unencrypted, so the driver reads the file with no passphrase.
+    """
+    import snowflake.connector
+
+    sign_in = credentials.sign_in()
+    if not sign_in.private_key_path.is_file():
+        raise ConfigError(
+            f"the Snowflake private key file that "
+            f"{credentials.private_key_path_key} names is not a file"
+        )
+    conn: DbApiConnection = snowflake.connector.connect(
+        account=endpoint.account,
+        user=sign_in.user,
+        private_key_file=str(sign_in.private_key_path),
+        role=sign_in.role,
+        warehouse=endpoint.warehouse,
+        database=endpoint.database,
+        session_parameters={"STATEMENT_TIMEOUT_IN_SECONDS": timeout_s},
+    )
+    return conn
+
+
+def snowflake_value(value: Any) -> Any:
+    """A Decimal as a float, so the model sees a number. Snowflake returns many
+    computed numbers, such as averages, as Decimal. Every other value is returned
+    exactly as it is."""
+    return float(value) if isinstance(value, Decimal) else value
+
+
+@dataclass
+class SnowflakeBackend(DbApiBackend):
+    """DbApiBackend for Snowflake. It binds no parameters in Round 1, and it turns
+    each Decimal cell into a float."""
+
+    def execute(
+        self,
+        sql: str,
+        principal: Principal,
+        max_rows: int,
+        timeout_s: int,
+        *,
+        parameters: Mapping[str, object] | None = None,
+    ) -> QueryResult:
+        if parameters is not None:
+            raise NotImplementedError(
+                "the Snowflake backend does not bind parameters in Round 1"
+            )
+        result = super().execute(sql, principal, max_rows, timeout_s)
+        result.rows = [[snowflake_value(cell) for cell in row] for row in result.rows]
+        return result
+
+
+def snowflake_backend(endpoint: SnowflakeEndpoint) -> SnowflakeBackend:
+    """Snowflake virtual warehouse via snowflake-connector-python and key pair auth.
+
+    Each principal signs in with its role's user and key path from the environment.
+    A timeout is found by the server's error code, never by message text.
+    """
+    from snowflake.connector import errors as sf
+
+    def connect(principal: Principal, timeout_s: int) -> DbApiConnection:
+        if (credentials := principal.snowflake) is None:
+            raise ConfigError(f"principal {principal.name} has no Snowflake sign-in")
+        return snowflake_connect(credentials, endpoint, timeout_s)
+
+    return SnowflakeBackend(
+        platform=Platform.SNOWFLAKE,
+        connect=connect,
+        driver_errors=(sf.Error,),
+        connection_errors=(sf.InterfaceError, sf.OperationalError),
+        timeout_markers=(),
     )
 
 

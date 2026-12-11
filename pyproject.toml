@@ -332,7 +332,6 @@ DEP003 = [
     # pydantic defines ErrorDetails only in pydantic_core and pins its version.
     "pydantic_core",
 ]
-DEP002 = ["snowflake-connector-python"]  # SF-005 removes this
 
 # Import rules between the packages. lint-imports fails when a new import breaks one.
 [tool.importlinter]
