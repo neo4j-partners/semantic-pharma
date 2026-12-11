@@ -241,7 +241,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Done when:** The Snowflake text says the same things as the Databricks text, in the same order, apart from the platform facts.
 
 **Step 4.2: Render names through the map.** Owner: agent, task SF-011. Size: about 40 lines.
-- **Work:** The agent makes `system_prompt` and `knowledge_text` use the name map on a Snowflake run, in place of `ResourceNames.physical`.
+- **Work:** On a Snowflake run, `system_prompt` and `knowledge_text` render names through `ResourceNames.physical` first and then the name map, which starts from physical names.
 - **Done when:** The K knowledge text names each table by its Snowflake name.
 
 **Step 4.3: Fix the platform facts in K's knowledge text.** Owner: agent, task SF-011. Size: about 90 lines.
@@ -269,6 +269,10 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 **Step 5.2: Check the catalog against the live database.** Owner: agent, task SF-012. Size: about 50 lines.
 - **Work:** The agent adds a check to the preflight. It compares `eval/config/tables.snowflake.json` with the live `INFORMATION_SCHEMA.COLUMNS`.
 - **Done when:** A missing table, a missing column or a changed type stops the preflight and names it.
+
+**Step 5.2a: Pin the Snowflake runtime inputs.** Owner: agent, task SF-013. Size: about 40 lines.
+- **Work:** The agent adds a test pin that hashes the Snowflake knowledge overlays and `eval/config/tables.snowflake.json`, the way `RUNTIME_LAYER` pins `eval/config`. K's `layer_snapshot` already hashes the Snowflake knowledge text on each record, but the pilot needs a fixed pin before it starts.
+- **Done when:** The pin test passes on the merged files, and a change to any covered file makes it fail.
 
 **Step 5.3: Run the offline gate.** Owner: operator, outside sandwright. Size: about 20 minutes.
 - **Work:** The operator runs `uv run pytest`, `uv run ruff check`, `uv run ruff format --check` and `uv run mypy` once on the Round 1 tip.
@@ -302,12 +306,14 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 | SF-010 | 3.6 | about 100 lines | SF-007, SF-002 | Scoring and audit on Snowflake. |
 | SF-011 | 4.1 to 4.4 | about 240 lines | SF-007, SF-008 | Prompts and K text, option (a). `semantic/` is a sensitive path. |
 | SF-012 | 5.1, 5.2 | about 260 lines | SF-002, SF-003, SF-004, SF-005, SF-007, SF-008 | Wires Snowflake into the run. Recorded fixtures only, in `tests/fixtures/snowflake/preflight/`. |
+| SF-013 | 5.2a | about 40 lines | SF-012 | Runtime pin for the Snowflake inputs. Must merge before the pilot. |
 
 - **Wave 1:** SF-001, SF-003 and SF-009 run at once.
 - **Wave 2:** SF-002 and SF-007 start after SF-001 merges.
 - **Wave 3:** SF-004 starts after SF-002 merges, because both change `config.py`. SF-008, SF-010 and SF-011 start after SF-007 merges.
 - **Wave 4:** SF-005 and SF-006 start after SF-004 merges.
-- **Wave 5:** SF-012 runs last.
+- **Wave 5:** SF-012 runs after SF-004, SF-005 and SF-008 merge.
+- **Wave 6:** SF-013 runs last, after SF-012 merges.
 
 ### Round 2: arm N, federation and arm D
 
@@ -326,6 +332,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Goal:** The goal is arm N tools that return the same rows on Snowflake as on Databricks.
 - **Parts built:** This phase adds a translator from metric specs to Snowflake SQL with `sqlglot` and the name map, plus hand-written Snowflake versions of `shortest_bom_path.sql` and `trace_supply_exposure.sql`. It also adds server-side parameter binding to the Snowflake backend, because arm N's tools bind values and the driver writes values into the SQL text by default. The arm N warehouse runner picks the SQL that matches the warehouse source. The N prompt names the dialect, and arm N lists `snowflake` in `arms.yaml`.
 - **Tests:** Each translated metric runs in a parity test against the DuckDB golden data. Each certified query returns the same rows as its Databricks version on a recorded fixture.
+- **Metric spec check:** Before the N pilot, the operator runs every metric spec source once on Snowflake and lists any that fail, for example SQL that works only on Databricks. This is part of the pilot preflight, not a new paid task.
 - **Live steps:** After the offline checks pass, run a small pilot of a few questions on N with a cost cap the user sets.
 - **How to build it:** Split it into two changes. Change A covers the metric translator. Change B covers the two certified queries and the N prompt. Two agents build A and B at the same time.
 
