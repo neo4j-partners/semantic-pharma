@@ -17,7 +17,6 @@ from pharma_eval.agent import plan as plans
 from pharma_eval.agent.config import (
     ConfigError,
     HarnessConfig,
-    Principal,
     WarehouseSource,
     load_principals,
 )
@@ -26,7 +25,7 @@ from pharma_eval.agent.manifest import check_manifest, write_manifest
 from pharma_eval.agent.registry import ToolRegistry
 from pharma_eval.agent.runner import Runner
 from pharma_eval.questions import load_questions
-from pharma_eval.records import Arm, Role, RunRecord, append_run, read_runs
+from pharma_eval.records import Arm, RunRecord, append_run, read_runs
 from pharma_eval.scoring.report import one_warehouse
 
 from ._harness_fakes import QUESTIONS, _plan
@@ -81,24 +80,6 @@ def test_cmd_run_passes_the_warehouse_source_to_open_runner(
         bench.cmd_run(args)
     [call] = calls
     assert call[4] is WarehouseSource.SNOWFLAKE
-
-
-def test_open_runner_stops_a_snowflake_run_until_sf_012(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    no_credentials: dict[Role, Principal],
-) -> None:
-    """W passes the arm check, then the stop-gap refuses the unwired backend."""
-    monkeypatch.delattr(cli, "databricks_backend")
-    plan = plans.load_plan(_plan(tmp_path))
-    snowflake = WarehouseSource.SNOWFLAKE
-    with (
-        pytest.raises(
-            ConfigError, match=r"^Snowflake runs are not wired until SF-012$"
-        ),
-        cli.open_runner(plan, [Arm.WAREHOUSE], [], AS_OF, snowflake),
-    ):
-        pass
 
 
 @pytest.mark.parametrize("source", list(WarehouseSource))

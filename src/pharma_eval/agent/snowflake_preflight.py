@@ -8,6 +8,8 @@ eval/config/tables.snowflake.json with the live INFORMATION_SCHEMA.COLUMNS. Ever
 problem is collected, and any problem is a ConfigError, so run_main exits 2.
 """
 
+# ruff: noqa: T201
+
 from __future__ import annotations
 
 import argparse
@@ -86,7 +88,10 @@ def check_roles(backend: SqlBackend, principals: Mapping[Role, Principal]) -> li
 
 def check_auditor(connect: Callable[[], DbApiConnection]) -> list[str]:
     """The auditor's session runs as PHARMA_AUDITOR."""
-    with contextlib.closing(connect()) as conn, contextlib.closing(conn.cursor()) as cur:
+    with (
+        contextlib.closing(connect()) as conn,
+        contextlib.closing(conn.cursor()) as cur,
+    ):
         rows = fetch_limited(cur, "SELECT CURRENT_ROLE()", 1).rows
     if rows != [[AUDITOR_ROLE]]:
         return [f"auditor: CURRENT_ROLE() is {rows}, not {AUDITOR_ROLE}"]
@@ -109,7 +114,8 @@ def check_row_counts(
     problems = []
     for table, count in expected.items():
         try:
-            live = _scalar(backend, reader, f"SELECT COUNT(*) FROM {table}")
+            sql = f"SELECT COUNT(*) FROM {table}"  # noqa: S608 - names from the manifest
+            live = _scalar(backend, reader, sql)
         except SqlExecutionError as exc:
             problems.append(f"{table}: cannot count rows: {exc}")
             continue
@@ -128,21 +134,23 @@ def check_policies(
     IC_GOAL row, and the roles it allows see them all."""
     masked, filtered = f"{database}.{MASKED_TABLE}", f"{database}.{FILTERED_TABLE}"
     unmasked = (
-        f"SELECT COUNT(*) FROM {masked} "
+        f"SELECT COUNT(*) FROM {masked} "  # noqa: S608 - fixed names and literal
         f"WHERE {MASKED_COLUMN} IS DISTINCT FROM '{MASK}'"
     )
+    count_filtered = f"SELECT COUNT(*) FROM {filtered}"  # noqa: S608 - a fixed name
     problems = []
     for role, principal in principals.items():
         allowed = role in FILTER_ROLES
         try:
             shown = _scalar(backend, principal, unmasked)
-            rows = _scalar(backend, principal, f"SELECT COUNT(*) FROM {filtered}")
+            rows = _scalar(backend, principal, count_filtered)
         except SqlExecutionError as exc:
             problems.append(f"{role.value}: cannot check the policies: {exc}")
             continue
         if shown != 0:
-            problems.append(f"{role.value}: {masked}.{MASKED_COLUMN} shows {shown} "
-                            "unmasked values")
+            problems.append(
+                f"{role.value}: {masked}.{MASKED_COLUMN} shows {shown} unmasked values"
+            )
         want = expected[filtered] if allowed else 0
         if rows != want:
             problems.append(f"{role.value}: {filtered} shows {rows} rows, not {want}")
@@ -153,7 +161,7 @@ def live_columns(
     backend: SqlBackend, reader: Principal, database: str
 ) -> list[LiveColumn]:
     sql = (
-        "SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE "
+        "SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE "  # noqa: S608 - SNOWFLAKE_DATABASE is a checked identifier
         f"FROM {database}.INFORMATION_SCHEMA.COLUMNS "
         "WHERE TABLE_SCHEMA <> 'INFORMATION_SCHEMA'"
     )
@@ -167,17 +175,18 @@ def live_columns(
 
 
 def check_catalog(catalog: TableCatalog, live: list[LiveColumn]) -> list[str]:
-    """Every catalog table and column is live, with the catalog's type."""
+    """Every catalog table and column is live, with the catalog's type. The load
+    creates upper-case names, so the catalog's names are compared upper case."""
     types: dict[str, dict[str, str]] = {}
     for c in live:
         types.setdefault(c.table, {})[c.column] = c.data_type
     problems = []
     for table in catalog.ordered():
-        if (columns := types.get(table.name)) is None:
-            problems.append(f"{table.name}: table missing")
+        if (columns := types.get(table.name.upper())) is None:
+            problems.append(f"{table.name.upper()}: table missing")
             continue
         for column in table.columns:
-            name = f"{table.name}.{column.name.upper()}"
+            name = f"{table.name.upper()}.{column.name.upper()}"
             if (live_type := columns.get(column.name.upper())) is None:
                 problems.append(f"{name}: column missing")
             elif live_type != column.type:
@@ -188,6 +197,7 @@ def check_catalog(catalog: TableCatalog, live: list[LiveColumn]) -> list[str]:
 def preflight(  # noqa: PLR0913
     backend: SqlBackend,
     principals: Mapping[Role, Principal],
+    *,
     auditor: Callable[[], DbApiConnection],
     expected: Mapping[str, int],
     catalog: TableCatalog,
@@ -217,13 +227,17 @@ def cmd_snowflake_preflight(args: argparse.Namespace) -> int:
         problems = preflight(
             backend,
             principals,
-            lambda: sql_backends.snowflake_connect(auditor, endpoint, TIMEOUT_S),
-            expected,
-            catalog,
-            names.database,
+            auditor=lambda: sql_backends.snowflake_connect(
+                auditor, endpoint, TIMEOUT_S
+            ),
+            expected=expected,
+            catalog=catalog,
+            database=names.database,
         )
     if problems:
         raise ConfigError("snowflake preflight failed: " + "; ".join(problems))
-    print(f"snowflake preflight passed: {len(principals)} roles and the auditor, "
-          f"{len(expected)} row counts, the mask, the row filter and the catalog")
+    print(
+        f"snowflake preflight passed: {len(principals)} roles and the auditor, "
+        f"{len(expected)} row counts, the mask, the row filter and the catalog"
+    )
     return EXIT_OK
