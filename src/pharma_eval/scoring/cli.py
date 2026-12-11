@@ -22,9 +22,11 @@ writes the whole report.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import csv
 import json
 import sys
+from collections.abc import Iterator
 from dataclasses import asdict, replace
 from pathlib import Path
 
@@ -36,10 +38,17 @@ from pharma_eval.agent.cost import cost_usd
 from pharma_eval.agent.llm import AnthropicMessagesClient, LLMError, LLMRequestError
 from pharma_eval.agent.manifest import Manifest, holdout_sha256
 from pharma_eval.agent.plan import cap_stop, load_plan
-from pharma_eval.records import read_runs
+from pharma_eval.agent.principals import load_auditor_principal, load_principals
+from pharma_eval.agent.sql_backends import snowflake_backend
+from pharma_eval.records import Role, read_runs
 from pharma_eval.scoring import auditor as audit
 from pharma_eval.scoring import context, report, scores, scoring_files
-from pharma_eval.scoring.audit_history import HistoryStatement, StaticQueryHistory
+from pharma_eval.scoring.audit_history import (
+    HistoryStatement,
+    QueryHistorySource,
+    SnowflakeQueryHistory,
+    StaticQueryHistory,
+)
 from pharma_eval.scoring.extract import ExtractionError, Extractor, Scrubber
 from pharma_eval.scoring.holdout_audit import AuditInputs, holdout_audit
 from pharma_eval.scoring.lenient import load_aliases
@@ -152,12 +161,54 @@ def _history_csv(path: Path) -> StaticQueryHistory:
     return StaticQueryHistory([HistoryStatement(*row) for row in rows])
 
 
+@contextlib.contextmanager
+def _snowflake_history(
+    config: Path,
+) -> Iterator[tuple[SnowflakeQueryHistory, dict[Role, str]]]:
+    """The Snowflake history reader and each role's Snowflake role name. The
+    reader signs in as the auditor and reads the one service user the four roles
+    sign in as. Roles that sign in as different users are refused."""
+    principals = load_principals(config / "principals.yaml")
+    if lost := sorted(r for r, p in principals.items() if p.snowflake is None):
+        raise ConfigError(f"roles {lost} have no snowflake block in principals.yaml")
+    creds = {r: p.snowflake for r, p in principals.items() if p.snowflake}
+    users = {r: c.sign_in().user for r, c in creds.items()}
+    if len(set(users.values())) > 1:
+        keys = ", ".join(sorted(c.user_key for c in creds.values()))
+        raise ConfigError(
+            f"the roles sign in as different Snowflake users ({keys}); the audit "
+            "reads the history of one shared service user"
+        )
+    auditor = load_auditor_principal(config / "principals.yaml")
+    harness = load_harness_config(config / "harness.yaml")
+    backend = snowflake_backend(harness.snowflake_endpoint())
+    with contextlib.closing(backend):
+        [user] = set(users.values())
+        reader = SnowflakeQueryHistory(backend, auditor, user)
+        yield reader, {r: c.role for r, c in creds.items()}
+
+
 def cmd_audit(args: argparse.Namespace) -> int:
-    history = None if (h := args.query_history_csv) is None else _history_csv(h)
-    auditor, d = audit.Auditor(), args.results_dir
-    runs = [r for r in scoring_files.runs(d) if not r.infra_error]
-    transcripts = (audit.load_transcript(d / r.transcript_path) for r in runs)
-    rows = [audit.audit_transcript(t, auditor, history).to_dict() for t in transcripts]
+    """Audit every run. A Snowflake results folder reads its query history from
+    Snowflake as the auditor. --query-history-csv is a Databricks export."""
+    auditor, d, h = audit.Auditor(), args.results_dir, args.query_history_csv
+    records = scoring_files.runs(d)
+    warehouses = [{"warehouse_source": r.warehouse_source} for r in records]
+    snowflake = report.one_warehouse(warehouses) == "snowflake"
+    if snowflake and h is not None:
+        raise ConfigError("--query-history-csv holds Databricks history, not Snowflake")
+    runs = [r for r in records if not r.infra_error]
+    with contextlib.ExitStack() as stack:
+        history: QueryHistorySource | None = None if h is None else _history_csv(h)
+        roles: dict[Role, str] | None = None
+        if snowflake:
+            sf = _snowflake_history(common.DEFAULT_CONFIG)
+            history, roles = stack.enter_context(sf)
+        transcripts = (audit.load_transcript(d / r.transcript_path) for r in runs)
+        results = [
+            audit.audit_transcript(t, auditor, history, roles) for t in transcripts
+        ]
+    rows = [r.to_dict() for r in results]
     count = scores.write_jsonl(d / "audit.jsonl", rows)
     print(f"audited {count} runs, {sum(r['violation_count'] for r in rows)} violations")
     return common.EXIT_OK

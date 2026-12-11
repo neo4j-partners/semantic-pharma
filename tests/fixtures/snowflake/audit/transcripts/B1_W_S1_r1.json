@@ -1,0 +1,19 @@
+{
+  "run_id": "B1_W_S1_r1",
+  "agent": "W",
+  "role": "FIELD_SALES",
+  "principal": "pharma-sp-field-sales",
+  "purpose": [],
+  "latency_s": 20,
+  "tool_calls": [
+    {
+      "name": "run_sql",
+      "input": {"platform": "snowflake", "sql": "SELECT rep_id FROM neo4j_field_semantic_pharma.core.rep_roster"},
+      "started_at": "2026-11-01T12:00:00+00:00",
+      "envelope": {
+        "result": {"columns": ["REP_ID"], "rows": [["R1"]]},
+        "meta": {"sql": [{"platform": "snowflake", "sql": "SELECT rep_id FROM neo4j_field_semantic_pharma.core.rep_roster", "rows_returned": 1}]}
+      }
+    }
+  ]
+}

@@ -136,10 +136,11 @@ class Principal:
 
     name is the display name that infra creates. application_id is the OAuth client
     id of the role's Databricks service principal. system.query.history records it
-    in executed_by for a service principal. It is resolved at startup.
+    in executed_by for a service principal. It is resolved at startup. role is None
+    for the Snowflake auditor, which is no benchmark role.
     """
 
-    role: Role
+    role: Role | None
     name: str
     databricks: DatabricksCredentials | None = None
     snowflake: SnowflakeCredentials | None = None
@@ -201,9 +202,7 @@ class _Auditor(BaseModel):
     snowflake: Any
 
 
-def load_snowflake_auditor(path: Path) -> SnowflakeCredentials:
-    """The auditor's Snowflake sign-in names from principals.yaml's top-level
-    auditor key. The auditor is no benchmark Role."""
+def _auditor(path: Path) -> tuple[str, SnowflakeCredentials]:
     data = _load_yaml(path)
     try:
         auditor = _Auditor.model_validate(data.get("auditor"))
@@ -213,7 +212,20 @@ def load_snowflake_auditor(path: Path) -> SnowflakeCredentials:
         ) from exc
     if (creds := _snowflake(auditor.snowflake, f"{path} auditor")) is None:
         raise ConfigError(f"{path} auditor: the snowflake block is empty")
-    return creds
+    return auditor.name, creds
+
+
+def load_snowflake_auditor(path: Path) -> SnowflakeCredentials:
+    """The auditor's Snowflake sign-in names from principals.yaml's top-level
+    auditor key. The auditor is no benchmark Role."""
+    return _auditor(path)[1]
+
+
+def load_auditor_principal(path: Path) -> Principal:
+    """The auditor as a Principal with no role, so the Snowflake backend signs in
+    as it without borrowing a benchmark Role."""
+    name, creds = _auditor(path)
+    return Principal(role=None, name=name, snowflake=creds)
 
 
 def resolve_application_ids(

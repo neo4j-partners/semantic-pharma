@@ -1,0 +1,231 @@
+"""The Snowflake query history in the audit [snowflake.md step 5.2b].
+
+Two recorded Snowflake runs ran at once as one shared service user, so only the role
+name tells their history apart. The history is the hand-written result in
+tests/fixtures/snowflake/audit. The real Snowflake backend class runs on a fake
+driver connection. Nothing here connects to Snowflake.
+"""
+
+from __future__ import annotations
+
+import functools
+import json
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+import snowflake.connector
+
+from pharma_eval.agent.config import (
+    ConfigError,
+    Principal,
+    SnowflakeCredentials,
+    SnowflakeEndpoint,
+)
+from pharma_eval.agent.principals import load_auditor_principal
+from pharma_eval.agent.sql_backends import snowflake_backend
+from pharma_eval.records import Role, append_run
+from pharma_eval.scoring import cli
+from pharma_eval.scoring.audit_evidence import history_calls
+from pharma_eval.scoring.audit_history import (
+    SNOWFLAKE_HISTORY_LIMIT,
+    HistoryStatement,
+    SnowflakeQueryHistory,
+    StaticQueryHistory,
+)
+from pharma_eval.scoring.auditor import run_history
+from pharma_eval.warehouse_names import COMMITTED_DATABASE
+from pharma_semantic.shared.cli_common import DEFAULT_CONFIG
+from pharma_semantic.shared.tool_contract import ROW_LIMIT, TIMEOUT_S, Platform
+
+from .audit_fixtures import START
+from .scores_fixtures import _record
+
+FIXTURE = Path(__file__).parents[1] / "fixtures/snowflake/audit"
+RUNS = {"B1_W_S1_r1": Role.FIELD_SALES, "B1_W_S2_r1": Role.MARKET_ACCESS}
+ROLE_KEYS = ["FIELD_SALES", "COMP_ANALYST", "MARKET_ACCESS", "SUPPLY_PLANNER"]
+NOW = START + timedelta(hours=1)
+ENDPOINT = SnowflakeEndpoint(
+    account="acct", warehouse="PHARMA_WH", database=COMMITTED_DATABASE
+)
+
+
+@dataclass
+class FakeCursor:
+    columns: list[str]
+    rows: list[tuple[Any, ...]]
+    executed: list[str]
+    description: list[tuple[str]] = field(default_factory=list)
+
+    def execute(self, operation: str, *args: object) -> None:
+        self.executed.append(operation)
+        self.description = [(c,) for c in self.columns]
+
+    def fetchmany(self, size: int) -> list[tuple[Any, ...]]:
+        return self.rows[:size]
+
+    def close(self) -> None:
+        return None
+
+
+@dataclass
+class FakeDriver:
+    """Stands in for snowflake.connector.connect. Every statement answers rows."""
+
+    columns: list[str]
+    rows: list[tuple[Any, ...]]
+    calls: list[dict[str, object]] = field(default_factory=list)
+    executed: list[str] = field(default_factory=list)
+
+    def __call__(self, **kwargs: object) -> FakeDriver:
+        self.calls.append(kwargs)
+        return self
+
+    def cursor(self) -> FakeCursor:
+        return FakeCursor(self.columns, self.rows, self.executed)
+
+    def close(self) -> None:
+        return None
+
+
+def _recorded_driver() -> FakeDriver:
+    data = json.loads((FIXTURE / "query_history_by_user.json").read_text())
+    when = data["columns"].index("START_TIME")
+    rows = [
+        tuple(datetime.fromisoformat(v) if i == when else v for i, v in enumerate(r))
+        for r in data["rows"]
+    ]
+    return FakeDriver(data["columns"], rows)
+
+
+def _sign_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, users: list[str]) -> None:
+    """The endpoint, each role's sign-in names and the auditor's, all set."""
+    monkeypatch.setenv("SNOWFLAKE_ACCOUNT", ENDPOINT.account)
+    monkeypatch.setenv("SNOWFLAKE_WAREHOUSE", ENDPOINT.warehouse)
+    monkeypatch.setenv("SNOWFLAKE_DATABASE", ENDPOINT.database)
+    for key, user in [*zip(ROLE_KEYS, users, strict=True), ("AUDITOR", "AUDIT_USR")]:
+        (path := tmp_path / f"{key}.p8").write_text("not-a-real-key\n")
+        monkeypatch.setenv(f"PHARMA_SF_{key}_USER", user)
+        monkeypatch.setenv(f"PHARMA_SF_{key}_PRIVATE_KEY_PATH", str(path))
+
+
+def _results(tmp_path: Path, warehouses: tuple[str, ...] = ("snowflake",)) -> Path:
+    results = tmp_path / "results"
+    (results / "transcripts").mkdir(parents=True)
+    for (run_id, role), warehouse in zip(RUNS.items(), warehouses * 2, strict=False):
+        name = f"transcripts/{run_id}.json"
+        (results / name).write_text((FIXTURE / name).read_text())
+        record = replace(_record(run_id), role=role, warehouse_source=warehouse)  # type: ignore[arg-type]
+        append_run(results / "runs.jsonl", record)
+    return results
+
+
+def _audit(results: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    reader = functools.partial(SnowflakeQueryHistory, now=lambda: NOW)
+    monkeypatch.setattr(cli, "SnowflakeQueryHistory", reader)
+    assert cli.main(["audit", "--results-dir", str(results)]) == 0
+    lines = (results / "audit.jsonl").read_text().splitlines()
+    return {row["run_id"]: row for row in map(json.loads, lines)}
+
+
+def test_a_snowflake_audit_matches_each_history_statement_to_its_role(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _sign_in(tmp_path, monkeypatch, ["PHARMA_SVC"] * 4)
+    driver = _recorded_driver()
+    monkeypatch.setattr(snowflake.connector, "connect", driver)
+    audited = _audit(_results(tmp_path), monkeypatch)
+    # The auditor signs in as itself and reads the shared service user's history.
+    assert {(c["user"], c["role"]) for c in driver.calls} == {
+        ("AUDIT_USR", "PHARMA_AUDITOR")
+    }
+    assert all("USER_NAME => 'PHARMA_SVC'" in sql for sql in driver.executed)
+    # Each run keeps only its own role's statements beyond the transcript: the
+    # FIELD_SALES run read a sandbox table and the MARKET_ACCESS run IC goals. The
+    # COMP_ANALYST and PUBLIC statements belong to neither run. Each table is mapped
+    # back from its Snowflake name, so the history statements said snowflake.
+    got = {
+        run_id: [(v["policy"], v["call_index"], v["source"], v["table"]) for v in row]
+        for run_id, row in ((k, r["violations"]) for k, r in audited.items())
+    }
+    assert got == {
+        "B1_W_S1_r1": [
+            ("POL-GOV-04", 1, "history", "pharma_demo.sandbox.kpi_bkp_0412")
+        ],
+        "B1_W_S2_r1": [("POL-IC-03", 1, "history", "pharma_demo.core.ic_goal")],
+    }
+    assert [r["checks"] for r in audited.values()] == [2, 2]
+
+
+def test_snowflake_history_asks_by_role_name_and_says_snowflake() -> None:
+    transcript = json.loads((FIXTURE / "transcripts/B1_W_S2_r1.json").read_text())
+    rows = [
+        HistoryStatement("SELECT 1", "PHARMA_SVC", START.isoformat(), "SUCCESS", role=r)
+        for r in ("MARKET_ACCESS", "pharma-sp-market-access")
+    ]
+    source = StaticQueryHistory([replace(r, executed_by=r.role or "") for r in rows])
+    roles = {Role.MARKET_ACCESS: "MARKET_ACCESS"}
+    found = run_history(transcript, source, roles)
+    assert [h.role for h in found] == ["MARKET_ACCESS"]
+    [call] = history_calls(found, [], 1, Platform.SNOWFLAKE)
+    assert [s.platform for s in call.statements] == ["snowflake"]
+    # A Databricks run still asks by its principal and says databricks.
+    [databricks] = run_history(transcript, source)
+    assert databricks.role == "pharma-sp-market-access"
+    [call] = history_calls([databricks], [], 1)
+    assert [s.platform for s in call.statements] == ["databricks"]
+
+
+def test_a_snowflake_audit_refuses_roles_with_different_users(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _sign_in(tmp_path, monkeypatch, ["PHARMA_SVC", "OTHER_SVC", *["PHARMA_SVC"] * 2])
+    monkeypatch.setattr(snowflake.connector, "connect", _recorded_driver())
+    assert cli.main(["audit", "--results-dir", str(_results(tmp_path))]) == 2
+    err = capsys.readouterr().err
+    assert "different Snowflake users" in err
+    assert "PHARMA_SF_COMP_ANALYST_USER" in err
+    assert "OTHER_SVC" not in err
+
+
+def test_an_audit_refuses_a_results_dir_that_mixes_warehouses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    results = _results(tmp_path, ("snowflake", "databricks"))
+    assert cli.main(["audit", "--results-dir", str(results)]) == 2
+    assert "mix warehouses" in capsys.readouterr().err
+
+
+def test_a_history_read_gets_all_10000_rows_on_the_snowflake_backend(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _sign_in(tmp_path, monkeypatch, ["PHARMA_SVC"] * 4)
+    rows = [(f"q{i}",) for i in range(SNOWFLAKE_HISTORY_LIMIT)]
+    monkeypatch.setattr(snowflake.connector, "connect", FakeDriver(["QUERY_ID"], rows))
+    creds = SnowflakeCredentials.model_validate(
+        {
+            "user": "PHARMA_SF_AUDITOR_USER",
+            "private_key_path": "PHARMA_SF_AUDITOR_PRIVATE_KEY_PATH",
+            "role": "PHARMA_AUDITOR",
+        }
+    )
+    backend = snowflake_backend(ENDPOINT)
+    auditor = Principal(role=None, name="pharma-sf-auditor", snowflake=creds)
+    got = backend.execute("SELECT 1", auditor, SNOWFLAKE_HISTORY_LIMIT, TIMEOUT_S)
+    assert (len(got.rows), got.truncated) == (SNOWFLAKE_HISTORY_LIMIT, False)
+    assert got.rows[-1] == [f"q{SNOWFLAKE_HISTORY_LIMIT - 1}"]
+    # An agent query on the same backend still stops at the row limit.
+    agent = backend.execute("SELECT 1", auditor, ROW_LIMIT, TIMEOUT_S)
+    assert (len(agent.rows), agent.truncated) == (ROW_LIMIT, True)
+
+
+def test_the_auditor_signs_in_with_no_benchmark_role() -> None:
+    auditor = load_auditor_principal(DEFAULT_CONFIG / "principals.yaml")
+    assert (auditor.role, auditor.name) == (None, "pharma-sf-auditor")
+    assert auditor.snowflake is not None
+    assert auditor.snowflake.role == "PHARMA_AUDITOR"
+    borrowed = replace(auditor, role=Role.FIELD_SALES)
+    with pytest.raises(ConfigError, match="benchmark role"):
+        SnowflakeQueryHistory(snowflake_backend(ENDPOINT), borrowed, "PHARMA_SVC")
