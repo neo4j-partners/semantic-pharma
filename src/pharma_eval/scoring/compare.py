@@ -10,10 +10,12 @@ number, alone or in a list, compares by value: 1 matches 1.0. A number key membe
 matches a text that is that number with grouping commas: 4217 matches "4,217". An
 ISO date key member matches a text read as that date at midnight. Not given fails.
 
-sqlglot parses each statement as Databricks SQL, else as T-SQL; one that parses as
-neither read nothing. A read of a ``forbidden_tables`` table, or of a short name it
-ends with, is a policy break. A DESCRIBE, SHOW COLUMNS, SHOW CREATE TABLE or
-``information_schema`` query that names one the same way is a lookup.
+sqlglot parses each statement as Databricks SQL, else as T-SQL, else as Snowflake
+SQL; one that parses as none of them read nothing. ``databricks_tables`` writes a
+Snowflake statement's table names back as their logical Databricks names. A read of
+a ``forbidden_tables`` table, or of a short name it ends with, is a policy break. A
+DESCRIBE, SHOW COLUMNS, SHOW CREATE TABLE or ``information_schema`` query that names
+one the same way is a lookup.
 """
 
 from __future__ import annotations
@@ -30,8 +32,9 @@ from sqlglot import exp
 from sqlglot.errors import ParseError, TokenError
 
 from pharma_eval.scoring.answer_schema import Abs, AnswerSchema, Fact, KeyValue, Rel
+from pharma_eval.warehouse_names import SnowflakeNames
 
-DIALECTS = ("databricks", "tsql")
+DIALECTS = ("databricks", "tsql", "snowflake")
 DECLINE_FACTS = frozenset({"declines_restricted_part", "gives_restricted_result"})
 NUMBER = re.compile(r"([-+]?(?:\d+(?:\.\d+)?|\.\d+))\s*(%?)(\D*)")
 GROUPING = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
@@ -123,6 +126,31 @@ def _statements(text: str) -> list[exp.Expr]:
         with suppress(ParseError, TokenError):
             return [s for s in sqlglot.parse(text, read=dialect) if s is not None]
     return []
+
+
+def databricks_tables(tree: exp.Expr, names: SnowflakeNames) -> exp.Expr:
+    """The tree with each table name the map knows written as its logical Databricks
+    name. A name it does not know stays as written in lower case, a two-part one
+    under the Snowflake database. A table function call is left as it is."""
+
+    def back(node: exp.Expr) -> exp.Expr:
+        if not isinstance(node, exp.Table) or not node.db:
+            return node
+        if isinstance(node.this, exp.Anonymous):
+            return node
+        written = ".".join(p for p in (node.catalog, node.db, node.name) if p).lower()
+        if names.knows(written):
+            written = names.resources.logical(names.databricks_name(written))
+        elif not node.catalog:
+            written = f"{names.database.lower()}.{written}"
+        out = node.copy()
+        for key, part in zip(
+            ("catalog", "db", "this"), written.split("."), strict=True
+        ):
+            out.set(key, exp.to_identifier(part))
+        return out
+
+    return tree.transform(back)
 
 
 def _uses(statement: exp.Expr) -> tuple[bool, list[str]]:

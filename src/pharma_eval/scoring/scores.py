@@ -160,7 +160,9 @@ def _scored(
     row["failed_quotes"] = len(extraction.failed) if extraction else 0
     if route_key is not None:
         missing = genie_missing(record) and not genie
-        route = route_score(route_key, [*record.executed_sql, *genie], missing)
+        route = route_score(
+            route_key, [*record.executed_sql, *genie], missing, record.warehouse_source
+        )
         row |= {"route_recall": route.recall, "decoy_use": route.decoy_use}
         row["crossing"] = route.crossing
     return row
