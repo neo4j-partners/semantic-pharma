@@ -1,0 +1,5 @@
+# Snowflake overlay [snowflake.md step 4.3]: values merged over domain.yaml by key and
+# concept id.
+concepts:
+  packaged-product:
+    definition: "A specific saleable pack of a medicinal product, identified by an NDC. The commercial tables store the 11-digit NDC without dashes; the supply schema stores the dashed 5-4-2 form."

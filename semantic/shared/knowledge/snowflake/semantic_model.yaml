@@ -1,0 +1,9 @@
+# Snowflake overlay [snowflake.md step 4.3]: values merged over semantic_model.yaml by
+# key and model name.
+semantic_model:
+  commercial:
+    description: "Pharma commercial semantic model: demand, share, payer access, claims and field force (Snowflake ${SNOWFLAKE_DATABASE})."
+  supply:
+    description: "Supply-chain semantic model: suppliers, BOM, POs, inventory and shipments (Snowflake ${SNOWFLAKE_DATABASE}.supply)."
+    ai_context:
+      instructions: "The BOM is up to 9 levels deep and recursive CTEs work on Snowflake; use the certified query `trace_supply_exposure`, a recursive CTE or explicit self-joins. Only QUALIFIED_FLG = 'Y' suppliers count as sources. NDCs here are dashed; strip dashes to join the commercial tables."
