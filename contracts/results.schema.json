@@ -68,6 +68,7 @@
     "cached_input_tokens": {"type": "integer", "minimum": 0, "description": "Input tokens read from the prompt cache. Optional: records without it read as 0."},
     "uncached_input_tokens": {"type": "integer", "minimum": 0, "description": "Input tokens not read from the cache, including cache writes. Optional: records without it read as 0."},
     "genie_latency_s": {"type": "number", "minimum": 0, "description": "Seconds spent in genie_ask calls. Optional: records without it read as 0."},
+    "warehouse_source": {"enum": ["databricks", "snowflake"], "description": "The warehouse the run read from. Optional: records without it read as databricks."},
     "tool_uses": {
       "type": "array",
       "items": {"$ref": "#/$defs/ToolUse"},
@@ -81,7 +82,7 @@
       "additionalProperties": false,
       "required": ["platform", "sql", "principal", "started_at", "source", "rows_returned", "error"],
       "properties": {
-        "platform": {"enum": ["databricks", "fabric"]},
+        "platform": {"enum": ["databricks", "fabric", "snowflake"]},
         "sql": {"type": "string"},
         "principal": {"type": "string"},
         "started_at": {"type": "string", "format": "date-time"},

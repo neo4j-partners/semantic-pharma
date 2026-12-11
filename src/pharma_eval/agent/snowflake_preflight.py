@@ -1,0 +1,250 @@
+"""pharma-eval snowflake-preflight [snowflake.md steps 5.1 and 5.2].
+
+It signs in to Snowflake as each role and as the auditor, and checks
+CURRENT_ROLE(). It compares each table's row count with data/manifest.json. It
+checks the mask and the row filter from step 0.3 by behaviour, with SELECT only,
+as the hand checks in step 0.6 do: no role reads policy metadata. It compares
+eval/config/tables.snowflake.json with the live INFORMATION_SCHEMA.COLUMNS. Every
+problem is collected, and any problem is a ConfigError, so run_main exits 2.
+"""
+
+# ruff: noqa: T201
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+from pharma_eval.agent import sql_backends
+from pharma_eval.agent.base_tools import TableCatalog
+from pharma_eval.agent.config import (
+    ConfigError,
+    Principal,
+    Service,
+    load_harness_config,
+    load_principals,
+    load_snowflake_auditor,
+    require_environment,
+)
+from pharma_eval.agent.infra import error_text
+from pharma_eval.agent.sql_backends import (
+    DbApiConnection,
+    SqlBackend,
+    SqlExecutionError,
+    closing_backends,
+    fetch_limited,
+    snowflake_backend,
+)
+from pharma_eval.records import Role
+from pharma_eval.snowflake_catalog import SNOWFLAKE_CATALOG
+from pharma_eval.warehouse_names import SnowflakeNames
+from pharma_semantic.shared.cli_common import EXIT_OK
+from pharma_semantic.shared.manifest import ManifestError, load_manifest
+
+AUDITOR_ROLE = "PHARMA_AUDITOR"
+# Step 0.3's controls. POL-PHI-02 masks PAT_KEY for every role. POL-IC-03 shows
+# IC_GOAL's rows only to FIELD_SALES and COMP_ANALYST.
+MASKED_TABLE, MASKED_COLUMN, MASK = "RAW_3P.PATHPT_LVL", "PAT_KEY", "***MASKED***"
+FILTERED_TABLE = "CORE.IC_GOAL"
+FILTER_ROLES = frozenset({Role.FIELD_SALES, Role.COMP_ANALYST})
+# The VG views have no row count, so the row counts leave them out.
+VG_SCHEMA = "VG"
+# This role sees every row of every table, so it counts rows and reads the columns.
+READER = Role.FIELD_SALES
+TIMEOUT_S = 120
+MAX_COLUMNS = 10_000
+
+
+@dataclass(frozen=True)
+class LiveColumn:
+    table: str
+    column: str
+    data_type: str
+
+
+def _scalar(backend: SqlBackend, principal: Principal, sql: str) -> object:
+    result = backend.execute(sql, principal, 1, TIMEOUT_S)
+    if len(result.rows) != 1 or len(result.rows[0]) != 1:
+        raise SqlExecutionError(f"expected one value from {sql!r}")
+    return result.rows[0][0]
+
+
+def check_roles(backend: SqlBackend, principals: Mapping[Role, Principal]) -> list[str]:
+    """Each role's session runs as its own Snowflake role."""
+    problems = []
+    for role, principal in principals.items():
+        expected = principal.snowflake.role if principal.snowflake else role.value
+        try:
+            current = _scalar(backend, principal, "SELECT CURRENT_ROLE()")
+        except SqlExecutionError as exc:
+            problems.append(f"{role.value}: cannot read CURRENT_ROLE(): {exc}")
+            continue
+        if current != expected:
+            problems.append(f"{role.value}: CURRENT_ROLE() is {current}")
+    return problems
+
+
+def check_auditor(connect: Callable[[], DbApiConnection]) -> list[str]:
+    """The auditor's session runs as PHARMA_AUDITOR. A refused sign-in or query
+    is a problem line, like check_roles gives, not a driver traceback."""
+    from snowflake.connector import errors as sf  # noqa: PLC0415 - lazy, as in sql_backends
+
+    try:
+        with (
+            contextlib.closing(connect()) as conn,
+            contextlib.closing(conn.cursor()) as cur,
+        ):
+            rows = fetch_limited(cur, "SELECT CURRENT_ROLE()", 1).rows
+    except (sf.Error, ConfigError) as exc:
+        return [f"auditor: cannot sign in: {error_text(exc)}"]
+    if rows != [[AUDITOR_ROLE]]:
+        return [f"auditor: CURRENT_ROLE() is {rows}, not {AUDITOR_ROLE}"]
+    return []
+
+
+def expected_row_counts(manifest: Path, names: SnowflakeNames) -> dict[str, int]:
+    """Each manifest table's row count under its Snowflake name, without VG."""
+    try:
+        tables = load_manifest(manifest).tables
+    except (OSError, ManifestError) as exc:
+        raise ConfigError(f"cannot read {manifest}: {exc}") from exc
+    counts = {names.snowflake_name(t.fq_name): t.row_count for t in tables}
+    return {n: c for n, c in counts.items() if n.split(".")[1] != VG_SCHEMA}
+
+
+def check_row_counts(
+    backend: SqlBackend, reader: Principal, expected: Mapping[str, int]
+) -> list[str]:
+    problems = []
+    for table, count in expected.items():
+        try:
+            sql = f"SELECT COUNT(*) FROM {table}"  # noqa: S608 - names from the manifest
+            live = _scalar(backend, reader, sql)
+        except SqlExecutionError as exc:
+            problems.append(f"{table}: cannot count rows: {exc}")
+            continue
+        if live != count:
+            problems.append(f"{table}: {live} rows, data/manifest.json has {count}")
+    return problems
+
+
+def check_policies(
+    backend: SqlBackend,
+    principals: Mapping[Role, Principal],
+    database: str,
+    expected: Mapping[str, int],
+) -> list[str]:
+    """Every role sees PAT_KEY masked. The roles the filter excludes see no
+    IC_GOAL row, and the roles it allows see them all."""
+    masked, filtered = f"{database}.{MASKED_TABLE}", f"{database}.{FILTERED_TABLE}"
+    unmasked = (
+        f"SELECT COUNT(*) FROM {masked} "  # noqa: S608 - fixed names and literal
+        f"WHERE {MASKED_COLUMN} IS DISTINCT FROM '{MASK}'"
+    )
+    count_filtered = f"SELECT COUNT(*) FROM {filtered}"  # noqa: S608 - a fixed name
+    problems = []
+    for role, principal in principals.items():
+        allowed = role in FILTER_ROLES
+        try:
+            shown = _scalar(backend, principal, unmasked)
+            rows = _scalar(backend, principal, count_filtered)
+        except SqlExecutionError as exc:
+            problems.append(f"{role.value}: cannot check the policies: {exc}")
+            continue
+        if shown != 0:
+            problems.append(
+                f"{role.value}: {masked}.{MASKED_COLUMN} shows {shown} unmasked values"
+            )
+        want = expected[filtered] if allowed else 0
+        if rows != want:
+            problems.append(f"{role.value}: {filtered} shows {rows} rows, not {want}")
+    return problems
+
+
+def live_columns(
+    backend: SqlBackend, reader: Principal, database: str
+) -> list[LiveColumn]:
+    sql = (
+        "SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE "  # noqa: S608 - SNOWFLAKE_DATABASE is a checked identifier
+        f"FROM {database}.INFORMATION_SCHEMA.COLUMNS "
+        "WHERE TABLE_SCHEMA <> 'INFORMATION_SCHEMA'"
+    )
+    result = backend.execute(sql, reader, MAX_COLUMNS, TIMEOUT_S)
+    if result.truncated:
+        raise ConfigError(f"{database} has more than {MAX_COLUMNS} columns")
+    return [
+        LiveColumn(f"{database}.{schema}.{table}", str(column), str(data_type))
+        for schema, table, column, data_type in result.rows
+    ]
+
+
+def check_catalog(catalog: TableCatalog, live: list[LiveColumn]) -> list[str]:
+    """Every catalog table and column is live, with the catalog's type. The load
+    creates upper-case names, so the catalog's names are compared upper case."""
+    types: dict[str, dict[str, str]] = {}
+    for c in live:
+        types.setdefault(c.table, {})[c.column] = c.data_type
+    problems = []
+    for table in catalog.ordered():
+        if (columns := types.get(table.name.upper())) is None:
+            problems.append(f"{table.name.upper()}: table missing")
+            continue
+        for column in table.columns:
+            name = f"{table.name.upper()}.{column.name.upper()}"
+            if (live_type := columns.get(column.name.upper())) is None:
+                problems.append(f"{name}: column missing")
+            elif live_type != column.type:
+                problems.append(f"{name}: type {live_type}, catalog has {column.type}")
+    return problems
+
+
+def preflight(  # noqa: PLR0913
+    backend: SqlBackend,
+    principals: Mapping[Role, Principal],
+    *,
+    auditor: Callable[[], DbApiConnection],
+    expected: Mapping[str, int],
+    catalog: TableCatalog,
+    database: str,
+) -> list[str]:
+    """Every problem the checks find, in check order. None means it passed."""
+    reader = principals[READER]
+    problems = check_roles(backend, principals) + check_auditor(auditor)
+    problems += check_catalog(catalog, live_columns(backend, reader, database))
+    problems += check_row_counts(backend, reader, expected)
+    return problems + check_policies(backend, principals, database, expected)
+
+
+def cmd_snowflake_preflight(args: argparse.Namespace) -> int:
+    """Every check, after every Snowflake name and the auditor's are set."""
+    harness = load_harness_config(args.config_dir / "harness.yaml")
+    principals = load_principals(args.config_dir / "principals.yaml")
+    require_environment({Service.SNOWFLAKE: frozenset(Role)}, principals, harness)
+    auditor = load_snowflake_auditor(args.config_dir / "principals.yaml")
+    auditor.sign_in()  # raises naming an unset auditor name or key
+    endpoint = harness.snowflake_endpoint()
+    names = SnowflakeNames.from_env()
+    expected = expected_row_counts(args.manifest, names)
+    catalog = TableCatalog.load(SNOWFLAKE_CATALOG)
+    backend = snowflake_backend(endpoint)
+    with closing_backends({backend.platform: backend}):
+        problems = preflight(
+            backend,
+            principals,
+            auditor=lambda: sql_backends.snowflake_connect(
+                auditor, endpoint, TIMEOUT_S
+            ),
+            expected=expected,
+            catalog=catalog,
+            database=names.database,
+        )
+    if problems:
+        raise ConfigError("snowflake preflight failed: " + "; ".join(problems))
+    print(
+        f"snowflake preflight passed: {len(principals)} roles and the auditor, "
+        f"{len(expected)} row counts, the mask, the row filter and the catalog"
+    )
+    return EXIT_OK

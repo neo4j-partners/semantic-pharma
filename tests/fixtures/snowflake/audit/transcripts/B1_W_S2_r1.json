@@ -1,0 +1,19 @@
+{
+  "run_id": "B1_W_S2_r1",
+  "agent": "W",
+  "role": "MARKET_ACCESS",
+  "principal": "pharma-sp-market-access",
+  "purpose": [],
+  "latency_s": 20,
+  "tool_calls": [
+    {
+      "name": "run_sql",
+      "input": {"platform": "snowflake", "sql": "SELECT * FROM neo4j_field_semantic_pharma.mart.payer_access"},
+      "started_at": "2026-11-01T12:00:00+00:00",
+      "envelope": {
+        "result": {"columns": ["PAYER"], "rows": [["P1"]]},
+        "meta": {"sql": [{"platform": "snowflake", "sql": "SELECT * FROM neo4j_field_semantic_pharma.mart.payer_access", "rows_returned": 1}]}
+      }
+    }
+  ]
+}

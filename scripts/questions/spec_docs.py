@@ -18,7 +18,11 @@ from pharma_semantic.shared.knowledge import (
     KnowledgeError,
     SemanticModel,
 )
-from pharma_semantic.shared.manifest import FEDERATED_NAMESPACE, Manifest
+from pharma_semantic.shared.manifest import (
+    FEDERATED_NAMESPACE,
+    SOURCE_PLATFORMS,
+    Manifest,
+)
 from pharma_semantic.shared.tool_contract import Platform
 
 # A dotted identifier run, such as core.account.parent_account_id.
@@ -294,7 +298,7 @@ def data_dictionary(manifest: Manifest) -> str:
         "This file is generated from the data manifest. Do not edit it.",
         "",
     ]
-    for platform in Platform:
+    for platform in SOURCE_PLATFORMS:
         lines += [f"## {platform.value.title()}", ""]
         for t in (t for t in manifest.tables if t.platform is platform):
             comment = f"{t.comment} " if t.comment else ""

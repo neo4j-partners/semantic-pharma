@@ -1,0 +1,19 @@
+# Snowflake overlay [snowflake.md step 4.3]: values merged over join_paths.yaml by key
+# and join path name. Every path runs in the one Snowflake database.
+join_paths:
+  Material to PackagedProduct (cross-platform):
+    platforms: [snowflake]
+    description: "Finished goods in the supply schema map to NDCs in dashed 5-4-2 form; the commercial tables store 11 digits without dashes. Strip dashes before filtering the commercial tables."
+  Supplier to finished goods (multi-level BOM):
+    platforms: [snowflake]
+    transform: "walk current BOM (EFF_TO >= today) child -> parent up to 10 levels (recursive CTEs work on Snowflake); use the certified query `trace_supply_exposure`"
+  PackagedProduct to customers and payers:
+    platforms: [snowflake]
+  Prescription to TherapeuticMarket:
+    platforms: [snowflake]
+  Claim to ClaimRejection group:
+    platforms: [snowflake]
+  SalesRep to Prescriber:
+    platforms: [snowflake]
+  DistributionCenter to demand:
+    platforms: [snowflake]

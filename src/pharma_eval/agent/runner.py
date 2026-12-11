@@ -55,7 +55,13 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from pharma_eval.agent.config import ConfigError, HarnessConfig, Prices, Principal
+from pharma_eval.agent.config import (
+    ConfigError,
+    HarnessConfig,
+    Prices,
+    Principal,
+    WarehouseSource,
+)
 from pharma_eval.agent.cost import Usage, call_cost, cost_usd
 from pharma_eval.agent.infra import InfraError, error_text, is_rate_limit
 from pharma_eval.agent.llm import LLMClient, LLMError, LLMRequestError, LLMResponse
@@ -228,6 +234,7 @@ class Runner:
     layer_snapshot: str = "none"  # Arms D and T: the compiled layer. K: its text hash.
     arms_config: Path = ARMS_CONFIG
     workers: int = 1
+    warehouse_source: WarehouseSource = WarehouseSource.DATABRICKS
 
     @property
     def runs_path(self) -> Path:
@@ -352,7 +359,12 @@ class Runner:
         who = (question.id, question.role, principal, question.purpose)
         ctx = ToolContext(spec.run_id, *who)
         prompt = self.arm_prompts[spec.arm]
-        system = system_prompt(prompt, self.as_of, arms_config=self.arms_config)
+        system = system_prompt(
+            prompt,
+            self.as_of,
+            arms_config=self.arms_config,
+            warehouse_source=self.warehouse_source,
+        )
         registry = self.registries[spec.arm]
         if self.workers > 1:
             registry = _LoadWatch(registry.specs)
@@ -414,7 +426,9 @@ class Runner:
         u = run.usage
         snapshot = self.layer_snapshot if spec.arm in DATABRICKS_LAYER_ARMS else "none"
         if spec.arm is Arm.KNOWLEDGE:
-            snapshot = knowledge_snapshot(self.as_of)
+            snapshot = knowledge_snapshot(
+                self.as_of, warehouse_source=self.warehouse_source
+            )
         return RunRecord(
             run_id=spec.run_id,
             batch=spec.batch,
@@ -449,6 +463,7 @@ class Runner:
             tool_uses=tuple(
                 ToolUse(c.name, c.step, c.is_error) for c in run.tool_calls
             ),
+            warehouse_source=self.warehouse_source.value,
         )
 
     def _write(

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -17,8 +17,15 @@ from pharma_eval.agent.config_common import require_env as require_env
 from pharma_eval.agent.principals import DATABRICKS_AUTH_TYPE as DATABRICKS_AUTH_TYPE
 from pharma_eval.agent.principals import DatabricksCredentials as DatabricksCredentials
 from pharma_eval.agent.principals import Principal as Principal
-from pharma_eval.agent.principals import _unset
+from pharma_eval.agent.principals import (
+    SnowflakeCredentials as SnowflakeCredentials,
+)
+from pharma_eval.agent.principals import SnowflakeSignIn as SnowflakeSignIn
+from pharma_eval.agent.principals import _env_values, _unset
 from pharma_eval.agent.principals import load_principals as load_principals
+from pharma_eval.agent.principals import (
+    load_snowflake_auditor as load_snowflake_auditor,
+)
 from pharma_eval.agent.principals import (
     missing_credentials_error as missing_credentials_error,
 )
@@ -35,6 +42,35 @@ class Service(StrEnum):
     GENIE = "Genie"
     NEO4J = "Neo4j"
     AI_GATEWAY = "Databricks AI Gateway"
+    SNOWFLAKE = "Snowflake"
+
+
+class WarehouseSource(StrEnum):
+    """The warehouse where the agent's SQL runs for a whole run."""
+
+    DATABRICKS = "databricks"
+    SNOWFLAKE = "snowflake"
+
+
+WAREHOUSE_SOURCE_ENV = "WAREHOUSE_SOURCE"
+
+
+def read_warehouse_source(env: Mapping[str, str] | None = None) -> WarehouseSource:
+    """WAREHOUSE_SOURCE as a WarehouseSource. Unset or empty gives databricks.
+
+    Any other value than the allowed ones is a ConfigError naming the variable
+    and the allowed values, never matched loosely.
+    """
+    env = os.environ if env is None else env
+    if not (value := env.get(WAREHOUSE_SOURCE_ENV)):
+        return WarehouseSource.DATABRICKS
+    try:
+        return WarehouseSource(value)
+    except ValueError:
+        allowed = " or ".join(s.value for s in WarehouseSource)
+        raise ConfigError(
+            f"{WAREHOUSE_SOURCE_ENV} must be {allowed}, got {value!r}"
+        ) from None
 
 
 NEO4J_KEYS = ("NEO4J_URI", "NEO4J_USERNAME", "NEO4J_PASSWORD")
@@ -114,6 +150,23 @@ class DatabricksEndpoint:
         return f"https://{self.host}"
 
 
+# The env names a Snowflake run's account, warehouse and database are read from.
+SNOWFLAKE_ENDPOINT_ENV = (
+    "SNOWFLAKE_ACCOUNT",
+    "SNOWFLAKE_WAREHOUSE",
+    "SNOWFLAKE_DATABASE",
+)
+
+
+@dataclass(frozen=True)
+class SnowflakeEndpoint:
+    """The account identifier, virtual warehouse and database a run queries."""
+
+    account: str
+    warehouse: str
+    database: str
+
+
 DEPLOYED_GOVERNANCE_SQL = "data/semantic/databricks/sql/40_governance.sql"
 
 # The env names harness.yaml's databricks block may override.
@@ -170,6 +223,8 @@ class HarnessConfig:
                 return ()
             case Service.AI_GATEWAY:
                 return (host,)
+            case Service.SNOWFLAKE:
+                return tuple((key,) for key in SNOWFLAKE_ENDPOINT_ENV)
 
     def databricks_host(self, env: Mapping[str, str] | None = None) -> str:
         """The bare workspace host from host_env, which may be a host or a URL."""
@@ -196,6 +251,14 @@ class HarnessConfig:
                 raise ConfigError(f"set {path_env} or {id_env}")
             http_path = WAREHOUSE_HTTP_PATH.format(warehouse_id.strip())
         return DatabricksEndpoint(host=host, http_path=http_path)
+
+    def snowflake_endpoint(
+        self, env: Mapping[str, str] | None = None
+    ) -> SnowflakeEndpoint:
+        """The endpoint from the SNOWFLAKE_* names, or one error naming every
+        unset one."""
+        account, warehouse, database = _env_values(SNOWFLAKE_ENDPOINT_ENV, env)
+        return SnowflakeEndpoint(account, warehouse, database)
 
 
 def _retries(value: Any) -> int:
@@ -240,12 +303,27 @@ class ArmConfig:
     tools: tuple[ArmToolConfig, ...] = ()
     base_tools: bool = True
     """Whether the arm gets list_tables, describe_table and run_sql. G does not."""
+    platforms: frozenset[WarehouseSource] = frozenset({WarehouseSource.DATABRICKS})
+    """The warehouses the arm runs on. arms.yaml must set it for every arm."""
 
 
-_ARM_KEYS = frozenset({"prompt", "tools", "base_tools"})
+_ARM_KEYS = frozenset({"prompt", "tools", "base_tools", "platforms"})
 _TOOL_KEYS = frozenset({"name", "impl", "mirrors"})
 _GENIE_PROMPT = "genie"
 """The prompt of the arm with no base tools, G (contract M3)."""
+
+
+def _platforms(key: str, path: Path, value: Any) -> frozenset[WarehouseSource]:
+    allowed = ", ".join(s.value for s in WarehouseSource)
+    if not isinstance(value, list) or not value:
+        why = f"platforms must be a list of {allowed}"
+        raise ConfigError(f"arm {key} in {path}: {why}, got {value!r}")
+    try:
+        return frozenset(WarehouseSource(v) for v in value)
+    except ValueError:
+        bad = next(v for v in value if v not in list(WarehouseSource))
+        why = f"unknown platform {bad!r}, expected {allowed}"
+        raise ConfigError(f"arm {key} in {path}: {why}") from None
 
 
 def load_arms_config(path: Path) -> dict[Arm, ArmConfig]:
@@ -275,8 +353,20 @@ def load_arms_config(path: Path) -> dict[Arm, ArmConfig]:
             raise ConfigError(
                 f"arm {key} in {path}: prompt genie and base_tools false go together"
             )
-        arms[arm] = ArmConfig(arm, prompt, tools, base_tools)
+        if "platforms" not in entry:
+            raise ConfigError(f"arm {key} in {path}: platforms is required")
+        platforms = _platforms(key, path, entry["platforms"])
+        arms[arm] = ArmConfig(arm, prompt, tools, base_tools, platforms)
     return arms
+
+
+def refuse_unsupported_arms(
+    arms_cfg: Mapping[Arm, ArmConfig], arms: Iterable[Arm], source: WarehouseSource
+) -> None:
+    """Stop when an asked arm does not list the run's warehouse in arms.yaml."""
+    if refused := [a.value for a in arms if source not in arms_cfg[a].platforms]:
+        why = f"arms.yaml lists no {source} platform for them"
+        raise ConfigError(f"arm {', '.join(refused)} cannot run on {source}: {why}")
 
 
 Needs = Mapping[Service, frozenset[Role]]
@@ -321,8 +411,10 @@ def needed_env(
     """The env names the needed services connect with, in a stable order: each
     service's endpoint, then its sign-in keys.
 
-    A needed role whose principal has no Databricks block is a ConfigError. The AI
-    Gateway signs in as the operator's Databricks profile.
+    A needed role whose principal has no block for the service's warehouse is a
+    ConfigError. Snowflake signs in with each role's snowflake block, the
+    Databricks services with its databricks block. The auditor's names are not
+    asked for. The AI Gateway signs in as the operator's Databricks profile.
     """
     required: list[EnvRequirement] = []
     no_block: list[str] = []
@@ -338,7 +430,12 @@ def needed_env(
             continue
         for role in (r for r in Role if r in needs[service]):
             principal = principals[role]
-            if (creds := principal.databricks) is None:
+            creds: DatabricksCredentials | SnowflakeCredentials | None = (
+                principal.snowflake
+                if service is Service.SNOWFLAKE
+                else principal.databricks
+            )
+            if creds is None:
                 no_block.append(f"{principal.name} for the {service}")
             else:
                 required += [(key,) for key in creds.keys]

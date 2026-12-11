@@ -1,0 +1,115 @@
+{
+ "seed": 42,
+ "as_of": "2026-09-30",
+ "manifest_hash": "f9650b5adcc4da9a63370820957fe2004717757728872e69ad968fe9317698f1",
+ "tables": [
+  {
+   "platform": "databricks",
+   "namespace": "pharma_demo.core",
+   "name": "product",
+   "path": "databricks/core/product.parquet",
+   "row_count": 12,
+   "content_hash": "4454fe81f62dcd7ce6f202f55f9b520baea380f130c77e4836fb0e559e377579",
+   "comment": "Product master, one row per 11-digit NDC (no dashes).",
+   "columns": [
+    {
+     "name": "prod_ndc11",
+     "type": "STRING",
+     "comment": null
+    },
+    {
+     "name": "brand_nm",
+     "type": "STRING",
+     "comment": null
+    },
+    {
+     "name": "pack_desc",
+     "type": "STRING",
+     "comment": null
+    },
+    {
+     "name": "molecule",
+     "type": "STRING",
+     "comment": null
+    },
+    {
+     "name": "co_flg",
+     "type": "STRING",
+     "comment": null
+    }
+   ]
+  },
+  {
+   "platform": "databricks",
+   "namespace": "pharma_demo.core",
+   "name": "ic_goal",
+   "path": "databricks/core/ic_goal.parquet",
+   "row_count": 54,
+   "content_hash": "7ea1613a5fb4b7900047be594813e1ad4481193346d1feda0d02372be2568c69",
+   "comment": "Incentive-compensation TRx goals per rep, brand and fiscal quarter.",
+   "columns": [
+    {
+     "name": "rep_id",
+     "type": "STRING",
+     "comment": null
+    },
+    {
+     "name": "brand_nm",
+     "type": "STRING",
+     "comment": null
+    },
+    {
+     "name": "fqtr",
+     "type": "STRING",
+     "comment": null
+    },
+    {
+     "name": "trx_goal",
+     "type": "INT",
+     "comment": null
+    }
+   ]
+  },
+  {
+   "platform": "databricks",
+   "namespace": "pharma_demo.raw_3p",
+   "name": "pathpt_lvl",
+   "path": "databricks/raw_3p/pathpt_lvl.parquet",
+   "row_count": 128961,
+   "content_hash": "c75c4d9e5c63e6d212a4fe245090be1dceb5cb44992398a6b23e788c48d90496",
+   "comment": null,
+   "columns": [
+    {
+     "name": "pat_key",
+     "type": "STRING",
+     "comment": null
+    },
+    {
+     "name": "clm_dt",
+     "type": "DATE",
+     "comment": null
+    },
+    {
+     "name": "prod_ndc11",
+     "type": "STRING",
+     "comment": null
+    },
+    {
+     "name": "prscrbr_me",
+     "type": "STRING",
+     "comment": null
+    },
+    {
+     "name": "plan_id",
+     "type": "STRING",
+     "comment": null
+    },
+    {
+     "name": "abndn_flg",
+     "type": "STRING",
+     "comment": null
+    }
+   ]
+  }
+ ]
+}

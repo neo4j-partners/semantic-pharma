@@ -20,6 +20,8 @@ DATABRICKS_PREFIX = DEFAULT_NAMES.data_catalog
 FABRIC_NAMESPACE = f"{DEFAULT_NAMES.lakehouse}.dbo"
 FEDERATED_CATALOG = DEFAULT_NAMES.foreign_catalog
 FEDERATED_NAMESPACE = f"{FEDERATED_CATALOG}.dbo"
+SOURCE_PLATFORMS = (Platform.DATABRICKS, Platform.FABRIC)
+"""The platforms the source data lives on. Snowflake is a query target, not one."""
 
 
 @dataclass(frozen=True)
@@ -96,6 +98,9 @@ def _table(raw: dict[str, Any], *, require_hashes: bool) -> TableEntry:
         platform = Platform(platform_name)
     except ValueError as exc:
         raise ManifestError(f"{where}: {exc}") from exc
+    if platform not in SOURCE_PLATFORMS:
+        allowed = " or ".join(SOURCE_PLATFORMS)
+        raise ManifestError(f"{where}: no source data lives on {platform}, {allowed}")
     return TableEntry(
         platform=platform,
         namespace=_field(raw, "namespace", where),

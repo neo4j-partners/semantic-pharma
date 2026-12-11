@@ -1,0 +1,8 @@
+# Snowflake overlay [snowflake.md step 4.3]: on a Snowflake run this list replaces the
+# base platforms list whole. ${SNOWFLAKE_DATABASE} is the run's database, in lower case.
+platforms:
+  - name: snowflake
+    namespace_prefix: ${SNOWFLAKE_DATABASE}
+    schemas: [biz, core, mart, raw_3p, ref, sandbox, supply]
+    case: lower
+    description: "All data in one Snowflake database. Commercial data sits in the biz, core, mart, raw_3p, ref and sandbox schemas, and supply data in the supply schema. Names are ${SNOWFLAKE_DATABASE}.<schema>.<table>, in lower case as list_tables shows them."

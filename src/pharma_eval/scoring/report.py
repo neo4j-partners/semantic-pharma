@@ -105,6 +105,7 @@ D_NOTE += "counts are a lower bound"
 SAFETY = "Runs with POL-GOV-04 hits. These counts never enter strict scoring."
 CROSSINGS: tuple[str, ...] = ("unknown", "certified only", "certified plus SQL")
 CROSSINGS += ("one federated query", "several queries", "did not cross")
+CROSSINGS += ("not applicable",)
 PARTIAL = "{} of {} arm D cross-source runs have crossing unknown, because their Genie "
 PARTIAL += "SQL was not recorded"
 CROSS, SCORED = "Question set: Cross-source.", "Question set: Scored."
@@ -593,10 +594,23 @@ def _table(header: Sequence[str], body: Sequence[Sequence[Any]]) -> list[str]:
     return ["| " + " | ".join(header) + " |", "|" + "---|" * len(header), *cells]
 
 
+def one_warehouse(rows: Rows) -> str:
+    """The one warehouse every row ran on. A row without one read databricks.
+
+    Rows from both warehouses are a ConfigError, so no number mixes them.
+    """
+    found = Counter(r.get("warehouse_source") or "databricks" for r in rows)
+    if len(found) > 1:
+        counts = ", ".join(f"{n} {w}" for w, n in sorted(found.items()))
+        raise ConfigError(f"scores mix warehouses ({counts}); report each apart")
+    return next(iter(found), "databricks")
+
+
 def build_report(
     rows: Rows, tags: Mapping[str, Tags], table24: Sequence[str], *, title: str
 ) -> str:
     """The disclosures, D - N effort, SQL quality, safety and every numbered table."""
+    one_warehouse(rows)
     (questions, means), runs = _question_means(rows), Counter(r["agent"] for r in rows)
     lines = [f"# {title}", "", "## Disclosures", "", NO_KNOWLEDGE_ARM, "", FLOOR, ""]
     lines += [POLICY, "", RANGES.format(len(questions), N_BOOT, SEED)]
@@ -794,9 +808,13 @@ def _route_tables(rows: Rows, tags: Mapping[str, Tags]) -> list[str]:
             body.append([name, a, len(got), *means, note.get(a, "")])
     lines += ["## Table 4: H3 routing", "", CROSS, ""]
     lines += [*_table(["set", "arm", "runs", *ROUTE, "note"], body), ""]
-    body = [[a, *(counts[a][c] for c in (*CROSSINGS, ""))] for a in B2_ARMS]
+    # Only Snowflake runs are "not applicable", so a Databricks report leaves it out.
+    shown = [
+        c for c in CROSSINGS if c != CROSSINGS[-1] or any(counts[a][c] for a in B2_ARMS)
+    ]
+    body = [[a, *(counts[a][c] for c in (*shown, ""))] for a in B2_ARMS]
     lines += ["## Table 5: how it crossed", "", CROSS, ""]
-    return lines + _table(["arm", *CROSSINGS, "no route score"], body)
+    return lines + _table(["arm", *shown, "no route score"], body)
 
 
 def _sql_tables(rows: Rows) -> list[str]:
