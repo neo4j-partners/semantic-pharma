@@ -14,20 +14,34 @@
 #       SQL analytics endpoint. The harness uses these blocks only when harness.yaml
 #       sets fabric.auth to service_principal. In azure_cli mode every role signs in
 #       to Fabric as the operator's az login.
+# snowflake: the .env key names of the role's Snowflake user and private key path,
+#       and the Snowflake role, written out. A role name is not a secret. One shared
+#       service user holds all four roles, so the operator enters the same user in
+#       each role's keys. Every sign-in sets its role when the session opens.
+#
+# auditor: the user that reads Snowflake query history for the audit. It is no
+#       benchmark role, so it is not under principals.
 principals:
   FIELD_SALES:
     name: pharma-sp-field-sales
     databricks: {client_id: PHARMA_DBX_FIELD_SALES_CLIENT_ID, client_secret: PHARMA_DBX_FIELD_SALES_CLIENT_SECRET}
     fabric: {tenant_id: AZURE_TENANT_ID, client_id: PHARMA_FABRIC_FIELD_SALES_CLIENT_ID, client_secret: PHARMA_FABRIC_FIELD_SALES_CLIENT_SECRET}
+    snowflake: {user: PHARMA_SF_FIELD_SALES_USER, private_key_path: PHARMA_SF_FIELD_SALES_PRIVATE_KEY_PATH, role: FIELD_SALES}
   COMP_ANALYST:
     name: pharma-sp-comp-analyst
     databricks: {client_id: PHARMA_DBX_COMP_ANALYST_CLIENT_ID, client_secret: PHARMA_DBX_COMP_ANALYST_CLIENT_SECRET}
     fabric: {tenant_id: AZURE_TENANT_ID, client_id: PHARMA_FABRIC_COMP_ANALYST_CLIENT_ID, client_secret: PHARMA_FABRIC_COMP_ANALYST_CLIENT_SECRET}
+    snowflake: {user: PHARMA_SF_COMP_ANALYST_USER, private_key_path: PHARMA_SF_COMP_ANALYST_PRIVATE_KEY_PATH, role: COMP_ANALYST}
   MARKET_ACCESS:
     name: pharma-sp-market-access
     databricks: {client_id: PHARMA_DBX_MARKET_ACCESS_CLIENT_ID, client_secret: PHARMA_DBX_MARKET_ACCESS_CLIENT_SECRET}
     fabric: {tenant_id: AZURE_TENANT_ID, client_id: PHARMA_FABRIC_MARKET_ACCESS_CLIENT_ID, client_secret: PHARMA_FABRIC_MARKET_ACCESS_CLIENT_SECRET}
+    snowflake: {user: PHARMA_SF_MARKET_ACCESS_USER, private_key_path: PHARMA_SF_MARKET_ACCESS_PRIVATE_KEY_PATH, role: MARKET_ACCESS}
   SUPPLY_PLANNER:
     name: pharma-sp-supply-planner
     databricks: {client_id: PHARMA_DBX_SUPPLY_PLANNER_CLIENT_ID, client_secret: PHARMA_DBX_SUPPLY_PLANNER_CLIENT_SECRET}
     fabric: {tenant_id: AZURE_TENANT_ID, client_id: PHARMA_FABRIC_SUPPLY_PLANNER_CLIENT_ID, client_secret: PHARMA_FABRIC_SUPPLY_PLANNER_CLIENT_SECRET}
+    snowflake: {user: PHARMA_SF_SUPPLY_PLANNER_USER, private_key_path: PHARMA_SF_SUPPLY_PLANNER_PRIVATE_KEY_PATH, role: SUPPLY_PLANNER}
+auditor:
+  name: pharma-sf-auditor
+  snowflake: {user: PHARMA_SF_AUDITOR_USER, private_key_path: PHARMA_SF_AUDITOR_PRIVATE_KEY_PATH, role: PHARMA_AUDITOR}

@@ -6,7 +6,9 @@ import os
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
 from pharma_eval.agent.config_common import ConfigError, _load_yaml, normalize_host
 from pharma_eval.agent.infra import error_text
@@ -91,6 +93,44 @@ class DatabricksCredentials:
 
 
 @dataclass(frozen=True)
+class SnowflakeSignIn:
+    """The values one Snowflake connection opens with. role is set on every
+    connect, never left to the user's default role."""
+
+    user: str
+    private_key_path: Path
+    role: str
+
+
+_Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+class SnowflakeCredentials(BaseModel):
+    """The env names of one Snowflake sign-in with key pair auth, and its role.
+
+    The role name is not a secret, so principals.yaml writes it out.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid", populate_by_name=True)
+
+    user_key: _Name = Field(alias="user")
+    private_key_path_key: _Name = Field(alias="private_key_path")
+    role: _Name
+
+    @property
+    def keys(self) -> tuple[str, str]:
+        return self.user_key, self.private_key_path_key
+
+    def sign_in(self, env: Mapping[str, str] | None = None) -> SnowflakeSignIn:
+        """The user and key path from env, os.environ by default, or one error
+        naming every unset one. The key file is not read."""
+        user, key_path = _env_values(self.keys, env)
+        return SnowflakeSignIn(
+            user=user, private_key_path=Path(key_path), role=self.role
+        )
+
+
+@dataclass(frozen=True)
 class Principal:
     """The service principal a run uses for every tool call.
 
@@ -102,6 +142,7 @@ class Principal:
     role: Role
     name: str
     databricks: DatabricksCredentials | None = None
+    snowflake: SnowflakeCredentials | None = None
     application_id: str | None = None
 
     @property
@@ -124,6 +165,18 @@ def _databricks(entry: Any, where: str) -> DatabricksCredentials | None:
         ) from exc
 
 
+def _snowflake(entry: Any, where: str) -> SnowflakeCredentials | None:
+    if not entry:
+        return None
+    try:
+        return SnowflakeCredentials.model_validate(entry)
+    except ValidationError as exc:
+        raise ConfigError(
+            f"{where}: the snowflake block needs a non-empty user, private_key_path "
+            "and role, and nothing else"
+        ) from exc
+
+
 def load_principals(path: Path) -> dict[Role, Principal]:
     """Load principals.yaml. It names env keys; secrets are read on use."""
     data = _load_yaml(path)
@@ -134,10 +187,33 @@ def load_principals(path: Path) -> dict[Role, Principal]:
             role=role,
             name=principal_name(role.value, str(entry["name"])),
             databricks=_databricks(entry.get("databricks"), f"{path} {key}"),
+            snowflake=_snowflake(entry.get("snowflake"), f"{path} {key}"),
         )
     if missing := set(Role) - principals.keys():
         raise ConfigError(f"{path} has no principal for {sorted(missing)}")
     return principals
+
+
+class _Auditor(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: _Name
+    snowflake: Any
+
+
+def load_snowflake_auditor(path: Path) -> SnowflakeCredentials:
+    """The auditor's Snowflake sign-in names from principals.yaml's top-level
+    auditor key. The auditor is no benchmark Role."""
+    data = _load_yaml(path)
+    try:
+        auditor = _Auditor.model_validate(data.get("auditor"))
+    except ValidationError as exc:
+        raise ConfigError(
+            f"{path}: the auditor needs a name and a snowflake block"
+        ) from exc
+    if (creds := _snowflake(auditor.snowflake, f"{path} auditor")) is None:
+        raise ConfigError(f"{path} auditor: the snowflake block is empty")
+    return creds
 
 
 def resolve_application_ids(
