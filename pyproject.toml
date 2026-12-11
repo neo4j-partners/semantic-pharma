@@ -29,6 +29,7 @@ dependencies = [
     "python-dotenv>=1.2.4",
     "pyyaml",
     "requests>=2.34.2",
+    "snowflake-connector-python>=4.8.1,<5",
     "sqlglot>=30.35.0",
 ]
 
@@ -331,6 +332,7 @@ DEP003 = [
     # pydantic defines ErrorDetails only in pydantic_core and pins its version.
     "pydantic_core",
 ]
+DEP002 = ["snowflake-connector-python"]  # SF-005 removes this
 
 # Import rules between the packages. lint-imports fails when a new import breaks one.
 [tool.importlinter]
