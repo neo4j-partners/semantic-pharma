@@ -42,6 +42,7 @@ from pharma_eval.agent.cli_options import _build_parser
 from pharma_eval.agent.config import (
     ArmConfig,
     ConfigError,
+    HarnessConfig,
     Needs,
     Service,
     WarehouseSource,
@@ -90,6 +91,7 @@ from pharma_eval.records import (
     RunRecord,
     read_runs,
 )
+from pharma_eval.snowflake_catalog import SNOWFLAKE_CATALOG
 from pharma_semantic.neo4j.tool_warehouse import Warehouse
 from pharma_semantic.shared.cli_common import (
     DEFAULT_CONFIG,
@@ -101,6 +103,21 @@ from pharma_semantic.shared.cli_common import (
 from pharma_semantic.shared.tool_contract import Platform
 
 SNOWFLAKE_NOT_WIRED = "Snowflake runs are not wired until SF-012"
+CONTRACT_CATALOG = Path("contracts/tables.json")
+
+
+def table_catalog_path(
+    harness: HarnessConfig, warehouse_source: WarehouseSource
+) -> Path:
+    """The table catalog the base tools read [snowflake.md step 3.3].
+
+    A Snowflake run reads the Snowflake catalog when the harness names
+    contracts/tables.json. Any other value is used as written.
+    """
+    path = Path(harness.table_catalog)
+    if warehouse_source is WarehouseSource.SNOWFLAKE and path == CONTRACT_CATALOG:
+        return SNOWFLAKE_CATALOG
+    return path
 
 
 def _registries(
@@ -111,9 +128,10 @@ def _registries(
 ) -> dict[Arm, ToolRegistry]:
     """One registry per arm, all on the same base tools and frozen comments.
 
-    The arms policies.yaml fences get a run_sql that refuses the semantic layer.
+    The arms policies.yaml fences get a run_sql that refuses the semantic layer,
+    with the fence for the base backend's platform.
     """
-    fence = semantic_fence()
+    fence = semantic_fence(platform=base.backend.platform)
     plain = ArmDeps(base, genie_handler)
     fenced = ArmDeps(replace(base, fence=fence), genie_handler)
     deps = {a: fenced if a in fence.arms else plain for a in arms}

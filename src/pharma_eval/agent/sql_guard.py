@@ -20,6 +20,11 @@ it. The fence comes from the auditor_flags of POL-GOV-04 in policies.yaml. run_s
 refuses a statement the fence catches for those arms, and the auditor flags one in
 any transcript.
 
+On a Snowflake run the fence also refuses the ``STAGING`` and ``VG`` schemas, which
+hold the load stage and the Virtual Graph views, and the ``SNOWFLAKE`` system
+database. The role grants already block STAGING and VG, so the fence is a second
+guard there. These entries live in code, not in policies.yaml.
+
 The federated foreign catalog, ``supply_demo`` by default, is not fenced. Every arm
 reads the supply tables there through run_sql, joined with pharma_demo or alone.
 """
@@ -27,7 +32,7 @@ reads the supply tables there through run_sql, joined with pharma_demo or alone.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 
 from pharma_eval.agent.registry import ToolError
@@ -37,6 +42,7 @@ from pharma_semantic.shared.knowledge import (
     KnowledgeError,
     load_knowledge,
 )
+from pharma_semantic.shared.tool_contract import Platform
 from pharma_settings.resources import ResourceNames
 
 _ALLOWED_FIRST = frozenset({"SELECT", "WITH"})
@@ -440,10 +446,26 @@ class SemanticFence:
         return f"permission denied: this agent cannot use {', '.join(targets)}"
 
 
-def semantic_fence(resources: ResourceNames | None = None) -> SemanticFence:
-    """The fence for the given resources, or for the active run's settings."""
-    return _semantic_fence(
+SNOWFLAKE_SCHEMAS = frozenset({"staging", "vg"})
+SNOWFLAKE_CATALOGS = frozenset({"snowflake"})
+"""What the fence adds on Snowflake, to the POL-GOV-04 entries [snowflake.md 3.5]."""
+
+
+def semantic_fence(
+    resources: ResourceNames | None = None,
+    platform: Platform = Platform.DATABRICKS,
+) -> SemanticFence:
+    """The fence for the given resources, or for the active run's settings, on the
+    run's platform."""
+    fence = _semantic_fence(
         resources if resources is not None else ResourceNames.from_env()
+    )
+    if platform is not Platform.SNOWFLAKE:
+        return fence
+    return replace(
+        fence,
+        schemas=fence.schemas | SNOWFLAKE_SCHEMAS,
+        catalogs=fence.catalogs | SNOWFLAKE_CATALOGS,
     )
 
 
