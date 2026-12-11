@@ -18,14 +18,14 @@ from pharma_semantic.shared.tool_contract import ROW_LIMIT, TIMEOUT_S
 @dataclass(frozen=True)
 class HistoryStatement:
     """One row of ``system.query.history`` as the auditor needs it. role is the
-    Snowflake ROLE_NAME, empty for Databricks."""
+    Snowflake ROLE_NAME. It is None on Databricks, whose history has no role."""
 
     sql: str
     executed_by: str
     start_time: str
     status: str
     statement_id: str = ""
-    role: str = ""
+    role: str | None = None
 
 
 class QueryHistorySource(Protocol):
