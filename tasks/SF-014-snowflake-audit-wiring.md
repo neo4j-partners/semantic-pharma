@@ -11,6 +11,7 @@ allowed_paths:
   - src/pharma_eval/agent/sql_backends.py
   - src/pharma_eval/agent/principals.py
   - tests/pharma_eval/test_audit_snowflake.py
+  - tests/pharma_eval/test_audit_history_snowflake.py
   - tests/fixtures/snowflake/audit/
 depends_on: [SF-006, SF-012]
 ---
@@ -20,8 +21,8 @@ depends_on: [SF-006, SF-012]
 Build step 5.2b of `snowflake.md`. SF-006 added `SnowflakeQueryHistory` in `audit_history.py`, but nothing calls it. The MVP pilot's audit must match each Snowflake statement to its role.
 - **Identities:** `run_history` in `auditor.py` passes the transcript's `principal_id` and `principal` as identities. On a Snowflake run, pass the run's Snowflake role name instead: the `snowflake.role` that `eval/config/principals.yaml` gives the transcript's role. `SnowflakeQueryHistory` matches rows on the role name. A Databricks run does not change.
 - **Platform:** `history_calls` in `audit_evidence.py` stamps every history statement with `Platform.DATABRICKS`. Stamp the run's platform instead, so a Snowflake run's history statements say `snowflake`.
-- **Build the reader:** `cmd_audit` in `scoring/cli.py` reads history only from `--query-history-csv` today. On a Snowflake results directory, build `SnowflakeQueryHistory` with the shared service user from the auditor's sign-in (`load_snowflake_auditor` and `SnowflakeCredentials.sign_in`), on the Snowflake backend from SF-005 and the endpoint from `HarnessConfig.snowflake_endpoint`. The CSV path stays as it is. `cmd_audit` knows a results directory is Snowflake from its records' `warehouse_source`, read through `report.one_warehouse` from SF-002, so a directory that mixes warehouses is refused. Do not add a new flag for it.
-- **Auditor sign-in:** `SnowflakeQueryHistory` takes `auditor: Principal`, and callers borrow a benchmark `Role` to build one, because the auditor has none. Remove that borrowing. Give the auditor its own sign-in value that the Snowflake backend accepts, without a benchmark `Role`. If the backend's `execute` signature makes this larger than about 60 lines, say so in `open_questions` and keep the borrowing.
+- **Build the reader:** `cmd_audit` in `scoring/cli.py` reads history only from `--query-history-csv` today. On a Snowflake results directory, build `SnowflakeQueryHistory` on the Snowflake backend from SF-005 and the endpoint from `HarnessConfig.snowflake_endpoint`. Two users are involved. The reader connects and signs in as the auditor, from `load_snowflake_auditor`. The `user` whose history it reads is the shared service user that runs the benchmark, from the four roles' `SnowflakeCredentials.sign_in`. If the four roles give different users, refuse with a clear error. The CSV path stays as it is. `cmd_audit` knows a results directory is Snowflake from its records' `warehouse_source`, read through `report.one_warehouse` from SF-002, so a directory that mixes warehouses is refused. Do not add a new flag for it.
+- **Auditor sign-in:** `SnowflakeQueryHistory` takes `auditor: Principal`, and callers borrow a benchmark `Role` to build one, because the auditor has none. Remove that borrowing, in `test_audit_history_snowflake.py` too. Give the auditor its own sign-in value that the Snowflake backend accepts, without a benchmark `Role`. If the backend's `execute` signature makes this larger than about 60 lines, say so in `open_questions` and keep the borrowing.
 - **Row limit:** The history query asks the backend for 10,000 rows. If the Snowflake backend caps each fetch at the agent's `ROW_LIMIT`, every window looks truncated and the audit fails safe on every run. Make sure a history read gets its full 10,000 rows while agent queries keep `ROW_LIMIT`.
 
 ## How to test
@@ -34,7 +35,7 @@ Build step 5.2b of `snowflake.md`. SF-006 added `SnowflakeQueryHistory` in `audi
 - Step 5.2b: The end to end test passes, with Snowflake role names as identities and `snowflake` as the history statements' platform.
 - The 10,000-row test passes, and agent queries still stop at `ROW_LIMIT`.
 - No caller borrows a benchmark `Role` for the auditor, or `open_questions` says why it stays.
-- Every existing Databricks audit test still passes unchanged.
+- Every existing Databricks audit test still passes unchanged. `test_audit_history_snowflake.py` changes only to drop the borrowed `Role`, and its checks still hold.
 
 ## Rules
 - Read `CLAUDE.md` and the named steps in `snowflake.md` before you start. The doc is the source of truth. If this file and the doc disagree, follow the doc and say so in `open_questions`.
