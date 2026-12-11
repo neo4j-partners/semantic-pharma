@@ -65,10 +65,15 @@ def new_history(
 
 
 def history_calls(
-    history: Sequence[HistoryStatement], known_sql: Iterable[str], start_index: int
+    history: Sequence[HistoryStatement],
+    known_sql: Iterable[str],
+    start_index: int,
+    platform: Platform = Platform.DATABRICKS,
 ) -> list[AuditCall]:
+    """One AuditCall per history row known_sql lacks, stamped with the run's
+    platform."""
     calls = []
     for index, (row, error) in enumerate(new_history(history, known_sql), start_index):
-        one = AuditStatement(row.sql, error, platform=Platform.DATABRICKS.value)
+        one = AuditStatement(row.sql, error, platform=platform.value)
         calls.append(AuditCall(index, "query_history", "history", [one], error=error))
     return calls

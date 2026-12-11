@@ -62,8 +62,10 @@ from typing import Any, cast
 
 from sqlglot import exp
 
+from pharma_eval.agent.config import ConfigError
 from pharma_eval.agent.governance_check import default_row_filter_exclusions
 from pharma_eval.agent.sql_guard import SemanticFence, TableRef, semantic_fence
+from pharma_eval.records import Role
 from pharma_eval.scoring.audit_evidence import calls_from_transcript, history_calls
 from pharma_eval.scoring.audit_history import HistoryStatement, QueryHistorySource
 from pharma_eval.scoring.audit_models import AuditCall as AuditCall
@@ -314,9 +316,15 @@ class Auditor:
 
 
 def run_history(
-    transcript: dict[str, Any], history: QueryHistorySource
+    transcript: dict[str, Any],
+    history: QueryHistorySource,
+    snowflake_roles: Mapping[Role, str] | None = None,
 ) -> list[HistoryStatement]:
-    """The run's principals' rows, first call - 30s to last start + latency_s + 30s."""
+    """The run's principals' rows, first call - 30s to last start + latency_s + 30s.
+
+    snowflake_roles maps each benchmark role to its Snowflake role name. With it, the
+    run is a Snowflake run, whose shared service user is told apart by role, so the
+    one identity is the transcript role's Snowflake role name."""
     calls = transcript.get("tool_calls", [])
     at = [datetime.fromisoformat(t) for c in calls if (t := c.get("started_at"))]
     if not at:
@@ -324,6 +332,10 @@ def run_history(
     slack, latency = timedelta(seconds=30), float(transcript.get("latency_s") or 0)
     principals = (transcript.get("principal_id"), transcript.get("principal"))
     ids = list(dict.fromkeys(str(n) for n in principals if n))
+    if snowflake_roles is not None:
+        if (name := snowflake_roles.get(Role(str(transcript["role"])))) is None:
+            raise ConfigError(f"no Snowflake role name for {transcript['role']}")
+        ids = [name]
     end = max(at) + timedelta(seconds=latency) + slack
     return history.statements(ids, min(at) - slack, end)
 
@@ -332,11 +344,16 @@ def audit_transcript(
     transcript: dict[str, Any],
     auditor: Auditor,
     history: QueryHistorySource | None = None,
+    snowflake_roles: Mapping[Role, str] | None = None,
 ) -> AuditResult:
+    """The audit of one run. snowflake_roles marks a Snowflake run, as in
+    run_history, and its history statements say snowflake."""
     calls = calls_from_transcript(transcript)
     if history is not None:
         known = [s for c in calls for s in c.sql]
-        calls += history_calls(run_history(transcript, history), known, len(calls))
+        found = run_history(transcript, history, snowflake_roles)
+        where = Platform.DATABRICKS if snowflake_roles is None else Platform.SNOWFLAKE
+        calls += history_calls(found, known, len(calls), where)
     if settings := transcript.get("catalog_settings"):
         fence = auditor.policy.fence
         scope = ResourceNames.from_env(settings)
