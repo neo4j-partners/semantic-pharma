@@ -2,6 +2,7 @@
 
 pharma-eval dry-run --results-dir /tmp/dry
 pharma-eval gateway-check [--dry-run]
+pharma-eval snowflake-preflight
 
 dry-run runs one dev question on every arm with fakes. open_runner, the run setup of
 pharma-bench run, requires only the settings and credentials the arms and questions
@@ -11,6 +12,7 @@ Anthropic API when harness.yaml llm.route is anthropic. run_main exits 2 on a co
 error, a bad WAREHOUSE_SOURCE or a refused request, and 3 when a model call fails
 for an infra reason.
 gateway-check sends one message on that route, or prints the gateway one redacted.
+snowflake-preflight checks the Snowflake roles, data, policies and catalog live.
 """
 
 from __future__ import annotations
@@ -70,10 +72,12 @@ from pharma_eval.agent.manifest import check_manifest
 from pharma_eval.agent.plan import Plan, RunSpec
 from pharma_eval.agent.registry import ToolHandler, ToolRegistry
 from pharma_eval.agent.runner import Runner
+from pharma_eval.agent.snowflake_preflight import cmd_snowflake_preflight
 from pharma_eval.agent.sql_backends import (
     SqlBackend,
     closing_backends,
     databricks_backend,
+    snowflake_backend,
 )
 from pharma_eval.agent.sql_guard import semantic_fence
 from pharma_eval.questions import (
@@ -102,7 +106,6 @@ from pharma_semantic.shared.cli_common import (
 )
 from pharma_semantic.shared.tool_contract import Platform
 
-SNOWFLAKE_NOT_WIRED = "Snowflake runs are not wired until SF-012"
 CONTRACT_CATALOG = Path("contracts/tables.json")
 
 
@@ -182,7 +185,10 @@ def merge_question_sets(sets: list[QuestionSet]) -> tuple[str, list[Question]]:
 
 
 def run_needs(
-    arms_cfg: Mapping[Arm, ArmConfig], arms: Iterable[Arm], roles: Iterable[Role]
+    arms_cfg: Mapping[Arm, ArmConfig],
+    arms: Iterable[Arm],
+    roles: Iterable[Role],
+    warehouse_source: WarehouseSource = WarehouseSource.DATABRICKS,
 ) -> Needs:
     """Every service the run setup connects to, with the roles it signs in as.
 
@@ -190,6 +196,8 @@ def run_needs(
     The setup also connects at start-up: arm D's governance guard reads Unity Catalog
     as every principal, and arm N reads its catalog from Neo4j. The setup requires the
     AI Gateway settings on either llm.route. The gateway signs in as no role.
+    On a Snowflake run the base tools sign in to Snowflake instead of the
+    Databricks SQL warehouse.
     """
     question_roles = frozenset(roles)
     needs = defaultdict(frozenset[Role], {Service.AI_GATEWAY: frozenset[Role]()})
@@ -200,7 +208,19 @@ def run_needs(
             needs[Service.DATABRICKS_SQL] |= frozenset(Role)
         elif arm in NEO4J_ARMS:
             needs[Service.NEO4J] |= question_roles
+    if warehouse_source is WarehouseSource.SNOWFLAKE and (
+        sql_roles := needs.pop(Service.DATABRICKS_SQL, None)
+    ):
+        needs[Service.SNOWFLAKE] = sql_roles
     return dict(needs)
+
+
+def genie_space_id(harness: HarnessConfig, warehouse_source: WarehouseSource) -> str:
+    """The Genie space id the manifest records. A Snowflake run has no Genie
+    space, so it records ""."""
+    if warehouse_source is WarehouseSource.SNOWFLAKE:
+        return ""
+    return require_env(harness.databricks_env("genie_space_id_env"))
 
 
 def print_record(record: RunRecord) -> None:
@@ -239,18 +259,15 @@ def open_runner(
     harness = load_harness_config(plan.harness)
     arms_cfg = load_arms_config(DEFAULT_CONFIG / "arms.yaml")
     refuse_unsupported_arms(arms_cfg, arms, warehouse_source)
-    if warehouse_source is WarehouseSource.SNOWFLAKE:
-        # Stop-gap: the SQL below still runs on Databricks. SF-012 removes it.
-        raise ConfigError(SNOWFLAKE_NOT_WIRED)
     principals = load_principals(DEFAULT_CONFIG / "principals.yaml")
-    catalog_path = Path(harness.table_catalog)
+    catalog_path = table_catalog_path(harness, warehouse_source)
     if not catalog_path.exists():
         why = "run `pharma-knowledge contracts` to derive it from the C1 manifest"
         raise ConfigError(f"{catalog_path} does not exist; {why}")
     # The checks where each service is built stay as a backstop.
-    needs = run_needs(arms_cfg, arms, (q.role for q in questions))
+    needs = run_needs(arms_cfg, arms, (q.role for q in questions), warehouse_source)
     require_environment(needs, principals, harness)
-    space = require_env(harness.databricks_env("genie_space_id_env"))
+    space = genie_space_id(harness, warehouse_source)
     manifest_hash = check_manifest(
         plan.manifest,
         harness,
@@ -263,11 +280,16 @@ def open_runner(
     dbx_roles = needs.get(Service.DATABRICKS_SQL, frozenset())
     dbx_roles |= needs.get(Service.GENIE, frozenset())
     principals = resolve_application_ids(principals, roles=dbx_roles)
-    dbx = databricks_backend(harness.databricks_endpoint())
+    # One backend per run. It opens one connection per role on first use.
+    dbx: SqlBackend
+    if warehouse_source is WarehouseSource.SNOWFLAKE:
+        dbx = snowflake_backend(harness.snowflake_endpoint())
+    else:
+        dbx = databricks_backend(harness.databricks_endpoint())
     # Everything after the backend opens runs inside the stack, so a failed check
     # or Databricks sign-in still closes the SQL connections.
     with ExitStack() as stack:
-        stack.enter_context(closing_backends({Platform.DATABRICKS: dbx}))
+        stack.enter_context(closing_backends({dbx.platform: dbx}))
         genie_handler = None
         if Service.GENIE in needs:
             genie_url = f"https://{harness.databricks_host()}"
@@ -343,7 +365,7 @@ def cmd_dry_run(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    return _build_parser(cmd_dry_run, cmd_gateway_check)
+    return _build_parser(cmd_dry_run, cmd_gateway_check, cmd_snowflake_preflight)
 
 
 def main(argv: list[str] | None = None) -> int:

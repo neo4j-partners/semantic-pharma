@@ -13,6 +13,7 @@ from pharma_semantic.shared.cli_common import DEFAULT_CONFIG, DEFAULT_DEV_QUESTI
 def _build_parser(
     cmd_dry_run: Callable[[argparse.Namespace], int],
     cmd_gateway_check: Callable[[argparse.Namespace], int],
+    cmd_snowflake_preflight: Callable[[argparse.Namespace], int],
 ) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="pharma-eval", description="pharma-eval: run the agent harness."
@@ -37,4 +38,12 @@ def _build_parser(
         help="print the request with the token redacted, and send nothing",
     )
     check.set_defaults(func=cmd_gateway_check)
+
+    preflight = sub.add_parser(
+        "snowflake-preflight",
+        help="sign in as each Snowflake role and check its data, policies and catalog",
+    )
+    preflight.add_argument("--config-dir", type=Path, default=DEFAULT_CONFIG)
+    preflight.add_argument("--manifest", type=Path, default=Path("data/manifest.json"))
+    preflight.set_defaults(func=cmd_snowflake_preflight)
     return parser

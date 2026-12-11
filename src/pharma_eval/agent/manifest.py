@@ -104,8 +104,12 @@ def check_manifest(  # noqa: PLR0913
         "genie_space_id": genie_space_id,
         "holdout_dir": str(holdout.resolve()),
         "holdout_sha256": holdout_sha256(holdout),
-        "knowledge_chars": len(knowledge_text(as_of)),
-        "knowledge_snapshot": knowledge_snapshot(as_of),
+        "knowledge_chars": len(
+            knowledge_text(as_of, warehouse_source=warehouse_source)
+        ),
+        "knowledge_snapshot": knowledge_snapshot(
+            as_of, warehouse_source=warehouse_source
+        ),
         "warehouse_source": warehouse_source,
     }
     if changed := [k for k, v in current.items() if recorded[k] != v]:
@@ -134,8 +138,8 @@ def write_manifest(  # noqa: PLR0913
         genie_space_id=genie_space_id,
         holdout_dir=str(holdout.resolve()),
         holdout_sha256=holdout_sha256(holdout),
-        knowledge_chars=len(knowledge_text(as_of)),
-        knowledge_snapshot=knowledge_snapshot(as_of),
+        knowledge_chars=len(knowledge_text(as_of, warehouse_source=warehouse_source)),
+        knowledge_snapshot=knowledge_snapshot(as_of, warehouse_source=warehouse_source),
         warehouse_source=None if databricks else warehouse_source,
     )
     path.write_text(manifest.model_dump_json(indent=1) + "\n", encoding="utf-8")
