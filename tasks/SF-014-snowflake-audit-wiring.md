@@ -28,7 +28,7 @@ Build step 5.2b of `snowflake.md`. SF-006 added `SnowflakeQueryHistory` in `audi
 ## How to test
 - New tests in `tests/pharma_eval/test_audit_snowflake.py`, with fixtures in `tests/fixtures/snowflake/audit/`.
 - An end to end test audits a recorded Snowflake transcript against recorded query history, and shows each statement is matched to its role.
-- A test uses the real Snowflake backend class with a fake driver connection, and shows a 10,000-row history request gets all 10,000 rows. A history read goes through `fetch_limited`, so the test calls `SnowflakeBackend.execute` with `max_rows=10000`.
+- A test uses the real Snowflake backend class with a fake driver connection, and shows a 10,000-row history request gets all 10,000 rows. A history read goes through `fetch_limited`, so the test calls `SnowflakeBackend.execute` with `max_rows=10000`, on a fake driver connection that returns 10,000 rows, and shows all of them arrive. A test that calls `fetch_limited` directly, or uses a fake backend, does not count.
 - Run them and the existing `tests/pharma_eval/test_audit_history.py` and `tests/pharma_eval/test_audit_history_snowflake.py` tests by node id through `bash scripts/box_pytest.sh`.
 
 ## Done when
