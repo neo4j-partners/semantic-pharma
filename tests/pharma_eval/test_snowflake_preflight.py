@@ -252,6 +252,41 @@ def test_a_missing_role_name_stops_before_any_connection(
     assert snowflake.connects == []
 
 
+def test_a_bad_database_name_exits_2_with_one_stderr_line(
+    snowflake: FakeSnowflake,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SNOWFLAKE_DATABASE", "NOT AN IDENTIFIER")
+    code = cli.main(
+        ["snowflake-preflight", "--manifest", str(FIXTURES / "manifest.json")]
+    )
+    _, err = capsys.readouterr()
+    assert code == EXIT_CONFIG
+    assert err.splitlines() == [
+        "config error: SNOWFLAKE_DATABASE must be a SQL identifier."
+    ]
+
+
+def test_a_refused_auditor_sign_in_is_a_problem_line(
+    snowflake: FakeSnowflake,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def connect(
+        credentials: SnowflakeCredentials, endpoint: object, timeout_s: int
+    ) -> object:
+        if credentials.role == snowflake_preflight.AUDITOR_ROLE:
+            raise sf.DatabaseError("JWT token is invalid")
+        return snowflake.connect(credentials, endpoint, timeout_s)
+
+    monkeypatch.setattr(sql_backends, "snowflake_connect", connect)
+    code, out = _preflight(capsys)
+    assert code == EXIT_CONFIG
+    assert "auditor: cannot sign in: JWT token is invalid" in out
+    assert "Traceback" not in out
+
+
 # ------------------------------------------------------------ step 5.2
 
 

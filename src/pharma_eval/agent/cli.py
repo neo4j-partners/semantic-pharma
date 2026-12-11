@@ -105,6 +105,7 @@ from pharma_semantic.shared.cli_common import (
     load_settings,
 )
 from pharma_semantic.shared.tool_contract import Platform
+from pharma_settings import EnvFileError
 
 CONTRACT_CATALOG = Path("contracts/tables.json")
 
@@ -385,7 +386,7 @@ def run_main(prog: str, parser: argparse.ArgumentParser, argv: list[str] | None)
     args = parser.parse_args(argv)
     try:
         return int(args.func(args))
-    except ConfigError as exc:
+    except (ConfigError, EnvFileError) as exc:
         print(f"config error: {exc}", file=sys.stderr)
         return EXIT_CONFIG
     except LLMRequestError as exc:

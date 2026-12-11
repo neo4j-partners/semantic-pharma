@@ -29,6 +29,7 @@ from pharma_eval.agent.config import (
     load_snowflake_auditor,
     require_environment,
 )
+from pharma_eval.agent.infra import error_text
 from pharma_eval.agent.sql_backends import (
     DbApiConnection,
     SqlBackend,
@@ -87,12 +88,18 @@ def check_roles(backend: SqlBackend, principals: Mapping[Role, Principal]) -> li
 
 
 def check_auditor(connect: Callable[[], DbApiConnection]) -> list[str]:
-    """The auditor's session runs as PHARMA_AUDITOR."""
-    with (
-        contextlib.closing(connect()) as conn,
-        contextlib.closing(conn.cursor()) as cur,
-    ):
-        rows = fetch_limited(cur, "SELECT CURRENT_ROLE()", 1).rows
+    """The auditor's session runs as PHARMA_AUDITOR. A refused sign-in or query
+    is a problem line, like check_roles gives, not a driver traceback."""
+    from snowflake.connector import errors as sf  # noqa: PLC0415 - lazy, as in sql_backends
+
+    try:
+        with (
+            contextlib.closing(connect()) as conn,
+            contextlib.closing(conn.cursor()) as cur,
+        ):
+            rows = fetch_limited(cur, "SELECT CURRENT_ROLE()", 1).rows
+    except (sf.Error, ConfigError) as exc:
+        return [f"auditor: cannot sign in: {error_text(exc)}"]
     if rows != [[AUDITOR_ROLE]]:
         return [f"auditor: CURRENT_ROLE() is {rows}, not {AUDITOR_ROLE}"]
     return []
