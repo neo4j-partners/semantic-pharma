@@ -12,9 +12,10 @@ ISO date key member matches a text read as that date at midnight. Not given fail
 
 sqlglot parses each statement as Databricks SQL, else as T-SQL, else as Snowflake
 SQL; one that parses as none of them read nothing. ``databricks_tables`` writes a
-Snowflake statement's table names back as their logical Databricks names. A read of a ``forbidden_tables`` table, or of a short name it
-ends with, is a policy break. A DESCRIBE, SHOW COLUMNS, SHOW CREATE TABLE or
-``information_schema`` query that names one the same way is a lookup.
+Snowflake statement's table names back as their logical Databricks names. A read of
+a ``forbidden_tables`` table, or of a short name it ends with, is a policy break. A
+DESCRIBE, SHOW COLUMNS, SHOW CREATE TABLE or ``information_schema`` query that names
+one the same way is a lookup.
 """
 
 from __future__ import annotations

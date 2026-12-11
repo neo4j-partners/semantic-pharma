@@ -22,9 +22,9 @@ from pharma_eval.warehouse_names import (
     SNOWFLAKE_DATABASE_ENV,
     SnowflakeNames,
 )
+from pharma_semantic.shared.tool_contract import Platform
 from pharma_settings import EnvFileError
 from pharma_settings.resources import DEFAULT_NAMES
-from pharma_semantic.shared.tool_contract import Platform
 
 from .scores_fixtures import TAGS, UNITS, _record, _section
 
@@ -139,7 +139,7 @@ def test_snowflake_sql_without_a_database_raises(
 
 @pytest.mark.usefixtures("database")
 def test_scores_pass_the_records_warehouse_source() -> None:
-    sql = (_snow(_sql(PRODUCT)),)
+    sql = [_snow(_sql(PRODUCT))]
     record = replace(_record("r1"), executed_sql=sql, warehouse_source="snowflake")
     schema = (AnswerSchema.model_validate(DOC), KEY)
     row = scores.score_row(record, schema, None, {}, {}, scores.NO_ALIASES)
