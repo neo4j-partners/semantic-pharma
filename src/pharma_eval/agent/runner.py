@@ -359,7 +359,12 @@ class Runner:
         who = (question.id, question.role, principal, question.purpose)
         ctx = ToolContext(spec.run_id, *who)
         prompt = self.arm_prompts[spec.arm]
-        system = system_prompt(prompt, self.as_of, arms_config=self.arms_config)
+        system = system_prompt(
+            prompt,
+            self.as_of,
+            arms_config=self.arms_config,
+            warehouse_source=self.warehouse_source,
+        )
         registry = self.registries[spec.arm]
         if self.workers > 1:
             registry = _LoadWatch(registry.specs)
@@ -421,7 +426,9 @@ class Runner:
         u = run.usage
         snapshot = self.layer_snapshot if spec.arm in DATABRICKS_LAYER_ARMS else "none"
         if spec.arm is Arm.KNOWLEDGE:
-            snapshot = knowledge_snapshot(self.as_of)
+            snapshot = knowledge_snapshot(
+                self.as_of, warehouse_source=self.warehouse_source
+            )
         return RunRecord(
             run_id=spec.run_id,
             batch=spec.batch,

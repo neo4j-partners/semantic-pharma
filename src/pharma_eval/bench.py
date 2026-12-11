@@ -37,7 +37,6 @@ from pharma_eval.agent.config import (
     ConfigError,
     WarehouseSource,
     load_harness_config,
-    require_env,
 )
 from pharma_eval.agent.manifest import write_manifest
 from pharma_eval.agent.runner import Runner, sql_timeouts
@@ -157,7 +156,10 @@ def cmd_run(args: argparse.Namespace) -> int:
 def cmd_manifest(args: argparse.Namespace) -> int:
     plan = plans.load_plan(args.plan)
     harness = load_harness_config(plan.harness)
-    space = require_env(harness.databricks_env("genie_space_id_env"))
+    # run_main sets warehouse_source; a parser used without it reads databricks.
+    source = getattr(args, "warehouse_source", WarehouseSource.DATABRICKS)
+    # A Snowflake run has no Genie space, so its manifest records "".
+    space = cli.genie_space_id(harness, source)
     sets = cli.load_question_sets(plan.questions, plan.holdout_questions)
     as_of, _ = cli.merge_question_sets(sets)
     write_manifest(
@@ -167,7 +169,7 @@ def cmd_manifest(args: argparse.Namespace) -> int:
         plan.holdout_dir,
         Path.cwd(),
         as_of=as_of,
-        warehouse_source=getattr(args, "warehouse_source", WarehouseSource.DATABRICKS),
+        warehouse_source=source,
     )
     print(plan.manifest)
     return EXIT_OK
