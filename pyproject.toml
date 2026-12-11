@@ -396,7 +396,7 @@ name = "pharma_eval is layered"
 type = "layers"
 containers = ["pharma_eval"]
 exhaustive = true
-layers = ["(bench)", "scoring", "agent", "questions", "records", "holdout_key"]
+layers = ["(bench)", "scoring", "agent", "questions", "records", "holdout_key", "snowflake_catalog", "warehouse_names"]
 
 [[tool.importlinter.contracts]]
 id = "scoring-arm-neutral"
