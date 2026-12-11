@@ -84,8 +84,10 @@ def test_cmd_run_passes_the_warehouse_source_to_open_runner(
 
 @pytest.mark.parametrize("source", list(WarehouseSource))
 def test_the_runner_stamps_its_warehouse_on_each_record(
-    root: Path, tmp_path: Path, source: WarehouseSource
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: WarehouseSource
 ) -> None:
+    # The runner builds a Snowflake run's prompt under SNOWFLAKE_DATABASE.
+    monkeypatch.setenv("SNOWFLAKE_DATABASE", "NEO4J_FIELD_SEMANTIC_PHARMA")
     runner = Runner(
         results_dir=tmp_path,
         harness=HARNESS,
@@ -147,7 +149,10 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (tmp_path / "holdout/H1.yaml").write_text("q1", encoding="utf-8")
     (knowledge := tmp_path / "knowledge").mkdir()
     (knowledge / "k.yaml").write_text("k: 1", encoding="utf-8")
+    (knowledge / "snowflake").mkdir()
     monkeypatch.setattr(prompts, "REPO_KNOWLEDGE_DIR", knowledge)
+    # A Snowflake manifest's knowledge text is read under SNOWFLAKE_DATABASE.
+    monkeypatch.setenv("SNOWFLAKE_DATABASE", "NEO4J_FIELD_SEMANTIC_PHARMA")
     return repo
 
 
