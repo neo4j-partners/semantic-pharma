@@ -1,0 +1,151 @@
+{
+  "driver": "snowflake-connector-python 4.8.1",
+  "note": "Each error is rebuilt from the class in snowflake.connector.errors with the arguments the driver passes where it raises it. The HTTP classes take the status as errno and add 290000 themselves, as network.get_http_retryable_error does. outcome is infra, timeout or sql. rate_limit marks an HTTP 429.",
+  "errors": [
+    {
+      "id": "dropped-connection",
+      "where": "network.SnowflakeRestful.handle_invalid_certificate_error, after the request's retries",
+      "error_class": "OperationalError",
+      "msg": "Failed to execute request: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))",
+      "errno": 250003,
+      "outcome": "infra"
+    },
+    {
+      "id": "connection-closed",
+      "where": "connection.SnowflakeConnection._check_connection, a session the server dropped",
+      "error_class": "DatabaseError",
+      "msg": "Connection is closed",
+      "errno": 250002,
+      "sqlstate": "08003",
+      "outcome": "infra"
+    },
+    {
+      "id": "sign-in-unreachable",
+      "where": "auth.by_plugin.AuthByPlugin.handle_timeout, after the login retries",
+      "error_class": "OperationalError",
+      "msg": "Could not connect to Snowflake backend after 3 attempt(s).Aborting",
+      "errno": 250001,
+      "outcome": "infra"
+    },
+    {
+      "id": "sign-in-503",
+      "where": "auth._auth.Auth.authenticate, which keeps the class and replaces errno",
+      "error_class": "ServiceUnavailableError",
+      "msg": "Failed to connect to DB. Service is unavailable: acme-xy12345.snowflakecomputing.com:443. 290503: HTTP 503: Service Unavailable",
+      "errno": 250001,
+      "sqlstate": "08001",
+      "outcome": "infra"
+    },
+    {
+      "id": "sign-in-502",
+      "where": "auth._auth.Auth.authenticate",
+      "error_class": "BadGatewayError",
+      "msg": "Failed to connect to DB. Service is unavailable: acme-xy12345.snowflakecomputing.com:443. 290502: HTTP 502: Bad Gateway",
+      "errno": 250001,
+      "sqlstate": "08001",
+      "outcome": "infra"
+    },
+    {
+      "id": "http-500",
+      "where": "network.get_http_retryable_error, re-raised when retries run out",
+      "error_class": "InternalServerError",
+      "errno": 500,
+      "outcome": "infra"
+    },
+    {
+      "id": "http-504",
+      "where": "network.get_http_retryable_error",
+      "error_class": "GatewayTimeoutError",
+      "errno": 504,
+      "outcome": "infra"
+    },
+    {
+      "id": "http-other-5xx",
+      "where": "network.get_http_retryable_error, a status without its own class",
+      "error_class": "OtherHTTPRetryableError",
+      "errno": 507,
+      "outcome": "infra"
+    },
+    {
+      "id": "http-429",
+      "where": "network.get_http_retryable_error",
+      "error_class": "TooManyRequests",
+      "errno": 429,
+      "outcome": "infra",
+      "rate_limit": true
+    },
+    {
+      "id": "http-429-after-retries",
+      "where": "errors.Error.errorhandler_wrapper_from_cause, which rebuilds the class from its errno and adds 290000 again",
+      "error_class": "TooManyRequests",
+      "msg": "HTTP 429: Too Many Requests",
+      "errno": 290429,
+      "outcome": "infra",
+      "rate_limit": true
+    },
+    {
+      "id": "http-429-untyped",
+      "where": "network.raise_failed_request_error, an HttpError that only its errno marks as a 429",
+      "error_class": "HttpError",
+      "msg": "429 Too Many Requests: POST acme-xy12345.snowflakecomputing.com/queries/v1/query-request",
+      "errno": 290429,
+      "sqlstate": "08001",
+      "outcome": "infra",
+      "rate_limit": true
+    },
+    {
+      "id": "statement-timeout",
+      "where": "cursor.SnowflakeCursor.execute, the server's answer to STATEMENT_TIMEOUT_IN_SECONDS",
+      "error_class": "ProgrammingError",
+      "msg": "Statement reached its statement or warehouse timeout of 60 second(s) and was canceled.",
+      "errno": 630,
+      "sqlstate": "57014",
+      "outcome": "timeout"
+    },
+    {
+      "id": "bad-column",
+      "where": "cursor.SnowflakeCursor.execute",
+      "error_class": "ProgrammingError",
+      "msg": "SQL compilation error: error line 1 at position 7\ninvalid identifier 'NOPE'",
+      "errno": 904,
+      "sqlstate": "42000",
+      "outcome": "sql"
+    },
+    {
+      "id": "missing-table",
+      "where": "cursor.SnowflakeCursor.execute",
+      "error_class": "ProgrammingError",
+      "msg": "SQL compilation error:\nObject 'PHARMA.CORE.NOPE' does not exist or not authorized.",
+      "errno": 2003,
+      "sqlstate": "42S02",
+      "outcome": "sql"
+    },
+    {
+      "id": "timeout-text-without-the-code",
+      "where": "cursor.SnowflakeCursor.execute, a column named like a timeout",
+      "error_class": "ProgrammingError",
+      "msg": "SQL compilation error: error line 1 at position 7\ninvalid identifier 'TIMEOUT_S'",
+      "errno": 904,
+      "sqlstate": "42000",
+      "outcome": "sql"
+    },
+    {
+      "id": "sign-in-rejected",
+      "where": "auth._auth.Auth.authenticate, the server's code for a key it does not accept",
+      "error_class": "DatabaseError",
+      "msg": "JWT token is invalid. [0c4f2b1e-0000-4d1e-9c3a-5e1f2a3b4c5d]",
+      "errno": 390144,
+      "sqlstate": "08001",
+      "outcome": "sql"
+    },
+    {
+      "id": "sign-in-403",
+      "where": "auth._auth.Auth.authenticate, a wrong account name; the class adds 290000 to errno 250001",
+      "error_class": "ForbiddenError",
+      "msg": "Failed to connect to DB. Verify the account name is correct: acme-xy12345.snowflakecomputing.com:443. 290403: HTTP 403: Forbidden",
+      "errno": 250001,
+      "sqlstate": "08001",
+      "outcome": "sql"
+    }
+  ]
+}

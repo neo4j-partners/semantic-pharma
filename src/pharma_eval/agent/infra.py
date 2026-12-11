@@ -19,7 +19,14 @@ is too long is neither: the agent loop ends only that run, with stop_reason
 context_too_long, and scoring gives it 0.
 
 is_rate_limit tells a 429 apart by its status, for the load stop above 1 worker: a
-Databricks SDK error, a SQL connector request error's http-code, or LLMError's status.
+Databricks SDK error, a SQL connector request error's http-code, LLMError's status, or
+the Snowflake driver's TooManyRequests.
+
+The Snowflake driver raises one class per retryable HTTP status, and keeps the class
+when its own retries run out or sign-in rewrites the error. Its errno is the fallback:
+290000 plus the HTTP status, or one of the driver's own connection codes. A statement
+that ran past STATEMENT_TIMEOUT_IN_SECONDS is a ProgrammingError with the server's
+code 630, which is_statement_timeout finds.
 """
 
 from __future__ import annotations
@@ -57,6 +64,15 @@ GO_OAUTH_SERVER_ERROR = re.compile(r"oauth2: cannot fetch token: 5\d\d\b")
 # Go's URL error quotes the URL, so io.EOF reads `Post "<url>": EOF`. The quote and
 # the end check keep a name such as profile eof-prod from matching.
 GO_URL_EOF = re.compile(r'": eof(?![\w-])')
+
+# The Snowflake driver's errno for an HTTP status is this base plus the status, and its
+# codes for a lost connection: closed, request failed and connect timeout
+# (snowflake.connector.errorcode).
+SNOWFLAKE_HTTP_ERRNO = 290000
+HTTP_STATUSES = range(100, 600)
+SNOWFLAKE_CONNECTION_ERRNOS = frozenset({250002, 250003, 251011})
+# The server's code for a statement past its statement or warehouse timeout.
+SNOWFLAKE_STATEMENT_TIMEOUT = 630
 
 MAX_CAUSES = 10
 
@@ -97,6 +113,21 @@ def _network_types() -> tuple[type[BaseException], ...]:
         )
 
         found += [ServiceUnavailable, SessionExpired, ConnectionAcquisitionTimeoutError]
+    with contextlib.suppress(ImportError):
+        from snowflake.connector import errors as sf
+
+        # OperationalError covers lost requests, sign-in retries that ran out and TLS
+        # failures. A failed statement is ProgrammingError instead. The rest are the
+        # retryable 5xx and 429 classes, and 408 for a request that timed out.
+        found += [
+            sf.OperationalError,
+            sf.InternalServerError,
+            sf.BadGatewayError,
+            sf.ServiceUnavailableError,
+            sf.GatewayTimeoutError,
+            sf.RequestTimeoutError,
+            sf.TooManyRequests,
+        ]
     return tuple(found)
 
 
@@ -114,6 +145,36 @@ def _http_status(exc: BaseException) -> int | None:
     return None
 
 
+def _snowflake_status(exc: BaseException) -> int | None:
+    """The HTTP status in a Snowflake driver error's errno, or None."""
+    from snowflake.connector.errors import Error as SnowflakeError
+
+    if not isinstance(exc, SnowflakeError):
+        return None
+    status = exc.errno - SNOWFLAKE_HTTP_ERRNO
+    return status if status in HTTP_STATUSES else None
+
+
+def _snowflake_infra(exc: BaseException) -> bool:
+    from snowflake.connector.errors import Error as SnowflakeError
+
+    if not isinstance(exc, SnowflakeError):
+        return False
+    status = _snowflake_status(exc)
+    return exc.errno in SNOWFLAKE_CONNECTION_ERRNOS or (
+        status is not None and (status == TOO_MANY_REQUESTS or status >= SERVER_ERROR)
+    )
+
+
+def is_statement_timeout(exc: BaseException) -> bool:
+    """True when the Snowflake server canceled a statement at its time limit."""
+    from snowflake.connector.errors import ProgrammingError
+
+    return (
+        isinstance(exc, ProgrammingError) and exc.errno == SNOWFLAKE_STATEMENT_TIMEOUT
+    )
+
+
 def _cli_token_network_error(exc: BaseException) -> bool:
     if not isinstance(exc, OSError):
         return False
@@ -126,7 +187,11 @@ def _cli_token_network_error(exc: BaseException) -> bool:
 
 
 def _is_infra(exc: BaseException) -> bool:
-    if isinstance(exc, _network_types()) or _cli_token_network_error(exc):
+    if (
+        isinstance(exc, _network_types())
+        or _cli_token_network_error(exc)
+        or _snowflake_infra(exc)
+    ):
         return True
     status = _http_status(exc)
     return status is not None and (
@@ -152,6 +217,7 @@ def is_infra_failure(exc: BaseException) -> bool:
 
 def _rate_limited(exc: BaseException) -> bool:
     from databricks.sql import exc as dbsql
+    from snowflake.connector import errors as sf
 
     from pharma_eval.agent.llm import LLMError
 
@@ -159,6 +225,10 @@ def _rate_limited(exc: BaseException) -> bool:
         return exc.status == TOO_MANY_REQUESTS
     if isinstance(exc, dbsql.RequestError):
         return exc.context.get("http-code") == TOO_MANY_REQUESTS
+    if isinstance(exc, sf.TooManyRequests):
+        return True
+    if isinstance(exc, sf.Error):
+        return _snowflake_status(exc) == TOO_MANY_REQUESTS
     return _http_status(exc) == TOO_MANY_REQUESTS
 
 
