@@ -74,7 +74,8 @@ def offline_sdk(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 EVERY_ROLE = frozenset(Role)
-EVERYTHING: dict[Service, frozenset[Role]] = dict.fromkeys(Service, EVERY_ROLE)
+# A run never needs both warehouses, so Snowflake is left out.
+EVERYTHING = dict.fromkeys(set(Service) - {Service.SNOWFLAKE}, EVERY_ROLE)
 # The endpoint settings harness.yaml names, and the AI Gateway's sign-in profile,
 # each with a value named after it.
 ENDPOINT_NAMES = (
