@@ -274,6 +274,10 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Work:** The agent adds a test pin that hashes the Snowflake knowledge overlays and `eval/config/tables.snowflake.json`, the way `RUNTIME_LAYER` pins `eval/config`. K's `layer_snapshot` already hashes the Snowflake knowledge text on each record, but the pilot needs a fixed pin before it starts.
 - **Done when:** The pin test passes on the merged files, and a change to any covered file makes it fail.
 
+**Step 5.2b: Wire the Snowflake query history into the audit.** Owner: agent, task SF-014. Size: about 150 lines.
+- **Work:** The agent connects SF-006's `SnowflakeQueryHistory` to the audit. On a Snowflake run, the audit asks for history by the run's Snowflake role, stamps history statements with the `snowflake` platform, and reads history through the auditor's own sign-in. A history read gets its full 10,000 rows, while agent queries keep `ROW_LIMIT`.
+- **Done when:** A recorded Snowflake audit matches every statement to its role, and the 10,000-row test passes on the real backend class with a fake connection.
+
 **Step 5.3: Run the offline gate.** Owner: operator, outside sandwright. Size: about 20 minutes.
 - **Work:** The operator runs `uv run pytest`, `uv run ruff check`, `uv run ruff format --check` and `uv run mypy` once on the Round 1 tip.
 - **Done when:** All four pass.
@@ -307,13 +311,14 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 | SF-011 | 4.1 to 4.4 | about 240 lines | SF-007, SF-008 | Prompts and K text, option (a). `semantic/` is a sensitive path. |
 | SF-012 | 5.1, 5.2 | about 260 lines | SF-002, SF-003, SF-004, SF-005, SF-007, SF-008 | Wires Snowflake into the run. Recorded fixtures only, in `tests/fixtures/snowflake/preflight/`. |
 | SF-013 | 5.2a | about 40 lines | SF-012 | Runtime pin for the Snowflake inputs. Must merge before the pilot. |
+| SF-014 | 5.2b | about 150 lines | SF-006, SF-012 | Snowflake query history wired into the audit. Must merge before the pilot. |
 
 - **Wave 1:** SF-001, SF-003 and SF-009 run at once.
 - **Wave 2:** SF-002 and SF-007 start after SF-001 merges.
 - **Wave 3:** SF-004 starts after SF-002 merges, because both change `config.py`. SF-008, SF-010 and SF-011 start after SF-007 merges.
 - **Wave 4:** SF-005 and SF-006 start after SF-004 merges.
 - **Wave 5:** SF-012 runs after SF-004, SF-005 and SF-008 merge.
-- **Wave 6:** SF-013 runs last, after SF-012 merges.
+- **Wave 6:** SF-013 and SF-014 run after SF-012 merges. SF-014 also needs SF-006.
 
 ### Round 2: arm N, federation and arm D
 
