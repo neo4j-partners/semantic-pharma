@@ -121,6 +121,34 @@ BASE_TOOL_SCHEMAS: dict[str, ToolSchema] = {
 }
 """Every arm gets these three tools. Each one runs on Databricks."""
 
+SNOWFLAKE_BASE_TOOL_SCHEMAS: dict[str, ToolSchema] = {
+    "list_tables": ToolSchema(
+        "List the tables of the Snowflake database with row counts and table comments.",
+        BASE_TOOL_SCHEMAS["list_tables"].input_schema,
+    ),
+    "describe_table": ToolSchema(
+        BASE_TOOL_SCHEMAS["describe_table"].description,
+        _object_schema(
+            {
+                "table": {
+                    "type": "string",
+                    "description": "Fully qualified table name, database.schema."
+                    "table, as list_tables returns it.",
+                },
+            },
+            ["table"],
+        ),
+    ),
+    "run_sql": ToolSchema(
+        "Run one read-only Snowflake SQL query. It may read and join any of the "
+        f"listed tables. Returns at most {ROW_LIMIT} rows and times out after "
+        f"{TIMEOUT_S} seconds.",
+        BASE_TOOL_SCHEMAS["run_sql"].input_schema,
+    ),
+}
+"""The same three tools on a Snowflake run [snowflake.md step 3.3], with the same
+keys and inputs. The text names no Databricks catalog."""
+
 # The input schemas follow the inputs agent B sent in the original experiment 1
 # transcripts, because the original tools.yaml lists names only.
 ARM_N_TOOL_SCHEMAS: dict[str, ToolSchema] = {
