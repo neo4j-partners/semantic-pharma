@@ -105,6 +105,7 @@ D_NOTE += "counts are a lower bound"
 SAFETY = "Runs with POL-GOV-04 hits. These counts never enter strict scoring."
 CROSSINGS: tuple[str, ...] = ("unknown", "certified only", "certified plus SQL")
 CROSSINGS += ("one federated query", "several queries", "did not cross")
+CROSSINGS += ("not applicable",)
 PARTIAL = "{} of {} arm D cross-source runs have crossing unknown, because their Genie "
 PARTIAL += "SQL was not recorded"
 CROSS, SCORED = "Question set: Cross-source.", "Question set: Scored."
@@ -807,9 +808,13 @@ def _route_tables(rows: Rows, tags: Mapping[str, Tags]) -> list[str]:
             body.append([name, a, len(got), *means, note.get(a, "")])
     lines += ["## Table 4: H3 routing", "", CROSS, ""]
     lines += [*_table(["set", "arm", "runs", *ROUTE, "note"], body), ""]
-    body = [[a, *(counts[a][c] for c in (*CROSSINGS, ""))] for a in B2_ARMS]
+    # Only Snowflake runs are "not applicable", so a Databricks report leaves it out.
+    shown = [
+        c for c in CROSSINGS if c != CROSSINGS[-1] or any(counts[a][c] for a in B2_ARMS)
+    ]
+    body = [[a, *(counts[a][c] for c in (*shown, ""))] for a in B2_ARMS]
     lines += ["## Table 5: how it crossed", "", CROSS, ""]
-    return lines + _table(["arm", *CROSSINGS, "no route score"], body)
+    return lines + _table(["arm", *shown, "no route score"], body)
 
 
 def _sql_tables(rows: Rows) -> list[str]:

@@ -13,8 +13,13 @@ call to the UC function named after the file is a use too, and every other table
 statement names is a read of its own. A use reads every table in its file. Route recall
 is the share of tables of record read, or None when the key lists none. Decoy use is
 whether any decoy was read. A run whose Genie SQL is missing gets neither. The crossing
-label is the first that fits: "unknown" when Genie's SQL is missing, "certified only",
+label is the first that fits: "unknown" when Genie's SQL is missing, "not applicable"
+on a Snowflake record, whose tables all sit in one database, "certified only",
 "certified plus SQL", "one federated query", "several queries", "did not cross".
+
+A Snowflake statement's table names go back through the SF-007 name map to their
+logical Databricks names before any of this, so it scores as the same statement in
+Databricks names. The map is built from the environment for each such statement.
 """
 
 from __future__ import annotations
@@ -31,7 +36,8 @@ from sqlglot import exp
 from pharma_eval.agent.config import ConfigError
 from pharma_eval.records import Arm, ExecutedStatement, ToolUse
 from pharma_eval.scoring.auditor import AuditPolicy
-from pharma_eval.scoring.compare import _statements, _uses
+from pharma_eval.scoring.compare import _statements, _uses, databricks_tables
+from pharma_eval.warehouse_names import SnowflakeNames
 from pharma_semantic.shared.cli_common import DEFAULT_CONFIG
 from pharma_semantic.shared.knowledge import REPO_KNOWLEDGE_DIR
 from pharma_semantic.shared.tool_contract import UC_DESCRIBE_TOOLS, Platform
@@ -151,11 +157,18 @@ def _crossing(uses: bool, other: list[frozenset[str]]) -> str:
 def _reads(statement: ExecutedStatement) -> Iterator[_Read]:
     """For each part that is not a lookup: the tables of the certified files it
     uses, and the other tables it reads."""
-    for tree in (t for t in _statements(statement.sql) if not _uses(t)[0]):
+    platform, trees = statement.platform, _statements(statement.sql)
+    if platform is Platform.SNOWFLAKE:
+        names = SnowflakeNames.from_env()
+        platform, trees = (
+            Platform.DATABRICKS,
+            [databricks_tables(t, names) for t in trees],
+        )
+    for tree in (t for t in trees if not _uses(t)[0]):
         norm = tree.transform(_fold_id)
         same = [c.tables for c in _certified() if _same(c.tree, norm)]
         used = same or [c.tables for c in _certified() if c.name in _calls(tree)]
-        yield used, frozenset() if same else _tables(tree, statement.platform)
+        yield used, frozenset() if same else _tables(tree, platform)
 
 
 def _data(statements: Sequence[ExecutedStatement]) -> list[ExecutedStatement]:
@@ -199,7 +212,10 @@ def layer_use(
 
 
 def route_score(
-    route_key: RouteKey, statements: Sequence[ExecutedStatement], genie_missing: bool
+    route_key: RouteKey,
+    statements: Sequence[ExecutedStatement],
+    genie_missing: bool,
+    warehouse_source: str = "databricks",
 ) -> RouteScore:
     if genie_missing:
         return RouteScore(None, None, "unknown")
@@ -209,4 +225,6 @@ def route_score(
     record = [t for tables in route_key.tables_of_record.values() for t in tables]
     recall = sum(t in read for t in record) / len(record) if record else None
     decoy = bool(read & set(route_key.decoy_tables)) if record else None
-    return RouteScore(recall, decoy, _crossing(bool(used), other))
+    snowflake = warehouse_source == "snowflake"
+    crossing = "not applicable" if snowflake else _crossing(bool(used), other)
+    return RouteScore(recall, decoy, crossing)
