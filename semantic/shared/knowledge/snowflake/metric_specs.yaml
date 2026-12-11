@@ -1,0 +1,20 @@
+# Snowflake overlay [snowflake.md step 4.3]: values merged over metric_specs.yaml by key.
+# The name map renders the table names. Snowflake has no two-argument DATE_SUB, so the
+# days_of_supply source uses DATEADD; Phase 6 translates the metric specs in full.
+metrics:
+  days_of_supply:
+    source: |-
+      SELECT u.dc_id, u.material_id, u.on_hand_units, u.safety_stock_units, u.units,
+        d.dc_nm, d.region, m.material_desc, m.material_typ
+      FROM (
+        SELECT i.dc_id, i.material_id, i.on_hand_units, i.safety_stock_units,
+          NULL AS units
+        FROM ${PHARMA_DBX_FOREIGN_CATALOG}.dbo.dc_inv AS i
+        WHERE i.snapshot_dt = (SELECT MAX(snapshot_dt) FROM ${PHARMA_DBX_FOREIGN_CATALOG}.dbo.dc_inv)
+        UNION ALL
+        SELECT s.dc_id, s.material_id, NULL, NULL, s.units
+        FROM ${PHARMA_DBX_FOREIGN_CATALOG}.dbo.whslr_ship AS s
+        WHERE s.ship_dt > DATEADD(day, -28, DATE'${AS_OF}') AND s.ship_dt <= DATE'${AS_OF}'
+      ) AS u
+      LEFT JOIN ${PHARMA_DBX_FOREIGN_CATALOG}.dbo.dc AS d ON u.dc_id = d.dc_id
+      LEFT JOIN ${PHARMA_DBX_FOREIGN_CATALOG}.dbo.material AS m ON u.material_id = m.material_id

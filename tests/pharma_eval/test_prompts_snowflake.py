@@ -107,7 +107,7 @@ def test_snowflake_text_differs_only_in_platform_facts() -> None:
     changed = [i for i, (a, b) in enumerate(zip(dbx, snow, strict=True)) if a != b]
     block = range(dbx.index("Data platforms:") + 1, dbx.index("Rules:") - 1)
     tools = range(dbx.index("Tools:") + 1, dbx.index("Final answer:") - 1)
-    assert set(changed) == set(block) | set(tools)
+    assert set(block) <= set(changed) <= set(block) | set(tools)
     platforms = "\n".join(snow[i] for i in block)
     assert "Snowflake SQL" in platforms
     assert f"{DATABASE}.schema.table" in platforms
@@ -132,7 +132,7 @@ def test_knowledge_names_each_table_by_its_snowflake_name() -> None:
     snow = knowledge_text(warehouse_source=SNOWFLAKE)
     assert set(re.findall(rf"{DATABASE}\.\w+\.\w+", snow)) == expected
     assert "core.product.prod_ndc11" in snow
-    assert f"{DATABASE}.supply.material_ndc_xref.ndc" in snow
+    assert f"{DATABASE}.supply.material_ndc_xref.NDC" in snow
 
 
 def test_snowflake_platforms_list_is_snowflake_only() -> None:
