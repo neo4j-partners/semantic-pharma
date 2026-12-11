@@ -364,7 +364,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 
 ## Decisions made
 
-- **Driver:** The user approved `snowflake-connector-python` as a new dependency on 2026-12-10. SF-004 adds it.
+- **Driver:** The user approved `snowflake-connector-python` as a new dependency on 2026-12-10, and PR #55 added it. It is pinned below 5, because every 5.x release caps protobuf below 7 and would move protobuf down. Driver 4.8.1 raises a typed `TooManyRequests` on HTTP 429.
 - **Role setup:** The user chose one shared service user that holds all four roles, plus one auditor user. The auditor matches each statement on its role name.
 - **K knowledge text:** The user chose option (a). A Snowflake version replaces only the platform lines, and the Databricks K text stays the same.
 - **Maintainer step:** The `contracts/` update and the `.env.sample` names are done in commit 7415322d on branch `snowflake`.
