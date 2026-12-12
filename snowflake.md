@@ -2,12 +2,12 @@
 
 ## Status
 
-Status as of 2026-12-12. Round 1 is built and merged. Round 2 is in progress: the layer compiler, the deployer and the preflight layer checks are merged into the local `next` branch, not pushed, and the full offline gate passed with 5,179 tests. Arm S is built and reviewed on branch `agent/sf-019-flk`. It passed the full gate with 5,263 tests on a copy with the contract patches applied, and it stays unmerged until the maintainer applies them. There is no Snowflake access, so every live step is deferred. Offline work goes ahead, using fixtures marked UNTESTED.
+Status as of 2026-12-12. Round 1 is built and merged. Round 2 is built: the layer compiler, the deployer, the preflight layer checks and arm S are merged, and the full offline gate passed. Only its live deploy remains. There is no Snowflake access, so every live step is deferred. Offline work goes ahead, using fixtures marked UNTESTED.
 
 | Round | Scope | Done | Remaining | Size left | Time left |
 |---|---|---|---|---|---|
 | 1 | W and K on Snowflake, data loaded by hand | Tasks SF-001 to SF-014 are merged: setting, backend, query history, catalog, guard, scoring, audit, preflight and the SQL scripts | Operator steps 0.1, 0.5 and 0.6, then the offline gate on the tip. Live step 5.4 moved to step 9.1. Step 5.5 was skipped | S, operator steps only | About 1.25 hours of operator time, after access returns |
-| 2 | Snowflake semantic layer and arm S | SF-031, SF-015 to SF-018 and SF-024: shared fixtures, native knowledge, catalog command, layer compiler, deployer, table fingerprints and layer checks in the preflight. Arm S, task SF-019, is built and reviewed but not merged | Contract patches, merge of arm S and the live deploy | S, the merge only | No agent time to speak of, 1 operator day |
+| 2 | Snowflake semantic layer and arm S | SF-031, SF-015 to SF-018 and SF-024: shared fixtures, native knowledge, catalog command, layer compiler, deployer, table fingerprints and layer checks in the preflight. Arm S, task SF-019 | The live deploy | No code left | 1 operator day |
 | 3 | Arm N on Snowflake, first four-arm pilot | Nothing | Phases 10 and 11: mapping-only graph, five arm N tools, the pilot and its report | L, about 740 lines plus 80 of notes | 1.25 to 1.75 working days of agent time, 0.5 operator day, paid |
 | 4 | Retire the mapping, federate Fabric | Nothing | Phases 12 to 14: retire the name map, federate the supply tables, final live check and pilot | L, about 600 lines | 1.5 working days of agent time, 1.25 operator days, paid |
 | 5 | Databricks graph and the docs | Nothing | Phases 15 and 16: mapping-only Databricks graph, tool contract, two architecture pages, other docs, Snowflake runbook | XL, about 1,610 lines, mostly prose | 2.5 to 3.5 working days of agent time, 0.25 operator day, paid |
