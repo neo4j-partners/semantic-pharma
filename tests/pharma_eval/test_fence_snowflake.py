@@ -66,6 +66,48 @@ def test_snowflake_fence_allows_the_data_tables(sql: str) -> None:
     assert fence.refusal(sql) is None
 
 
+# Snowflake reads the table a string or a variable names, and \x escapes inside it.
+TABLE_BY_STRING = [
+    r"SELECT * FROM TABLE('NEO4J_FIELD_SEMANTIC_PHARMA.PHARMA\x5fSEMANTIC.PAID_RATE')",
+    r"SELECT * FROM TABLE('NEO4J_FIELD_SEMANTIC_PHARMA.INFORMATION\x5fSCHEMA.TABLES')",
+    "SELECT * FROM table ( /* c */ 'core.product')",
+    "SELECT * FROM TABLE(('core.product'))",
+    "SELECT * FROM core.a JOIN TABLE(\"x\") ON 1 = 1, TABLE('core.product')",
+    "SELECT * FROM TABLE($t)",
+    "SELECT * FROM TABLE($$core.product$$)",
+]
+IDENTIFIER_BY_STRING = [
+    r"SELECT * FROM IDENTIFIER('db.PHARMA\x5fSEMANTIC.PAID_RATE')",
+    "SELECT * FROM IDENTIFIER($t)",
+    "SELECT * FROM TABLE(IDENTIFIER($t))",
+]
+TABLE_CALLS = [
+    "SELECT * FROM TABLE(FLATTEN(INPUT => ARRAY_CONSTRUCT('a')))",
+    "SELECT * FROM TABLE(GENERATOR(ROWCOUNT => 5))",
+    "SELECT * FROM core.product WHERE note = 'TABLE($x)'",
+    "SELECT my_table('a') FROM core.product",
+]
+
+
+@pytest.mark.parametrize("sql", TABLE_BY_STRING)
+def test_snowflake_fence_refuses_a_table_named_by_a_string(sql: str) -> None:
+    fence = semantic_fence(DEFAULT_NAMES, platform=Platform.SNOWFLAKE)
+    assert "TABLE()" in (fence.refusal(sql) or "")
+    assert semantic_fence(DEFAULT_NAMES).refusal(sql) is None
+
+
+@pytest.mark.parametrize("sql", IDENTIFIER_BY_STRING)
+def test_snowflake_fence_refuses_identifier(sql: str) -> None:
+    fence = semantic_fence(DEFAULT_NAMES, platform=Platform.SNOWFLAKE)
+    assert "IDENTIFIER()" in (fence.refusal(sql) or "")
+
+
+@pytest.mark.parametrize("sql", TABLE_CALLS)
+def test_snowflake_fence_allows_table_functions(sql: str) -> None:
+    fence = semantic_fence(DEFAULT_NAMES, platform=Platform.SNOWFLAKE)
+    assert fence.refusal(sql) is None
+
+
 def test_databricks_fence_is_unchanged() -> None:
     default = semantic_fence(DEFAULT_NAMES)
     assert semantic_fence(DEFAULT_NAMES, platform=Platform.DATABRICKS) == default
