@@ -478,7 +478,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Done when:** A test shows arms W, K and N cannot read the schema, and arm S can.
 
 **Step 8.4: Score arm S routes.** Owner: agent, task SF-019. Size: S, about 120 lines.
-- **Work:** Route scoring counts a metric view read as a read of its source tables, counts the tables a layer function reads and counts `sf_` tools as layer use. Databricks scores and pins do not change.
+- **Work:** Route scoring counts a metric view read as a read of its source tables, counts the tables a layer function reads and counts `sf_` tools as layer use. Databricks scores and pins do not change. The reports handle arm S where they handle arm D: context precision, the note that an object was described and the layer use table.
 - **Done when:** A test scores an arm S metric statement and a path function call as arm D's partners score.
 
 #### Phase 9: Deploy the layer and run live checks
