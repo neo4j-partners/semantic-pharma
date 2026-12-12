@@ -118,6 +118,21 @@ def test_the_script_writes_each_figure_from_the_parquet_files(tmp_path: Path) ->
     }
 
 
+def test_the_script_writes_beside_the_manifest_by_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The preflight reads the file there. ``data/`` under the working folder
+    must stay empty."""
+    build, elsewhere = tmp_path / "build", tmp_path / "elsewhere"
+    build.mkdir()
+    (elsewhere / "data").mkdir(parents=True)
+    manifest = _write_table(build)
+    monkeypatch.chdir(elsewhere)
+    assert fingerprints.main(["--manifest", str(manifest)]) == EXIT_OK
+    assert (build / "fingerprints.json").is_file()
+    assert not (elsewhere / "data" / "fingerprints.json").exists()
+
+
 def test_the_script_exits_2_on_a_missing_parquet_file(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -148,6 +163,7 @@ def test_a_missing_fingerprints_file_stops_before_any_connection(
     code, out = _preflight(capsys, manifest)
     assert code == EXIT_CONFIG
     assert f"cannot read {tmp_path / 'fingerprints.json'}" in out
+    assert "run python -m pharma_eval.fingerprints" in out
     assert snowflake.connects == []
 
 

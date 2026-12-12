@@ -1,7 +1,7 @@
 """Table fingerprints for the Snowflake preflight [snowflake.md step 9.0].
 
 python -m pharma_eval.fingerprints [--manifest data/manifest.json]
-    [--out data/fingerprints.json]
+    [--out fingerprints.json beside the manifest]
 
 A row count cannot catch a changed value. This script reads each manifest table's
 parquet file with DuckDB and writes its figures: the SUM of each numeric column,
@@ -45,6 +45,7 @@ FILE_NAME = "fingerprints.json"
 # Two engines add decimals and doubles in their own order and precision.
 REL_TOL = 1e-9
 _INEXACT = frozenset({"DECIMAL", "DOUBLE"})
+_RUN = "run python -m pharma_eval.fingerprints"
 
 
 class FingerprintError(ValueError):
@@ -165,11 +166,11 @@ def load_figures(path: Path, manifest: Manifest) -> list[TableFigures]:
     try:
         stored = FingerprintFile.model_validate_json(path.read_bytes())
     except (OSError, ValidationError) as exc:
-        raise FingerprintError(f"cannot read {path}: {exc}") from exc
+        raise FingerprintError(f"cannot read {path}: {exc}: {_RUN}") from exc
     if stored.manifest_hash != manifest.manifest_hash:
         raise FingerprintError(
             f"{path} was written for manifest {stored.manifest_hash}, not "
-            f"{manifest.manifest_hash}: run python -m pharma_eval.fingerprints"
+            f"{manifest.manifest_hash}: {_RUN}"
         )
     return [_stored(path, stored, table) for table in manifest.tables]
 
@@ -199,16 +200,17 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     parser.add_argument(
-        "--out", type=Path, default=DEFAULT_MANIFEST.with_name(FILE_NAME)
+        "--out", type=Path, help=f"default: {FILE_NAME} beside the manifest"
     )
     args = parser.parse_args(argv)
+    out = args.out or args.manifest.with_name(FILE_NAME)
     try:
         written = parquet_figures(read_manifest(args.manifest))
     except (FingerprintError, EngineError) as exc:
         print(f"config error: {exc}", file=sys.stderr)
         return EXIT_CONFIG
-    args.out.write_text(written.model_dump_json(indent=1) + "\n", encoding="utf-8")
-    print(f"wrote the fingerprints of {len(written.tables)} tables to {args.out}")
+    out.write_text(written.model_dump_json(indent=1) + "\n", encoding="utf-8")
+    print(f"wrote the fingerprints of {len(written.tables)} tables to {out}")
     return EXIT_OK
 
 
