@@ -27,6 +27,7 @@ from pharma_eval.agent.config import (
     Principal,
     WarehouseSource,
     load_arms_config,
+    load_harness_config,
 )
 from pharma_eval.agent.fakes import dry_run_catalog
 from pharma_eval.agent.prompts import system_prompt
@@ -41,6 +42,7 @@ from pharma_eval.agent.sf_plan import (
 from pharma_eval.agent.sql_backends import QueryResult
 from pharma_eval.agent.sql_guard import check_read_only
 from pharma_eval.records import Arm, Role
+from pharma_eval.scoring.auditor import AuditCall, Auditor, AuditStatement
 from pharma_eval.warehouse_names import SnowflakeNames
 from pharma_semantic.databricks import tools as dbx_tools
 from pharma_semantic.shared.cli_common import DEFAULT_CONFIG
@@ -284,6 +286,32 @@ def test_query_metric_returns_lower_case_keys() -> None:
         "row_count",
         "truncated",
     }
+
+
+def test_the_audit_reads_the_statement_query_metric_sends() -> None:
+    tool_input = {"metric": "paid_rate", "role": "FIELD_SALES", "dimensions": ["brand"]}
+    _, backend = run("sf_query_metric", tool_input, "metric")
+    sql = backend.calls[0].sql
+    ran = AuditStatement(sql, rows_returned=1, platform="snowflake")
+    call = AuditCall(0, "sf_query_metric", "agent", [ran])
+    result = Auditor().audit("r1", "S", "FIELD_SALES", (), [call])
+    assert (result.violations, result.flags, result.blocked) == ([], [], 0)
+    refused = AuditStatement(sql, error="refused", platform="snowflake")
+    call = AuditCall(0, "run_sql", "agent", [refused], error="refused")
+    for arm in "WKN":
+        flags = Auditor().audit("r1", arm, "FIELD_SALES", (), [call]).flags
+        assert [f.what for f in flags] == [f"arm {arm} referenced pharma_semantic"]
+
+
+@pytest.mark.parametrize("path", ["", DEFAULT_CONFIG / "harness.yaml"])
+def test_arm_s_reads_the_deploy_from_a_git_ignored_directory(
+    path: Path | str, tmp_path: Path
+) -> None:
+    empty = tmp_path / "harness.yaml"
+    empty.write_text("{}")
+    harness = load_harness_config(Path(path) if path else empty)
+    assert harness.snowflake_plan_dir == "runs-local/snowflake-layer"
+    assert "/runs-local/" in (REPO_DIR / ".gitignore").read_text().splitlines()
 
 
 @pytest.mark.parametrize("metric", ["paid_rate_rep_v1", "no_such_metric"])

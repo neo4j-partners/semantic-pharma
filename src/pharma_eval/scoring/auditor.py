@@ -105,8 +105,9 @@ def _tables(sql: str, platform: str | None = None) -> list[TableRef]:
             cte = not t.db and t.name.casefold() in ctes
             if cte or isinstance(t.this, exp.Anonymous):
                 continue
-            parts = (t.catalog, t.db, t.name)
-            refs.append(TableRef(tuple(p.casefold() for p in parts if p)))
+            parts = tuple(p.casefold() for p in (t.catalog, t.db, t.name) if p)
+            if parts:  # SEMANTIC_VIEW(...) is also a table with no name
+                refs.append(TableRef(parts))
     return refs
 
 

@@ -40,6 +40,7 @@ from pharma_eval.agent.config import (
     require_environment,
 )
 from pharma_eval.agent.infra import error_text
+from pharma_eval.agent.sf_plan import LAYER_SCHEMA, PLAN_FILE
 from pharma_eval.agent.sql_backends import (
     DbApiConnection,
     SqlBackend,
@@ -76,9 +77,6 @@ VG_SCHEMA = "VG"
 READER = Role.FIELD_SALES
 TIMEOUT_S = 120
 MAX_COLUMNS = 10_000
-# The compiled layer [step 7.1]. pharma_eval.sf is above this layer, so the
-# objects come from the deploy plan it writes.
-PLAN_FILE, LAYER_SCHEMA = "deploy_plan.json", "PHARMA_SEMANTIC"
 # Arguments for each layer function, chosen so that a working one returns a row.
 # A test ties the names to the compiled plan.
 LAYER_CALLS = {

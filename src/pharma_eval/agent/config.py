@@ -168,7 +168,7 @@ class SnowflakeEndpoint:
 
 
 DEPLOYED_GOVERNANCE_SQL = "data/semantic/databricks/sql/40_governance.sql"
-SNOWFLAKE_PLAN_DIR = "semantic/snowflake/compiled"
+SNOWFLAKE_PLAN_DIR = "runs-local/snowflake-layer"  # git-ignored
 
 # The env names harness.yaml's databricks block may override.
 DATABRICKS_ENV_DEFAULTS = MappingProxyType(
