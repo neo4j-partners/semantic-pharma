@@ -477,6 +477,10 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Work:** The agent adds arm S to `arms.yaml` with `platforms: [snowflake]`. Its prompt names Snowflake SQL and the eight tools. The fence refuses the `PHARMA_SEMANTIC` schema for arms W, K and N. The auditor flags the same use.
 - **Done when:** A test shows arms W, K and N cannot read the schema, and arm S can.
 
+**Step 8.4: Score arm S routes.** Owner: agent, task SF-019. Size: S, about 120 lines.
+- **Work:** Route scoring counts a metric view read as a read of its source tables, counts the tables a layer function reads and counts `sf_` tools as layer use. Databricks scores and pins do not change.
+- **Done when:** A test scores an arm S metric statement and a path function call as arm D's partners score.
+
 #### Phase 9: Deploy the layer and run live checks
 
 - **Goal:** The goal is proof that the layer works on live Snowflake before any model call.
@@ -487,7 +491,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Done when:** A recorded fixture passes. One changed value in a fake table stops the preflight with exit 2, and the message names the table and the column.
 
 **Step 9.1: Deploy and run the preflight.** Owner: operator. Size: S, about 1 hour. Status: deferred, no Snowflake access.
-- **Work:** The operator runs `python -m pharma_eval.fingerprints` once for each data build, or the preflight exits 2. The operator runs `pharma-sf catalog` and keeps the frozen file, before the layer is ever deployed. The deploy writes comments on data tables, so a later freeze would serve the layer's comments to arms W and K. Then the operator compiles the layer with `--out` set to a new directory, so the committed fixture copy stays as it is. The operator reviews the deploy plan, deploys the layer and runs `pharma-eval snowflake-preflight --plan-dir <dir>`, naming the compile output directory used for the deploy. Without it the layer is not checked. A deploy that fails or loses its connection is run again before anything else, because `PAT_KEY` or `IC_GOAL` can be left without its policy. This step also covers Round 1 step 5.4. The preflight checks that the layer's semantic views are listed and that each function runs as each role. The run also compares the table fingerprints from step 9.0.
+- **Work:** The operator runs `python -m pharma_eval.fingerprints` once for each data build, or the preflight exits 2. The operator runs `pharma-sf catalog` and keeps the frozen file, before the layer is ever deployed. The deploy writes comments on data tables, so a later freeze would serve the layer's comments to arms W and K. Then the operator compiles the layer with `--out runs-local/snowflake-layer`, so the committed fixture copy stays as it is. The deploy and the preflight get the same directory with `--plan-dir`, and arm S reads it by default. The operator reviews the deploy plan, deploys the layer and runs `pharma-eval snowflake-preflight --plan-dir runs-local/snowflake-layer`. Without it the layer is not checked. A deploy that fails or loses its connection is run again before anything else, because `PAT_KEY` or `IC_GOAL` can be left without its policy. This step also covers Round 1 step 5.4. The preflight checks that the layer's semantic views are listed and that each function runs as each role. The run also compares the table fingerprints from step 9.0.
 - **Done when:** Every role passes every check. No layer function reads a masked or filtered column, so step 9.3 checks the row filter through a semantic view.
 
 **Step 9.2: Run each tool pair on Snowflake.** Owner: operator. Size: S, about 1 hour. Status: deferred, no Snowflake access.
@@ -497,6 +501,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 **Step 9.3: Check results against the golden answers.** Owner: operator. Size: S, about 1 hour. Status: deferred, no Snowflake access.
 - **Work:** The operator runs each metric and both certified queries natively and compares the rows with the DuckDB golden answers.
 - **Done when:** Every row set matches under the row rule, or the difference is written down and ruled on.
+- **Bound values:** The operator runs one metric with a filter and one `check_policy` call, because binding inside them is not tested offline. The query history may show `?` where `meta.sql` shows `:name`, which would audit a bound statement twice.
 - **Goal rows:** As `MARKET_ACCESS`, `IC_ATTAINMENT` returns no goal rows. As `FIELD_SALES` it returns rows, so an empty result is not just a broken view.
 - **Guard checks:** The operator also tries to read a stage file with a quoted path, `FROM '@stage/path'`. If it runs, the guard must refuse it. The guard does not check functions that only return metadata about an object named by a string, such as `TAG_REFERENCES`. Functions that take a stage as a string, such as `TO_FILE('@stage','path')`, pass the same way and are checked with it. The operator also checks whether a lone carriage return ends a `--` comment on Snowflake. The guard assumes it does. The operator checks whether a form feed or `U+2028` ends a comment. The guard assumes they do not. The guard finds `SHOW` and `DESCRIBE` with one of its readings only, and refuses the known `//` case before that.
 
@@ -656,7 +661,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 | SF-016 | 6.2 | about 150 lines | SF-015, SF-031 | Catalog from the live database. Recorded fixtures. |
 | SF-017 | 7.1 | about 500 lines | SF-015, SF-016 | Layer compiler. May split in two if over 400 lines. |
 | SF-018 | 7.2 | about 300 lines | SF-017 | Deployer and the deploy role script. The maintainer adds the two `.env.sample` names. |
-| SF-019 | 8.1, 8.2, 8.3 | about 400 lines | SF-017 | Arm S. `arms.yaml` is a sensitive path. Only the maintainer edits `contracts/`. |
+| SF-019 | 8.1 to 8.4 | about 500 lines | SF-017 | Arm S. `arms.yaml` is a sensitive path. Only the maintainer edits `contracts/`. |
 | SF-020 | 10.1 | about 350 lines | SF-015, SF-016 | Graph build from the mapping fields. No SQL in the graph. |
 | SF-021 | 10.2 | about 260 lines | SF-015, SF-016 to build, SF-020 to merge | Arm N on Snowflake. `arms.yaml` is a sensitive path. Only the maintainer edits `contracts/`. |
 | SF-032 | 10.3 | about 130 lines | SF-019, SF-020, SF-021 | Pair tests across arms S and N. Needs arm S. |
@@ -880,6 +885,9 @@ These are the bottlenecks found in the plan. The Status column says what the use
 - **Guard closes table-name strings, 2026-12-11:** zim found the gap and flk agreed. On Snowflake, a table named by a string literal or a variable is refused, because an escape inside it can reach the layer past the fence.
 - **Guard refuses a bare `//`, 2026-12-11:** zim found it and flk agreed. Snowflake reads `//` as a line comment and the guard did not, so a statement with a bare `//` is refused.
 - **Guard reads as Snowflake does, 2026-12-11:** zim found the gap and flk agreed. Two tokenizers could be fooled at once, so the guard adds a third reading that follows Snowflake's quoting and comment rules. The SF-017 builder took this as a third fix, past the two-round limit, because it was a new and older gap and not a failed fix.
+- **Arm S column types, 2026-12-12:** flk and zim agreed. `sf_describe_object` shows the column types and comments of the Databricks freeze. This is compared again when arm N's Snowflake describe exists.
+- **Arm S plan directory, 2026-12-12:** flk and zim agreed. The default is `runs-local/snowflake-layer`, which git ignores, so a deploy never dirties the tree.
+- **Arm S route scoring, 2026-12-12:** zim found that route scoring did not know arm S, and flk added step 8.4.
 - **Guard work stops here, 2026-12-11:** flk and zim agreed. zim blocks a merge only for a statement that Snowflake's documented rules would run and the guard passes, or for a regression. Other findings are recorded for step 9.3.
 - **Refused tries are not all flagged, 2026-12-11:** flk and zim agreed. On a Snowflake run, a failed `describe_table` on a `VG` view is not flagged. The model saw nothing.
 - **Auditor uses the run's platform, 2026-12-11:** flk and zim agreed. The auditor built its fence with no platform and checked Snowflake runs with the Databricks rules.
