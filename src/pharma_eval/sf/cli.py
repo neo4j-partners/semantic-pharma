@@ -27,6 +27,7 @@ from pharma_eval.agent.config import (
 )
 from pharma_eval.agent.infra import InfraError
 from pharma_eval.agent.principals import load_deployer_principal
+from pharma_eval.agent.sf_plan import SNAPSHOT_FILE
 from pharma_eval.agent.snowflake_preflight import READER
 from pharma_eval.agent.sql_backends import (
     SqlExecutionError,
@@ -40,7 +41,7 @@ from pharma_eval.sf.compile import (
     compile_layer,
     write_layer,
 )
-from pharma_eval.sf.deploy import SNAPSHOT_FILE, DeployError, prepare, run_deploy
+from pharma_eval.sf.deploy import DeployError, prepare, run_deploy
 from pharma_eval.warehouse_names import (
     COMMITTED_DATABASE,
     SNOWFLAKE_DATABASE_ENV,

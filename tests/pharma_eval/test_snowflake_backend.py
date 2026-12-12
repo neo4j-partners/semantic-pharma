@@ -129,6 +129,7 @@ def test_connect_sets_the_role_endpoint_key_and_timeout(
             "role": "FIELD_SALES",
             "warehouse": "PHARMA_WH",
             "database": "PHARMA",
+            "paramstyle": "qmark",
             "session_parameters": {"STATEMENT_TIMEOUT_IN_SECONDS": 45},
         }
     ]
@@ -210,14 +211,35 @@ def test_a_databricks_decimal_is_unchanged(principal: Principal) -> None:
 
 
 @pytest.mark.usefixtures("key_file")
-def test_parameters_are_refused(
+def test_values_are_bound_by_the_server(
     sf_principal: Principal, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     driver = fake_driver(monkeypatch, FakeDriver())
     backend = snowflake_backend(ENDPOINT)
-    with pytest.raises(NotImplementedError, match="parameters"):
-        backend.execute("SELECT :x", sf_principal, 10, 60, parameters={"x": 1})
-    assert driver.calls == []
+    evil = "a\\' :b ?"
+    backend.execute(
+        "SELECT PARSE_JSON(:a)::ARRAY, :b, :a, :c",
+        sf_principal,
+        10,
+        60,
+        parameters={"a": evil, "b": '"; --', "c": None},
+    )
+    assert driver.calls[0]["paramstyle"] == "qmark"
+    [conn] = driver.made
+    assert conn.executed == [
+        ("SELECT PARSE_JSON(?)::ARRAY, ?, ?, ?", ([evil, '"; --', evil, None],))
+    ]
+
+
+@pytest.mark.usefixtures("key_file")
+def test_a_parameter_without_a_marker_is_an_error(
+    sf_principal: Principal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    driver = fake_driver(monkeypatch, FakeDriver())
+    backend = snowflake_backend(ENDPOINT)
+    with pytest.raises(ValueError, match="no marker for x"):
+        backend.execute("SELECT 1", sf_principal, 10, 60, parameters={"x": 1})
+    assert driver.made == [] or driver.made[0].executed == []
 
 
 def test_a_principal_without_snowflake_sign_in_cannot_connect(

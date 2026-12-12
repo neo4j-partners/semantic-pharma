@@ -744,4 +744,5 @@ def test_the_b3_arms_are_pinned() -> None:
         for arm in B3_ARM_PINS
     }
     assert pins == B3_ARM_PINS
-    assert set(B3_ARM_PINS) == set(entries) == set(arms)
+    assert set(entries) == set(arms)
+    assert set(B3_ARM_PINS) == set(arms) - {Arm.SNOWFLAKE}  # S is not in B3

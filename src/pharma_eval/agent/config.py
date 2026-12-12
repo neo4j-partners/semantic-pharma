@@ -168,6 +168,7 @@ class SnowflakeEndpoint:
 
 
 DEPLOYED_GOVERNANCE_SQL = "data/semantic/databricks/sql/40_governance.sql"
+SNOWFLAKE_PLAN_DIR = "semantic/snowflake/compiled"
 
 # The env names harness.yaml's databricks block may override.
 DATABRICKS_ENV_DEFAULTS = MappingProxyType(
@@ -199,6 +200,8 @@ class HarnessConfig:
     describe_sample_rows: int = 3
     # The deployed compile's governance, which the arm D guard checks.
     governance_sql: str = DEPLOYED_GOVERNANCE_SQL
+    # The plan directory pharma-sf deploy ran, whose snapshot.json arm S checks.
+    snowflake_plan_dir: str = SNOWFLAKE_PLAN_DIR
     genie: GenieSettings = field(default_factory=GenieSettings)
     # Extra attempts for a run that ends with an infra error. See runner.
     infra_retries: int = 2
@@ -284,6 +287,7 @@ def load_harness_config(path: Path) -> HarnessConfig:
         table_catalog=str(data.get("table_catalog", "contracts/tables.json")),
         describe_sample_rows=int(data.get("describe_sample_rows", 3)),
         governance_sql=str(data.get("governance_sql", DEPLOYED_GOVERNANCE_SQL)),
+        snowflake_plan_dir=str(data.get("snowflake_plan_dir", SNOWFLAKE_PLAN_DIR)),
         genie=GenieSettings(**data.get("genie", {})),
         infra_retries=_retries(data.get("infra_retries", 2)),
     )
@@ -384,6 +388,11 @@ TOOL_IMPL_SERVICES: Mapping[str, frozenset[Service]] = MappingProxyType(
             {Service.DATABRICKS_SQL}
         ),
         "py:pharma_eval.agent.arm_adapters:neo_tool": frozenset({Service.NEO4J}),
+        # The sf_ tools run SQL on the Snowflake backend; run_needs renames the
+        # service on a Snowflake run.
+        "py:pharma_eval.agent.sf_tools:tool_handler": frozenset(
+            {Service.DATABRICKS_SQL}
+        ),
     }
 )
 """The services each tool impl in arms.yaml connects to. An impl missing here

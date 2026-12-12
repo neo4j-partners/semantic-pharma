@@ -31,6 +31,7 @@ from pydantic import BaseModel, Field, ValidationError
 from pharma_eval.agent import governance_check
 from pharma_eval.agent.arm_adapters import (
     configure_arm_d,
+    configure_arm_s,
     neo4j_settings,
     neo_configured,
     neo_graph,
@@ -72,6 +73,7 @@ from pharma_eval.agent.manifest import check_manifest
 from pharma_eval.agent.plan import Plan, RunSpec
 from pharma_eval.agent.registry import ToolHandler, ToolRegistry
 from pharma_eval.agent.runner import Runner
+from pharma_eval.agent.sf_plan import deployed_snapshot
 from pharma_eval.agent.snowflake_preflight import cmd_snowflake_preflight
 from pharma_eval.agent.sql_backends import (
     SqlBackend,
@@ -90,12 +92,14 @@ from pharma_eval.records import (
     CONTEXT_TOO_LONG,
     DATABRICKS_LAYER_ARMS,
     NEO4J_ARMS,
+    SNOWFLAKE_LAYER_ARMS,
     Arm,
     Role,
     RunRecord,
     read_runs,
 )
 from pharma_eval.snowflake_catalog import SNOWFLAKE_CATALOG
+from pharma_eval.warehouse_names import SnowflakeNames
 from pharma_semantic.neo4j.tool_warehouse import Warehouse
 from pharma_semantic.shared.cli_common import (
     DEFAULT_CONFIG,
@@ -305,6 +309,12 @@ def open_runner(
             expected = governance_check.load_deployed_governance(governance)
             governance_check.check_governance(dbx, principals.values(), expected)
             configure_arm_d(dbx)
+        layer_snapshot = read_layer_snapshot(arms, governance)
+        if not SNOWFLAKE_LAYER_ARMS.isdisjoint(arms):
+            names = SnowflakeNames.from_env()
+            plan_dir = Path(harness.snowflake_plan_dir)
+            layer_snapshot = deployed_snapshot(plan_dir, names.database)
+            configure_arm_s(dbx, names)
         catalog = TableCatalog.load(catalog_path)
         base = BaseTools(catalog, dbx, harness.describe_sample_rows)
         _wire_neo(
@@ -319,7 +329,7 @@ def open_runner(
             llm=llm,
             as_of=as_of,
             manifest_hash=manifest_hash,
-            layer_snapshot=read_layer_snapshot(arms, governance),
+            layer_snapshot=layer_snapshot,
             warehouse_source=warehouse_source,
         )
 

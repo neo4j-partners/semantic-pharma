@@ -14,14 +14,15 @@ from pathlib import Path
 
 import pytest
 
+from pharma_eval.agent import sf_plan
 from pharma_eval.agent.config import load_principals
 from pharma_eval.agent.fakes import FakeSqlBackend
 from pharma_eval.agent.infra import InfraError
 from pharma_eval.agent.principals import load_deployer_principal
+from pharma_eval.agent.sf_plan import PLAN_FILE, DeployPlan, Snapshot, load_plan
 from pharma_eval.agent.sql_backends import QueryResult, SqlExecutionError
-from pharma_eval.sf import cli, deploy
+from pharma_eval.sf import cli
 from pharma_eval.sf.compile import COMPILED_DIR
-from pharma_eval.sf.plan import PLAN_FILE, DeployPlan, load_plan
 from pharma_eval.warehouse_names import COMMITTED_DATABASE
 from pharma_semantic.databricks.snapshot import sha256
 from pharma_semantic.shared.tool_contract import Platform
@@ -298,7 +299,7 @@ def _changed(prefix: str) -> DeployPlan:
     return plan.model_copy(update={"statements": tuple(statements)})
 
 
-def _differs(before: deploy.Snapshot, after: deploy.Snapshot) -> set[str]:
+def _differs(before: Snapshot, after: Snapshot) -> set[str]:
     assert before.layer_snapshot != after.layer_snapshot
     return {p for p in before.parts if before.parts[p] != after.parts[p]}
 
@@ -319,48 +320,48 @@ def _differs(before: deploy.Snapshot, after: deploy.Snapshot) -> set[str]:
     ],
 )
 def test_the_snapshot_changes_with_each_statement(prefix: str, part: str) -> None:
-    before = deploy.layer_snapshot(_plan())
-    assert _differs(before, deploy.layer_snapshot(_changed(prefix))) == {part}
+    before = sf_plan.layer_snapshot(_plan())
+    assert _differs(before, sf_plan.layer_snapshot(_changed(prefix))) == {part}
 
 
 def test_the_snapshot_changes_with_a_policy_body(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    before = deploy.layer_snapshot(_plan())
+    before = sf_plan.layer_snapshot(_plan())
     edited = tmp_path / "governance.sql"
-    text = deploy.GOVERNANCE_SCRIPT.read_text("utf-8")
+    text = sf_plan.GOVERNANCE_SCRIPT.read_text("utf-8")
     edited.write_text(text.replace("***MASKED***", "***HIDDEN***"), encoding="utf-8")
-    monkeypatch.setattr(deploy, "GOVERNANCE_SCRIPT", edited)
-    assert _differs(before, deploy.layer_snapshot(_plan())) == {"policies"}
+    monkeypatch.setattr(sf_plan, "GOVERNANCE_SCRIPT", edited)
+    assert _differs(before, sf_plan.layer_snapshot(_plan())) == {"policies"}
 
 
 def test_the_snapshot_changes_with_an_attach_statement(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    before = deploy.layer_snapshot(_plan())
-    real = deploy.attach_statements
-    monkeypatch.setattr(deploy, "attach_statements", lambda db: real(db)[:-1])
-    assert _differs(before, deploy.layer_snapshot(_plan())) == {"policies"}
+    before = sf_plan.layer_snapshot(_plan())
+    real = sf_plan.attach_statements
+    monkeypatch.setattr(sf_plan, "attach_statements", lambda db: real(db)[:-1])
+    assert _differs(before, sf_plan.layer_snapshot(_plan())) == {"policies"}
 
 
 def test_the_attach_statements_are_those_of_the_governance_script() -> None:
     text = "\n".join(
         line.split("--", 1)[0]
-        for line in deploy.GOVERNANCE_SCRIPT.read_text("utf-8").splitlines()
+        for line in sf_plan.GOVERNANCE_SCRIPT.read_text("utf-8").splitlines()
     )
     in_script = [
         " ".join(s.split())
         for s in text.split(";")
         if s.split()[:2] == ["ALTER", "TABLE"]
     ]
-    built = deploy.attach_statements(DB)
+    built = sf_plan.attach_statements(DB)
     assert [s.sql for s in built] == in_script == ATTACHES
     assert {s.phase for s in built} == {"governance"}
 
 
 def test_the_attach_statements_name_the_plans_database() -> None:
-    assert all('"OTHER_DB".' in s.sql for s in deploy.attach_statements("OTHER_DB"))
-    assert all(DB not in s.sql for s in deploy.attach_statements("OTHER_DB"))
+    assert all('"OTHER_DB".' in s.sql for s in sf_plan.attach_statements("OTHER_DB"))
+    assert all(DB not in s.sql for s in sf_plan.attach_statements("OTHER_DB"))
 
 
 def test_no_benchmark_role_signs_in_as_the_deployer() -> None:
