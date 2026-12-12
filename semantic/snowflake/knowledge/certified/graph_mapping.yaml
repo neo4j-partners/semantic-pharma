@@ -1,0 +1,31 @@
+# Graph mappings of the two certified traces [snowflake.md step 6.1], written by hand,
+# so no parser reads the SQL. Arm N's graph holds these facts in place of the queries.
+graph_mapping:
+  trace_supply_exposure:
+    meaning: "Finished goods and brands that use a supplier's materials, through current BOM edges. A material is single-source when at most one supplier has QUALIFIED_FLG Y for it. An edge whose EFF_TO is before the as-of date has expired."
+    tables:
+      "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER_MATERIAL": [SUPPLIER_ID, MATERIAL_ID, QUALIFIED_FLG]
+      "${SNOWFLAKE_DATABASE}.SUPPLY.BOM": [PARENT_MATERIAL_ID, CHILD_MATERIAL_ID, EFF_FROM, EFF_TO]
+      "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL": [MATERIAL_ID, MATERIAL_DESC, MATERIAL_TYP]
+      "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL_NDC_XREF": [MATERIAL_ID, NDC]
+      "${SNOWFLAKE_DATABASE}.CORE.PRODUCT": [PROD_NDC11, BRAND_NM]
+    joins:
+      - {from_column: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER_MATERIAL.MATERIAL_ID", to_column: "${SNOWFLAKE_DATABASE}.SUPPLY.BOM.CHILD_MATERIAL_ID"}
+      - {from_column: "${SNOWFLAKE_DATABASE}.SUPPLY.BOM.PARENT_MATERIAL_ID", to_column: "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL.MATERIAL_ID"}
+      - {from_column: "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL.MATERIAL_ID", to_column: "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL_NDC_XREF.MATERIAL_ID"}
+      - {from_column: "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL_NDC_XREF.NDC", to_column: "${SNOWFLAKE_DATABASE}.CORE.PRODUCT.PROD_NDC11", note: "NDC is dashed 5-4-2 and PROD_NDC11 is the same 11 digits without dashes"}
+    edge: {from_column: "${SNOWFLAKE_DATABASE}.SUPPLY.BOM.CHILD_MATERIAL_ID", to_column: "${SNOWFLAKE_DATABASE}.SUPPLY.BOM.PARENT_MATERIAL_ID"}
+    current_rows: {start_column: "${SNOWFLAKE_DATABASE}.SUPPLY.BOM.EFF_FROM", end_column: "${SNOWFLAKE_DATABASE}.SUPPLY.BOM.EFF_TO", at: "2026-09-30"}
+    depth_limit: 10
+    stop: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL.MATERIAL_TYP", operator: equals, values: [FG]}
+  shortest_bom_path:
+    meaning: "The path with the fewest current BOM edges from one material up to one finished good."
+    tables:
+      "${SNOWFLAKE_DATABASE}.SUPPLY.BOM": [PARENT_MATERIAL_ID, CHILD_MATERIAL_ID, EFF_FROM, EFF_TO]
+      "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL": [MATERIAL_ID, MATERIAL_DESC, MATERIAL_TYP]
+    joins:
+      - {from_column: "${SNOWFLAKE_DATABASE}.SUPPLY.BOM.PARENT_MATERIAL_ID", to_column: "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL.MATERIAL_ID"}
+    edge: {from_column: "${SNOWFLAKE_DATABASE}.SUPPLY.BOM.CHILD_MATERIAL_ID", to_column: "${SNOWFLAKE_DATABASE}.SUPPLY.BOM.PARENT_MATERIAL_ID"}
+    current_rows: {start_column: "${SNOWFLAKE_DATABASE}.SUPPLY.BOM.EFF_FROM", end_column: "${SNOWFLAKE_DATABASE}.SUPPLY.BOM.EFF_TO", at: "2026-09-30"}
+    depth_limit: 10
+    stop: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL.MATERIAL_TYP", operator: equals, values: [FG]}
