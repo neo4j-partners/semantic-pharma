@@ -544,7 +544,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Done when:** Every run finishes or stops with a clear reason. The audit matches every statement to its role.
 
 **Step 11.2: Write the pilot report.** Owner: agent, outside sandwright. Size: S, about 80 lines of notes.
-- **Work:** The report covers model cost, Snowflake credits, audit results and any problems. It puts the scores next to the same questions' Databricks results. It scores arm N's two supply questions apart from its 11 metric questions, because the supply questions test the model's recursive SQL as well as the mapping. It counts gateway errors apart from warehouse errors.
+- **Work:** The report covers model cost, Snowflake credits, audit results and any problems. It puts the scores next to the same questions' Databricks results. It scores arm N's two supply questions apart from its 11 metric questions, because the supply questions test the model's recursive SQL as well as the mapping. It counts gateway errors apart from warehouse errors. The notes are built from `scores.csv` and the audit, because `pharma-score report` needs arms W, D and N and a Snowflake pilot set has no arm D.
 - **Done when:** The report ends with a go or no-go for Round 4.
 
 ### Round 4: Retire the mapping, then federate Fabric
@@ -887,6 +887,7 @@ These are the bottlenecks found in the plan. The Status column says what the use
 - **Guard reads as Snowflake does, 2026-12-11:** zim found the gap and flk agreed. Two tokenizers could be fooled at once, so the guard adds a third reading that follows Snowflake's quoting and comment rules. The SF-017 builder took this as a third fix, past the two-round limit, because it was a new and older gap and not a failed fix.
 - **Arm S column types, 2026-12-12:** flk and zim agreed. `sf_describe_object` shows the column types and comments of the Databricks freeze. This is compared again when arm N's Snowflake describe exists.
 - **Arm S plan directory, 2026-12-12:** flk and zim agreed. The default is `runs-local/snowflake-layer`, which git ignores, so a deploy never dirties the tree.
+- **Arm S in reports, 2026-12-12:** flk and zim agreed. The pilot report is notes, so `pharma-score report` stays as it is for arm S beyond step 8.4. If Round 4 needs the generated report, it takes its arms from the run set, names its Snowflake comparisons and states a rule for the parts that compare only D and N.
 - **Arm S route scoring, 2026-12-12:** zim found that route scoring did not know arm S, and flk added step 8.4.
 - **Guard work stops here, 2026-12-11:** flk and zim agreed. zim blocks a merge only for a statement that Snowflake's documented rules would run and the guard passes, or for a regression. Other findings are recorded for step 9.3.
 - **Refused tries are not all flagged, 2026-12-11:** flk and zim agreed. On a Snowflake run, a failed `describe_table` on a `VG` view is not flagged. The model saw nothing.
