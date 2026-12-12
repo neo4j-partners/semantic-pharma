@@ -174,6 +174,15 @@ def test_read_only_guard_already_refuses(sql: str) -> None:
         check_read_only(sql)
 
 
+def test_snowflake_fence_reads_identifiers_without_backslash_escapes() -> None:
+    # Snowflake ends "a\" at its second quote, so FROM TABLE() is live SQL.
+    sql = r"""SELECT 'x\'y' AS q, 1 AS "a\" FROM TABLE('""" + HIDDEN
+    sql += r"""') AS "b" -- '"""
+    check_read_only(sql)
+    fence = semantic_fence(DEFAULT_NAMES, platform=Platform.SNOWFLAKE)
+    assert "TABLE() of a string" in (fence.refusal(sql) or "")
+
+
 def test_databricks_fence_is_unchanged() -> None:
     default = semantic_fence(DEFAULT_NAMES)
     assert semantic_fence(DEFAULT_NAMES, platform=Platform.DATABRICKS) == default

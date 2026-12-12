@@ -157,3 +157,20 @@ def test_a_slash_comment_is_rejected(sql: str) -> None:
 )
 def test_slashes_outside_code_are_accepted(sql: str) -> None:
     check_read_only(sql)
+
+
+# Snowflake has backslash escapes in strings and none in quoted identifiers. Neither
+# tokenizer reads both, so live SQL can look quoted to each of them at once.
+@pytest.mark.parametrize(
+    "sql",
+    [
+        r"""SELECT 'x\'y' AS q, $1 AS "a\" FROM @s AS "b" -- '""",
+        r"""SELECT 1 AS "a\" // " /*""" + "\n , GET_DDL('TABLE','t')\n -- */",
+        r"""SELECT 1 AS "a\" , $$ " ' $$ , GET_DDL('TABLE','t') -- '""",
+        r"""SELECT 'x\'y' AS q, 1 AS "a\", "GET_DDL"('TABLE','t') AS "b" -- '""",
+    ],
+    ids=["stage", "slash comment", "dollar quote", "quoted function"],
+)
+def test_sql_that_only_snowflake_reads_as_live_is_rejected(sql: str) -> None:
+    with pytest.raises(ReadOnlyViolationError):
+        check_read_only(sql)

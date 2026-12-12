@@ -110,8 +110,14 @@ _BACKSLASH = re.compile(
     rf"|{_COMMENT}",
     re.DOTALL,
 )
-# Snowflake also reads // as a line comment, which neither tokenizer does.
-_SLASH_COMMENT = re.compile(_BACKSLASH.pattern + r"|(?P<slash>//)", re.DOTALL)
+# Snowflake reads backslash escapes in strings and none in quoted identifiers, and
+# also reads // comments and $$...$$ strings. A lone $$ matches too.
+_SNOWFLAKE = re.compile(
+    r"(?P<string>'(?:[^'\\]|\\.|'')*'|\$\$(?:.*?\$\$)?)"
+    r"|(?P<ident>\"(?:[^\"]|\"\")*\"|`(?:[^`]|``)*`)"
+    r"|(?P<comment>--[^\r\n]*|//[^\r\n]*|/\*.*?\*/)",
+    re.DOTALL,
+)
 _REPLACEMENT = {"string": "''", "ident": "x", "comment": " "}
 _WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # Snowflake calls that read past the tables from inside a SELECT: SYSTEM$ functions,
@@ -187,6 +193,18 @@ def strip_sql(
         return _REPLACEMENT[kind]
 
     return pattern.sub(replace, sql)
+
+
+def _strip_snowflake(sql: str, *, keep_identifiers: bool = False) -> str:
+    """strip_sql as Snowflake reads the statement."""
+
+    def replace(match: re.Match[str]) -> str:
+        kind = match.lastgroup or "comment"
+        if kind == "ident" and keep_identifiers:
+            return _unquoted(match.group(0))
+        return _REPLACEMENT[kind]
+
+    return _SNOWFLAKE.sub(replace, sql)
 
 
 def _check(bare_sql: str) -> None:
@@ -275,31 +293,35 @@ def unreadable(sql: str) -> str | None:
     Spark reads $$...$$ as a string, lexes a /*+ ... */ hint as tokens and runs a
     line comment on past a backslash at the end of the line.
     Each can hide live SQL inside what the tokenizers read as a comment or a
-    string, or the other way round. So can a // line comment on Snowflake, so a //
-    outside strings, quoted identifiers and other comments is rejected.
+    string, or the other way round. So can a // line comment or a $$ string on
+    Snowflake, so either one is rejected where Snowflake would read it as such.
     """
     for pattern in (_BACKSLASH, _STANDARD):
         for match in pattern.finditer(sql):
             token = match.group(0)
             if token.startswith("/*") and "/*" in token[2:]:
                 return "nested block comments are not allowed"
-    if any(m.lastgroup == "slash" for m in _SLASH_COMMENT.finditer(sql)):
-        return "// comments are not allowed, use --"
+    for match in _SNOWFLAKE.finditer(sql):
+        if match.group(0).startswith("//"):
+            return "// comments are not allowed, use --"
+        if match.group(0).startswith("$$"):
+            return "dollar-quoted strings such as $$...$$ are not allowed"
     return _spark_unreadable(sql)
 
 
 def check_read_only(sql: str) -> None:
     """Accept one SELECT-style statement. Raise ReadOnlyViolationError otherwise.
 
-    The check runs under both quoting rules, because the guard does not know the
-    dialect. A statement must pass both. A form the tokenizers cannot read as the
-    engine does, such as a nested block comment, is rejected first.
+    The check runs under both quoting rules and as Snowflake reads, because the
+    guard does not know the dialect. A statement must pass all three. A form the
+    tokenizers cannot read as the engine does, such as a nested block comment, is
+    rejected first.
     """
     reason = unreadable(sql)
     if reason is not None:
         raise ReadOnlyViolationError(reason)
     # Snowflake also calls a function by its quoted name, as in "GET_DDL"(...).
-    for pattern in (_BACKSLASH, _STANDARD):
+    for pattern in (_BACKSLASH, _STANDARD, _SNOWFLAKE):
         for match in pattern.finditer(sql):
             if match.lastgroup == "ident" and (
                 call := _SNOWFLAKE_CALL.search(match.group(0), 1)
@@ -309,6 +331,7 @@ def check_read_only(sql: str) -> None:
                 )
     _check(strip_sql(sql, backslash_escapes=True))
     _check(strip_sql(sql, backslash_escapes=False))
+    _check(_strip_snowflake(sql))
 
 
 # The two quoting rules: with backslash escapes, as Databricks SQL reads strings, and
@@ -368,28 +391,30 @@ _QUOTE_MARKS = re.compile(r"[`\"\[\]]")
 
 
 def _readings(sql: str) -> tuple[str, ...]:
-    """The statement as the fence reads it, three ways.
+    """The statement as the fence reads it, four ways.
 
-    Under each quoting rule, comments and strings are removed and identifiers are
-    unquoted. The third reading is the statement as written, with quote marks
-    replaced by spaces, so it does not depend on the tokenizers at all.
+    Under each quoting rule and as Snowflake reads, comments and strings are removed
+    and identifiers are unquoted. The last reading is the statement as written, with
+    quote marks replaced by spaces, so it does not depend on the tokenizers at all.
     """
     tokenized = (
         strip_sql(sql, backslash_escapes=b, keep_identifiers=True)
         for b in QUOTING_RULES
     )
-    return (*tokenized, _QUOTE_MARKS.sub(" ", sql))
+    snowflake = _strip_snowflake(sql, keep_identifiers=True)
+    return (*tokenized, snowflake, _QUOTE_MARKS.sub(" ", sql))
 
 
 @dataclass(frozen=True)
 class SemanticFence:
     """What the listed arms may not touch, because it is the semantic layer.
 
-    The fence reads each statement three ways: under each quoting rule with
-    comments and strings removed, and as written with quote marks dropped. A match
-    in any reading counts, so a name inside a comment or a string literal matches
-    too, as in ``WHERE table_schema = 'pharma_semantic'``. That fails closed if a
-    tokenizer ever reads a statement differently from the engine.
+    The fence reads each statement four ways: under each quoting rule and as
+    Snowflake does with comments and strings removed, and as written with quote
+    marks dropped. A match in any reading counts, so a name inside a comment or a
+    string literal matches too, as in ``WHERE table_schema = 'pharma_semantic'``.
+    That fails closed if a tokenizer ever reads a statement differently from the
+    engine.
 
     A name matches as a whole word. A schema matches any part of a dotted name, a
     bare name included. A catalog matches the first part of a name with three or
@@ -447,7 +472,7 @@ class SemanticFence:
             pattern = _call_pattern(function)
             if any(pattern.search(text) for text in readings):
                 found.append(("called", f"{function}()"))
-        tokenized = readings[: len(QUOTING_RULES)]
+        tokenized = readings[:-1]
         if self.table_strings and any(map(_TABLE_BY_STRING.search, tokenized)):
             found.append(("called", "TABLE() of a string or variable"))
         first = _FIRST_WORD.search(strip_sql(sql))
