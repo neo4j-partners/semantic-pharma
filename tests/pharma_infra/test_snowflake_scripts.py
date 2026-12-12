@@ -13,6 +13,8 @@ from pathlib import Path
 import pytest
 
 from pharma_eval.agent.governance_check import GOVERNANCE_SQL, Governance
+from pharma_eval.sf.compile import COMPILED_DIR
+from pharma_eval.sf.plan import PLAN_FILE, load_plan
 from pharma_infra.core.names import PHARMA_DEMO_SCHEMAS, PHARMA_ROLES
 
 REPO = Path(__file__).resolve().parents[2]
@@ -308,6 +310,19 @@ def test_deployer_may_apply_only_the_two_named_policies() -> None:
             ("ROW ACCESS", "GOV_FILTER_POL_IC_03"),
         )
     ]
+
+
+def test_the_role_script_creates_the_schema_as_the_plan_does() -> None:
+    # The script runs first, so the plan's CREATE SCHEMA IF NOT EXISTS then does
+    # nothing. Its comment reaches Snowflake only if the script carries it.
+    plan = load_plan(COMPILED_DIR / PLAN_FILE)
+    planned = [s.sql for s in plan.statements if s.sql.startswith("CREATE SCHEMA ")]
+    created = [
+        s.replace('"', "")
+        for s in statements(DEPLOY_ROLE_SQL, upper=False)
+        if s.startswith("CREATE SCHEMA ")
+    ]
+    assert created == planned
 
 
 def test_deployer_has_the_warehouse_and_may_create_the_schema() -> None:

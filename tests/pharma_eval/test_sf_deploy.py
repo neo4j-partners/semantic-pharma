@@ -387,5 +387,5 @@ def test_only_pharma_sf_can_get_the_deployer() -> None:
     }
     loader = "src/pharma_eval/agent/principals.py"
     assert loader in referring
-    assert referring - {loader}
-    assert all(p.startswith("src/pharma_eval/sf/") for p in referring - {loader})
+    # Arm code may live under pharma_eval/sf too, so name the one caller.
+    assert referring - {loader} == {"src/pharma_eval/sf/cli.py"}
