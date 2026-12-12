@@ -5,10 +5,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from pydantic import BaseModel, ConfigDict, TypeAdapter
@@ -75,6 +76,15 @@ class Statement(BaseModel):
     rows: list[list[Any]]
 
 
+class HandWritten(BaseModel):
+    """Answers written by hand, which no live Snowflake has given."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    fixture_status: Literal["UNTESTED"]
+    statements: list[Statement]
+
+
 class _Cursor:
     def __init__(self, fake: FakeSnowflake, role: str) -> None:
         self.fake, self.role = fake, role
@@ -82,6 +92,7 @@ class _Cursor:
         self.rows: list[list[Any]] = []
 
     def execute(self, operation: str, parameters: object = None, /) -> None:
+        self.fake.executed.append(operation)
         if (answer := self.fake.answers.get((self.role, operation))) is None:
             raise sf.ProgrammingError(f"SQL compilation error: {operation}")
         self.description = [(c,) for c in answer.columns]
@@ -112,8 +123,11 @@ class FakeSnowflake:
     def __init__(self) -> None:
         recorded = (FIXTURES / "recorded.json").read_bytes()
         statements = TypeAdapter(list[Statement]).validate_json(recorded)
+        fingerprints = (FIXTURES / "fingerprints.snowflake.json").read_bytes()
+        statements += HandWritten.model_validate_json(fingerprints).statements
         self.answers = {(s.role, s.sql): s for s in statements}
         self.connects: list[str] = []
+        self.executed: list[str] = []
 
     def connect(
         self, credentials: SnowflakeCredentials, endpoint: object, timeout_s: int
@@ -180,6 +194,7 @@ def test_a_changed_row_count_stops_with_exit_2(
     manifest["tables"][0]["row_count"] = 13
     path = tmp_path / "manifest.json"
     path.write_text(json.dumps(manifest), encoding="utf-8")
+    shutil.copy(FIXTURES / "fingerprints.json", tmp_path)
     code, out = _preflight(capsys, path)
     assert code == EXIT_CONFIG
     assert f"{DATABASE}.CORE.PRODUCT: 12 rows, data/manifest.json has 13" in out
