@@ -8,6 +8,12 @@ eval/config/tables.snowflake.json with the live INFORMATION_SCHEMA.COLUMNS. It
 compares each table's sums, date ranges and distinct counts with the
 fingerprints.json beside the manifest [step 9.0]. Every problem is collected, and
 any problem is a ConfigError, so run_main exits 2.
+
+With --plan-dir it also checks the deployed semantic layer [step 9.1]: each role
+lists the semantic views the plan grants and calls every function the plan
+creates. Without it the layer is not read, so the preflight works before any
+deploy. The views and reference tables no role is granted are reached only
+through those functions, and PAID_RATE_REP_V1 is not checked at all.
 """
 
 # ruff: noqa: T201
@@ -19,6 +25,8 @@ import contextlib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
+
+from pydantic import BaseModel, ValidationError
 
 from pharma_eval.agent import sql_backends
 from pharma_eval.agent.base_tools import TableCatalog
@@ -68,6 +76,23 @@ VG_SCHEMA = "VG"
 READER = Role.FIELD_SALES
 TIMEOUT_S = 120
 MAX_COLUMNS = 10_000
+# The compiled layer [step 7.1]. pharma_eval.sf is above this layer, so the
+# objects come from the deploy plan it writes.
+PLAN_FILE, LAYER_SCHEMA = "deploy_plan.json", "PHARMA_SEMANTIC"
+# Arguments for each layer function, chosen so that a working one returns a row.
+# A test ties the names to the compiled plan.
+LAYER_CALLS = {
+    "SHORTEST_BOM_PATH": "'RM-221', 'FG-1001'",
+    "TRACE_SUPPLY_EXPOSURE": "'S-104', NULL",
+    "GET_REFERENCE": "'lead_times', NULL",
+    "CHECK_POLICY": (
+        "ARRAY_CONSTRUCT('{database}.CORE.PRODUCT'), '{role}', 'preflight check'"
+    ),
+    "TABLE_DOCS": "'{database}.CORE.PRODUCT'",
+    "CONTEXT_STORE": "",
+    "JOIN_PATHS": "",
+}
+MAX_FUNCTION_ROWS = 100  # CHECK_POLICY's error row is its only row
 
 
 @dataclass(frozen=True)
@@ -75,6 +100,58 @@ class LiveColumn:
     table: str
     column: str
     data_type: str
+
+
+class _PlanStatement(BaseModel):
+    """What the preflight reads of one statement in the deploy plan."""
+
+    name: str
+    sql: str
+
+
+class _Plan(BaseModel):
+    database: str
+    statements: tuple[_PlanStatement, ...]
+
+
+@dataclass(frozen=True)
+class LayerObjects:
+    """The layer's objects that the roles can reach, by their bare names."""
+
+    semantic_views: tuple[str, ...]
+    functions: tuple[str, ...]
+
+
+def layer_objects(plan_dir: Path, database: str) -> LayerObjects:
+    """The semantic views the plan in plan_dir grants and the functions it
+    creates."""
+    path = plan_dir / PLAN_FILE
+    try:
+        plan = _Plan.model_validate_json(path.read_bytes())
+    except (OSError, ValidationError) as exc:
+        raise ConfigError(f"cannot read the plan {path}: {exc}") from exc
+    if plan.database != database:
+        raise ConfigError(
+            f"{path} is compiled for {plan.database}, and SNOWFLAKE_DATABASE is "
+            f"{database}"
+        )
+
+    def named(prefix: str) -> tuple[str, ...]:
+        return tuple(
+            s.name.rsplit(".", 1)[-1]
+            for s in plan.statements
+            if s.sql.startswith(prefix)
+        )
+
+    views = named("GRANT SELECT ON SEMANTIC VIEW ")
+    functions = named("CREATE OR REPLACE FUNCTION ")
+    if not views:
+        raise ConfigError(f"{path} grants no semantic view")
+    if not functions:
+        raise ConfigError(f"{path} creates no function")
+    if unknown := [f for f in functions if f not in LAYER_CALLS]:
+        raise ConfigError(f"no preflight call for {', '.join(unknown)}")
+    return LayerObjects(views, functions)
 
 
 def _scalar(backend: SqlBackend, principal: Principal, sql: str) -> object:
@@ -251,6 +328,58 @@ def check_catalog(catalog: TableCatalog, live: list[LiveColumn]) -> list[str]:
     return problems
 
 
+def _function_problem(
+    backend: SqlBackend, principal: Principal, function: str, sql: str
+) -> str | None:
+    try:
+        result = backend.execute(sql, principal, MAX_FUNCTION_ROWS, TIMEOUT_S)
+        if not result.rows:
+            return "returned no rows"
+        if function == "CHECK_POLICY":  # it returns its errors as rows
+            finding = result.columns.index("FINDING")
+            text = result.columns.index("TEXT")
+            for row in result.rows:
+                if row[finding] == "error":
+                    return str(row[text])
+    except (SqlExecutionError, ValueError) as exc:
+        return f"cannot run: {exc}"
+    return None
+
+
+def check_layer(
+    backend: SqlBackend,
+    principals: Mapping[Role, Principal],
+    database: str,
+    layer: LayerObjects,
+) -> list[str]:
+    """Each role sees every granted semantic view and runs every function. A role
+    that cannot list the views gets one line, and its functions are not called."""
+    schema = f"{database}.{LAYER_SCHEMA}"
+    show = f"SHOW SEMANTIC VIEWS IN SCHEMA {schema}"
+    problems = []
+    for role, principal in principals.items():
+        try:
+            shown = backend.execute(show, principal, MAX_COLUMNS, TIMEOUT_S)
+            name = shown.columns.index("name")
+        except (SqlExecutionError, ValueError) as exc:
+            problems.append(
+                f"{role.value}: cannot list {schema}, is the layer deployed? {exc}"
+            )
+            continue
+        found = {row[name] for row in shown.rows}
+        problems += [
+            f"{role.value}: {schema}.{view}: semantic view missing"
+            for view in layer.semantic_views
+            if view not in found
+        ]
+        for function in layer.functions:
+            args = LAYER_CALLS[function].format(database=database, role=role.value)
+            sql = f"SELECT * FROM TABLE({schema}.{function}({args}))"  # noqa: S608 - fixed names and a checked database
+            if problem := _function_problem(backend, principal, function, sql):
+                problems.append(f"{role.value}: {schema}.{function}: {problem}")
+    return problems
+
+
 def preflight(  # noqa: PLR0913
     backend: SqlBackend,
     principals: Mapping[Role, Principal],
@@ -260,6 +389,7 @@ def preflight(  # noqa: PLR0913
     fingerprints: Sequence[TableFigures],
     catalog: TableCatalog,
     database: str,
+    layer: LayerObjects | None,
 ) -> list[str]:
     """Every problem the checks find, in check order. None means it passed."""
     reader = principals[READER]
@@ -267,7 +397,10 @@ def preflight(  # noqa: PLR0913
     problems += check_catalog(catalog, live_columns(backend, reader, database))
     problems += check_row_counts(backend, reader, expected)
     problems += check_fingerprints(backend, reader, fingerprints)
-    return problems + check_policies(backend, principals, database, expected)
+    problems += check_policies(backend, principals, database, expected)
+    if layer is not None:
+        problems += check_layer(backend, principals, database, layer)
+    return problems
 
 
 def cmd_snowflake_preflight(args: argparse.Namespace) -> int:
@@ -282,6 +415,9 @@ def cmd_snowflake_preflight(args: argparse.Namespace) -> int:
     expected = expected_row_counts(args.manifest, names)
     fingerprints = expected_fingerprints(args.manifest, names)
     catalog = TableCatalog.load(SNOWFLAKE_CATALOG)
+    layer = (
+        None if args.plan_dir is None else layer_objects(args.plan_dir, names.database)
+    )
     backend = snowflake_backend(endpoint)
     with closing_backends({backend.platform: backend}):
         problems = preflight(
@@ -294,12 +430,19 @@ def cmd_snowflake_preflight(args: argparse.Namespace) -> int:
             fingerprints=fingerprints,
             catalog=catalog,
             database=names.database,
+            layer=layer,
         )
     if problems:
         raise ConfigError("snowflake preflight failed: " + "; ".join(problems))
+    checked = (
+        "the semantic layer was not checked (no --plan-dir)"
+        if layer is None
+        else f"{len(layer.semantic_views)} semantic views and "
+        f"{len(layer.functions)} functions for each role"
+    )
     print(
         f"snowflake preflight passed: {len(principals)} roles and the auditor, "
         f"{len(expected)} row counts, {len(fingerprints)} table fingerprints, "
-        "the mask, the row filter and the catalog"
+        f"the mask, the row filter and the catalog; {checked}"
     )
     return EXIT_OK
