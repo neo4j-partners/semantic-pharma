@@ -237,6 +237,29 @@ def test_s_precision_scores_as_d_does(
     assert got[Arm.SNOWFLAKE] == want
 
 
+@pytest.mark.parametrize(
+    ("given", "want"),
+    [("product", 0.5), ("core.product", 0.5), (SHOWN[0][0], 1.0)],
+    ids=["one part", "two parts", "three parts, counted as given"],
+)
+def test_d_describe_that_found_nothing_under_a_short_name_is_a_miss(
+    tmp_path: Path, given: str, want: float
+) -> None:
+    """A name of fewer than three parts that uc_describe_object did not find is a
+    miss. A longer one is counted as given, so SQL that reads it is a hit."""
+    record = next(r for r in scoring_files.runs(FIXTURES) if r.run_id == D)
+    table = SHOWN[0][0]
+    sql = replace(record.executed_sql[0], sql=FROM.format(table), source="agent")
+    record = replace(record, executed_sql=[sql])
+    calls = [
+        _describe("uc_describe_object", table, table, True),
+        _describe("uc_describe_object", given, given, False),
+    ]
+    (tmp_path / "transcripts").mkdir()
+    (tmp_path / record.transcript_path).write_text(json.dumps({"tool_calls": calls}))
+    assert context.precision(tmp_path, record) == want
+
+
 def test_table_25_lists_arm_s_when_the_run_set_has_it(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
