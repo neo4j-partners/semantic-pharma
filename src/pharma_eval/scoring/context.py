@@ -10,7 +10,7 @@ step and tool, and the attempts after the first. No count reads error text.
 Metadata precision is the share of a run's context tables that its agent SQL read.
 The context tables come from its transcript's structured fields, per arm. Arm W's
 is the name describe_table resolved, never the model's input, and arm S's the name
-sf_describe_object found.
+sf_describe_object found, or a miss when it found none.
 """
 
 from __future__ import annotations
@@ -51,11 +51,13 @@ class _Object(BaseModel, frozen=True):
 
 
 def _sf_described(call: Mapping[str, Any]) -> list[str]:
-    """The logical name of the object sf_describe_object found, as arm D writes it."""
+    """The logical name of the object sf_describe_object found, as arm D writes it.
+    One it did not find is a miss, as arm D counts it, under a name no SQL reads."""
     answer = _Object.model_validate(call["envelope"]["result"])
+    shown = answer.object.lower()
     if not answer.found:
-        return []
-    names, shown = SnowflakeNames.from_env(), answer.object.lower()
+        return [f"not.found.{shown}"]
+    names = SnowflakeNames.from_env()
     if shown.startswith(f"{names.database}.pharma_semantic.".lower()):
         # The name map holds no layer object. A function is no metric view, so it
         # keeps its name, and no SQL reads it as a table in either arm.

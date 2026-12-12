@@ -202,7 +202,7 @@ def test_s_precision_scores_as_d_does(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Step 8.4: arm S's context tables are the objects sf_describe_object found,
-    under their logical names. An object it did not find is none."""
+    under their logical names. A describe that found nothing is a miss in both arms."""
     monkeypatch.setenv("SNOWFLAKE_DATABASE", DB)
     runs = {r.run_id: r for r in scoring_files.runs(FIXTURES)}
     base = runs[D].executed_sql[0]
@@ -213,8 +213,12 @@ def test_s_precision_scores_as_d_does(
             for _, shown in SHOWN
         ],
     }
-    missed = _describe("sf_describe_object", "no.object", "no.object", False)
-    calls[Arm.SNOWFLAKE].append(missed)
+    # Arm D counts the name it was given. S takes a name of any form, here two parts.
+    for arm, tool, name in (
+        (Arm.DATABRICKS, "uc_describe", "no.such.object"),
+        (Arm.SNOWFLAKE, "sf_describe_object", "no.object"),
+    ):
+        calls[arm].append(_describe(tool, name, name, False))
     read = {
         Arm.DATABRICKS: (FROM.format(SHOWN[0][0]), Platform.DATABRICKS),
         Arm.SNOWFLAKE: (FROM.format(SHOWN[0][1]), Platform.SNOWFLAKE),
