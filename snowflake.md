@@ -2,19 +2,19 @@
 
 ## Status
 
-Status as of 2026-12-11. Round 1 is built and merged. Round 2 is in progress: waves 0 and A are merged into the local `next` branch, not pushed. SF-017 is being built. There is no Snowflake access, so every live step is deferred. Offline work goes ahead, using fixtures marked UNTESTED.
+Status as of 2026-12-11. Round 1 is built and merged. Round 2 is in progress: the layer compiler and deployer are merged into the local `next` branch, not pushed, and the full offline gate passed with 5,166 tests. Arm S is being built. It stays on its own branch until the maintainer applies the contract patch. There is no Snowflake access, so every live step is deferred. Offline work goes ahead, using fixtures marked UNTESTED.
 
 | Round | Scope | Done | Remaining | Size left | Time left |
 |---|---|---|---|---|---|
 | 1 | W and K on Snowflake, data loaded by hand | Tasks SF-001 to SF-014 are merged: setting, backend, query history, catalog, guard, scoring, audit, preflight and the SQL scripts | Operator steps 0.1, 0.5 and 0.6, then the offline gate on the tip. Live step 5.4 moved to step 9.1. Step 5.5 was skipped | S, operator steps only | About 1.25 hours of operator time, after access returns |
-| 2 | Snowflake semantic layer and arm S | SF-031, SF-015, SF-016 and SF-024: shared fixtures, native knowledge, catalog command and table fingerprints | Phases 7 to 9: layer compiler and deployer, arm S and the live deploy | XL, about 1,300 lines | 2 to 3 working days of agent time, 1 operator day |
+| 2 | Snowflake semantic layer and arm S | SF-031, SF-015 to SF-018 and SF-024: shared fixtures, native knowledge, catalog command, layer compiler, deployer and table fingerprints | Arm S, the layer checks in the preflight and the live deploy | L, about 500 lines | 0.5 to 1 working day of agent time, 1 operator day |
 | 3 | Arm N on Snowflake, first four-arm pilot | Nothing | Phases 10 and 11: mapping-only graph, five arm N tools, the pilot and its report | L, about 740 lines plus 80 of notes | 1.25 to 1.75 working days of agent time, 0.5 operator day, paid |
 | 4 | Retire the mapping, federate Fabric | Nothing | Phases 12 to 14: retire the name map, federate the supply tables, final live check and pilot | L, about 600 lines | 1.5 working days of agent time, 1.25 operator days, paid |
 | 5 | Databricks graph and the docs | Nothing | Phases 15 and 16: mapping-only Databricks graph, tool contract, two architecture pages, other docs, Snowflake runbook | XL, about 1,610 lines, mostly prose | 2.5 to 3.5 working days of agent time, 0.25 operator day, paid |
-| **All** | | Round 1, and half of Round 2 | Rounds 1 to 5 | **XL, about 4,200 lines** | **7 to 11 working days of agent time, about 3.5 operator days** |
+| **All** | | Round 1, and most of Round 2 | Rounds 1 to 5 | **XL, about 3,500 lines** | **5.5 to 9 working days of agent time, about 3.5 operator days** |
 
 - **Scale:** S is under 150 changed lines. M is 150 to 450. L is 450 to 900. XL is over 900.
-- **Parallel work:** With agents building in parallel, the agent time drops to about 7 to 11 working days. The section "How agents, integrators and the reviewer work together" says how.
+- **Parallel work:** With agents building in parallel, the agent time drops to about 5.5 to 9 working days. The section "How agents, integrators and the reviewer work together" says how.
 - **Not counted:** The times leave out the wait for Snowflake access, user approvals, the Entra consent for federation and pilot run times.
 - **Deferred steps:** Steps 6.0, 9.1 to 9.4, 11.1 and 14.1 to 14.3, and the Phase 13 live setup, wait for Snowflake access. Phase 11 and Phase 14 cannot produce reports until then.
 - **Updating this table:** The integrator that owns a wave updates the Done and Remaining columns when the wave merges and its gate is green.
@@ -487,8 +487,8 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Done when:** A recorded fixture passes. One changed value in a fake table stops the preflight with exit 2, and the message names the table and the column.
 
 **Step 9.1: Deploy and run the preflight.** Owner: operator. Size: S, about 1 hour. Status: deferred, no Snowflake access.
-- **Work:** The operator runs `python -m pharma_eval.fingerprints` once for each data build, or the preflight exits 2. The operator runs `pharma-sf catalog` and keeps the frozen file, before the layer is ever deployed. The deploy writes comments on data tables, so a later freeze would serve the layer's comments to arms W and K. Then the operator compiles the layer with `--out` set to a new directory, so the committed fixture copy stays as it is. The operator reviews the deploy plan, deploys the layer and runs `pharma-eval snowflake-preflight`. A deploy that fails or loses its connection is run again before anything else, because `PAT_KEY` or `IC_GOAL` can be left without its policy. This step also covers Round 1 step 5.4. The agent first adds about 100 lines to the preflight. The new checks confirm the layer's objects exist and each function runs as each role. The run also compares the table fingerprints from step 9.0.
-- **Done when:** Every role passes every check. The mask and the row filter still apply inside a function.
+- **Work:** The operator runs `python -m pharma_eval.fingerprints` once for each data build, or the preflight exits 2. The operator runs `pharma-sf catalog` and keeps the frozen file, before the layer is ever deployed. The deploy writes comments on data tables, so a later freeze would serve the layer's comments to arms W and K. Then the operator compiles the layer with `--out` set to a new directory, so the committed fixture copy stays as it is. The operator reviews the deploy plan, deploys the layer and runs `pharma-eval snowflake-preflight --plan-dir <dir>`, naming the compile output directory used for the deploy. Without it the layer is not checked. A deploy that fails or loses its connection is run again before anything else, because `PAT_KEY` or `IC_GOAL` can be left without its policy. This step also covers Round 1 step 5.4. The preflight checks that the layer's semantic views are listed and that each function runs as each role. The run also compares the table fingerprints from step 9.0.
+- **Done when:** Every role passes every check. No layer function reads a masked or filtered column, so step 9.3 checks the row filter through a semantic view.
 
 **Step 9.2: Run each tool pair on Snowflake.** Owner: operator. Size: S, about 1 hour. Status: deferred, no Snowflake access.
 - **Work:** The operator runs each arm S tool with its generated calls. The run records the rows and the Snowflake credits.
@@ -497,7 +497,8 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 **Step 9.3: Check results against the golden answers.** Owner: operator. Size: S, about 1 hour. Status: deferred, no Snowflake access.
 - **Work:** The operator runs each metric and both certified queries natively and compares the rows with the DuckDB golden answers.
 - **Done when:** Every row set matches under the row rule, or the difference is written down and ruled on.
-- **Guard checks:** The operator also tries to read a stage file with a quoted path, `FROM '@stage/path'`. If it runs, the guard must refuse it. The guard does not check functions that only return metadata about an object named by a string, such as `TAG_REFERENCES`. The operator also checks whether a lone carriage return ends a `--` comment on Snowflake. The guard assumes it does.
+- **Goal rows:** As `MARKET_ACCESS`, `IC_ATTAINMENT` returns no goal rows. As `FIELD_SALES` it returns rows, so an empty result is not just a broken view.
+- **Guard checks:** The operator also tries to read a stage file with a quoted path, `FROM '@stage/path'`. If it runs, the guard must refuse it. The guard does not check functions that only return metadata about an object named by a string, such as `TAG_REFERENCES`. Functions that take a stage as a string, such as `TO_FILE('@stage','path')`, pass the same way and are checked with it. The operator also checks whether a lone carriage return ends a `--` comment on Snowflake. The guard assumes it does. The operator checks whether a form feed or `U+2028` ends a comment. The guard assumes they do not. The guard finds `SHOW` and `DESCRIBE` with one of its readings only, and refuses the known `//` case before that.
 
 **Step 9.4: Freeze the native catalog and compare.** Owner: operator. Size: S, about 30 minutes. Status: deferred, no Snowflake access.
 - **Work:** The operator compares the catalog frozen at the start of step 9.1 with the Round 1 catalog. It is not frozen again after the deploy.
@@ -582,7 +583,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **How to build it:** One operator runs it after Phase 13 merges. The user gives the go and the dollar cap first.
 
 **Step 14.1: Check the federated layer.** Owner: operator. Size: S, about 1 hour. Status: deferred, no Snowflake access.
-- **Work:** The operator redeploys the layer with the federated setting and runs the preflight. The operator then reruns step 9.3 for the supply metrics and both certified queries.
+- **Work:** The operator redeploys the layer with the federated setting and runs the preflight with `--plan-dir`, as in step 9.1. The operator then reruns step 9.3 for the supply metrics and both certified queries.
 - **Done when:** Every row set matches the golden answers, and the preflight passes.
 
 **Step 14.2: Run the final pilot.** Owner: operator. Size: S, about 1 hour. Paid. Status: deferred, no Snowflake access.
@@ -879,6 +880,7 @@ These are the bottlenecks found in the plan. The Status column says what the use
 - **Guard closes table-name strings, 2026-12-11:** zim found the gap and flk agreed. On Snowflake, a table named by a string literal or a variable is refused, because an escape inside it can reach the layer past the fence.
 - **Guard refuses a bare `//`, 2026-12-11:** zim found it and flk agreed. Snowflake reads `//` as a line comment and the guard did not, so a statement with a bare `//` is refused.
 - **Guard reads as Snowflake does, 2026-12-11:** zim found the gap and flk agreed. Two tokenizers could be fooled at once, so the guard adds a third reading that follows Snowflake's quoting and comment rules. The SF-017 builder took this as a third fix, past the two-round limit, because it was a new and older gap and not a failed fix.
+- **Guard work stops here, 2026-12-11:** flk and zim agreed. zim blocks a merge only for a statement that Snowflake's documented rules would run and the guard passes, or for a regression. Other findings are recorded for step 9.3.
 - **Refused tries are not all flagged, 2026-12-11:** flk and zim agreed. On a Snowflake run, a failed `describe_table` on a `VG` view is not flagged. The model saw nothing.
 - **Auditor uses the run's platform, 2026-12-11:** flk and zim agreed. The auditor built its fence with no platform and checked Snowflake runs with the Databricks rules.
 - **Layer access, 2026-12-11:** flk and zim agreed. The policies on the base tables apply through the views, and SF-018 re-applies them. Step 9.3 also checks that `MARKET_ACCESS` gets no goal rows through `IC_ATTAINMENT`. The fence, not the role grants, keeps K, N and W out of the layer, as on Databricks.

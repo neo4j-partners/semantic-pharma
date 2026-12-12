@@ -36,12 +36,17 @@ from pharma_eval.agent.runner import Runner
 from pharma_eval.agent.sql_backends import SqlBackend
 from pharma_eval.questions import load_questions
 from pharma_eval.records import Arm, Role, read_runs
+from pharma_eval.sf.compile import COMPILED_DIR
+from pharma_eval.sf.layer_names import SCHEMA
+from pharma_eval.sf.plan import PLAN_FILE, load_plan
 from pharma_eval.snowflake_catalog import SNOWFLAKE_CATALOG
 from pharma_semantic.shared.cli_common import DEFAULT_CONFIG, EXIT_CONFIG, EXIT_OK
 
 from ._harness_fakes import QUESTIONS, _plan
 from ._harness_fakes import no_credentials as no_credentials
 from ._harness_fakes import prepared_harness as prepared_harness
+from ._snowflake_fixtures import SEMANTIC_VIEWS, SemanticViewRow
+from ._snowflake_fixtures import load as load_shared
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures/snowflake/preflight"
 DATABASE = "NEO4J_FIELD_SEMANTIC_PHARMA"
@@ -63,6 +68,12 @@ COLUMNS_SQL = (
     f"FROM {DATABASE}.INFORMATION_SCHEMA.COLUMNS "
     "WHERE TABLE_SCHEMA <> 'INFORMATION_SCHEMA'"
 )
+LAYER = f"{DATABASE}.PHARMA_SEMANTIC"
+SHOW_SQL = f"SHOW SEMANTIC VIEWS IN SCHEMA {LAYER}"
+
+
+def _call(function: str, args: str = "") -> str:
+    return f"SELECT * FROM TABLE({LAYER}.{function}({args}))"  # noqa: S608 - recorded SQL
 
 
 class Statement(BaseModel):
@@ -125,6 +136,13 @@ class FakeSnowflake:
         statements = TypeAdapter(list[Statement]).validate_json(recorded)
         fingerprints = (FIXTURES / "fingerprints.snowflake.json").read_bytes()
         statements += HandWritten.model_validate_json(fingerprints).statements
+        layer = (FIXTURES / "layer.snowflake.json").read_bytes()
+        statements += HandWritten.model_validate_json(layer).statements
+        views = load_shared(SEMANTIC_VIEWS, SemanticViewRow).result
+        statements += [
+            Statement(role=r, sql=SHOW_SQL, columns=views.columns, rows=views.rows)
+            for r in SF_ROLES
+        ]
         self.answers = {(s.role, s.sql): s for s in statements}
         self.connects: list[str] = []
         self.executed: list[str] = []
@@ -168,9 +186,12 @@ def snowflake(
 
 
 def _preflight(
-    capsys: pytest.CaptureFixture[str], manifest: Path = FIXTURES / "manifest.json"
+    capsys: pytest.CaptureFixture[str],
+    manifest: Path = FIXTURES / "manifest.json",
+    plan_dir: Path | None = None,
 ) -> tuple[int, str]:
-    code = cli.main(["snowflake-preflight", "--manifest", str(manifest)])
+    layer = [] if plan_dir is None else ["--plan-dir", str(plan_dir)]
+    code = cli.main(["snowflake-preflight", "--manifest", str(manifest), *layer])
     out, err = capsys.readouterr()
     return code, out + err
 
@@ -338,6 +359,133 @@ def test_a_changed_type_stops_and_is_named(
     code, out = _preflight(capsys)
     assert code == EXIT_CONFIG
     assert f"{DATABASE}.CORE.IC_GOAL.TRX_GOAL: type TEXT, catalog has NUMBER" in out
+
+
+# ------------------------------------------------------------ step 9.1, the layer
+
+
+def _layer(capsys: pytest.CaptureFixture[str]) -> tuple[int, str]:
+    return _preflight(capsys, plan_dir=COMPILED_DIR)
+
+
+def test_without_a_plan_dir_the_layer_is_not_read(
+    snowflake: FakeSnowflake, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Round 1 runs the preflight before any deploy."""
+    code, out = _preflight(capsys)
+    assert code == EXIT_OK, out
+    assert "the semantic layer was not checked (no --plan-dir)" in out
+    assert not [sql for sql in snowflake.executed if "PHARMA_SEMANTIC" in sql]
+
+
+def test_a_deployed_layer_passes_and_every_role_calls_every_function(
+    snowflake: FakeSnowflake, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, out = _layer(capsys)
+    assert code == EXIT_OK, out
+    assert "10 semantic views and 7 functions for each role" in out
+    assert snowflake.executed.count(SHOW_SQL) == len(SF_ROLES)
+    assert snowflake.executed.count(_call("JOIN_PATHS")) == len(SF_ROLES)
+
+
+def test_every_function_of_the_compiled_plan_has_a_preflight_call() -> None:
+    plan = load_plan(COMPILED_DIR / PLAN_FILE)
+    created = {
+        s.name.rsplit(".", 1)[1]
+        for s in plan.statements
+        if s.sql.startswith("CREATE OR REPLACE FUNCTION ")
+    }
+    assert created == set(snowflake_preflight.LAYER_CALLS)
+    assert snowflake_preflight.LAYER_SCHEMA == SCHEMA
+
+
+def test_a_semantic_view_a_role_cannot_see_stops_and_is_named(
+    snowflake: FakeSnowflake, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rows = snowflake.answers["MARKET_ACCESS", SHOW_SQL].rows
+    snowflake.answer(
+        "MARKET_ACCESS", SHOW_SQL, [r for r in rows if r[1] != "PAID_RATE"]
+    )
+    code, out = _layer(capsys)
+    assert code == EXIT_CONFIG
+    assert f"MARKET_ACCESS: {LAYER}.PAID_RATE: semantic view missing" in out
+    assert out.count("semantic view missing") == 1
+
+
+def test_a_function_a_role_cannot_run_stops_and_is_named(
+    snowflake: FakeSnowflake, capsys: pytest.CaptureFixture[str]
+) -> None:
+    del snowflake.answers["COMP_ANALYST", _call("CONTEXT_STORE")]
+    code, out = _layer(capsys)
+    assert code == EXIT_CONFIG
+    assert f"COMP_ANALYST: {LAYER}.CONTEXT_STORE: cannot run: " in out
+    assert out.count("cannot run") == 1
+
+
+def test_a_function_that_returns_no_rows_stops(
+    snowflake: FakeSnowflake, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sql = _call("TRACE_SUPPLY_EXPOSURE", "'S-104', NULL")
+    snowflake.answer("FIELD_SALES", sql, [])
+    code, out = _layer(capsys)
+    assert code == EXIT_CONFIG
+    assert f"FIELD_SALES: {LAYER}.TRACE_SUPPLY_EXPOSURE: returned no rows" in out
+
+
+def test_a_check_policy_error_row_stops_with_its_text(
+    snowflake: FakeSnowflake, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = (
+        f"ARRAY_CONSTRUCT('{DATABASE}.CORE.PRODUCT'), "
+        "'SUPPLY_PLANNER', 'preflight check'"
+    )
+    error = [[None, "error", "unknown role SUPPLY_PLANNER"]]
+    snowflake.answer("SUPPLY_PLANNER", _call("CHECK_POLICY", args), error)
+    code, out = _layer(capsys)
+    assert code == EXIT_CONFIG
+    assert f"SUPPLY_PLANNER: {LAYER}.CHECK_POLICY: unknown role SUPPLY_PLANNER" in out
+
+
+def test_an_account_with_no_layer_says_so_once_per_role(
+    snowflake: FakeSnowflake, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for role in SF_ROLES:
+        del snowflake.answers[role, SHOW_SQL]
+    code, out = _layer(capsys)
+    assert code == EXIT_CONFIG
+    assert out.count(f"cannot list {LAYER}, is the layer deployed?") == len(SF_ROLES)
+    assert "Traceback" not in out
+    assert not [sql for sql in snowflake.executed if f"TABLE({LAYER}." in sql]
+
+
+def _plan_dir(tmp_path: Path, old: str, new: str) -> Path:
+    """The committed plan with ``old`` replaced by ``new``."""
+    text = (COMPILED_DIR / PLAN_FILE).read_text(encoding="utf-8")
+    (tmp_path / PLAN_FILE).write_text(text.replace(old, new), encoding="utf-8")
+    return tmp_path
+
+
+@pytest.mark.parametrize(
+    ("edit", "message"),
+    [
+        (('"statements"', '"other"'), "cannot read the plan"),
+        ((DATABASE, "OTHER_DB"), "is compiled for OTHER_DB"),
+        (("JOIN_PATHS", "NEW_FUNCTION"), "no preflight call for NEW_FUNCTION"),
+        (("GRANT SELECT ON SEMANTIC VIEW ", "GRANT "), "grants no semantic view"),
+        (("OR REPLACE FUNCTION ", "FUNCTION "), "creates no function"),
+    ],
+)
+def test_a_plan_the_checks_cannot_use_stops_before_any_connection(
+    snowflake: FakeSnowflake,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    edit: tuple[str, str],
+    message: str,
+) -> None:
+    code, out = _preflight(capsys, plan_dir=_plan_dir(tmp_path, *edit))
+    assert code == EXIT_CONFIG
+    assert message in out
+    assert snowflake.connects == []
 
 
 # ------------------------------------------------------------ the run wiring

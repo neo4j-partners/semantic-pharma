@@ -45,5 +45,8 @@ def _build_parser(
     )
     preflight.add_argument("--config-dir", type=Path, default=DEFAULT_CONFIG)
     preflight.add_argument("--manifest", type=Path, default=Path("data/manifest.json"))
+    preflight.add_argument(
+        "--plan-dir", type=Path, help="also check the layer deployed from this plan"
+    )
     preflight.set_defaults(func=cmd_snowflake_preflight)
     return parser
