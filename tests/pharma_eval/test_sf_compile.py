@@ -19,6 +19,7 @@ from sqlglot import exp
 from sqlglot.optimizer.qualify import qualify
 
 from pharma_eval.agent.config import Principal
+from pharma_eval.agent.sql_guard import semantic_fence
 from pharma_eval.sf import cli
 from pharma_eval.sf.catalog import freeze_catalog
 from pharma_eval.sf.compile import (
@@ -28,13 +29,15 @@ from pharma_eval.sf.compile import (
     compile_layer,
     write_layer,
 )
+from pharma_eval.sf.layer_names import SCHEMA
 from pharma_eval.sf.plan import load_plan
+from pharma_semantic.shared.tool_contract import Platform
 from pharma_settings import REPO_DIR
 
 from .test_sf_catalog import DATABASE, _backend
 
 MANIFEST = REPO_DIR / "tests/pharma_semantic_shared/fixtures/manifest.json"
-LAYER = f"{DATABASE}.PHARMA_SEMANTIC"
+LAYER = f"{DATABASE}.{SCHEMA}"
 NAME = re.compile(rf"{DATABASE}\.([A-Z0-9_]+)\.([A-Za-z0-9_]+)")
 UNRATIFIED = "PAID_RATE_REP_V1"
 
@@ -169,6 +172,12 @@ def test_the_layer_serves_the_shared_tools(layer: CompiledLayer) -> None:
     assert f"SEMANTIC VIEW {LAYER}.PAID_RATE TO" in grants
     assert f"{LAYER}.{UNRATIFIED}" in sql and UNRATIFIED not in grants
     assert f"{LAYER}.PRIOR_DECISIONS" in sql
+
+
+def test_the_fence_refuses_the_layer_schema() -> None:
+    """Arms W and N may not read the layer. The fence knows the schema by name."""
+    fence = semantic_fence(platform=Platform.SNOWFLAKE)
+    assert fence.refusal(f"SELECT * FROM TABLE({LAYER}.CONTEXT_STORE())") is not None
 
 
 def test_a_table_the_catalog_lacks_stops_the_compile(catalog: Path) -> None:
