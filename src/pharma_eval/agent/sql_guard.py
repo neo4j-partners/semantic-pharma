@@ -295,6 +295,8 @@ def unreadable(sql: str) -> str | None:
     Each can hide live SQL inside what the tokenizers read as a comment or a
     string, or the other way round. So can a // line comment or a $$ string on
     Snowflake, so either one is rejected where Snowflake would read it as such.
+    So is Snowflake's ->> flow operator, which chains a second statement, such as
+    SHOW, onto a SELECT.
     """
     for pattern in (_BACKSLASH, _STANDARD):
         for match in pattern.finditer(sql):
@@ -306,6 +308,8 @@ def unreadable(sql: str) -> str | None:
             return "// comments are not allowed, use --"
         if match.group(0).startswith("$$"):
             return "dollar-quoted strings such as $$...$$ are not allowed"
+    if "->>" in _strip_snowflake(sql):
+        return "the ->> flow operator is not allowed, send one statement"
     return _spark_unreadable(sql)
 
 

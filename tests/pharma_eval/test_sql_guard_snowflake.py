@@ -174,3 +174,35 @@ def test_slashes_outside_code_are_accepted(sql: str) -> None:
 def test_sql_that_only_snowflake_reads_as_live_is_rejected(sql: str) -> None:
     with pytest.raises(ReadOnlyViolationError):
         check_read_only(sql)
+
+
+# ->> is Snowflake's flow operator: it runs one statement and feeds its result to the
+# next, so a SHOW or DESCRIBE can sit after an allowed SELECT.
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT 1 ->> SHOW TABLES",
+        "SELECT 1->>DESCRIBE TABLE core.t",
+        "SELECT 1\n->>\nSHOW SEMANTIC VIEWS",
+        "SELECT 1 ->> SELECT * FROM $1",
+    ],
+    ids=["spaced", "unspaced", "newline", "select"],
+)
+def test_the_flow_operator_is_rejected(sql: str) -> None:
+    with pytest.raises(ReadOnlyViolationError, match="->>"):
+        check_read_only(sql)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT 'a ->> b' AS note",
+        'SELECT "a->>b" FROM core.t',
+        "SELECT x FROM core.t -- then ->> SHOW TABLES",
+        "SELECT /* ->> */ x FROM core.t",
+        "SELECT x FROM core.t WHERE x -->> a comment\n > 1",
+    ],
+    ids=["string", "identifier", "line comment", "block comment", "double dash"],
+)
+def test_the_flow_operator_outside_code_is_accepted(sql: str) -> None:
+    check_read_only(sql)
