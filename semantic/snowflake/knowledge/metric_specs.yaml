@@ -53,14 +53,14 @@ metrics:
       current_rows:
         - {start_column: "${SNOWFLAKE_DATABASE}.BIZ.MKT_DEF_DRIVER.EFF_FROM", end_column: "${SNOWFLAKE_DATABASE}.BIZ.MKT_DEF_DRIVER.EFF_TO", at: "${SNOWFLAKE_DATABASE}.RAW_3P.RXT_WKLY.WK_END_DT"}
       dimensions:
-        brand: "${SNOWFLAKE_DATABASE}.CORE.PRODUCT.BRAND_NM"
-        market: "${SNOWFLAKE_DATABASE}.BIZ.MKT_DEF_DRIVER.MKT_DEF"
-        week_end_date: "${SNOWFLAKE_DATABASE}.RAW_3P.RXT_WKLY.WK_END_DT"
-        month: "${SNOWFLAKE_DATABASE}.RAW_3P.RXT_WKLY.WK_END_DT"
-        quarter: "${SNOWFLAKE_DATABASE}.RAW_3P.RXT_WKLY.WK_END_DT"
-        channel: "${SNOWFLAKE_DATABASE}.RAW_3P.RXT_WKLY.CHNL_CD"
-        plan_id: "${SNOWFLAKE_DATABASE}.RAW_3P.RXT_WKLY.PLAN_ID"
-        territory: "${SNOWFLAKE_DATABASE}.CORE.PRESCRIBER.TERR_ID"
+        brand: {column: "${SNOWFLAKE_DATABASE}.CORE.PRODUCT.BRAND_NM"}
+        market: {column: "${SNOWFLAKE_DATABASE}.BIZ.MKT_DEF_DRIVER.MKT_DEF"}
+        week_end_date: {column: "${SNOWFLAKE_DATABASE}.RAW_3P.RXT_WKLY.WK_END_DT"}
+        month: {column: "${SNOWFLAKE_DATABASE}.RAW_3P.RXT_WKLY.WK_END_DT", period: month}
+        quarter: {column: "${SNOWFLAKE_DATABASE}.RAW_3P.RXT_WKLY.WK_END_DT", period: quarter}
+        channel: {column: "${SNOWFLAKE_DATABASE}.RAW_3P.RXT_WKLY.CHNL_CD"}
+        plan_id: {column: "${SNOWFLAKE_DATABASE}.RAW_3P.RXT_WKLY.PLAN_ID"}
+        territory: {column: "${SNOWFLAKE_DATABASE}.CORE.PRESCRIBER.TERR_ID"}
   paid_rate:
     display_name: Paid rate
     synonyms: [approval rate, paid claim rate, pull-through]
@@ -106,20 +106,20 @@ metrics:
       filters:
         - {column: "${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ.ADJ_STAT", operator: in, values: [P, R]}
       dimensions: &claim_columns
-        claim_date: "${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ.CLM_DT"
-        claim_month: "${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ.CLM_DT"
-        claim_quarter: "${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ.CLM_DT"
-        brand: "${SNOWFLAKE_DATABASE}.CORE.PRODUCT.BRAND_NM"
-        pack: "${SNOWFLAKE_DATABASE}.CORE.PRODUCT.PACK_DESC"
-        ndc11: "${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ.PROD_NDC11"
-        plan_id: "${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ.PLAN_ID"
-        plan_name: "${SNOWFLAKE_DATABASE}.CORE.PAYER_SPINE.PLAN_NM"
-        payer: "${SNOWFLAKE_DATABASE}.CORE.PAYER_SPINE.PAYER_NM"
-        pbm: "${SNOWFLAKE_DATABASE}.CORE.PAYER_SPINE.PBM_NM"
-        channel: "${SNOWFLAKE_DATABASE}.CORE.PAYER_SPINE.CHNL_CD"
-        adjudication_status: "${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ.ADJ_STAT"
-        reject_code: "${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ.REJ_RSN_CD"
-        reject_group: "${SNOWFLAKE_DATABASE}.REF.REJ_CODE.REJ_GRP"
+        claim_date: {column: "${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ.CLM_DT"}
+        claim_month: {column: "${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ.CLM_DT", period: month}
+        claim_quarter: {column: "${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ.CLM_DT", period: quarter}
+        brand: {column: "${SNOWFLAKE_DATABASE}.CORE.PRODUCT.BRAND_NM"}
+        pack: {column: "${SNOWFLAKE_DATABASE}.CORE.PRODUCT.PACK_DESC"}
+        ndc11: {column: "${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ.PROD_NDC11"}
+        plan_id: {column: "${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ.PLAN_ID"}
+        plan_name: {column: "${SNOWFLAKE_DATABASE}.CORE.PAYER_SPINE.PLAN_NM"}
+        payer: {column: "${SNOWFLAKE_DATABASE}.CORE.PAYER_SPINE.PAYER_NM"}
+        pbm: {column: "${SNOWFLAKE_DATABASE}.CORE.PAYER_SPINE.PBM_NM"}
+        channel: {column: "${SNOWFLAKE_DATABASE}.CORE.PAYER_SPINE.CHNL_CD"}
+        adjudication_status: {column: "${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ.ADJ_STAT"}
+        reject_code: {column: "${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ.REJ_RSN_CD"}
+        reject_group: {column: "${SNOWFLAKE_DATABASE}.REF.REJ_CODE.REJ_GRP"}
   paid_rate_rep_v1:
     display_name: Paid rate (unratified rep report v1)
     synonyms: []
@@ -194,7 +194,7 @@ metrics:
       filters:
         - {column: "${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ.ADJ_STAT", operator: in, values: [P, R]}
       dimensions:
-        rate_group: "${SNOWFLAKE_DATABASE}.REF.REJ_CODE.REJ_GRP"
+        rate_group: {column: "${SNOWFLAKE_DATABASE}.REF.REJ_CODE.REJ_GRP"}
         <<: *claim_columns
   abandonment_after_rejection:
     display_name: Abandonment after rejection
@@ -267,19 +267,21 @@ metrics:
         - from_column: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.DISTRICT_ID"
           to_column: "${SNOWFLAKE_DATABASE}.CORE.TERRITORY.DISTRICT_ID"
           when: {column: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.TEAM", operator: equals, values: [INDIGO]}
-        - {from_column: "${SNOWFLAKE_DATABASE}.CORE.TERRITORY.TERR_ID", to_column: "${SNOWFLAKE_DATABASE}.CORE.PRESCRIBER.TERR_ID"}
+        - from_column: "${SNOWFLAKE_DATABASE}.CORE.TERRITORY.TERR_ID"
+          to_column: "${SNOWFLAKE_DATABASE}.CORE.PRESCRIBER.TERR_ID"
+          when: {column: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.TEAM", operator: equals, values: [INDIGO]}
         - {from_column: "${SNOWFLAKE_DATABASE}.CORE.PRESCRIBER.PRSCRBR_ME", to_column: "${SNOWFLAKE_DATABASE}.RAW_3P.RXT_WKLY.PRSCRBR_ME"}
         - {from_column: "${SNOWFLAKE_DATABASE}.RAW_3P.RXT_WKLY.PROD_NDC11", to_column: "${SNOWFLAKE_DATABASE}.CORE.PRODUCT.PROD_NDC11"}
         - {from_column: "${SNOWFLAKE_DATABASE}.CORE.PRODUCT.BRAND_NM", to_column: "${SNOWFLAKE_DATABASE}.CORE.IC_GOAL.BRAND_NM"}
         - {from_column: "${SNOWFLAKE_DATABASE}.RAW_3P.RXT_WKLY.WK_END_DT", to_column: "${SNOWFLAKE_DATABASE}.CORE.IC_GOAL.FQTR", note: "FQTR is the calendar quarter of the week-ending date, written like 2026Q3"}
       dimensions:
-        rep_id: "${SNOWFLAKE_DATABASE}.CORE.IC_GOAL.REP_ID"
-        rep_name: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.REP_NM"
-        team: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.TEAM"
-        territory: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.TERR_ID"
-        district: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.DISTRICT_ID"
-        brand: "${SNOWFLAKE_DATABASE}.CORE.IC_GOAL.BRAND_NM"
-        fiscal_quarter: "${SNOWFLAKE_DATABASE}.CORE.IC_GOAL.FQTR"
+        rep_id: {column: "${SNOWFLAKE_DATABASE}.CORE.IC_GOAL.REP_ID"}
+        rep_name: {column: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.REP_NM"}
+        team: {column: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.TEAM"}
+        territory: {column: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.TERR_ID"}
+        district: {column: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.DISTRICT_ID"}
+        brand: {column: "${SNOWFLAKE_DATABASE}.CORE.IC_GOAL.BRAND_NM"}
+        fiscal_quarter: {column: "${SNOWFLAKE_DATABASE}.CORE.IC_GOAL.FQTR"}
   call_plan_adherence:
     display_name: Call plan adherence
     synonyms: [plan adherence, call attainment, reach vs plan]
@@ -318,12 +320,12 @@ metrics:
         - {from_column: "${SNOWFLAKE_DATABASE}.CORE.CALL_ACT.REP_ID", to_column: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.REP_ID"}
         - {from_column: "${SNOWFLAKE_DATABASE}.CORE.CALL_ACT.CALL_DT", to_column: "${SNOWFLAKE_DATABASE}.CORE.CALL_PLAN.FQTR", note: "FQTR is the calendar quarter of the call date, written like 2026Q3"}
       dimensions:
-        rep_id: "${SNOWFLAKE_DATABASE}.CORE.CALL_PLAN.REP_ID"
-        rep_name: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.REP_NM"
-        team: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.TEAM"
-        territory: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.TERR_ID"
-        district: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.DISTRICT_ID"
-        fiscal_quarter: "${SNOWFLAKE_DATABASE}.CORE.CALL_PLAN.FQTR"
+        rep_id: {column: "${SNOWFLAKE_DATABASE}.CORE.CALL_PLAN.REP_ID"}
+        rep_name: {column: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.REP_NM"}
+        team: {column: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.TEAM"}
+        territory: {column: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.TERR_ID"}
+        district: {column: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.DISTRICT_ID"}
+        fiscal_quarter: {column: "${SNOWFLAKE_DATABASE}.CORE.CALL_PLAN.FQTR"}
   late_ship_rate:
     display_name: Late ship rate
     synonyms: [late shipment rate, supplier lateness, OTD miss rate]
@@ -359,15 +361,15 @@ metrics:
       filters:
         - {column: "${SNOWFLAKE_DATABASE}.SUPPLY.PURCH_ORD.STATUS", operator: equals, values: [CLOSED]}
       dimensions:
-        supplier_id: "${SNOWFLAKE_DATABASE}.SUPPLY.PURCH_ORD.SUPPLIER_ID"
-        supplier: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER.SUPPLIER_NM"
-        supplier_country: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER.COUNTRY"
-        supplier_tier: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER.TIER"
-        material_id: "${SNOWFLAKE_DATABASE}.SUPPLY.PURCH_ORD.MATERIAL_ID"
-        material: "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL.MATERIAL_DESC"
-        material_type: "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL.MATERIAL_TYP"
-        order_month: "${SNOWFLAKE_DATABASE}.SUPPLY.PURCH_ORD.ORDER_DT"
-        promised_ship_date: "${SNOWFLAKE_DATABASE}.SUPPLY.PURCH_ORD.PROMISED_SHIP_DT"
+        supplier_id: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.PURCH_ORD.SUPPLIER_ID"}
+        supplier: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER.SUPPLIER_NM"}
+        supplier_country: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER.COUNTRY"}
+        supplier_tier: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER.TIER"}
+        material_id: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.PURCH_ORD.MATERIAL_ID"}
+        material: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL.MATERIAL_DESC"}
+        material_type: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL.MATERIAL_TYP"}
+        order_month: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.PURCH_ORD.ORDER_DT", period: month}
+        promised_ship_date: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.PURCH_ORD.PROMISED_SHIP_DT"}
   days_of_supply:
     display_name: Days of supply
     synonyms: [DOS, days on hand, inventory cover, weeks of supply]
@@ -415,12 +417,12 @@ metrics:
         - {column: "${SNOWFLAKE_DATABASE}.SUPPLY.DC_INV.SNAPSHOT_DT", operator: latest}
         - {column: "${SNOWFLAKE_DATABASE}.SUPPLY.WHSLR_SHIP.SHIP_DT", operator: within_days, values: ["28"], to: "${AS_OF}"}
       dimensions:
-        dc_id: "${SNOWFLAKE_DATABASE}.SUPPLY.DC_INV.DC_ID"
-        dc_name: "${SNOWFLAKE_DATABASE}.SUPPLY.DC.DC_NM"
-        region: "${SNOWFLAKE_DATABASE}.SUPPLY.DC.REGION"
-        material_id: "${SNOWFLAKE_DATABASE}.SUPPLY.DC_INV.MATERIAL_ID"
-        material: "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL.MATERIAL_DESC"
-        material_type: "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL.MATERIAL_TYP"
+        dc_id: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.DC_INV.DC_ID"}
+        dc_name: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.DC.DC_NM"}
+        region: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.DC.REGION"}
+        material_id: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.DC_INV.MATERIAL_ID"}
+        material: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL.MATERIAL_DESC"}
+        material_type: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL.MATERIAL_TYP"}
   qualified_supplier_count:
     display_name: Qualified supplier count
     synonyms: [qualified sources, number of qualified suppliers]
@@ -456,11 +458,11 @@ metrics:
       filters:
         - {column: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER_MATERIAL.QUALIFIED_FLG", operator: equals, values: [Y]}
       dimensions:
-        material_id: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER_MATERIAL.MATERIAL_ID"
-        material: "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL.MATERIAL_DESC"
-        material_type: "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL.MATERIAL_TYP"
-        supplier_id: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER_MATERIAL.SUPPLIER_ID"
-        supplier: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER.SUPPLIER_NM"
-        supplier_country: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER.COUNTRY"
-        supplier_tier: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER.TIER"
-        primary_flag: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER_MATERIAL.PRIMARY_FLG"
+        material_id: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER_MATERIAL.MATERIAL_ID"}
+        material: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL.MATERIAL_DESC"}
+        material_type: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL.MATERIAL_TYP"}
+        supplier_id: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER_MATERIAL.SUPPLIER_ID"}
+        supplier: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER.SUPPLIER_NM"}
+        supplier_country: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER.COUNTRY"}
+        supplier_tier: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER.TIER"}
+        primary_flag: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER_MATERIAL.PRIMARY_FLG"}

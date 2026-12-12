@@ -7,11 +7,13 @@ on a Snowflake account.
 from __future__ import annotations
 
 import shutil
+from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 
 import pytest
 from sqlglot import exp, parse_one
+from sqlglot.lineage import lineage
 from sqlglot.optimizer.qualify import qualify
 from sqlglot.optimizer.scope import traverse_scope
 from sqlglot.schema import MappingSchema
@@ -22,6 +24,7 @@ from pharma_eval.snowflake_catalog import SNOWFLAKE_CATALOG, Catalog
 from pharma_eval.warehouse_names import COMMITTED_DATABASE
 from pharma_semantic.shared.knowledge import KnowledgeError
 from pharma_semantic.shared.manifest import Manifest
+from pharma_semantic.shared.metric_specs import SharedMetricSpec
 from pharma_semantic.shared.native import (
     NATIVE_DIR,
     NativeKnowledge,
@@ -63,12 +66,23 @@ def columns() -> Reads:
     return {t.fq_name: {c.name.upper() for c in t.columns} for t in catalog.tables}
 
 
-def _reads(sql: str, columns: Reads) -> Reads:
-    """The tables a query reads, and the columns it reads from each."""
+def _schema(columns: Reads) -> MappingSchema:
     schema = MappingSchema(dialect="snowflake")
     for fq_name, names in columns.items():
         schema.add_table(fq_name, dict.fromkeys(names, "VARCHAR"))
-    tree = qualify(parse_one(sql, read="snowflake"), schema=schema, dialect="snowflake")
+    return schema
+
+
+def _reads(sql: str, columns: Reads) -> Reads:
+    """The tables a query reads, and the columns it reads from each."""
+    tree = qualify(
+        parse_one(sql, read="snowflake"),
+        schema=_schema(columns),
+        dialect="snowflake",
+    )
+    ctes = {cte.alias for cte in tree.find_all(exp.CTE)}
+    bare = [t.name for t in tree.find_all(exp.Table) if not t.db and t.name not in ctes]
+    assert not bare, f"tables without a schema: {bare}"
 
     def fq(table: exp.Table) -> str:
         return f"{table.catalog}.{table.db}.{table.name}"
@@ -120,6 +134,82 @@ def test_sql_reads_catalog_tables_and_mapping_matches(
     assert reads
     assert {t: c - columns[t] for t, c in reads.items() if c - columns[t]} == {}
     assert _mapped(native)[name] == reads
+
+
+def test_a_query_cannot_read_a_table_named_without_its_schema(columns: Reads) -> None:
+    sql = "SELECT 1 FROM DB.CORE.PRODUCT WHERE EXISTS (SELECT 1 FROM SECRET_TABLE)"
+    with pytest.raises(AssertionError, match="SECRET_TABLE"):
+        _reads(sql, columns)
+
+
+def _source_columns(sql: str, output: str, columns: Reads) -> set[str]:
+    """The catalog columns one output column of a query comes from."""
+    root = lineage(output, sql, schema=_schema(columns), dialect="snowflake")
+    return {
+        f"{t.catalog}.{t.db}.{t.name}.{node.name.split('.')[-1]}"
+        for node in root.walk()
+        if isinstance(t := node.source, exp.Table) and t.db
+    }
+
+
+def _period(expr: exp.Expr) -> str | None:
+    """The period a dimension expression takes from a date."""
+    if expr.find(exp.Quarter):
+        return "quarter"
+    trunc = expr.find(exp.DateTrunc, exp.TimestampTrunc)
+    if trunc is not None and trunc.text("unit").upper() == "MONTH":
+        return "month"
+    assert isinstance(expr, exp.Column), f"a new derivation: {expr.sql()}"
+    return None
+
+
+def _wrong_dimensions(spec: SharedMetricSpec, columns: Reads) -> list[str]:
+    """The dimensions whose mapping differs from what the source SQL uses."""
+    assert spec.graph_mapping is not None
+    wrong = []
+    for dimension in spec.dimensions:
+        expr = parse_one(dimension.expr, read="snowflake")
+        used = {
+            source
+            for column in expr.find_all(exp.Column)
+            for source in _source_columns(spec.source, column.name, columns)
+        }
+        mapped = spec.graph_mapping.dimensions[dimension.name]
+        if mapped.column not in used or mapped.period != _period(expr):
+            wrong.append(dimension.name)
+    return wrong
+
+
+@pytest.mark.parametrize("name", sorted(METRICS))
+def test_dimension_mapping_matches_the_source_sql(
+    name: str, native: NativeKnowledge, columns: Reads
+) -> None:
+    assert _wrong_dimensions(native.metrics[name], columns) == []
+
+
+@pytest.mark.parametrize(
+    ("dimension", "change"),
+    [
+        ("claim_date", {"column": f"{COMMITTED_DATABASE}.RAW_3P.CLMLNS_ADJ.CLM_ID"}),
+        ("claim_date", {"period": "month"}),
+        ("claim_quarter", {"period": "month"}),
+        ("claim_month", {"period": None}),
+    ],
+)
+def test_a_wrong_dimension_mapping_is_found(
+    dimension: str,
+    change: dict[str, str | None],
+    native: NativeKnowledge,
+    columns: Reads,
+) -> None:
+    spec = native.metrics["paid_rate"]
+    mapping = spec.graph_mapping
+    assert mapping is not None
+    moved = mapping.dimensions[dimension].model_copy(update=change)
+    dimensions = mapping.dimensions | {dimension: moved}
+    changed = mapping.model_copy(update={"dimensions": dimensions})
+    wrong = _wrong_dimensions(replace(spec, graph_mapping=changed), columns)
+    assert wrong == [dimension]
 
 
 def test_validator_passes_against_the_manifest(

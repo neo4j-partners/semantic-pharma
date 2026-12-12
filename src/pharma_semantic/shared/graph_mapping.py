@@ -54,6 +54,14 @@ class ColumnJoin(Input):
     """A fact about the two columns, such as how their values differ."""
 
 
+class Dimension(Input):
+    """The column behind a dimension, and the period taken from it."""
+
+    column: str
+    period: Literal["month", "quarter"] | None = None
+    """The calendar period of the column's date, or None for the value as it is."""
+
+
 class EffectiveDates(Input):
     """A row counts when it starts on or before ``at`` and has not ended before it.
 
@@ -99,14 +107,14 @@ class MetricMapping(_Mapping):
     grain: str
     """What one row is that the metric is computed over."""
     current_rows: tuple[EffectiveDates, ...] = ()
-    dimensions: dict[str, str]
-    """The column behind each dimension of the metric spec, by dimension name."""
+    dimensions: dict[str, Dimension]
+    """Each dimension of the metric spec, by dimension name."""
 
     def column_refs(self) -> Iterator[str]:
         yield from super().column_refs()
         for rule in self.current_rows:
             yield from _date_columns(rule)
-        yield from self.dimensions.values()
+        yield from (d.column for d in self.dimensions.values())
 
 
 class TraceMapping(_Mapping):
