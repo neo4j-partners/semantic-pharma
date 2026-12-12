@@ -206,9 +206,12 @@ class Catalog:
         return Resolved(table, column) if column else None
 
     def short_names(self) -> dict[str, TableEntry]:
-        """Databricks tables keyed by ``<schema>.<table>``, as prose cites them."""
+        """Tables keyed by ``<schema>.<table>``, as prose cites them.
+
+        Fabric has one schema, so prose never names its tables this way.
+        """
         return {
             f"{t.namespace.split('.', 1)[1]}.{t.name}": t
             for t in self.manifest.tables
-            if t.platform is Platform.DATABRICKS
+            if t.platform is not Platform.FABRIC
         }

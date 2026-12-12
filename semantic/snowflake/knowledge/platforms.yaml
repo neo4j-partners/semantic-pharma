@@ -1,0 +1,8 @@
+# Native Snowflake naming rule [snowflake.md step 6.1].
+# A reference is DATABASE.SCHEMA.TABLE or DATABASE.SCHEMA.TABLE.COLUMN.
+platforms:
+  - name: snowflake
+    namespace_prefix: ${SNOWFLAKE_DATABASE}
+    schemas: [BIZ, CORE, MART, RAW_3P, REF, SANDBOX, SUPPLY]
+    case: upper
+    description: "All data in one Snowflake database. Commercial data sits in the BIZ, CORE, MART, RAW_3P, REF and SANDBOX schemas, and supply data in the SUPPLY schema. Names are ${SNOWFLAKE_DATABASE}.<SCHEMA>.<TABLE>, in upper case as Snowflake shows them."

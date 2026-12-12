@@ -1,0 +1,468 @@
+# Native Snowflake metric specs [snowflake.md step 6.1]: the metrics of
+# semantic/shared/knowledge/metric_specs.yaml in Snowflake SQL over Snowflake names.
+# graph_mapping holds the same facts for arm N's graph, written by hand, so no parser
+# reads the SQL. It is hidden from arm K. Status comes from the shared metric_links.yaml.
+metrics:
+  trx_share_by_market:
+    display_name: TRx share of market
+    synonyms: [market share, share, TRx share, share of market]
+    format: percent
+    source: |-
+      WITH brand_market AS (
+        SELECT DISTINCT d.mkt_def, p.brand_nm AS share_brand
+        FROM ${SNOWFLAKE_DATABASE}.BIZ.MKT_DEF_DRIVER AS d
+        JOIN ${SNOWFLAKE_DATABASE}.CORE.PRODUCT AS p ON d.prod_ndc11 = p.prod_ndc11
+      )
+      SELECT
+        x.wk_end_dt, x.prod_ndc11, x.plan_id, x.chnl_cd, x.prscrbr_me, x.trx_qty,
+        x.nrx_qty, p.brand_nm, d.mkt_def, bm.share_brand, pr.terr_id
+      FROM ${SNOWFLAKE_DATABASE}.RAW_3P.RXT_WKLY AS x
+      JOIN ${SNOWFLAKE_DATABASE}.BIZ.MKT_DEF_DRIVER AS d
+        ON x.prod_ndc11 = d.prod_ndc11
+        AND x.wk_end_dt BETWEEN d.eff_from AND COALESCE(d.eff_to, DATE'9999-12-31')
+      JOIN brand_market AS bm ON d.mkt_def = bm.mkt_def
+      LEFT JOIN ${SNOWFLAKE_DATABASE}.CORE.PRODUCT AS p ON x.prod_ndc11 = p.prod_ndc11
+      LEFT JOIN ${SNOWFLAKE_DATABASE}.CORE.PRESCRIBER AS pr ON x.prscrbr_me = pr.prscrbr_me
+    measure: "SUM(CASE WHEN brand_nm = share_brand THEN trx_qty ELSE 0 END) / NULLIF(SUM(trx_qty), 0)"
+    dimensions:
+      - {name: brand, expr: share_brand, display_name: Brand, synonyms: [share brand, product], comment: "The brand whose share is measured. Always group or filter by brand."}
+      - {name: market, expr: mkt_def, display_name: Market, synonyms: [market definition, category]}
+      - {name: week_end_date, expr: wk_end_dt, display_name: Week ending, synonyms: [week]}
+      - {name: month, expr: "DATE_TRUNC('MONTH', wk_end_dt)", display_name: Month}
+      - {name: quarter, expr: "CONCAT(YEAR(wk_end_dt), 'Q', QUARTER(wk_end_dt))", display_name: Quarter}
+      - {name: channel, expr: chnl_cd, display_name: Channel}
+      - {name: plan_id, expr: plan_id, display_name: Plan ID}
+      - {name: territory, expr: terr_id, display_name: Territory, synonyms: [terr]}
+    usage: "Every prescription row repeats once per brand in its market, so always group or filter by brand."
+    notes:
+      - "The knowledge expression uses :brand and names the market join in a SQL comment. The view fans each row out to the brands of its market and measures share per brand."
+      - "Market rows join on eff_from to eff_to holding the week."
+    graph_mapping:
+      meaning: "TRx of one brand divided by TRx of every pack in the market definitions that hold the brand."
+      grain: "one weekly prescription row, counted once for each brand in the market of its pack"
+      tables:
+        "${SNOWFLAKE_DATABASE}.RAW_3P.RXT_WKLY": [WK_END_DT, PROD_NDC11, PLAN_ID, CHNL_CD, PRSCRBR_ME, TRX_QTY, NRX_QTY]
+        "${SNOWFLAKE_DATABASE}.BIZ.MKT_DEF_DRIVER": [PROD_NDC11, MKT_DEF, EFF_FROM, EFF_TO]
+        "${SNOWFLAKE_DATABASE}.CORE.PRODUCT": [PROD_NDC11, BRAND_NM]
+        "${SNOWFLAKE_DATABASE}.CORE.PRESCRIBER": [PRSCRBR_ME, TERR_ID]
+      joins:
+        - {from_column: "${SNOWFLAKE_DATABASE}.RAW_3P.RXT_WKLY.PROD_NDC11", to_column: "${SNOWFLAKE_DATABASE}.BIZ.MKT_DEF_DRIVER.PROD_NDC11"}
+        - {from_column: "${SNOWFLAKE_DATABASE}.BIZ.MKT_DEF_DRIVER.PROD_NDC11", to_column: "${SNOWFLAKE_DATABASE}.CORE.PRODUCT.PROD_NDC11", note: "gives the brands of a market"}
+        - {from_column: "${SNOWFLAKE_DATABASE}.RAW_3P.RXT_WKLY.PROD_NDC11", to_column: "${SNOWFLAKE_DATABASE}.CORE.PRODUCT.PROD_NDC11", note: "gives the brand of a prescription row"}
+        - {from_column: "${SNOWFLAKE_DATABASE}.RAW_3P.RXT_WKLY.PRSCRBR_ME", to_column: "${SNOWFLAKE_DATABASE}.CORE.PRESCRIBER.PRSCRBR_ME"}
+      current_rows:
+        - {start_column: "${SNOWFLAKE_DATABASE}.BIZ.MKT_DEF_DRIVER.EFF_FROM", end_column: "${SNOWFLAKE_DATABASE}.BIZ.MKT_DEF_DRIVER.EFF_TO", at: "${SNOWFLAKE_DATABASE}.RAW_3P.RXT_WKLY.WK_END_DT"}
+      dimensions:
+        brand: {column: "${SNOWFLAKE_DATABASE}.CORE.PRODUCT.BRAND_NM"}
+        market: {column: "${SNOWFLAKE_DATABASE}.BIZ.MKT_DEF_DRIVER.MKT_DEF"}
+        week_end_date: {column: "${SNOWFLAKE_DATABASE}.RAW_3P.RXT_WKLY.WK_END_DT"}
+        month: {column: "${SNOWFLAKE_DATABASE}.RAW_3P.RXT_WKLY.WK_END_DT", period: month}
+        quarter: {column: "${SNOWFLAKE_DATABASE}.RAW_3P.RXT_WKLY.WK_END_DT", period: quarter}
+        channel: {column: "${SNOWFLAKE_DATABASE}.RAW_3P.RXT_WKLY.CHNL_CD"}
+        plan_id: {column: "${SNOWFLAKE_DATABASE}.RAW_3P.RXT_WKLY.PLAN_ID"}
+        territory: {column: "${SNOWFLAKE_DATABASE}.CORE.PRESCRIBER.TERR_ID"}
+  paid_rate:
+    display_name: Paid rate
+    synonyms: [approval rate, paid claim rate, pull-through]
+    format: percent
+    source: &claims_source |-
+      SELECT
+        c.clm_id, c.clm_dt, c.prod_ndc11, c.plan_id, c.adj_stat, c.rej_rsn_cd,
+        c.abndn_flg, c.sec_pyr_flg, c.pat_typ,
+        p.brand_nm, p.pack_desc, p.co_flg,
+        s.plan_nm, s.payer_nm, s.pbm_nm, s.chnl_cd,
+        r.rej_desc, r.rej_grp
+      FROM ${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ AS c
+      LEFT JOIN ${SNOWFLAKE_DATABASE}.CORE.PRODUCT AS p ON c.prod_ndc11 = p.prod_ndc11
+      LEFT JOIN ${SNOWFLAKE_DATABASE}.CORE.PAYER_SPINE AS s ON c.plan_id = s.plan_id
+      LEFT JOIN ${SNOWFLAKE_DATABASE}.REF.REJ_CODE AS r ON c.rej_rsn_cd = r.rej_rsn_cd
+    dimensions: &claim_dimensions
+      - {name: claim_date, expr: clm_dt, display_name: Claim date}
+      - {name: claim_month, expr: "DATE_TRUNC('MONTH', clm_dt)", display_name: Claim month, synonyms: [month]}
+      - {name: claim_quarter, expr: "CONCAT(YEAR(clm_dt), 'Q', QUARTER(clm_dt))", display_name: Claim quarter, synonyms: [quarter]}
+      - {name: brand, expr: brand_nm, display_name: Brand, synonyms: [product, drug]}
+      - {name: pack, expr: pack_desc, display_name: Pack}
+      - {name: ndc11, expr: prod_ndc11, display_name: NDC11, synonyms: [NDC]}
+      - {name: plan_id, expr: plan_id, display_name: Plan ID}
+      - {name: plan_name, expr: plan_nm, display_name: Plan, synonyms: [health plan]}
+      - {name: payer, expr: payer_nm, display_name: Payer, synonyms: [payor, insurer]}
+      - {name: pbm, expr: pbm_nm, display_name: PBM, synonyms: [pharmacy benefit manager]}
+      - {name: channel, expr: chnl_cd, display_name: Channel, synonyms: [book of business, line of business]}
+      - {name: adjudication_status, expr: adj_stat, display_name: Adjudication status, comment: "P paid, R rejected, V reversed."}
+      - {name: reject_code, expr: rej_rsn_cd, display_name: Reject code}
+      - {name: reject_group, expr: rej_grp, display_name: Reject group, synonyms: [rejection category]}
+    graph_mapping:
+      meaning: "Paid claims divided by paid plus rejected claims. Reversed claims are not counted."
+      grain: "one claim line"
+      tables: &claim_tables
+        "${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ": [CLM_ID, CLM_DT, PROD_NDC11, PLAN_ID, ADJ_STAT, REJ_RSN_CD, ABNDN_FLG, SEC_PYR_FLG, PAT_TYP]
+        "${SNOWFLAKE_DATABASE}.CORE.PRODUCT": [PROD_NDC11, BRAND_NM, PACK_DESC, CO_FLG]
+        "${SNOWFLAKE_DATABASE}.CORE.PAYER_SPINE": [PLAN_ID, PLAN_NM, PAYER_NM, PBM_NM, CHNL_CD]
+        "${SNOWFLAKE_DATABASE}.REF.REJ_CODE": [REJ_RSN_CD, REJ_DESC, REJ_GRP]
+      joins: &claim_joins
+        - {from_column: "${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ.PROD_NDC11", to_column: "${SNOWFLAKE_DATABASE}.CORE.PRODUCT.PROD_NDC11"}
+        - {from_column: "${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ.PLAN_ID", to_column: "${SNOWFLAKE_DATABASE}.CORE.PAYER_SPINE.PLAN_ID"}
+        - {from_column: "${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ.REJ_RSN_CD", to_column: "${SNOWFLAKE_DATABASE}.REF.REJ_CODE.REJ_RSN_CD"}
+      filters:
+        - {column: "${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ.ADJ_STAT", operator: in, values: [P, R]}
+      dimensions: &claim_columns
+        claim_date: {column: "${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ.CLM_DT"}
+        claim_month: {column: "${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ.CLM_DT", period: month}
+        claim_quarter: {column: "${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ.CLM_DT", period: quarter}
+        brand: {column: "${SNOWFLAKE_DATABASE}.CORE.PRODUCT.BRAND_NM"}
+        pack: {column: "${SNOWFLAKE_DATABASE}.CORE.PRODUCT.PACK_DESC"}
+        ndc11: {column: "${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ.PROD_NDC11"}
+        plan_id: {column: "${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ.PLAN_ID"}
+        plan_name: {column: "${SNOWFLAKE_DATABASE}.CORE.PAYER_SPINE.PLAN_NM"}
+        payer: {column: "${SNOWFLAKE_DATABASE}.CORE.PAYER_SPINE.PAYER_NM"}
+        pbm: {column: "${SNOWFLAKE_DATABASE}.CORE.PAYER_SPINE.PBM_NM"}
+        channel: {column: "${SNOWFLAKE_DATABASE}.CORE.PAYER_SPINE.CHNL_CD"}
+        adjudication_status: {column: "${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ.ADJ_STAT"}
+        reject_code: {column: "${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ.REJ_RSN_CD"}
+        reject_group: {column: "${SNOWFLAKE_DATABASE}.REF.REJ_CODE.REJ_GRP"}
+  paid_rate_rep_v1:
+    display_name: Paid rate (unratified rep report v1)
+    synonyms: []
+    format: percent
+    source: *claims_source
+    dimensions: *claim_dimensions
+    usage: "Unratified. It counts reversals in the denominator. Use paid_rate for reported numbers."
+    graph_mapping:
+      meaning: "Paid claims divided by all claim lines, so reversed claims count as not paid."
+      grain: "one claim line"
+      tables: *claim_tables
+      joins: *claim_joins
+      dimensions:
+        <<: *claim_columns
+  rejection_rate:
+    display_name: Rejection rate
+    synonyms: [reject rate, denial rate, claim rejection rate]
+    format: percent
+    source: *claims_source
+    dimensions: *claim_dimensions
+    graph_mapping:
+      meaning: "Rejected claims divided by paid plus rejected claims. Reversed claims are not counted."
+      grain: "one claim line"
+      tables: *claim_tables
+      joins: *claim_joins
+      filters:
+        - {column: "${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ.ADJ_STAT", operator: in, values: [P, R]}
+      dimensions:
+        <<: *claim_columns
+  rejection_rate_by_group:
+    display_name: Rejection rate by group
+    synonyms: [rejection rate by reason, reject rate by group]
+    format: percent
+    source: |-
+      SELECT
+        c.clm_id, c.clm_dt, c.prod_ndc11, c.plan_id, c.adj_stat, c.rej_rsn_cd,
+        c.abndn_flg, c.sec_pyr_flg, c.pat_typ,
+        p.brand_nm, p.pack_desc, p.co_flg,
+        s.plan_nm, s.payer_nm, s.pbm_nm, s.chnl_cd,
+        r.rej_desc, r.rej_grp
+        , g.rej_grp AS rate_group
+      FROM ${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ AS c
+      CROSS JOIN (SELECT DISTINCT rej_grp FROM ${SNOWFLAKE_DATABASE}.REF.REJ_CODE) AS g
+      LEFT JOIN ${SNOWFLAKE_DATABASE}.CORE.PRODUCT AS p ON c.prod_ndc11 = p.prod_ndc11
+      LEFT JOIN ${SNOWFLAKE_DATABASE}.CORE.PAYER_SPINE AS s ON c.plan_id = s.plan_id
+      LEFT JOIN ${SNOWFLAKE_DATABASE}.REF.REJ_CODE AS r ON c.rej_rsn_cd = r.rej_rsn_cd
+    measure: "SUM(CASE WHEN adj_stat = 'R' AND rej_grp = rate_group THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN adj_stat IN ('P', 'R') THEN 1 ELSE 0 END) / COUNT(DISTINCT rate_group), 0)"
+    dimensions:
+      - {name: rate_group, expr: rate_group, display_name: Rejection group, synonyms: [reject group, rejection reason group], comment: "The rejection group being measured."}
+      - {name: claim_date, expr: clm_dt, display_name: Claim date}
+      - {name: claim_month, expr: "DATE_TRUNC('MONTH', clm_dt)", display_name: Claim month, synonyms: [month]}
+      - {name: claim_quarter, expr: "CONCAT(YEAR(clm_dt), 'Q', QUARTER(clm_dt))", display_name: Claim quarter, synonyms: [quarter]}
+      - {name: brand, expr: brand_nm, display_name: Brand, synonyms: [product, drug]}
+      - {name: pack, expr: pack_desc, display_name: Pack}
+      - {name: ndc11, expr: prod_ndc11, display_name: NDC11, synonyms: [NDC]}
+      - {name: plan_id, expr: plan_id, display_name: Plan ID}
+      - {name: plan_name, expr: plan_nm, display_name: Plan, synonyms: [health plan]}
+      - {name: payer, expr: payer_nm, display_name: Payer, synonyms: [payor, insurer]}
+      - {name: pbm, expr: pbm_nm, display_name: PBM, synonyms: [pharmacy benefit manager]}
+      - {name: channel, expr: chnl_cd, display_name: Channel, synonyms: [book of business, line of business]}
+      - {name: adjudication_status, expr: adj_stat, display_name: Adjudication status, comment: "P paid, R rejected, V reversed."}
+      - {name: reject_code, expr: rej_rsn_cd, display_name: Reject code}
+      - {name: reject_group, expr: rej_grp, display_name: Reject group, synonyms: [rejection category]}
+    usage: "Group or filter by rate_group. The denominator is every paid or rejected claim, not only the claims in the group."
+    notes:
+      - "The knowledge expression uses :group. The view fans each claim out to every rejection group and divides the denominator by the number of groups in scope."
+    graph_mapping:
+      meaning: "Rejected claims of one rejection group divided by all paid plus rejected claims, not only those of the group."
+      grain: "one claim line"
+      tables: *claim_tables
+      joins: *claim_joins
+      filters:
+        - {column: "${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ.ADJ_STAT", operator: in, values: [P, R]}
+      dimensions:
+        rate_group: {column: "${SNOWFLAKE_DATABASE}.REF.REJ_CODE.REJ_GRP"}
+        <<: *claim_columns
+  abandonment_after_rejection:
+    display_name: Abandonment after rejection
+    synonyms: [abandonment rate, walk-away rate, rejected abandonment]
+    format: percent
+    source: *claims_source
+    dimensions: *claim_dimensions
+    graph_mapping:
+      meaning: "Rejected claims the patient abandoned (ABNDN_FLG is Y) divided by rejected claims."
+      grain: "one claim line"
+      tables: *claim_tables
+      joins: *claim_joins
+      filters:
+        - {column: "${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ.ADJ_STAT", operator: equals, values: [R]}
+      dimensions:
+        <<: *claim_columns
+  ic_attainment:
+    display_name: IC attainment (paced, QTD)
+    synonyms: [attainment, goal attainment, quota attainment, IC attainment, percent to goal]
+    format: percent
+    source: |-
+      SELECT
+        g.rep_id, g.brand_nm AS goal_brand, g.fqtr, g.trx_goal,
+        r.rep_nm, r.team, r.terr_id AS rep_terr_id, r.district_id,
+        x.wk_end_dt, x.trx_qty
+      FROM ${SNOWFLAKE_DATABASE}.CORE.IC_GOAL AS g
+      JOIN ${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER AS r ON g.rep_id = r.rep_id
+      LEFT JOIN (
+        SELECT pr.prscrbr_me, pr.terr_id, t.district_id
+        FROM ${SNOWFLAKE_DATABASE}.CORE.PRESCRIBER AS pr
+        LEFT JOIN ${SNOWFLAKE_DATABASE}.CORE.TERRITORY AS t ON pr.terr_id = t.terr_id
+      ) AS pr
+        ON (r.team IN ('TEAL', 'CORAL') AND pr.terr_id = r.terr_id)
+        OR (r.team = 'INDIGO' AND pr.district_id = r.district_id)
+      LEFT JOIN (
+        SELECT rx.prscrbr_me, rx.wk_end_dt, rx.trx_qty, p.brand_nm
+        FROM ${SNOWFLAKE_DATABASE}.RAW_3P.RXT_WKLY AS rx
+        JOIN ${SNOWFLAKE_DATABASE}.CORE.PRODUCT AS p ON rx.prod_ndc11 = p.prod_ndc11
+      ) AS x
+        ON x.prscrbr_me = pr.prscrbr_me
+        AND x.brand_nm = g.brand_nm
+        AND CONCAT(YEAR(x.wk_end_dt), 'Q', QUARTER(x.wk_end_dt)) = g.fqtr
+    dimensions:
+      - {name: rep_id, expr: rep_id, display_name: Rep ID}
+      - {name: rep_name, expr: rep_nm, display_name: Rep, synonyms: [sales rep, representative]}
+      - {name: team, expr: team, display_name: Team, synonyms: [sales team]}
+      - {name: territory, expr: rep_terr_id, display_name: Rep territory}
+      - {name: district, expr: district_id, display_name: District}
+      - {name: brand, expr: goal_brand, display_name: Goal brand, synonyms: [brand]}
+      - {name: fiscal_quarter, expr: fqtr, display_name: Fiscal quarter, synonyms: [quarter]}
+    usage: "Group by rep, goal brand and fiscal quarter. Elapsed weeks are the weeks with data in the quarter."
+    notes:
+      - "TEAL and CORAL reps match prescribers on terr_id. INDIGO reps match every territory in their district."
+      - "The fiscal quarter is assumed to equal the calendar quarter of wk_end_dt."
+    graph_mapping:
+      meaning: "TRx of the goal brand from the rep's prescribers in the goal quarter, divided by the quarterly TRx goal times the number of weeks with data in the quarter over 13."
+      grain: "one rep, goal brand and fiscal quarter"
+      tables:
+        "${SNOWFLAKE_DATABASE}.CORE.IC_GOAL": [REP_ID, BRAND_NM, FQTR, TRX_GOAL]
+        "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER": [REP_ID, REP_NM, TEAM, TERR_ID, DISTRICT_ID]
+        "${SNOWFLAKE_DATABASE}.CORE.PRESCRIBER": [PRSCRBR_ME, TERR_ID]
+        "${SNOWFLAKE_DATABASE}.CORE.TERRITORY": [TERR_ID, DISTRICT_ID]
+        "${SNOWFLAKE_DATABASE}.RAW_3P.RXT_WKLY": [PRSCRBR_ME, PROD_NDC11, WK_END_DT, TRX_QTY]
+        "${SNOWFLAKE_DATABASE}.CORE.PRODUCT": [PROD_NDC11, BRAND_NM]
+      joins:
+        - {from_column: "${SNOWFLAKE_DATABASE}.CORE.IC_GOAL.REP_ID", to_column: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.REP_ID"}
+        - from_column: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.TERR_ID"
+          to_column: "${SNOWFLAKE_DATABASE}.CORE.PRESCRIBER.TERR_ID"
+          when: {column: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.TEAM", operator: in, values: [TEAL, CORAL]}
+        - from_column: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.DISTRICT_ID"
+          to_column: "${SNOWFLAKE_DATABASE}.CORE.TERRITORY.DISTRICT_ID"
+          when: {column: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.TEAM", operator: equals, values: [INDIGO]}
+        - from_column: "${SNOWFLAKE_DATABASE}.CORE.TERRITORY.TERR_ID"
+          to_column: "${SNOWFLAKE_DATABASE}.CORE.PRESCRIBER.TERR_ID"
+          when: {column: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.TEAM", operator: equals, values: [INDIGO]}
+        - {from_column: "${SNOWFLAKE_DATABASE}.CORE.PRESCRIBER.PRSCRBR_ME", to_column: "${SNOWFLAKE_DATABASE}.RAW_3P.RXT_WKLY.PRSCRBR_ME"}
+        - {from_column: "${SNOWFLAKE_DATABASE}.RAW_3P.RXT_WKLY.PROD_NDC11", to_column: "${SNOWFLAKE_DATABASE}.CORE.PRODUCT.PROD_NDC11"}
+        - {from_column: "${SNOWFLAKE_DATABASE}.CORE.PRODUCT.BRAND_NM", to_column: "${SNOWFLAKE_DATABASE}.CORE.IC_GOAL.BRAND_NM"}
+        - {from_column: "${SNOWFLAKE_DATABASE}.RAW_3P.RXT_WKLY.WK_END_DT", to_column: "${SNOWFLAKE_DATABASE}.CORE.IC_GOAL.FQTR", note: "FQTR is the calendar quarter of the week-ending date, written like 2026Q3"}
+      dimensions:
+        rep_id: {column: "${SNOWFLAKE_DATABASE}.CORE.IC_GOAL.REP_ID"}
+        rep_name: {column: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.REP_NM"}
+        team: {column: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.TEAM"}
+        territory: {column: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.TERR_ID"}
+        district: {column: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.DISTRICT_ID"}
+        brand: {column: "${SNOWFLAKE_DATABASE}.CORE.IC_GOAL.BRAND_NM"}
+        fiscal_quarter: {column: "${SNOWFLAKE_DATABASE}.CORE.IC_GOAL.FQTR"}
+  call_plan_adherence:
+    display_name: Call plan adherence
+    synonyms: [plan adherence, call attainment, reach vs plan]
+    format: percent
+    source: |-
+      SELECT u.rep_id, u.fqtr, u.prscrbr_me, u.plan_calls, u.call_id,
+        r.rep_nm, r.team, r.terr_id, r.district_id
+      FROM (
+        SELECT rep_id, fqtr, prscrbr_me, plan_calls, NULL AS call_id
+        FROM ${SNOWFLAKE_DATABASE}.CORE.CALL_PLAN
+        UNION ALL
+        SELECT rep_id, CONCAT(YEAR(call_dt), 'Q', QUARTER(call_dt)) AS fqtr, prscrbr_me, NULL AS plan_calls,
+          call_id
+        FROM ${SNOWFLAKE_DATABASE}.CORE.CALL_ACT
+      ) AS u
+      LEFT JOIN ${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER AS r ON u.rep_id = r.rep_id
+    dimensions:
+      - {name: rep_id, expr: rep_id, display_name: Rep ID}
+      - {name: rep_name, expr: rep_nm, display_name: Rep, synonyms: [sales rep]}
+      - {name: team, expr: team, display_name: Team}
+      - {name: territory, expr: terr_id, display_name: Territory}
+      - {name: district, expr: district_id, display_name: District}
+      - {name: fiscal_quarter, expr: fqtr, display_name: Fiscal quarter, synonyms: [quarter]}
+    usage: "Group by rep and fiscal quarter."
+    notes:
+      - "Planned and actual calls come from a UNION ALL source, so the knowledge expression applies unchanged. Calls map to the calendar quarter of call_dt."
+    graph_mapping:
+      meaning: "Actual calls of a rep in a quarter divided by the rep's planned calls for that quarter. Calls to prescribers outside the plan count too."
+      grain: "one planned target or one actual call"
+      tables:
+        "${SNOWFLAKE_DATABASE}.CORE.CALL_PLAN": [REP_ID, FQTR, PRSCRBR_ME, PLAN_CALLS]
+        "${SNOWFLAKE_DATABASE}.CORE.CALL_ACT": [CALL_ID, REP_ID, PRSCRBR_ME, CALL_DT]
+        "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER": [REP_ID, REP_NM, TEAM, TERR_ID, DISTRICT_ID]
+      joins:
+        - {from_column: "${SNOWFLAKE_DATABASE}.CORE.CALL_PLAN.REP_ID", to_column: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.REP_ID"}
+        - {from_column: "${SNOWFLAKE_DATABASE}.CORE.CALL_ACT.REP_ID", to_column: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.REP_ID"}
+        - {from_column: "${SNOWFLAKE_DATABASE}.CORE.CALL_ACT.CALL_DT", to_column: "${SNOWFLAKE_DATABASE}.CORE.CALL_PLAN.FQTR", note: "FQTR is the calendar quarter of the call date, written like 2026Q3"}
+      dimensions:
+        rep_id: {column: "${SNOWFLAKE_DATABASE}.CORE.CALL_PLAN.REP_ID"}
+        rep_name: {column: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.REP_NM"}
+        team: {column: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.TEAM"}
+        territory: {column: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.TERR_ID"}
+        district: {column: "${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER.DISTRICT_ID"}
+        fiscal_quarter: {column: "${SNOWFLAKE_DATABASE}.CORE.CALL_PLAN.FQTR"}
+  late_ship_rate:
+    display_name: Late ship rate
+    synonyms: [late shipment rate, supplier lateness, OTD miss rate]
+    format: percent
+    source: |-
+      SELECT
+        po.po_id, po.supplier_id, po.material_id, po.order_dt, po.promised_ship_dt,
+        po.actual_ship_dt, po.qty, po.status,
+        s.supplier_nm, s.country, s.tier, m.material_desc, m.material_typ
+      FROM ${SNOWFLAKE_DATABASE}.SUPPLY.PURCH_ORD AS po
+      LEFT JOIN ${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER AS s ON po.supplier_id = s.supplier_id
+      LEFT JOIN ${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL AS m ON po.material_id = m.material_id
+    dimensions:
+      - {name: supplier_id, expr: supplier_id, display_name: Supplier ID}
+      - {name: supplier, expr: supplier_nm, display_name: Supplier, synonyms: [vendor]}
+      - {name: supplier_country, expr: country, display_name: Supplier country}
+      - {name: supplier_tier, expr: tier, display_name: Supplier tier}
+      - {name: material_id, expr: material_id, display_name: Material ID}
+      - {name: material, expr: material_desc, display_name: Material}
+      - {name: material_type, expr: material_typ, display_name: Material type}
+      - {name: order_month, expr: "DATE_TRUNC('MONTH', order_dt)", display_name: Order month}
+      - {name: promised_ship_date, expr: promised_ship_dt, display_name: Promised ship date}
+    graph_mapping:
+      meaning: "Closed purchase orders shipped after the promised ship date divided by closed purchase orders."
+      grain: "one purchase order"
+      tables:
+        "${SNOWFLAKE_DATABASE}.SUPPLY.PURCH_ORD": [PO_ID, SUPPLIER_ID, MATERIAL_ID, ORDER_DT, PROMISED_SHIP_DT, ACTUAL_SHIP_DT, QTY, STATUS]
+        "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER": [SUPPLIER_ID, SUPPLIER_NM, COUNTRY, TIER]
+        "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL": [MATERIAL_ID, MATERIAL_DESC, MATERIAL_TYP]
+      joins:
+        - {from_column: "${SNOWFLAKE_DATABASE}.SUPPLY.PURCH_ORD.SUPPLIER_ID", to_column: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER.SUPPLIER_ID"}
+        - {from_column: "${SNOWFLAKE_DATABASE}.SUPPLY.PURCH_ORD.MATERIAL_ID", to_column: "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL.MATERIAL_ID"}
+      filters:
+        - {column: "${SNOWFLAKE_DATABASE}.SUPPLY.PURCH_ORD.STATUS", operator: equals, values: [CLOSED]}
+      dimensions:
+        supplier_id: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.PURCH_ORD.SUPPLIER_ID"}
+        supplier: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER.SUPPLIER_NM"}
+        supplier_country: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER.COUNTRY"}
+        supplier_tier: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER.TIER"}
+        material_id: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.PURCH_ORD.MATERIAL_ID"}
+        material: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL.MATERIAL_DESC"}
+        material_type: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL.MATERIAL_TYP"}
+        order_month: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.PURCH_ORD.ORDER_DT", period: month}
+        promised_ship_date: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.PURCH_ORD.PROMISED_SHIP_DT"}
+  days_of_supply:
+    display_name: Days of supply
+    synonyms: [DOS, days on hand, inventory cover, weeks of supply]
+    format: days
+    source: |-
+      SELECT u.dc_id, u.material_id, u.on_hand_units, u.safety_stock_units, u.units,
+        d.dc_nm, d.region, m.material_desc, m.material_typ
+      FROM (
+        SELECT i.dc_id, i.material_id, i.on_hand_units, i.safety_stock_units,
+          NULL AS units
+        FROM ${SNOWFLAKE_DATABASE}.SUPPLY.DC_INV AS i
+        WHERE i.snapshot_dt = (SELECT MAX(snapshot_dt) FROM ${SNOWFLAKE_DATABASE}.SUPPLY.DC_INV)
+        UNION ALL
+        SELECT s.dc_id, s.material_id, NULL, NULL, s.units
+        FROM ${SNOWFLAKE_DATABASE}.SUPPLY.WHSLR_SHIP AS s
+        WHERE s.ship_dt > DATEADD(day, -28, DATE'${AS_OF}') AND s.ship_dt <= DATE'${AS_OF}'
+      ) AS u
+      LEFT JOIN ${SNOWFLAKE_DATABASE}.SUPPLY.DC AS d ON u.dc_id = d.dc_id
+      LEFT JOIN ${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL AS m ON u.material_id = m.material_id
+    dimensions:
+      - {name: dc_id, expr: dc_id, display_name: DC ID, synonyms: [distribution center]}
+      - {name: dc_name, expr: dc_nm, display_name: Distribution center}
+      - {name: region, expr: region, display_name: Region}
+      - {name: material_id, expr: material_id, display_name: Material ID, synonyms: [SKU]}
+      - {name: material, expr: material_desc, display_name: Material}
+      - {name: material_type, expr: material_typ, display_name: Material type}
+    usage: "Group by DC and material. On hand is the latest snapshot. Demand is wholesaler shipments in the 28 days to ${AS_OF}."
+    notes:
+      - "The latest snapshot and the 28-day shipment window come from a UNION ALL source, so the knowledge expression applies unchanged."
+      - "The 28-day window ends at the manifest as-of date ${AS_OF}, not today."
+    graph_mapping:
+      meaning: "On-hand units in the latest inventory snapshot divided by the average daily units the same distribution center shipped over the 28 days to the as-of date."
+      grain: "one distribution center and material"
+      tables:
+        "${SNOWFLAKE_DATABASE}.SUPPLY.DC_INV": [DC_ID, MATERIAL_ID, SNAPSHOT_DT, ON_HAND_UNITS, SAFETY_STOCK_UNITS]
+        "${SNOWFLAKE_DATABASE}.SUPPLY.WHSLR_SHIP": [DC_ID, MATERIAL_ID, SHIP_DT, UNITS]
+        "${SNOWFLAKE_DATABASE}.SUPPLY.DC": [DC_ID, DC_NM, REGION]
+        "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL": [MATERIAL_ID, MATERIAL_DESC, MATERIAL_TYP]
+      joins:
+        - {from_column: "${SNOWFLAKE_DATABASE}.SUPPLY.DC_INV.DC_ID", to_column: "${SNOWFLAKE_DATABASE}.SUPPLY.WHSLR_SHIP.DC_ID"}
+        - {from_column: "${SNOWFLAKE_DATABASE}.SUPPLY.DC_INV.MATERIAL_ID", to_column: "${SNOWFLAKE_DATABASE}.SUPPLY.WHSLR_SHIP.MATERIAL_ID"}
+        - {from_column: "${SNOWFLAKE_DATABASE}.SUPPLY.DC_INV.DC_ID", to_column: "${SNOWFLAKE_DATABASE}.SUPPLY.DC.DC_ID"}
+        - {from_column: "${SNOWFLAKE_DATABASE}.SUPPLY.DC_INV.MATERIAL_ID", to_column: "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL.MATERIAL_ID"}
+      filters:
+        - {column: "${SNOWFLAKE_DATABASE}.SUPPLY.DC_INV.SNAPSHOT_DT", operator: latest}
+        - {column: "${SNOWFLAKE_DATABASE}.SUPPLY.WHSLR_SHIP.SHIP_DT", operator: within_days, values: ["28"], to: "${AS_OF}"}
+      dimensions:
+        dc_id: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.DC_INV.DC_ID"}
+        dc_name: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.DC.DC_NM"}
+        region: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.DC.REGION"}
+        material_id: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.DC_INV.MATERIAL_ID"}
+        material: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL.MATERIAL_DESC"}
+        material_type: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL.MATERIAL_TYP"}
+  qualified_supplier_count:
+    display_name: Qualified supplier count
+    synonyms: [qualified sources, number of qualified suppliers]
+    format: count
+    source: |-
+      SELECT
+        sm.supplier_id, sm.material_id, sm.qualified_flg, sm.primary_flg,
+        s.supplier_nm, s.country, s.tier,
+        m.material_desc, m.material_typ
+      FROM ${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER_MATERIAL AS sm
+      LEFT JOIN ${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER AS s ON sm.supplier_id = s.supplier_id
+      LEFT JOIN ${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL AS m ON sm.material_id = m.material_id
+    dimensions:
+      - {name: material_id, expr: material_id, display_name: Material ID}
+      - {name: material, expr: material_desc, display_name: Material}
+      - {name: material_type, expr: material_typ, display_name: Material type}
+      - {name: supplier_id, expr: supplier_id, display_name: Supplier ID}
+      - {name: supplier, expr: supplier_nm, display_name: Supplier}
+      - {name: supplier_country, expr: country, display_name: Supplier country}
+      - {name: supplier_tier, expr: tier, display_name: Supplier tier}
+      - {name: primary_flag, expr: primary_flg, display_name: Primary supplier flag}
+    usage: "Group by material. A count of 1 means single-source."
+    graph_mapping:
+      meaning: "Number of qualified suppliers of a material. A count of 1 means single-source."
+      grain: "one supplier and material pair"
+      tables:
+        "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER_MATERIAL": [SUPPLIER_ID, MATERIAL_ID, QUALIFIED_FLG, PRIMARY_FLG]
+        "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER": [SUPPLIER_ID, SUPPLIER_NM, COUNTRY, TIER]
+        "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL": [MATERIAL_ID, MATERIAL_DESC, MATERIAL_TYP]
+      joins:
+        - {from_column: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER_MATERIAL.SUPPLIER_ID", to_column: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER.SUPPLIER_ID"}
+        - {from_column: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER_MATERIAL.MATERIAL_ID", to_column: "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL.MATERIAL_ID"}
+      filters:
+        - {column: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER_MATERIAL.QUALIFIED_FLG", operator: equals, values: [Y]}
+      dimensions:
+        material_id: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER_MATERIAL.MATERIAL_ID"}
+        material: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL.MATERIAL_DESC"}
+        material_type: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL.MATERIAL_TYP"}
+        supplier_id: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER_MATERIAL.SUPPLIER_ID"}
+        supplier: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER.SUPPLIER_NM"}
+        supplier_country: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER.COUNTRY"}
+        supplier_tier: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER.TIER"}
+        primary_flag: {column: "${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER_MATERIAL.PRIMARY_FLG"}
