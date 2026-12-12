@@ -497,7 +497,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 **Step 9.3: Check results against the golden answers.** Owner: operator. Size: S, about 1 hour. Status: deferred, no Snowflake access.
 - **Work:** The operator runs each metric and both certified queries natively and compares the rows with the DuckDB golden answers.
 - **Done when:** Every row set matches under the row rule, or the difference is written down and ruled on.
-- **Guard checks:** The operator also tries to read a stage file with a quoted path, `FROM '@stage/path'`. If it runs, the guard must refuse it. The guard does not check functions that only return metadata about an object named by a string, such as `TAG_REFERENCES`.
+- **Guard checks:** The operator also tries to read a stage file with a quoted path, `FROM '@stage/path'`. If it runs, the guard must refuse it. The guard does not check functions that only return metadata about an object named by a string, such as `TAG_REFERENCES`. The operator also checks whether a lone carriage return ends a `--` comment on Snowflake. The guard assumes it does.
 
 **Step 9.4: Freeze the native catalog and compare.** Owner: operator. Size: S, about 30 minutes. Status: deferred, no Snowflake access.
 - **Work:** The operator compares the catalog frozen at the start of step 9.1 with the Round 1 catalog. It is not frozen again after the deploy.
@@ -878,6 +878,8 @@ These are the bottlenecks found in the plan. The Status column says what the use
 - **Notes for later tasks, 2026-12-11:** From zim's review of SF-015. SF-017 and SF-020 map the Databricks and Fabric names in the neutral knowledge files before they use them. Some joins match derived keys and say so only in `note`, so the graph must not show them as plain equality. Step 9.3 compares `alternates` as parsed JSON, because Snowflake orders object keys.
 - **Guard closes table-name strings, 2026-12-11:** zim found the gap and flk agreed. On Snowflake, a table named by a string literal or a variable is refused, because an escape inside it can reach the layer past the fence.
 - **Guard refuses a bare `//`, 2026-12-11:** zim found it and flk agreed. Snowflake reads `//` as a line comment and the guard did not, so a statement with a bare `//` is refused.
+- **Guard reads as Snowflake does, 2026-12-11:** zim found the gap and flk agreed. Two tokenizers could be fooled at once, so the guard adds a third reading that follows Snowflake's quoting and comment rules. The SF-017 builder took this as a third fix, past the two-round limit, because it was a new and older gap and not a failed fix.
+- **Refused tries are not all flagged, 2026-12-11:** flk and zim agreed. On a Snowflake run, a failed `describe_table` on a `VG` view is not flagged. The model saw nothing.
 - **Auditor uses the run's platform, 2026-12-11:** flk and zim agreed. The auditor built its fence with no platform and checked Snowflake runs with the Databricks rules.
 - **Layer access, 2026-12-11:** flk and zim agreed. The policies on the base tables apply through the views, and SF-018 re-applies them. Step 9.3 also checks that `MARKET_ACCESS` gets no goal rows through `IC_ATTAINMENT`. The fence, not the role grants, keeps K, N and W out of the layer, as on Databricks.
 - **Snapshot file, 2026-12-11:** seq and zim agreed, and flk adopts it. The deploy writes `snapshot.json` to `--plan-dir`. SF-019 removes an old snapshot on a recompile, keeps it out of the fresh-build test, and checks that it matches the plan before arm S uses it.
