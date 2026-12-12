@@ -3,11 +3,15 @@
 ``pharma-sf catalog`` freezes the native table catalog from the live database
 (step 6.2). It signs in as one role that sees every table, and it writes nothing
 unless every check passes.
+
+``pharma-sf compile`` writes the semantic layer's SQL and deploy plan (step 7.1).
+It reads files only.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -26,9 +30,20 @@ from pharma_eval.agent.sql_backends import (
     snowflake_backend,
 )
 from pharma_eval.sf.catalog import NATIVE_CATALOG, freeze_catalog
-from pharma_eval.warehouse_names import SnowflakeNames
+from pharma_eval.sf.compile import (
+    COMPILED_DIR,
+    CompileError,
+    compile_layer,
+    write_layer,
+)
+from pharma_eval.warehouse_names import (
+    COMMITTED_DATABASE,
+    SNOWFLAKE_DATABASE_ENV,
+    SnowflakeNames,
+)
 from pharma_semantic.shared.cli_common import (
     DEFAULT_CONFIG,
+    DEFAULT_MANIFEST,
     EXIT_CONFIG,
     EXIT_FAILED,
     EXIT_INFRA,
@@ -56,6 +71,14 @@ def cmd_catalog(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_compile(args: argparse.Namespace) -> int:
+    database = os.environ.get(SNOWFLAKE_DATABASE_ENV, COMMITTED_DATABASE).upper()
+    layer = compile_layer(args.manifest, args.catalog, database)
+    write_layer(layer, args.out)
+    print(f"wrote {args.out}: {len(layer.plan.statements)} statements")
+    return EXIT_OK
+
+
 def main(argv: list[str] | None = None) -> int:
     load_settings(PROG)
     parser = argparse.ArgumentParser(prog=PROG, description="Snowflake commands.")
@@ -66,10 +89,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     catalog.add_argument("--out", type=Path, default=NATIVE_CATALOG)
     catalog.set_defaults(func=cmd_catalog)
+    build = commands.add_parser("compile", help="write the semantic layer's SQL")
+    build.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
+    build.add_argument("--catalog", type=Path, default=NATIVE_CATALOG)
+    build.add_argument("--out", type=Path, default=COMPILED_DIR)
+    build.set_defaults(func=cmd_compile)
     args = parser.parse_args(argv)
     try:
         return int(args.func(args))
-    except (ConfigError, EnvFileError) as exc:
+    except (ConfigError, EnvFileError, CompileError) as exc:
         print(f"config error: {exc}", file=sys.stderr)
         return EXIT_CONFIG
     except SqlExecutionError as exc:
