@@ -20,7 +20,8 @@ ALTER MASKING POLICY "NEO4J_FIELD_SEMANTIC_PHARMA"."GOVERNANCE"."GOV_MASK_POL_PH
 ALTER MASKING POLICY "NEO4J_FIELD_SEMANTIC_PHARMA"."GOVERNANCE"."GOV_MASK_POL_PHI_02"
   SET COMMENT = 'POL-PHI-02: Patient keys (pat_key) must never appear in query results or answers, for any role or purpose.';
 
--- Each session runs as one role, with no secondary roles, so CURRENT_ROLE() is that role.
+-- Each session's primary role is its persona, so CURRENT_ROLE() is that role. Only arm S
+-- turns on a secondary role, which holds no data grants.
 CREATE ROW ACCESS POLICY IF NOT EXISTS "NEO4J_FIELD_SEMANTIC_PHARMA"."GOVERNANCE"."GOV_FILTER_POL_IC_03"
   AS (REP_ID VARCHAR) RETURNS BOOLEAN -> CURRENT_ROLE() IN ('COMP_ANALYST', 'FIELD_SALES');
 ALTER ROW ACCESS POLICY "NEO4J_FIELD_SEMANTIC_PHARMA"."GOVERNANCE"."GOV_FILTER_POL_IC_03"
