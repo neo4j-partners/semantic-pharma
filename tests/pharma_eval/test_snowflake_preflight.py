@@ -6,7 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Literal
@@ -31,7 +31,7 @@ from pharma_eval.agent.config import (
 )
 from pharma_eval.agent.fakes import ScriptedLLM, text_response
 from pharma_eval.agent.manifest import check_manifest, write_manifest
-from pharma_eval.agent.registry import ToolRegistry
+from pharma_eval.agent.registry import ToolContext, ToolRegistry
 from pharma_eval.agent.runner import Runner
 from pharma_eval.agent.sf_plan import LAYER_SCHEMA, PLAN_FILE, load_plan
 from pharma_eval.agent.sql_backends import SqlBackend
@@ -70,6 +70,7 @@ COLUMNS_SQL = (
 )
 LAYER = f"{DATABASE}.PHARMA_SEMANTIC"
 SHOW_SQL = f"SHOW SEMANTIC VIEWS IN SCHEMA {LAYER}"
+USE_LAYER_READER = "USE SECONDARY ROLES PHARMA_LAYER_READER"
 
 
 def _call(function: str, args: str = "") -> str:
@@ -99,11 +100,16 @@ class HandWritten(BaseModel):
 class _Cursor:
     def __init__(self, fake: FakeSnowflake, role: str) -> None:
         self.fake, self.role = fake, role
+        self.session: _Connection
         self.description: list[tuple[str]] | None = None
         self.rows: list[list[Any]] = []
 
     def execute(self, operation: str, parameters: object = None, /) -> None:
         self.fake.executed.append(operation)
+        self.session.statements.append(operation)
+        if operation == USE_LAYER_READER:
+            self.description, self.rows = [("status",)], []
+            return
         if (answer := self.fake.answers.get((self.role, operation))) is None:
             raise sf.ProgrammingError(f"SQL compilation error: {operation}")
         self.description = [(c,) for c in answer.columns]
@@ -119,9 +125,12 @@ class _Cursor:
 class _Connection:
     def __init__(self, fake: FakeSnowflake, role: str) -> None:
         self.fake, self.role = fake, role
+        self.statements: list[str] = []
 
     def cursor(self) -> _Cursor:
-        return _Cursor(self.fake, self.role)
+        cursor = _Cursor(self.fake, self.role)
+        cursor.session = self
+        return cursor
 
     def close(self) -> None:
         pass
@@ -145,6 +154,7 @@ class FakeSnowflake:
         ]
         self.answers = {(s.role, s.sql): s for s in statements}
         self.connects: list[str] = []
+        self.sessions: list[_Connection] = []
         self.executed: list[str] = []
 
     def connect(
@@ -152,7 +162,8 @@ class FakeSnowflake:
     ) -> _Connection:
         credentials.sign_in()
         self.connects.append(credentials.role)
-        return _Connection(self, credentials.role)
+        self.sessions.append(_Connection(self, credentials.role))
+        return self.sessions[-1]
 
     def answer(self, role: str, sql: str, rows: list[list[Any]]) -> None:
         self.answers[role, sql] = self.answers[role, sql].model_copy(
@@ -502,10 +513,12 @@ def test_run_needs_asks_for_snowflake_on_a_snowflake_run() -> None:
 
 @contextmanager
 def _snowflake_runner(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    arms: Sequence[Arm] = (Arm.WAREHOUSE,),
 ) -> Iterator[tuple[Runner, list[tuple[Path, Any]], list[tuple[Any, ...]]]]:
-    """open_runner on a W Snowflake run, with the catalog loads, the base tools'
-    backend and the manifest check recorded."""
+    """open_runner on a Snowflake run of arms, with the catalog loads, the base
+    tools' backend and the manifest check recorded."""
     loads: list[tuple[Path, Any]] = []
     manifests: list[tuple[Any, ...]] = []
     real_load = TableCatalog.load
@@ -535,7 +548,7 @@ def _snowflake_runner(
     plan = plans.load_plan(_plan(tmp_path))
     questions = list(load_questions(QUESTIONS).questions)
     snow = WarehouseSource.SNOWFLAKE
-    with cli.open_runner(plan, [Arm.WAREHOUSE], questions, AS_OF, snow) as runner:
+    with cli.open_runner(plan, list(arms), questions, AS_OF, snow) as runner:
         yield runner, loads, manifests
 
 
@@ -562,6 +575,32 @@ def test_a_snowflake_run_opens_one_connection_per_role_on_the_snowflake_catalog(
     assert snowflake.connects == list(SF_ROLES)
     [args] = manifests
     assert args[2] == ""
+
+
+def test_only_arm_s_runs_on_a_session_that_holds_the_layer_reader(
+    snowflake: FakeSnowflake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    principals: dict[Role, Principal],
+) -> None:
+    """Arm S's run_sql and its sf_ tools share one backend. No other arm gets it."""
+    tools: list[SqlBackend] = []
+    monkeypatch.setattr(cli, "deployed_snapshot", lambda *_: "sha256:layer")
+    monkeypatch.setattr(cli, "configure_arm_s", lambda b, names: tools.append(b))
+    principal = principals[Role.FIELD_SALES]
+    ctx = ToolContext("run", "question", principal.role, principal)
+    sql = "SELECT CURRENT_ROLE()"
+    arms = (Arm.WAREHOUSE, Arm.SNOWFLAKE)
+    with _snowflake_runner(tmp_path, monkeypatch, arms) as (runner, _, _):
+        for arm in (Arm.SNOWFLAKE, Arm.WAREHOUSE):
+            result = runner.registries[arm].dispatch("run_sql", {"sql": sql}, ctx)
+            assert result.error is None, result.error
+        [layer] = tools
+        layer.execute(sql, principal, 1, 5)
+    assert [s.statements for s in snowflake.sessions] == [
+        [USE_LAYER_READER, sql, sql],
+        [sql],
+    ]
 
 
 def test_open_runner_passes_table_catalog_paths_result_to_the_base_tools(

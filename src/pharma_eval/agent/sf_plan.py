@@ -20,11 +20,6 @@ from pharma_settings import REPO_DIR
 
 GOVERNANCE_SCRIPT = REPO_DIR / "infra" / "snowflake" / "snowflake_governance.sql"
 LAYER_SCHEMA = "PHARMA_SEMANTIC"
-# The role that reads the layer, held by the benchmark's service user alone, and
-# the one statement by which arm S's session turns it on. The audit takes this
-# text and no other.
-LAYER_READER_ROLE = "PHARMA_LAYER_READER"  # infra/snowflake/snowflake_roles.sql
-USE_LAYER_READER = f"USE SECONDARY ROLES {LAYER_READER_ROLE}"
 PLAN_FILE = "deploy_plan.json"
 SNAPSHOT_FILE = "snapshot.json"
 Phase = Literal["build", "metadata", "governance"]

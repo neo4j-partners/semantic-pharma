@@ -32,6 +32,7 @@ from pharma_eval.agent.infra import (
     is_infra_failure,
     is_statement_timeout,
 )
+from pharma_eval.warehouse_names import USE_LAYER_READER
 from pharma_semantic.shared.manifest import DATABRICKS_PREFIX
 from pharma_semantic.shared.tool_contract import Platform, trim_rows
 
@@ -371,18 +372,39 @@ class SnowflakeBackend(DbApiBackend):
         return result
 
 
-def snowflake_backend(endpoint: SnowflakeEndpoint) -> SnowflakeBackend:
+def _use_layer_reader(conn: DbApiConnection) -> None:
+    """Turn the layer reader on for this session, or close it and end the run."""
+    from snowflake.connector import errors as sf
+
+    try:
+        with contextlib.closing(conn.cursor()) as cursor:
+            cursor.execute(USE_LAYER_READER)
+    except sf.Error as exc:
+        conn.close()
+        raise infra_error(USE_LAYER_READER, exc) from exc
+
+
+def snowflake_backend(
+    endpoint: SnowflakeEndpoint, *, layer_reader: bool = False
+) -> SnowflakeBackend:
     """Snowflake virtual warehouse via snowflake-connector-python and key pair auth.
 
     Each principal signs in with its role's user and key path from the environment.
     A timeout is found by the server's error code, never by message text.
+
+    With layer_reader, which is for arm S alone, each new session turns the layer
+    reader on as a secondary role. The primary role stays the principal's, so the
+    row access policy sees the same CURRENT_ROLE(). UNTESTED: no Snowflake access.
     """
     from snowflake.connector import errors as sf
 
     def connect(principal: Principal, timeout_s: int) -> DbApiConnection:
         if (credentials := principal.snowflake) is None:
             raise ConfigError(f"principal {principal.name} has no Snowflake sign-in")
-        return snowflake_connect(credentials, endpoint, timeout_s)
+        conn = snowflake_connect(credentials, endpoint, timeout_s)
+        if layer_reader:
+            _use_layer_reader(conn)
+        return conn
 
     return SnowflakeBackend(
         platform=Platform.SNOWFLAKE,
