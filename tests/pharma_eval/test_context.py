@@ -233,6 +233,38 @@ def test_s_precision_scores_as_d_does(
     assert got[Arm.SNOWFLAKE] == want
 
 
+def test_table_25_lists_arm_s_when_the_run_set_has_it(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An S run adds an S row to each per-arm part. Without one, no line has S."""
+    monkeypatch.setenv("SNOWFLAKE_DATABASE", DB)
+    prices = context.price_tables(root / "eval/config")
+    without = report.table_25(FIXTURES, ROWS, prices)
+    assert [line for line in without if line.startswith("| S |")] == []
+    shutil.copytree(FIXTURES, d := tmp_path / "d")
+    s = "t_S_QX1_r1"
+    lines = (d / "runs.jsonl").read_text().splitlines()
+    record = json.loads(next(x for x in lines if f'"{D}"' in x))
+    record |= {"run_id": s, "arm": "S", "raw_path": f"raw/{s}.jsonl"}
+    record["transcript_path"] = f"transcripts/{s}.json"
+    sql = FROM.format(f"{DB}.CORE.PRODUCT")
+    record["executed_sql"][0] |= {"platform": "snowflake", "sql": sql}
+    (d / "runs.jsonl").write_text("\n".join([*lines, json.dumps(record)]) + "\n")
+    shutil.copy(d / f"raw/{D}.jsonl", d / record["raw_path"])
+    shown = f"{DB}.CORE.PRODUCT"
+    calls = [_describe("sf_describe_object", shown, shown, True)]
+    (d / record["transcript_path"]).write_text(json.dumps({"tool_calls": calls}))
+    row = {"run_id": s, "agent": "S", "question": "QX1", "replicate": "1"}
+    text = report.table_25(d, [*ROWS, row | {"strict": "1"}], prices)
+    s_rows = [line for line in text if line.startswith("| S |")]
+    assert s_rows[0] == PER_ARM[1].replace("| D |", "| S |")
+    assert "| S | genie_ask | 1500.000 |" in s_rows
+    assert s_rows[-1] == "| S | 1 | 1.000 | 0 |"
+    # Per arm, by tool, ratios, waste, agreement, platform cost and precision.
+    assert len(s_rows) == 6 + len(D_CHARS)
+    assert [line for line in text if not line.startswith("| S |")] == without
+
+
 def _row(question: str, replicate: str, strict: str) -> dict[str, str]:
     return {"question": question, "replicate": replicate, "strict": strict}
 
