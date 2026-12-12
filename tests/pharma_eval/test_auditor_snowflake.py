@@ -137,6 +137,15 @@ def test_information_schema_is_a_fence_flag() -> None:
     assert flags["D"] == []
 
 
+@pytest.mark.usefixtures("database")
+def test_the_snowflake_layer_schema_is_a_flag_but_not_for_its_own_arm() -> None:
+    sql = "SELECT * FROM NEO4J_FIELD_SEMANTIC_PHARMA.PHARMA_SEMANTIC.PAID_RATE_ROWS"
+    for arm in "WKN":
+        assert _flags(_call(sql, 1, SNOW), arm)
+    for arm in "SD":
+        assert _flags(_call(sql, 1, SNOW), arm) == []
+
+
 def test_snowflake_sql_without_a_database_raises(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

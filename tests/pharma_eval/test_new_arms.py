@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from dataclasses import fields
 from hashlib import sha256
@@ -16,6 +17,7 @@ from pharma_eval.agent.cli import _registries, run_needs
 from pharma_eval.agent.cli import main as eval_main
 from pharma_eval.agent.config import (
     Service,
+    WarehouseSource,
     load_arms_config,
     load_harness_config,
     load_principals,
@@ -47,7 +49,7 @@ KEYS = ("id", "name", "table")
 
 def test_the_results_schema_names_every_arm() -> None:
     arm = SCHEMA["properties"]["arm"]
-    assert arm["enum"] == [a.value for a in Arm] == ["W", "D", "N", "K", "G"]
+    assert arm["enum"] == [a.value for a in Arm] == ["W", "D", "N", "K", "G", "S"]
     assert all(f"{a.value} " in arm["description"] for a in Arm)
 
 
@@ -119,7 +121,10 @@ def test_k_run_sql_refuses_the_semantic_catalog(ctx: ToolContext) -> None:
     assert out.error == "permission denied: this agent cannot use pharma_semantic"
 
 
-def test_per_arm_needs_and_layer_snapshot(tmp_path: Path) -> None:
+def test_per_arm_needs_and_layer_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SNOWFLAKE_DATABASE", "NEO4J_FIELD_SEMANTIC_PHARMA")
     arms = load_arms_config(ARMS_YAML)
     question = load_questions(ROOT / DEFAULT_DEV_QUESTIONS).questions[0]
     runner = Runner(
@@ -140,14 +145,18 @@ def test_per_arm_needs_and_layer_snapshot(tmp_path: Path) -> None:
         Arm.NEO4J: ({sql: one, neo: one}, "none"),
         Arm.GENIE: ({genie: one}, "none"),
         Arm.KNOWLEDGE: ({sql: one}, knowledge_snapshot("2025-12-31")),
+        Arm.SNOWFLAKE: ({Service.SNOWFLAKE: one}, D_LAYER),
     }
-    got = {
-        arm: (
-            run_needs(arms, [arm], [question.role]),
-            runner.run_one(RunSpec("b", arm, question, 1)).layer_snapshot,
+    got = {}
+    for arm in Arm:
+        source = WarehouseSource.DATABRICKS
+        if arm is Arm.SNOWFLAKE:
+            source = WarehouseSource.SNOWFLAKE
+        on_source = dataclasses.replace(runner, warehouse_source=source)
+        got[arm] = (
+            run_needs(arms, [arm], [question.role], source),
+            on_source.run_one(RunSpec("b", arm, question, 1)).layer_snapshot,
         )
-        for arm in Arm
-    }
     gateway = {Service.AI_GATEWAY: frozenset[Role]()}
     assert got == {a: (gateway | n, s) for a, (n, s) in expected.items()}
 
@@ -160,10 +169,11 @@ def test_dry_run_writes_a_valid_record_per_arm_and_model(
 ) -> None:
     monkeypatch.chdir(ROOT)
     argv = ["dry-run", "--results-dir", str(tmp_path), "--harness", harness]
-    assert eval_main([*argv, "--arms", *Arm]) == 0
+    arms = [a for a in Arm if a is not Arm.SNOWFLAKE]  # the dry run is Databricks
+    assert eval_main([*argv, "--arms", *arms]) == 0
     runs = tmp_path / "runs.jsonl"
     validator = jsonschema.Draft202012Validator(SCHEMA)
     for line in runs.read_text().splitlines():
         validator.validate(json.loads(line))
     model = load_harness_config(ROOT / harness).model
-    assert [(r.arm, r.model) for r in read_runs(runs)] == [(a, model) for a in Arm]
+    assert [(r.arm, r.model) for r in read_runs(runs)] == [(a, model) for a in arms]

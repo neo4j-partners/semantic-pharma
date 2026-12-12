@@ -13,8 +13,8 @@ from pathlib import Path
 import pytest
 
 from pharma_eval.agent.governance_check import GOVERNANCE_SQL, Governance
+from pharma_eval.agent.sf_plan import PLAN_FILE, load_plan
 from pharma_eval.sf.compile import COMPILED_DIR
-from pharma_eval.sf.plan import PLAN_FILE, load_plan
 from pharma_infra.core.names import PHARMA_DEMO_SCHEMAS, PHARMA_ROLES
 
 REPO = Path(__file__).resolve().parents[2]

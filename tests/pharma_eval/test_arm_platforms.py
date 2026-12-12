@@ -24,6 +24,7 @@ from ._harness_fakes import prepared_harness as prepared_harness
 
 BOTH = frozenset(WarehouseSource)
 DATABRICKS_ONLY = frozenset({WarehouseSource.DATABRICKS})
+SNOWFLAKE_ONLY = frozenset({WarehouseSource.SNOWFLAKE})
 W_YAML = "arms:\n  W:\n    prompt: warehouse\n    platforms: [databricks]\n"
 
 
@@ -36,6 +37,7 @@ def test_the_arms_file_pins_each_arms_platforms(root: Path) -> None:
         Arm.NEO4J: DATABRICKS_ONLY,
         Arm.DATABRICKS: DATABRICKS_ONLY,
         Arm.GENIE: DATABRICKS_ONLY,
+        Arm.SNOWFLAKE: SNOWFLAKE_ONLY,
     }
 
 
@@ -61,10 +63,15 @@ def test_a_missing_or_unknown_platform_fails_the_load(
 
 def test_a_databricks_run_keeps_every_arm(root: Path) -> None:
     arms = load_arms_config(root / "eval/config/arms.yaml")
-    refuse_unsupported_arms(arms, list(Arm), WarehouseSource.DATABRICKS)
+    dbx = [a for a in Arm if a is not Arm.SNOWFLAKE]
+    refuse_unsupported_arms(arms, dbx, WarehouseSource.DATABRICKS)
     refuse_unsupported_arms(
-        arms, [Arm.WAREHOUSE, Arm.KNOWLEDGE], WarehouseSource.SNOWFLAKE
+        arms,
+        [Arm.WAREHOUSE, Arm.KNOWLEDGE, Arm.SNOWFLAKE],
+        WarehouseSource.SNOWFLAKE,
     )
+    with pytest.raises(ConfigError, match=r"^arm S cannot run on databricks"):
+        refuse_unsupported_arms(arms, list(Arm), WarehouseSource.DATABRICKS)
 
 
 def test_the_filter_names_every_refused_arm(root: Path) -> None:

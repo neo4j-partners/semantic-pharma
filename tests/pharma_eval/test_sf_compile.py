@@ -19,6 +19,7 @@ from sqlglot import exp
 from sqlglot.optimizer.qualify import qualify
 
 from pharma_eval.agent.config import Principal
+from pharma_eval.agent.sf_plan import load_plan
 from pharma_eval.agent.sql_guard import semantic_fence
 from pharma_eval.sf import cli
 from pharma_eval.sf.catalog import freeze_catalog
@@ -30,7 +31,6 @@ from pharma_eval.sf.compile import (
     write_layer,
 )
 from pharma_eval.sf.layer_names import SCHEMA
-from pharma_eval.sf.plan import load_plan
 from pharma_semantic.shared.tool_contract import Platform
 from pharma_settings import REPO_DIR
 
@@ -73,7 +73,17 @@ def test_the_committed_copy_is_a_fresh_build(
     layer: CompiledLayer, tmp_path: Path
 ) -> None:
     write_layer(layer, tmp_path / "out")
-    assert _tree(tmp_path / "out") == _tree(COMPILED_DIR)
+    committed = _tree(COMPILED_DIR)
+    committed.pop("snapshot.json", None)  # a deploy of this copy writes it
+    assert _tree(tmp_path / "out") == committed
+
+
+def test_a_recompile_removes_an_old_snapshot(
+    layer: CompiledLayer, tmp_path: Path
+) -> None:
+    (tmp_path / "snapshot.json").write_text("{}")
+    write_layer(layer, tmp_path)
+    assert not (tmp_path / "snapshot.json").exists()
 
 
 def test_the_plan_loads_and_runs_in_phase_order(

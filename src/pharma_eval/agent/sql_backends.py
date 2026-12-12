@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import re
 import threading
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any, Protocol
@@ -114,14 +115,17 @@ def fetch_limited(
     sql: str,
     max_rows: int,
     *,
-    parameters: Mapping[str, object] | None = None,
+    parameters: Mapping[str, object] | Sequence[object] | None = None,
 ) -> QueryResult:
     """Execute and fetch at most max_rows rows; flag truncation. ``parameters``
-    go to the cursor beside the text, as the DB-API named-parameter dict."""
+    go to the cursor beside the text, as the DB-API named-parameter dict, or as
+    a list for a driver that binds by position."""
     if parameters is None:
         cursor.execute(sql)
-    else:
+    elif isinstance(parameters, Mapping):
         cursor.execute(sql, dict(parameters))
+    else:
+        cursor.execute(sql, list(parameters))
     columns = [col[0] for col in cursor.description or ()]
     fetched = cursor.fetchmany(max_rows + 1) if columns else []
     kept, truncated = trim_rows(fetched, max_rows)
@@ -199,6 +203,12 @@ class DbApiBackend:
             return SqlTimeoutError(f"{SQL_TIMEOUT_TEXT} {timeout_s} s")
         return SqlExecutionError(error_text(exc))
 
+    def _bound(
+        self, sql: str, parameters: Mapping[str, object] | None
+    ) -> tuple[str, Mapping[str, object] | Sequence[object] | None]:
+        """The text and the parameters as this driver takes them."""
+        return sql, parameters
+
     def execute(
         self,
         sql: str,
@@ -208,10 +218,11 @@ class DbApiBackend:
         *,
         parameters: Mapping[str, object] | None = None,
     ) -> QueryResult:
+        sql, values = self._bound(sql, parameters)
         conn = self._connection(principal, timeout_s)
         try:
             with contextlib.closing(conn.cursor()) as cursor:
-                return fetch_limited(cursor, sql, max_rows, parameters=parameters)
+                return fetch_limited(cursor, sql, max_rows, parameters=values)
         except self.driver_errors as exc:
             if isinstance(exc, self.connection_errors) or is_infra_failure(exc):
                 self._drop(principal)
@@ -300,9 +311,31 @@ def snowflake_connect(
         role=sign_in.role,
         warehouse=endpoint.warehouse,
         database=endpoint.database,
+        # The server binds each ? marker. The default style would write the
+        # values into the text on the client.
+        paramstyle="qmark",
         session_parameters={"STATEMENT_TIMEOUT_IN_SECONDS": timeout_s},
     )
     return conn
+
+
+def positional(sql: str, parameters: Mapping[str, object]) -> tuple[str, list[object]]:
+    """Each declared ``:name`` marker as ``?``, and the values in marker order.
+
+    Only the declared names are read, so a ``::`` cast is left as it is. The
+    connector has no named style that the server binds, only qmark and numeric.
+    """
+    declared = "|".join(map(re.escape, parameters))
+    values: list[object] = []
+
+    def mark(found: re.Match[str]) -> str:
+        values.append(parameters[found[1]])
+        return "?"
+
+    text = re.sub(rf"(?<![:\w]):({declared})\b", mark, sql)
+    if unused := [n for n in parameters if not re.search(rf":{re.escape(n)}\b", sql)]:
+        raise ValueError(f"the statement has no marker for {', '.join(unused)}")
+    return text, values
 
 
 def snowflake_value(value: Any) -> Any:
@@ -314,8 +347,13 @@ def snowflake_value(value: Any) -> Any:
 
 @dataclass
 class SnowflakeBackend(DbApiBackend):
-    """DbApiBackend for Snowflake. It binds no parameters in Round 1, and it turns
-    each Decimal cell into a float."""
+    """DbApiBackend for Snowflake. It binds parameters on the server, and it
+    turns each Decimal cell into a float."""
+
+    def _bound(
+        self, sql: str, parameters: Mapping[str, object] | None
+    ) -> tuple[str, Sequence[object] | None]:
+        return positional(sql, parameters) if parameters else (sql, None)
 
     def execute(
         self,
@@ -326,11 +364,9 @@ class SnowflakeBackend(DbApiBackend):
         *,
         parameters: Mapping[str, object] | None = None,
     ) -> QueryResult:
-        if parameters is not None:
-            raise NotImplementedError(
-                "the Snowflake backend does not bind parameters in Round 1"
-            )
-        result = super().execute(sql, principal, max_rows, timeout_s)
+        result = super().execute(
+            sql, principal, max_rows, timeout_s, parameters=parameters
+        )
         result.rows = [[snowflake_value(cell) for cell in row] for row in result.rows]
         return result
 

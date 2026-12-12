@@ -33,12 +33,12 @@ from pharma_eval.agent.fakes import ScriptedLLM, text_response
 from pharma_eval.agent.manifest import check_manifest, write_manifest
 from pharma_eval.agent.registry import ToolRegistry
 from pharma_eval.agent.runner import Runner
+from pharma_eval.agent.sf_plan import LAYER_SCHEMA, PLAN_FILE, load_plan
 from pharma_eval.agent.sql_backends import SqlBackend
 from pharma_eval.questions import load_questions
 from pharma_eval.records import Arm, Role, read_runs
 from pharma_eval.sf.compile import COMPILED_DIR
 from pharma_eval.sf.layer_names import SCHEMA
-from pharma_eval.sf.plan import PLAN_FILE, load_plan
 from pharma_eval.snowflake_catalog import SNOWFLAKE_CATALOG
 from pharma_eval.warehouse_names import SnowflakeNames
 from pharma_semantic.shared.cli_common import DEFAULT_CONFIG, EXIT_CONFIG, EXIT_OK
@@ -435,7 +435,7 @@ def test_every_function_of_the_compiled_plan_has_a_preflight_call() -> None:
         if s.sql.startswith("CREATE OR REPLACE FUNCTION ")
     }
     assert created == set(snowflake_preflight.LAYER_CALLS)
-    assert snowflake_preflight.LAYER_SCHEMA == SCHEMA
+    assert LAYER_SCHEMA == SCHEMA
 
 
 def test_a_semantic_view_a_role_cannot_see_stops_and_is_named(

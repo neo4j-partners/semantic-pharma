@@ -28,11 +28,13 @@ class Arm(StrEnum):
     NEO4J = "N"
     KNOWLEDGE = "K"
     GENIE = "G"
+    SNOWFLAKE = "S"
 
 
 # The arms B2 ran and reports on, and the arms each layer's setup serves.
 B2_ARMS = (Arm.WAREHOUSE, Arm.DATABRICKS, Arm.NEO4J)
 DATABRICKS_LAYER_ARMS = frozenset({Arm.DATABRICKS})
+SNOWFLAKE_LAYER_ARMS = frozenset({Arm.SNOWFLAKE})
 NEO4J_ARMS = frozenset({Arm.NEO4J})
 
 

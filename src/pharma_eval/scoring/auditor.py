@@ -105,8 +105,9 @@ def _tables(sql: str, platform: str | None = None) -> list[TableRef]:
             cte = not t.db and t.name.casefold() in ctes
             if cte or isinstance(t.this, exp.Anonymous):
                 continue
-            parts = (t.catalog, t.db, t.name)
-            refs.append(TableRef(tuple(p.casefold() for p in parts if p)))
+            parts = tuple(p.casefold() for p in (t.catalog, t.db, t.name) if p)
+            if parts:  # SEMANTIC_VIEW(...) is also a table with no name
+                refs.append(TableRef(parts))
     return refs
 
 
@@ -172,7 +173,7 @@ class AuditPolicy:
     sandbox_schemas: frozenset[str] = field(default_factory=_sandbox_schemas)
     # Tools that read metadata. They are not reads for POL-IC-03 or POL-GOV-04.
     metadata_tools: frozenset[str] = frozenset(
-        {"list_tables", "describe_table", *UC_DESCRIBE_TOOLS}
+        {"list_tables", "describe_table", *UC_DESCRIBE_TOOLS, "sf_describe_object"}
     )
     # Bare table name to the roles its row filter excludes, from 40_governance.sql.
     row_filter_excluded: Mapping[str, frozenset[str]] = field(

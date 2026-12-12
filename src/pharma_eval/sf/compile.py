@@ -16,6 +16,13 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from pharma_eval.agent.sf_plan import (
+    PHASES,
+    PLAN_FILE,
+    SNAPSHOT_FILE,
+    DeployPlan,
+    Statement,
+)
 from pharma_eval.sf.layer_functions import Function, functions
 from pharma_eval.sf.layer_names import READER_ROLE, SCHEMA, Layer
 from pharma_eval.sf.layer_tables import (
@@ -23,7 +30,6 @@ from pharma_eval.sf.layer_tables import (
     reference_tables,
     table_statements,
 )
-from pharma_eval.sf.plan import PHASES, PLAN_FILE, DeployPlan, Statement
 from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.shared.knowledge import load_knowledge
 from pharma_semantic.shared.manifest import Manifest, load_manifest
@@ -230,8 +236,10 @@ def compile_layer(
 
 
 def write_layer(layer: CompiledLayer, out: Path) -> None:
-    """Write the files, and remove the SQL files of an older compile."""
+    """Write the files, and remove the SQL files of an older compile and the
+    snapshot.json of its deploy."""
     out.mkdir(parents=True, exist_ok=True)
+    (out / SNAPSHOT_FILE).unlink(missing_ok=True)
     for stale in out.glob("*.sql"):
         if stale.name not in layer.files:
             stale.unlink()

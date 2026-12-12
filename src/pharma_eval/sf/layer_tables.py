@@ -9,8 +9,8 @@ from __future__ import annotations
 import json
 from dataclasses import asdict, dataclass
 
+from pharma_eval.agent.sf_plan import Statement
 from pharma_eval.sf.layer_names import Layer
-from pharma_eval.sf.plan import Statement
 from pharma_semantic.databricks import uc_metadata
 from pharma_semantic.databricks.common import CONTEXT_STORE
 from pharma_semantic.databricks.context import BuildContext
