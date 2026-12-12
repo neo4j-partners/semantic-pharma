@@ -110,6 +110,8 @@ _BACKSLASH = re.compile(
     rf"|{_COMMENT}",
     re.DOTALL,
 )
+# Snowflake also reads // as a line comment, which neither tokenizer does.
+_SLASH_COMMENT = re.compile(_BACKSLASH.pattern + r"|(?P<slash>//)", re.DOTALL)
 _REPLACEMENT = {"string": "''", "ident": "x", "comment": " "}
 _WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # Snowflake calls that read past the tables from inside a SELECT: SYSTEM$ functions,
@@ -273,13 +275,16 @@ def unreadable(sql: str) -> str | None:
     Spark reads $$...$$ as a string, lexes a /*+ ... */ hint as tokens and runs a
     line comment on past a backslash at the end of the line.
     Each can hide live SQL inside what the tokenizers read as a comment or a
-    string, or the other way round.
+    string, or the other way round. So can a // line comment on Snowflake, so a //
+    outside strings, quoted identifiers and other comments is rejected.
     """
     for pattern in (_BACKSLASH, _STANDARD):
         for match in pattern.finditer(sql):
             token = match.group(0)
             if token.startswith("/*") and "/*" in token[2:]:
                 return "nested block comments are not allowed"
+    if any(m.lastgroup == "slash" for m in _SLASH_COMMENT.finditer(sql)):
+        return "// comments are not allowed, use --"
     return _spark_unreadable(sql)
 
 

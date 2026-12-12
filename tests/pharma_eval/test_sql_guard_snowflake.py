@@ -1,6 +1,7 @@
 """The read-only guard on Snowflake SQL: each write form, and the reads a SELECT
 can hide, are rejected."""
 
+# ruff: noqa: S608
 from __future__ import annotations
 
 import pytest
@@ -106,4 +107,53 @@ def test_reads_hidden_inside_a_select_are_rejected(sql: str) -> None:
     ],
 )
 def test_lookalikes_outside_code_are_accepted(sql: str) -> None:
+    check_read_only(sql)
+
+
+# Snowflake reads // as a line comment and the tokenizers do not, so what follows can
+# look like a string or a comment to the guard and still run.
+_NAME = r"('db.PHARMA\x5fSEMANTIC.PAID_RATE')"
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        f"SELECT * FROM TABLE // c\n{_NAME}",
+        f"SELECT * FROM TABLE( // c\n{_NAME[1:]}",
+        "SELECT * FROM TABLE(TO_QUERY // c\n('SELECT 1'))",
+        f"SELECT * FROM IDENTIFIER // c\n{_NAME}",
+        "SELECT // '\n GET_DDL('TABLE','t') // '\n",
+        "SELECT // '\n SYSTEM$WHITELIST() // '\n",
+        "SELECT $1 // '\n FROM @s // '\n",
+        "SELECT 1 //* c\n , GET_DDL('TABLE','t')\n -- */\n",
+        "SELECT 1 // a plain comment",
+    ],
+    ids=[
+        "table",
+        "inside table",
+        "to_query",
+        "identifier",
+        "get_ddl",
+        "system function",
+        "stage",
+        "slash star",
+        "plain",
+    ],
+)
+def test_a_slash_comment_is_rejected(sql: str) -> None:
+    with pytest.raises(ReadOnlyViolationError, match="//"):
+        check_read_only(sql)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT 'http://x' AS u",
+        "SELECT x FROM core.t -- see http://x",
+        "SELECT /* a // b */ x FROM core.t",
+        'SELECT "a//b" FROM core.t',
+        "SELECT `a//b` FROM core.t",
+    ],
+)
+def test_slashes_outside_code_are_accepted(sql: str) -> None:
     check_read_only(sql)
