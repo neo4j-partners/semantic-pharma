@@ -1,0 +1,84 @@
+"""pharma-sf, the Snowflake command line of snowflake.md Rounds 2 to 5.
+
+``pharma-sf catalog`` freezes the native table catalog from the live database
+(step 6.2). It signs in as one role that sees every table, and it writes nothing
+unless every check passes.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from pharma_eval.agent.config import (
+    ConfigError,
+    Service,
+    load_harness_config,
+    load_principals,
+    require_environment,
+)
+from pharma_eval.agent.infra import InfraError
+from pharma_eval.agent.snowflake_preflight import READER
+from pharma_eval.agent.sql_backends import (
+    SqlExecutionError,
+    closing_backends,
+    snowflake_backend,
+)
+from pharma_eval.sf.catalog import NATIVE_CATALOG, freeze_catalog
+from pharma_eval.warehouse_names import SnowflakeNames
+from pharma_semantic.shared.cli_common import (
+    DEFAULT_CONFIG,
+    EXIT_CONFIG,
+    EXIT_FAILED,
+    EXIT_INFRA,
+    EXIT_OK,
+    load_settings,
+)
+from pharma_settings import EnvFileError
+
+PROG = "pharma-sf"
+
+
+def cmd_catalog(args: argparse.Namespace) -> int:
+    harness = load_harness_config(args.config_dir / "harness.yaml")
+    principals = load_principals(args.config_dir / "principals.yaml")
+    require_environment({Service.SNOWFLAKE: frozenset({READER})}, principals, harness)
+    endpoint = harness.snowflake_endpoint()
+    names = SnowflakeNames.from_env()
+    backend = snowflake_backend(endpoint)
+    with closing_backends({backend.platform: backend}):
+        frozen = freeze_catalog(backend, principals[READER], names.database)
+    args.out.write_text(frozen.text, encoding="utf-8")
+    print(f"wrote {args.out}: {frozen.tables} tables, hash {frozen.hash}")
+    if frozen.left_out:
+        print("left out, not in contracts/tables.json: " + ", ".join(frozen.left_out))
+    return EXIT_OK
+
+
+def main(argv: list[str] | None = None) -> int:
+    load_settings(PROG)
+    parser = argparse.ArgumentParser(prog=PROG, description="Snowflake commands.")
+    parser.add_argument("--config-dir", type=Path, default=DEFAULT_CONFIG)
+    commands = parser.add_subparsers(dest="command", required=True)
+    catalog = commands.add_parser(
+        "catalog", help="freeze the native table catalog from the live database"
+    )
+    catalog.add_argument("--out", type=Path, default=NATIVE_CATALOG)
+    catalog.set_defaults(func=cmd_catalog)
+    args = parser.parse_args(argv)
+    try:
+        return int(args.func(args))
+    except (ConfigError, EnvFileError) as exc:
+        print(f"config error: {exc}", file=sys.stderr)
+        return EXIT_CONFIG
+    except SqlExecutionError as exc:
+        print(f"{PROG}: a read failed: {exc}", file=sys.stderr)
+        return EXIT_FAILED
+    except InfraError as exc:
+        print(f"{PROG}: infra error: {exc}", file=sys.stderr)
+        return EXIT_INFRA
+
+
+if __name__ == "__main__":
+    sys.exit(main())
