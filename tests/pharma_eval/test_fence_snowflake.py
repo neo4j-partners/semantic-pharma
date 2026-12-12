@@ -4,6 +4,7 @@ On Snowflake the fence also refuses the STAGING and VG schemas and the SNOWFLAKE
 system database, and keeps every POL-GOV-04 entry. A Databricks fence is unchanged.
 """
 
+# ruff: noqa: S608
 from __future__ import annotations
 
 from pathlib import Path
@@ -15,7 +16,11 @@ from pharma_eval.agent.cli import _registries
 from pharma_eval.agent.config import load_arms_config
 from pharma_eval.agent.fakes import FakeSqlBackend, dry_run_catalog
 from pharma_eval.agent.registry import ToolContext
-from pharma_eval.agent.sql_guard import semantic_fence
+from pharma_eval.agent.sql_guard import (
+    ReadOnlyViolationError,
+    check_read_only,
+    semantic_fence,
+)
 from pharma_eval.records import Arm
 from pharma_semantic.shared.tool_contract import Platform
 from pharma_settings.resources import DEFAULT_NAMES
@@ -108,6 +113,67 @@ def test_snowflake_fence_allows_table_functions(sql: str) -> None:
     assert fence.refusal(sql) is None
 
 
+# A string Snowflake compiles as SQL, or a name in a string it reads an object by.
+HIDDEN = r"db.PHARMA\x5fSEMANTIC.PAID_RATE"
+TO_QUERY_CALLS = [
+    f"SELECT * FROM TABLE(TO_QUERY('SELECT * FROM {HIDDEN}'))",
+    f"SELECT * FROM TABLE(to_query (SQL => 'SELECT * FROM {HIDDEN}'))",
+    f"SELECT * FROM TABLE(To_Query\n  /* c */ ('SELECT * FROM {HIDDEN}'))",
+    "SELECT * FROM TABLE(TO_QUERY($q))",
+    "SELECT * FROM TABLE(TO_QUERY(SQL => $q, dno => '10'))",
+    'SELECT * FROM TABLE("TO_QUERY"($q))',
+]
+STRING_READERS = {
+    "CORTEX_SEARCH_BATCH": (
+        f"SELECT * FROM TABLE(CORTEX_SEARCH_BATCH(SERVICE_NAME => '{HIDDEN}'))"
+    ),
+    "CORTEX_SEARCH_DATA_SCAN": (
+        f"SELECT * FROM TABLE(cortex_search_data_scan (SERVICE_NAME => '{HIDDEN}'))"
+    ),
+    "EXPLAIN_PRIVILEGES": "SELECT EXPLAIN_PRIVILEGES(statement => $q)",
+    "EXTRACT_SEMANTIC_CATEGORIES": f"SELECT EXTRACT_SEMANTIC_CATEGORIES('{HIDDEN}')",
+    "GET_OBJECT_REFERENCES": (
+        "SELECT * FROM TABLE(GET_OBJECT_REFERENCES(DATABASE_NAME => 'db', "
+        r"SCHEMA_NAME => 'PHARMA\x5fSEMANTIC', OBJECT_NAME => 'V'))"
+    ),
+}
+# The read-only guard refuses these already, on every platform, so the fence adds
+# nothing for them.
+NOT_READ_ONLY = [
+    f"SELECT GET_DDL('TABLE', '{HIDDEN}')",
+    "SELECT * FROM TABLE(RESULT_SCAN($q))",
+    f"SELECT * FROM TABLE(SYSTEM$DATA_METRIC_SCAN(REF_ENTITY_NAME => '{HIDDEN}'))",
+    "SELECT SYSTEM$EXPLAIN_PLAN_JSON($q)",
+    f"SELECT SYSTEM$EXPORT_TDS_FROM_SEMANTIC_VIEW('{HIDDEN}')",
+    "SELECT SYSTEM$QUERY_REFERENCE($q)",
+    f"SELECT system$read_yaml_from_semantic_view ('{HIDDEN}')",
+    f"SELECT SYSTEM$REFERENCE('TABLE', '{HIDDEN}')",
+]
+
+
+@pytest.mark.parametrize("sql", TO_QUERY_CALLS)
+def test_snowflake_fence_refuses_to_query(sql: str) -> None:
+    check_read_only(sql)
+    fence = semantic_fence(DEFAULT_NAMES, platform=Platform.SNOWFLAKE)
+    assert "TO_QUERY()" in (fence.refusal(sql) or "")
+    assert semantic_fence(DEFAULT_NAMES).refusal(sql) is None
+
+
+@pytest.mark.parametrize("function", sorted(STRING_READERS))
+def test_snowflake_fence_refuses_string_readers(function: str) -> None:
+    sql = STRING_READERS[function]
+    check_read_only(sql)
+    fence = semantic_fence(DEFAULT_NAMES, platform=Platform.SNOWFLAKE)
+    assert f"{function}()" in (fence.refusal(sql) or "")
+    assert semantic_fence(DEFAULT_NAMES).refusal(sql) is None
+
+
+@pytest.mark.parametrize("sql", NOT_READ_ONLY)
+def test_read_only_guard_already_refuses(sql: str) -> None:
+    with pytest.raises(ReadOnlyViolationError):
+        check_read_only(sql)
+
+
 def test_databricks_fence_is_unchanged() -> None:
     default = semantic_fence(DEFAULT_NAMES)
     assert semantic_fence(DEFAULT_NAMES, platform=Platform.DATABRICKS) == default
@@ -115,10 +181,9 @@ def test_databricks_fence_is_unchanged() -> None:
     assert snowflake.schemas == default.schemas | {"staging", "vg"}
     assert snowflake.catalogs == default.catalogs | {"snowflake"}
     assert (snowflake.arms, snowflake.names) == (default.arms, default.names)
-    assert (snowflake.statements, snowflake.functions) == (
-        default.statements,
-        default.functions,
-    )
+    assert snowflake.statements == default.statements
+    assert default.functions < snowflake.functions
+    assert "TO_QUERY" not in default.functions
     assert (
         default.refusal("SELECT * FROM snowflake.account_usage.query_history") is None
     )

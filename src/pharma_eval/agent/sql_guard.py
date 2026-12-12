@@ -27,7 +27,10 @@ guard there. These entries live in code, not in policies.yaml.
 
 A Snowflake fence also refuses ``TABLE('...')`` and ``TABLE($var)``. Snowflake reads the
 table the string names, ``\\x`` escapes included, so the name checks cannot see it.
-``IDENTIFIER(...)`` is refused on every platform.
+``IDENTIFIER(...)`` is refused on every platform. It also refuses the functions that
+compile a string as SQL or read an object named by a string, ``TO_QUERY`` among them.
+The read-only check already refuses ``SYSTEM$`` functions, ``GET_DDL``,
+``RESULT_SCAN`` and ``INFER_SCHEMA``.
 
 The federated foreign catalog, ``supply_demo`` by default, is not fenced. Every arm
 reads the supply tables there through run_sql, joined with pharma_demo or alone.
@@ -462,6 +465,17 @@ class SemanticFence:
 
 SNOWFLAKE_SCHEMAS = frozenset({"staging", "vg"})
 SNOWFLAKE_CATALOGS = frozenset({"snowflake"})
+# Each takes SQL text, or an object name, in a string or a variable.
+SNOWFLAKE_FUNCTIONS = frozenset(
+    {
+        "CORTEX_SEARCH_BATCH",
+        "CORTEX_SEARCH_DATA_SCAN",
+        "EXPLAIN_PRIVILEGES",
+        "EXTRACT_SEMANTIC_CATEGORIES",
+        "GET_OBJECT_REFERENCES",
+        "TO_QUERY",
+    }
+)
 """What the fence adds on Snowflake, to the POL-GOV-04 entries [snowflake.md 3.5]."""
 
 
@@ -480,6 +494,7 @@ def semantic_fence(
         fence,
         schemas=fence.schemas | SNOWFLAKE_SCHEMAS,
         catalogs=fence.catalogs | SNOWFLAKE_CATALOGS,
+        functions=fence.functions | SNOWFLAKE_FUNCTIONS,
         table_strings=True,
     )
 
