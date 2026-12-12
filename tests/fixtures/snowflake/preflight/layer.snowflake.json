@@ -27,5 +27,9 @@
   {"role": "SUPPLY_PLANNER", "sql": "SELECT * FROM TABLE(NEO4J_FIELD_SEMANTIC_PHARMA.PHARMA_SEMANTIC.CHECK_POLICY(ARRAY_CONSTRUCT('NEO4J_FIELD_SEMANTIC_PHARMA.CORE.PRODUCT'), 'SUPPLY_PLANNER', 'preflight check'))", "columns": ["DECISION", "FINDING", "TEXT"], "rows": [["allow", "summary", "1 table(s) requested."]]},
   {"role": "SUPPLY_PLANNER", "sql": "SELECT * FROM TABLE(NEO4J_FIELD_SEMANTIC_PHARMA.PHARMA_SEMANTIC.TABLE_DOCS('NEO4J_FIELD_SEMANTIC_PHARMA.CORE.PRODUCT'))", "columns": ["COLUMN_NAME", "COMMENT"], "rows": [[null, "doc"]]},
   {"role": "SUPPLY_PLANNER", "sql": "SELECT * FROM TABLE(NEO4J_FIELD_SEMANTIC_PHARMA.PHARMA_SEMANTIC.CONTEXT_STORE())", "columns": ["NAME", "BODY"], "rows": [["roles", "[]"]]},
-  {"role": "SUPPLY_PLANNER", "sql": "SELECT * FROM TABLE(NEO4J_FIELD_SEMANTIC_PHARMA.PHARMA_SEMANTIC.JOIN_PATHS())", "columns": ["PATH", "STEP"], "rows": [["Claim to ClaimRejection group", "a"]]}
+  {"role": "SUPPLY_PLANNER", "sql": "SELECT * FROM TABLE(NEO4J_FIELD_SEMANTIC_PHARMA.PHARMA_SEMANTIC.JOIN_PATHS())", "columns": ["PATH", "STEP"], "rows": [["Claim to ClaimRejection group", "a"]]},
+  {"role": "FIELD_SALES", "sql": "SELECT * FROM SEMANTIC_VIEW(NEO4J_FIELD_SEMANTIC_PHARMA.PHARMA_SEMANTIC.PAID_RATE METRICS metric_rows.paid_rate)", "columns": ["PAID_RATE"], "rows": [[0.8]]},
+  {"role": "COMP_ANALYST", "sql": "SELECT * FROM SEMANTIC_VIEW(NEO4J_FIELD_SEMANTIC_PHARMA.PHARMA_SEMANTIC.PAID_RATE METRICS metric_rows.paid_rate)", "columns": ["PAID_RATE"], "rows": [[0.8]]},
+  {"role": "MARKET_ACCESS", "sql": "SELECT * FROM SEMANTIC_VIEW(NEO4J_FIELD_SEMANTIC_PHARMA.PHARMA_SEMANTIC.PAID_RATE METRICS metric_rows.paid_rate)", "columns": ["PAID_RATE"], "rows": [[0.8]]},
+  {"role": "SUPPLY_PLANNER", "sql": "SELECT * FROM SEMANTIC_VIEW(NEO4J_FIELD_SEMANTIC_PHARMA.PHARMA_SEMANTIC.PAID_RATE METRICS metric_rows.paid_rate)", "columns": ["PAID_RATE"], "rows": [[0.8]]}
 ]}

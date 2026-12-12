@@ -71,6 +71,12 @@ COLUMNS_SQL = (
 LAYER = f"{DATABASE}.PHARMA_SEMANTIC"
 SHOW_SQL = f"SHOW SEMANTIC VIEWS IN SCHEMA {LAYER}"
 USE_LAYER_READER = "USE SECONDARY ROLES PHARMA_LAYER_READER"
+LAYER_READER = "PHARMA_LAYER_READER"
+SECONDARY_SQL = "SELECT CURRENT_SECONDARY_ROLES()"
+VIEW_SQL = (
+    f"SELECT * FROM SEMANTIC_VIEW({LAYER}.PAID_RATE METRICS metric_rows.paid_rate)"  # noqa: S608 - recorded SQL
+)
+SF_NOT_AUTHORIZED = 2003
 
 
 def _call(function: str, args: str = "") -> str:
@@ -108,8 +114,28 @@ class _Cursor:
         self.fake.executed.append(operation)
         self.session.statements.append(operation)
         if operation == USE_LAYER_READER:
+            if self.fake.use_error is not None:
+                raise self.fake.use_error
+            self.session.layer = True
             self.description, self.rows = [("status",)], []
             return
+        if operation == SECONDARY_SQL:
+            active = LAYER_READER if self.session.layer else ""
+            active = self.fake.secondary.get((self.role, self.session.layer), active)
+            self.description = [("CURRENT_SECONDARY_ROLES()",)]
+            self.rows = [[json.dumps({"roles": active, "value": ""})]]
+            return
+        if (
+            operation == "SELECT CURRENT_ROLE()"
+            and self.session.layer
+            and self.role in self.fake.layer_current_role
+        ):
+            self.description = [("CURRENT_ROLE()",)]
+            self.rows = [[self.fake.layer_current_role[self.role]]]
+            return
+        refusal = self.fake.plain_refusal
+        if LAYER in operation and not self.session.layer and refusal is not None:
+            raise sf.ProgrammingError("not authorized", errno=refusal)
         if (answer := self.fake.answers.get((self.role, operation))) is None:
             raise sf.ProgrammingError(f"SQL compilation error: {operation}")
         self.description = [(c,) for c in answer.columns]
@@ -126,6 +152,7 @@ class _Connection:
     def __init__(self, fake: FakeSnowflake, role: str) -> None:
         self.fake, self.role = fake, role
         self.statements: list[str] = []
+        self.layer = False
 
     def cursor(self) -> _Cursor:
         cursor = _Cursor(self.fake, self.role)
@@ -156,6 +183,12 @@ class FakeSnowflake:
         self.connects: list[str] = []
         self.sessions: list[_Connection] = []
         self.executed: list[str] = []
+        # What Snowflake answers a session with no layer reader that asks for the
+        # layer. None means it lets the session read it.
+        self.plain_refusal: int | None = SF_NOT_AUTHORIZED
+        self.use_error: sf.Error | None = None
+        self.secondary: dict[tuple[str, bool], str] = {}
+        self.layer_current_role: dict[str, str] = {}
 
     def connect(
         self, credentials: SnowflakeCredentials, endpoint: object, timeout_s: int
@@ -396,7 +429,22 @@ def test_a_deployed_layer_passes_and_every_role_calls_every_function(
     assert code == EXIT_OK, out
     assert "10 semantic views and 7 functions for each role" in out
     assert snowflake.executed.count(SHOW_SQL) == len(SF_ROLES)
-    assert snowflake.executed.count(_call("JOIN_PATHS")) == len(SF_ROLES)
+    # One refused call on a plain session and one read on an arm S session.
+    assert snowflake.executed.count(_call("JOIN_PATHS")) == 2 * len(SF_ROLES)
+    assert snowflake.executed.count(VIEW_SQL) == 2 * len(SF_ROLES)
+    readers = [s for s in snowflake.sessions if s.layer]
+    assert sorted(s.role for s in readers) == sorted(SF_ROLES)
+    for session in readers:
+        assert session.statements[0] == USE_LAYER_READER
+        assert {"SELECT CURRENT_ROLE()", SECONDARY_SQL, SHOW_SQL, VIEW_SQL} <= set(
+            session.statements
+        )
+    plain = [s for s in snowflake.sessions if s.role in SF_ROLES and not s.layer]
+    assert sorted(s.role for s in plain) == sorted(SF_ROLES)
+    for session in plain:
+        assert USE_LAYER_READER not in session.statements
+        assert {SECONDARY_SQL, VIEW_SQL, _call("JOIN_PATHS")} <= set(session.statements)
+        assert SHOW_SQL not in session.statements
 
 
 def test_every_function_of_the_compiled_plan_has_a_preflight_call() -> None:
@@ -466,7 +514,107 @@ def test_an_account_with_no_layer_says_so_once_per_role(
     assert code == EXIT_CONFIG
     assert out.count(f"cannot list {LAYER}, is the layer deployed?") == len(SF_ROLES)
     assert "Traceback" not in out
-    assert not [sql for sql in snowflake.executed if f"TABLE({LAYER}." in sql]
+    ran = [sql for s in snowflake.sessions if s.layer for sql in s.statements]
+    assert not [sql for sql in ran if f"TABLE({LAYER}." in sql]
+
+
+# ------------------------------------------------- only arm S reads the layer
+# UNTESTED: no live Snowflake has given these answers or error codes.
+
+
+def test_a_plain_session_that_reads_the_layer_stops_the_preflight(
+    snowflake: FakeSnowflake, capsys: pytest.CaptureFixture[str]
+) -> None:
+    snowflake.plain_refusal = None
+    code, out = _layer(capsys)
+    assert code == EXIT_CONFIG
+    for role in SF_ROLES:
+        for name in ("PAID_RATE", "JOIN_PATHS"):
+            line = f"{role}: {LAYER}.{name}: a session with no secondary roles reads it"
+            assert line in out
+
+
+@pytest.mark.parametrize("errno", [904, 630, 2141])
+def test_a_plain_refusal_for_another_reason_stops_the_preflight(
+    snowflake: FakeSnowflake, capsys: pytest.CaptureFixture[str], errno: int
+) -> None:
+    snowflake.plain_refusal = errno
+    code, out = _layer(capsys)
+    assert code == EXIT_CONFIG
+    assert f"FIELD_SALES: {LAYER}.PAID_RATE: refused for another reason: " in out
+    assert f"FIELD_SALES: {LAYER}.JOIN_PATHS: refused for another reason: " in out
+
+
+def test_insufficient_privileges_is_a_refusal(
+    snowflake: FakeSnowflake, capsys: pytest.CaptureFixture[str]
+) -> None:
+    snowflake.plain_refusal = 3001
+    code, out = _layer(capsys)
+    assert code == EXIT_OK, out
+
+
+@pytest.mark.parametrize(
+    ("layer", "active", "message"),
+    [
+        (False, "PUBLIC", "a plain session has secondary roles 'PUBLIC'"),
+        (True, "", "an arm S session has secondary roles ''"),
+        (True, "PHARMA_LAYER_READER,SYSADMIN", "an arm S session has secondary roles"),
+    ],
+)
+def test_wrong_secondary_roles_stop_the_preflight(
+    snowflake: FakeSnowflake,
+    capsys: pytest.CaptureFixture[str],
+    layer: bool,
+    active: str,
+    message: str,
+) -> None:
+    snowflake.secondary["MARKET_ACCESS", layer] = active
+    code, out = _layer(capsys)
+    assert code == EXIT_CONFIG
+    assert f"MARKET_ACCESS: {message}" in out
+    assert "FIELD_SALES" not in out
+
+
+def test_an_arm_s_session_on_another_role_stops_the_preflight(
+    snowflake: FakeSnowflake, capsys: pytest.CaptureFixture[str]
+) -> None:
+    snowflake.layer_current_role["MARKET_ACCESS"] = LAYER_READER
+    code, out = _layer(capsys)
+    assert code == EXIT_CONFIG
+    line = f"MARKET_ACCESS: arm S session: CURRENT_ROLE() is {LAYER_READER}"
+    assert line in out
+
+
+def test_a_refused_layer_reader_stops_the_preflight_for_each_role(
+    snowflake: FakeSnowflake, capsys: pytest.CaptureFixture[str]
+) -> None:
+    snowflake.use_error = sf.ProgrammingError("Role is not granted", errno=3013)
+    code, out = _layer(capsys)
+    assert code == EXIT_CONFIG
+    for role in SF_ROLES:
+        assert f"{role}: no arm S session: {USE_LAYER_READER}: " in out
+    assert "Traceback" not in out
+    assert SHOW_SQL not in snowflake.executed
+
+
+def test_a_semantic_view_arm_s_cannot_read_stops(
+    snowflake: FakeSnowflake, capsys: pytest.CaptureFixture[str]
+) -> None:
+    del snowflake.answers["COMP_ANALYST", VIEW_SQL]
+    code, out = _layer(capsys)
+    assert code == EXIT_CONFIG
+    assert f"COMP_ANALYST: {LAYER}.PAID_RATE: cannot run: " in out
+
+
+def test_the_probe_view_and_function_are_in_the_compiled_plan() -> None:
+    plan = load_plan(COMPILED_DIR / PLAN_FILE)
+    sql = {s.name: s.sql for s in plan.statements if s.sql.startswith("CREATE OR ")}
+    view = sql[f"{LAYER}.{snowflake_preflight.PROBE_VIEW}"]
+    assert f"metric_rows.{snowflake_preflight.PROBE_METRIC} AS " in view
+    layer = snowflake_preflight.layer_objects(COMPILED_DIR, DATABASE)
+    assert snowflake_preflight.PROBE_VIEW in layer.semantic_views
+    assert snowflake_preflight.PROBE_FUNCTION in layer.functions
+    assert snowflake_preflight.LAYER_CALLS[snowflake_preflight.PROBE_FUNCTION] == ""
 
 
 def _plan_dir(tmp_path: Path, old: str, new: str) -> Path:
