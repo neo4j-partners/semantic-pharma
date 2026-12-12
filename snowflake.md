@@ -2,16 +2,16 @@
 
 ## Status
 
-Status as of 2026-12-11. Round 1 is built and merged. No Round 2 to 5 work has started. There is no Snowflake access, so every live step is deferred. Offline work goes ahead, using fixtures marked UNTESTED. Nothing in this plan is running now.
+Status as of 2026-12-11. Round 1 is built and merged. Round 2 is in progress: waves 0 and A are merged into the local `next` branch, not pushed. SF-017 is being built. There is no Snowflake access, so every live step is deferred. Offline work goes ahead, using fixtures marked UNTESTED.
 
 | Round | Scope | Done | Remaining | Size left | Time left |
 |---|---|---|---|---|---|
 | 1 | W and K on Snowflake, data loaded by hand | Tasks SF-001 to SF-014 are merged: setting, backend, query history, catalog, guard, scoring, audit, preflight and the SQL scripts | Operator steps 0.1, 0.5 and 0.6, then the offline gate on the tip. Live step 5.4 moved to step 9.1. Step 5.5 was skipped | S, operator steps only | About 1.25 hours of operator time, after access returns |
-| 2 | Snowflake semantic layer and arm S | Nothing | Phases 6 to 9: native knowledge, catalog, layer compiler and deployer, arm S, fingerprints and the live deploy | L, about 2,110 lines | 3 to 5 working days of agent time, 1 operator day |
+| 2 | Snowflake semantic layer and arm S | SF-031, SF-015, SF-016 and SF-024: shared fixtures, native knowledge, catalog command and table fingerprints | Phases 7 to 9: layer compiler and deployer, arm S and the live deploy | XL, about 1,300 lines | 2 to 3 working days of agent time, 1 operator day |
 | 3 | Arm N on Snowflake, first four-arm pilot | Nothing | Phases 10 and 11: mapping-only graph, five arm N tools, the pilot and its report | L, about 740 lines plus 80 of notes | 1.25 to 1.75 working days of agent time, 0.5 operator day, paid |
 | 4 | Retire the mapping, federate Fabric | Nothing | Phases 12 to 14: retire the name map, federate the supply tables, final live check and pilot | L, about 600 lines | 1.5 working days of agent time, 1.25 operator days, paid |
 | 5 | Databricks graph and the docs | Nothing | Phases 15 and 16: mapping-only Databricks graph, tool contract, two architecture pages, other docs, Snowflake runbook | XL, about 1,610 lines, mostly prose | 2.5 to 3.5 working days of agent time, 0.25 operator day, paid |
-| **All** | | Round 1 | Rounds 1 to 5 | **XL, about 5,000 lines** | **8 to 12 working days of agent time, about 3.5 operator days** |
+| **All** | | Round 1, and half of Round 2 | Rounds 1 to 5 | **XL, about 4,200 lines** | **7 to 11 working days of agent time, about 3.5 operator days** |
 
 - **Scale:** S is under 150 changed lines. M is 150 to 450. L is 450 to 900. XL is over 900.
 - **Parallel work:** With agents building in parallel, the agent time drops to about 7 to 11 working days. The section "How agents, integrators and the reviewer work together" says how.
