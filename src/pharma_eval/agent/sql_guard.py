@@ -25,6 +25,10 @@ hold the load stage and the Virtual Graph views, and the ``SNOWFLAKE`` system
 database. The role grants already block STAGING and VG, so the fence is a second
 guard there. These entries live in code, not in policies.yaml.
 
+A Snowflake fence also refuses ``TABLE('...')`` and ``TABLE($var)``. Snowflake reads the
+table the string names, ``\\x`` escapes included, so the name checks cannot see it.
+``IDENTIFIER(...)`` is refused on every platform.
+
 The federated foreign catalog, ``supply_demo`` by default, is not fenced. Every arm
 reads the supply tables there through run_sql, joined with pharma_demo or alone.
 """
@@ -338,6 +342,11 @@ def _name_pattern(name: str) -> re.Pattern[str]:
     return re.compile(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])", re.I)
 
 
+# TABLE( followed by a string or a variable. The fence reads it with strings emptied,
+# so the same text inside a string or a comment does not match.
+_TABLE_BY_STRING = re.compile(r"(?<![A-Za-z0-9_$])TABLE\s*\((?:\s*\()*\s*['$]", re.I)
+
+
 def _call_pattern(function: str) -> re.Pattern[str]:
     """A call of the function, bare or qualified, such as ``builtin.table_changes(``.
 
@@ -383,7 +392,8 @@ class SemanticFence:
     also when the name is qualified or quoted, as in ``builtin.table_changes(...)``.
     Any such name followed by a parenthesis counts as a call, so a CTE, alias or
     table hint named IDENTIFIER or TABLE_CHANGES is refused too. A statement kind
-    matches the first word. Every target a statement reaches is listed, each once.
+    matches the first word. With table_strings, a table named by a string or a
+    variable matches too. Every target a statement reaches is listed, each once.
     """
 
     arms: frozenset[str]
@@ -392,6 +402,7 @@ class SemanticFence:
     statements: frozenset[str]
     catalogs: frozenset[str] = frozenset()
     functions: frozenset[str] = frozenset()
+    table_strings: bool = False
 
     @classmethod
     def from_flags(cls, flags: AuditorFlags, resources: ResourceNames) -> SemanticFence:
@@ -428,6 +439,9 @@ class SemanticFence:
             pattern = _call_pattern(function)
             if any(pattern.search(text) for text in readings):
                 found.append(("called", f"{function}()"))
+        tokenized = readings[: len(QUOTING_RULES)]
+        if self.table_strings and any(map(_TABLE_BY_STRING.search, tokenized)):
+            found.append(("called", "TABLE() of a string or variable"))
         first = _FIRST_WORD.search(strip_sql(sql))
         if first is not None and first.group(0).upper() in self.statements:
             found.append(("ran", first.group(0).upper()))
@@ -466,6 +480,7 @@ def semantic_fence(
         fence,
         schemas=fence.schemas | SNOWFLAKE_SCHEMAS,
         catalogs=fence.catalogs | SNOWFLAKE_CATALOGS,
+        table_strings=True,
     )
 
 
