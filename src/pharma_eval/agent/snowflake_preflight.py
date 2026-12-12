@@ -200,7 +200,10 @@ def expected_row_counts(manifest: Path, names: SnowflakeNames) -> dict[str, int]
         tables = load_manifest(manifest).tables
     except (OSError, ManifestError) as exc:
         raise ConfigError(f"cannot read {manifest}: {exc}") from exc
-    counts = {names.snowflake_name(t.fq_name): t.row_count for t in tables}
+    counts = {
+        names.snowflake_name(names.resources.physical(t.fq_name)): t.row_count
+        for t in tables
+    }
     return {n: c for n, c in counts.items() if n.split(".")[1] != VG_SCHEMA}
 
 
