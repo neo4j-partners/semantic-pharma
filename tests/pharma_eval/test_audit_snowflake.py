@@ -33,7 +33,7 @@ from pharma_eval.scoring.audit_history import (
     StaticQueryHistory,
 )
 from pharma_eval.scoring.auditor import run_history
-from pharma_eval.warehouse_names import COMMITTED_DATABASE
+from pharma_eval.warehouse_names import COMMITTED_DATABASE, USE_LAYER_READER
 from pharma_semantic.shared.cli_common import DEFAULT_CONFIG
 from pharma_semantic.shared.tool_contract import ROW_LIMIT, TIMEOUT_S, Platform
 
@@ -173,6 +173,28 @@ def test_snowflake_history_asks_by_role_name_and_says_snowflake() -> None:
     assert databricks.role == "pharma-sp-market-access"
     [call] = history_calls([databricks], [], 1)
     assert [s.platform for s in call.statements] == ["databricks"]
+
+
+def test_a_snowflake_audit_refuses_a_session_two_arms_shared(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The FIELD_SALES session that ran the USE also ran the arm W runs' reads. An
+    infra error run's statements count too."""
+    _sign_in(tmp_path, monkeypatch, ["PHARMA_SVC"] * 4)
+    driver = _recorded_driver()
+    use = list(driver.rows[1])
+    use[:2] = ["01c0-0000", USE_LAYER_READER]
+    driver.rows.append(tuple(use))
+    monkeypatch.setattr(snowflake.connector, "connect", driver)
+    results = _results(tmp_path)
+    lines = (results / "runs.jsonl").read_text().splitlines()
+    first = json.loads(lines[0]) | {"infra_error": "InfraError: lost"}
+    (results / "runs.jsonl").write_text("\n".join([json.dumps(first), *lines[1:]]))
+    reader = functools.partial(SnowflakeQueryHistory, now=lambda: NOW)
+    monkeypatch.setattr(cli, "SnowflakeQueryHistory", reader)
+    assert cli.main(["audit", "--results-dir", str(results)]) == 2
+    assert "arm W" in capsys.readouterr().err
+    assert not (results / "audit.jsonl").exists()
 
 
 def test_a_snowflake_audit_refuses_roles_with_different_users(
