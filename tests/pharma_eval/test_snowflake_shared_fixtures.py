@@ -24,6 +24,7 @@ from pharma_semantic.shared.tool_contract import Platform
 
 from ._snowflake_fixtures import (
     COLUMNS,
+    COMPUTED,
     FIXTURES,
     FUNCTIONS,
     HISTORY,
@@ -79,7 +80,8 @@ def test_untested_fixtures_are_listed() -> None:
         for folder in ("audit", "backend", "history", "preflight", "shared")
         for path in (FIXTURES / folder).rglob("*.json")
     }
-    assert hand_written <= set(listed)
+    assert hand_written - set(COMPUTED) <= set(listed)
+    assert set(COMPUTED) <= hand_written - set(listed)
     assert set(UNMARKABLE) <= hand_written
     # Shows in pytest's warnings summary, so each full run lists what step 9.1 owes.
     warnings.warn(f"UNTESTED Snowflake fixtures: {', '.join(listed)}", stacklevel=1)

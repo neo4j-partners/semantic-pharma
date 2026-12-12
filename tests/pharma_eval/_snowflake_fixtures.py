@@ -38,6 +38,11 @@ UNMARKABLE = {
     "preflight/recorded.json": "it is a JSON list",
 }
 
+# Files computed from repo data, not hand-written, so no live run confirms them.
+COMPUTED = {
+    "preflight/fingerprints.json": "pharma_eval.fingerprints computes it from parquet",
+}
+
 
 class _Row(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
