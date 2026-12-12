@@ -54,15 +54,30 @@ def load_factory(impl: str) -> Callable[[str], ToolHandler]:
     return factory  # type: ignore[no-any-return]
 
 
+# Arm S reads arm N's descriptions, but for the one that names the graph.
+_SF_DESCRIPTIONS = {
+    "describe_object": (
+        "Describe a Snowflake object in the semantic layer: a table, a metric's "
+        "semantic view or a certified query. It returns the comment, columns, tags "
+        "and constraints. A metric adds its definition, and a certified query adds "
+        "its inputs and text."
+    )
+}
+
+
 def tool_shape(name: str, mirrors: str | None) -> ToolSchema:
-    """The schema of genie_ask, or of a pair's D or N tool. A D tool must name
-    its pair's N tool in ``mirrors``, and only a D tool may."""
+    """The schema of genie_ask, or of a pair's D, N or S tool. A D or S tool
+    must name its pair's N tool in ``mirrors``, and only they may. An S tool
+    takes the N tool's schema."""
     shapes: dict[str, tuple[ToolSchema, str | None]] = {
         "genie_ask": (ARM_D_FIXED_TOOL_SCHEMAS["genie_ask"], None)
     }
     for pair in TOOL_PAIRS.values():
         shapes[pair.d_tool] = (pair.d, pair.n_tool)
         shapes[pair.n_tool] = (pair.n, None)
+        description = _SF_DESCRIPTIONS.get(pair.n_tool, pair.n.description)
+        sf = ToolSchema(description, pair.n.input_schema)
+        shapes[f"sf_{pair.n_tool}"] = (sf, pair.n_tool)
     if name not in shapes:
         raise ConfigError(f"no input schema for tool {name}")
     shape, n_tool = shapes[name]

@@ -136,7 +136,9 @@ def _inputs(opened: set[str]) -> set[str]:
     }
 
 
-@pytest.mark.parametrize("arm", list(Arm))
+# Arm S runs on Snowflake only, and this trace runs the B3 plan on Databricks.
+# Arm S has no runtime pin yet.
+@pytest.mark.parametrize("arm", [a for a in Arm if a is not Arm.SNOWFLAKE])
 def test_each_arm_reads_no_repo_file_outside_its_pins(root: Path, arm: Arm) -> None:
     """Rules 1, 3, 4, 8 and 9. Every handler the registry holds is called and
     returns no error, and every read falls inside the arm's pinned globs."""

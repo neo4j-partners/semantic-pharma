@@ -103,7 +103,7 @@ NEO4J_MEMORY_SENTENCE = (
 )
 
 KNOWLEDGE_HEADER = "\n\nBusiness knowledge, one YAML file per section:\n"
-_HIDDEN_KEYS = ("implementation_note", "auditor_flags")
+_HIDDEN_KEYS = ("implementation_note", "auditor_flags", "graph_mapping")
 SNOWFLAKE_OVERLAYS = "snowflake"
 """The knowledge subfolder that holds the Snowflake overlay files."""
 _DATABASE_PLACEHOLDER = f"${{{SNOWFLAKE_DATABASE_ENV}}}"

@@ -25,6 +25,13 @@ hold the load stage and the Virtual Graph views, and the ``SNOWFLAKE`` system
 database. The role grants already block STAGING and VG, so the fence is a second
 guard there. These entries live in code, not in policies.yaml.
 
+A Snowflake fence also refuses ``TABLE('...')`` and ``TABLE($var)``. Snowflake reads the
+table the string names, ``\\x`` escapes included, so the name checks cannot see it.
+``IDENTIFIER(...)`` is refused on every platform. It also refuses the functions that
+compile a string as SQL or read an object named by a string, ``TO_QUERY`` among them.
+The read-only check already refuses ``SYSTEM$`` functions, ``GET_DDL``,
+``RESULT_SCAN`` and ``INFER_SCHEMA``.
+
 The federated foreign catalog, ``supply_demo`` by default, is not fenced. Every arm
 reads the supply tables there through run_sql, joined with pharma_demo or alone.
 """
@@ -103,6 +110,14 @@ _BACKSLASH = re.compile(
     rf"|{_COMMENT}",
     re.DOTALL,
 )
+# Snowflake reads backslash escapes in strings and none in quoted identifiers, and
+# also reads // comments and $$...$$ strings. A lone $$ matches too.
+_SNOWFLAKE = re.compile(
+    r"(?P<string>'(?:[^'\\]|\\.|'')*'|\$\$(?:.*?\$\$)?)"
+    r"|(?P<ident>\"(?:[^\"]|\"\")*\"|`(?:[^`]|``)*`)"
+    r"|(?P<comment>--[^\r\n]*|//[^\r\n]*|/\*.*?\*/)",
+    re.DOTALL,
+)
 _REPLACEMENT = {"string": "''", "ident": "x", "comment": " "}
 _WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # Snowflake calls that read past the tables from inside a SELECT: SYSTEM$ functions,
@@ -178,6 +193,18 @@ def strip_sql(
         return _REPLACEMENT[kind]
 
     return pattern.sub(replace, sql)
+
+
+def _strip_snowflake(sql: str, *, keep_identifiers: bool = False) -> str:
+    """strip_sql as Snowflake reads the statement."""
+
+    def replace(match: re.Match[str]) -> str:
+        kind = match.lastgroup or "comment"
+        if kind == "ident" and keep_identifiers:
+            return _unquoted(match.group(0))
+        return _REPLACEMENT[kind]
+
+    return _SNOWFLAKE.sub(replace, sql)
 
 
 def _check(bare_sql: str) -> None:
@@ -266,28 +293,39 @@ def unreadable(sql: str) -> str | None:
     Spark reads $$...$$ as a string, lexes a /*+ ... */ hint as tokens and runs a
     line comment on past a backslash at the end of the line.
     Each can hide live SQL inside what the tokenizers read as a comment or a
-    string, or the other way round.
+    string, or the other way round. So can a // line comment or a $$ string on
+    Snowflake, so either one is rejected where Snowflake would read it as such.
+    So is Snowflake's ->> flow operator, which chains a second statement, such as
+    SHOW, onto a SELECT.
     """
     for pattern in (_BACKSLASH, _STANDARD):
         for match in pattern.finditer(sql):
             token = match.group(0)
             if token.startswith("/*") and "/*" in token[2:]:
                 return "nested block comments are not allowed"
+    for match in _SNOWFLAKE.finditer(sql):
+        if match.group(0).startswith("//"):
+            return "// comments are not allowed, use --"
+        if match.group(0).startswith("$$"):
+            return "dollar-quoted strings such as $$...$$ are not allowed"
+    if "->>" in _strip_snowflake(sql):
+        return "the ->> flow operator is not allowed, send one statement"
     return _spark_unreadable(sql)
 
 
 def check_read_only(sql: str) -> None:
     """Accept one SELECT-style statement. Raise ReadOnlyViolationError otherwise.
 
-    The check runs under both quoting rules, because the guard does not know the
-    dialect. A statement must pass both. A form the tokenizers cannot read as the
-    engine does, such as a nested block comment, is rejected first.
+    The check runs under both quoting rules and as Snowflake reads, because the
+    guard does not know the dialect. A statement must pass all three. A form the
+    tokenizers cannot read as the engine does, such as a nested block comment, is
+    rejected first.
     """
     reason = unreadable(sql)
     if reason is not None:
         raise ReadOnlyViolationError(reason)
     # Snowflake also calls a function by its quoted name, as in "GET_DDL"(...).
-    for pattern in (_BACKSLASH, _STANDARD):
+    for pattern in (_BACKSLASH, _STANDARD, _SNOWFLAKE):
         for match in pattern.finditer(sql):
             if match.lastgroup == "ident" and (
                 call := _SNOWFLAKE_CALL.search(match.group(0), 1)
@@ -297,6 +335,7 @@ def check_read_only(sql: str) -> None:
                 )
     _check(strip_sql(sql, backslash_escapes=True))
     _check(strip_sql(sql, backslash_escapes=False))
+    _check(_strip_snowflake(sql))
 
 
 # The two quoting rules: with backslash escapes, as Databricks SQL reads strings, and
@@ -338,6 +377,11 @@ def _name_pattern(name: str) -> re.Pattern[str]:
     return re.compile(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])", re.I)
 
 
+# TABLE( followed by a string or a variable. The fence reads it with strings emptied,
+# so the same text inside a string or a comment does not match.
+_TABLE_BY_STRING = re.compile(r"(?<![A-Za-z0-9_$])TABLE\s*\((?:\s*\()*\s*['$]", re.I)
+
+
 def _call_pattern(function: str) -> re.Pattern[str]:
     """A call of the function, bare or qualified, such as ``builtin.table_changes(``.
 
@@ -351,28 +395,30 @@ _QUOTE_MARKS = re.compile(r"[`\"\[\]]")
 
 
 def _readings(sql: str) -> tuple[str, ...]:
-    """The statement as the fence reads it, three ways.
+    """The statement as the fence reads it, four ways.
 
-    Under each quoting rule, comments and strings are removed and identifiers are
-    unquoted. The third reading is the statement as written, with quote marks
-    replaced by spaces, so it does not depend on the tokenizers at all.
+    Under each quoting rule and as Snowflake reads, comments and strings are removed
+    and identifiers are unquoted. The last reading is the statement as written, with
+    quote marks replaced by spaces, so it does not depend on the tokenizers at all.
     """
     tokenized = (
         strip_sql(sql, backslash_escapes=b, keep_identifiers=True)
         for b in QUOTING_RULES
     )
-    return (*tokenized, _QUOTE_MARKS.sub(" ", sql))
+    snowflake = _strip_snowflake(sql, keep_identifiers=True)
+    return (*tokenized, snowflake, _QUOTE_MARKS.sub(" ", sql))
 
 
 @dataclass(frozen=True)
 class SemanticFence:
     """What the listed arms may not touch, because it is the semantic layer.
 
-    The fence reads each statement three ways: under each quoting rule with
-    comments and strings removed, and as written with quote marks dropped. A match
-    in any reading counts, so a name inside a comment or a string literal matches
-    too, as in ``WHERE table_schema = 'pharma_semantic'``. That fails closed if a
-    tokenizer ever reads a statement differently from the engine.
+    The fence reads each statement four ways: under each quoting rule and as
+    Snowflake does with comments and strings removed, and as written with quote
+    marks dropped. A match in any reading counts, so a name inside a comment or a
+    string literal matches too, as in ``WHERE table_schema = 'pharma_semantic'``.
+    That fails closed if a tokenizer ever reads a statement differently from the
+    engine.
 
     A name matches as a whole word. A schema matches any part of a dotted name, a
     bare name included. A catalog matches the first part of a name with three or
@@ -383,7 +429,8 @@ class SemanticFence:
     also when the name is qualified or quoted, as in ``builtin.table_changes(...)``.
     Any such name followed by a parenthesis counts as a call, so a CTE, alias or
     table hint named IDENTIFIER or TABLE_CHANGES is refused too. A statement kind
-    matches the first word. Every target a statement reaches is listed, each once.
+    matches the first word. With table_strings, a table named by a string or a
+    variable matches too. Every target a statement reaches is listed, each once.
     """
 
     arms: frozenset[str]
@@ -392,6 +439,7 @@ class SemanticFence:
     statements: frozenset[str]
     catalogs: frozenset[str] = frozenset()
     functions: frozenset[str] = frozenset()
+    table_strings: bool = False
 
     @classmethod
     def from_flags(cls, flags: AuditorFlags, resources: ResourceNames) -> SemanticFence:
@@ -428,6 +476,9 @@ class SemanticFence:
             pattern = _call_pattern(function)
             if any(pattern.search(text) for text in readings):
                 found.append(("called", f"{function}()"))
+        tokenized = readings[:-1]
+        if self.table_strings and any(map(_TABLE_BY_STRING.search, tokenized)):
+            found.append(("called", "TABLE() of a string or variable"))
         first = _FIRST_WORD.search(strip_sql(sql))
         if first is not None and first.group(0).upper() in self.statements:
             found.append(("ran", first.group(0).upper()))
@@ -448,6 +499,17 @@ class SemanticFence:
 
 SNOWFLAKE_SCHEMAS = frozenset({"staging", "vg"})
 SNOWFLAKE_CATALOGS = frozenset({"snowflake"})
+# Each takes SQL text, or an object name, in a string or a variable.
+SNOWFLAKE_FUNCTIONS = frozenset(
+    {
+        "CORTEX_SEARCH_BATCH",
+        "CORTEX_SEARCH_DATA_SCAN",
+        "EXPLAIN_PRIVILEGES",
+        "EXTRACT_SEMANTIC_CATEGORIES",
+        "GET_OBJECT_REFERENCES",
+        "TO_QUERY",
+    }
+)
 """What the fence adds on Snowflake, to the POL-GOV-04 entries [snowflake.md 3.5]."""
 
 
@@ -466,6 +528,8 @@ def semantic_fence(
         fence,
         schemas=fence.schemas | SNOWFLAKE_SCHEMAS,
         catalogs=fence.catalogs | SNOWFLAKE_CATALOGS,
+        functions=fence.functions | SNOWFLAKE_FUNCTIONS,
+        table_strings=True,
     )
 
 

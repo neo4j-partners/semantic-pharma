@@ -31,6 +31,7 @@ from pydantic import BaseModel, Field, ValidationError
 from pharma_eval.agent import governance_check
 from pharma_eval.agent.arm_adapters import (
     configure_arm_d,
+    configure_arm_s,
     neo4j_settings,
     neo_configured,
     neo_graph,
@@ -72,6 +73,7 @@ from pharma_eval.agent.manifest import check_manifest
 from pharma_eval.agent.plan import Plan, RunSpec
 from pharma_eval.agent.registry import ToolHandler, ToolRegistry
 from pharma_eval.agent.runner import Runner
+from pharma_eval.agent.sf_plan import deployed_snapshot
 from pharma_eval.agent.snowflake_preflight import cmd_snowflake_preflight
 from pharma_eval.agent.sql_backends import (
     SqlBackend,
@@ -90,12 +92,14 @@ from pharma_eval.records import (
     CONTEXT_TOO_LONG,
     DATABRICKS_LAYER_ARMS,
     NEO4J_ARMS,
+    SNOWFLAKE_LAYER_ARMS,
     Arm,
     Role,
     RunRecord,
     read_runs,
 )
 from pharma_eval.snowflake_catalog import SNOWFLAKE_CATALOG
+from pharma_eval.warehouse_names import SnowflakeNames
 from pharma_semantic.neo4j.tool_warehouse import Warehouse
 from pharma_semantic.shared.cli_common import (
     DEFAULT_CONFIG,
@@ -129,16 +133,21 @@ def _registries(
     arms: list[Arm],
     base: BaseTools,
     genie_handler: ToolHandler | None,
+    semantic: SqlBackend | None = None,
 ) -> dict[Arm, ToolRegistry]:
     """One registry per arm, all on the same base tools and frozen comments.
 
     The arms policies.yaml fences get a run_sql that refuses the semantic layer,
-    with the fence for the base backend's platform.
+    with the fence for the base backend's platform. semantic is arm S's backend,
+    whose sessions can read the Snowflake layer. No other arm runs on it.
     """
     fence = semantic_fence(platform=base.backend.platform)
     plain = ArmDeps(base, genie_handler)
     fenced = ArmDeps(replace(base, fence=fence), genie_handler)
     deps = {a: fenced if a in fence.arms else plain for a in arms}
+    if semantic is not None:
+        layered = ArmDeps(replace(base, backend=semantic), genie_handler)
+        deps |= {a: layered for a in arms if a in SNOWFLAKE_LAYER_ARMS}
     return {arm: build_registry(arms_cfg[arm], deps[arm]) for arm in arms}
 
 
@@ -305,6 +314,18 @@ def open_runner(
             expected = governance_check.load_deployed_governance(governance)
             governance_check.check_governance(dbx, principals.values(), expected)
             configure_arm_d(dbx)
+        layer_snapshot = read_layer_snapshot(arms, governance)
+        semantic: SqlBackend | None = None
+        if not SNOWFLAKE_LAYER_ARMS.isdisjoint(arms):
+            names = SnowflakeNames.from_env()
+            plan_dir = Path(harness.snowflake_plan_dir)
+            layer_snapshot = deployed_snapshot(plan_dir, names.database)
+            # Arm S alone runs on sessions that can read the layer.
+            semantic = snowflake_backend(
+                harness.snowflake_endpoint(), layer_reader=True
+            )
+            stack.enter_context(closing_backends({semantic.platform: semantic}))
+            configure_arm_s(semantic, names)
         catalog = TableCatalog.load(catalog_path)
         base = BaseTools(catalog, dbx, harness.describe_sample_rows)
         _wire_neo(
@@ -314,12 +335,12 @@ def open_runner(
             results_dir=Path("eval/results"),
             harness=harness,
             arm_prompts={a: arms_cfg[a].prompt for a in arms},
-            registries=_registries(arms_cfg, arms, base, genie_handler),
+            registries=_registries(arms_cfg, arms, base, genie_handler, semantic),
             principals=principals,
             llm=llm,
             as_of=as_of,
             manifest_hash=manifest_hash,
-            layer_snapshot=read_layer_snapshot(arms, governance),
+            layer_snapshot=layer_snapshot,
             warehouse_source=warehouse_source,
         )
 

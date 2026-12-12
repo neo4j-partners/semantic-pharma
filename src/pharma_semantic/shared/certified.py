@@ -16,6 +16,7 @@ from sqlglot import exp
 from sqlglot.errors import ParseError, TokenError
 
 from pharma_semantic.shared.knowledge import REPO_KNOWLEDGE_DIR
+from pharma_semantic.shared.knowledge_schema import DATABASE_PLACEHOLDER
 
 CERTIFIED_DIR = REPO_KNOWLEDGE_DIR.parent / "certified"
 
@@ -37,12 +38,17 @@ class CertifiedQuery:
     """The tables the text reads, without its CTE names, sorted."""
 
 
-def read_certified(path: Path) -> CertifiedQuery:
-    lines = path.read_text(encoding="utf-8").splitlines()
+def read_certified(
+    path: Path, *, dialect: str = "databricks", database: str | None = None
+) -> CertifiedQuery:
+    content = path.read_text(encoding="utf-8")
+    if database:
+        content = content.replace(DATABASE_PLACEHOLDER, database)
+    lines = content.splitlines()
     header = list(itertools.takewhile(lambda line: line.startswith("--"), lines))
     text = "\n".join(lines[len(header) :]).strip()
     try:
-        tree = sqlglot.parse_one(text, read="databricks")
+        tree = sqlglot.parse_one(text, read=dialect)
     except (ParseError, TokenError) as exc:
         raise CertifiedQueryError(f"{path}: {exc}") from exc
     ctes = {cte.alias for cte in tree.find_all(exp.CTE)}
@@ -60,8 +66,13 @@ def read_certified(path: Path) -> CertifiedQuery:
     )
 
 
-def load_certified(folder: Path = CERTIFIED_DIR) -> list[CertifiedQuery]:
+def load_certified(
+    folder: Path = CERTIFIED_DIR,
+    *,
+    dialect: str = "databricks",
+    database: str | None = None,
+) -> list[CertifiedQuery]:
     """Every certified query in ``folder``, by file name."""
     if not (files := sorted(folder.glob("*.sql"))):
         raise CertifiedQueryError(f"no certified query files in {folder}")
-    return [read_certified(path) for path in files]
+    return [read_certified(path, dialect=dialect, database=database) for path in files]

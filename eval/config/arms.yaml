@@ -10,7 +10,8 @@
 #               pharma-eval run configures their backends before the first question.
 #
 # D and N carry the contract pairs P1 to P8 (docs/b3/tool-contract.md). Each D tool
-# names its N tool in `mirrors:`, and both serve the pair's input schema.
+# names its N tool in `mirrors:`, and both serve the pair's input schema. Each S
+# tool is named sf_<N tool> and mirrors it the same way.
 #
 # The arms:
 #   W  the warehouse only.
@@ -18,6 +19,7 @@
 #   N  the Neo4j knowledge layer.
 #   K  the warehouse only, with the shared knowledge text in its prompt.
 #   G  genie_ask only, with no base tools.
+#   S  the Snowflake semantic layer.
 #
 # platforms: the warehouses an arm runs on, databricks and snowflake. A run on a
 # WAREHOUSE_SOURCE the arm does not list stops before the first model call.
@@ -76,3 +78,15 @@ arms:
     base_tools: false
     tools:
       - {name: genie_ask, impl: genie}
+  S:
+    prompt: snowflake
+    platforms: [snowflake]
+    tools:
+      - {name: sf_get_context, mirrors: get_context, impl: "py:pharma_eval.agent.sf_tools:tool_handler"}
+      - {name: sf_describe_object, mirrors: describe_object, impl: "py:pharma_eval.agent.sf_tools:tool_handler"}
+      - {name: sf_query_metric, mirrors: query_metric, impl: "py:pharma_eval.agent.sf_tools:tool_handler"}
+      - {name: sf_join_path, mirrors: join_path, impl: "py:pharma_eval.agent.sf_tools:tool_handler"}
+      - {name: sf_trace_supply_exposure, mirrors: trace_supply_exposure, impl: "py:pharma_eval.agent.sf_tools:tool_handler"}
+      - {name: sf_shortest_bom_path, mirrors: shortest_bom_path, impl: "py:pharma_eval.agent.sf_tools:tool_handler"}
+      - {name: sf_get_reference, mirrors: get_reference, impl: "py:pharma_eval.agent.sf_tools:tool_handler"}
+      - {name: sf_check_policy, mirrors: check_policy, impl: "py:pharma_eval.agent.sf_tools:tool_handler"}

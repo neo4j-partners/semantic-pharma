@@ -124,11 +124,11 @@ Result on success:
 
 On failure, `result` is `null` and `error` holds the platform's message. A permission denial from UC is returned the same way.
 
-For arms W and N, run_sql refuses a statement that reaches the semantic layer. A read of `supply_demo` is never refused.
+For arms W and N, run_sql refuses a statement that reaches the semantic layer. A read of `supply_demo` is never refused. On Snowflake, run_sql refuses a statement that reaches the `PHARMA_SEMANTIC` schema for arms W, K and N. Arm S may read it.
 
 ## Arm N tools
 
-Arm N adds three knowledge-layer tools. The graph holds metadata only: the catalog, the shared knowledge and the imported reference sets, with no row from a warehouse table. Their inputs and outputs follow the original `tools.yaml` tools as the original agent B saw them.
+Arm N adds eight tools, wired in `eval/config/arms.yaml` and paired with arm D in `docs/b3/tool-contract.md`. Three of them are described below. The graph holds metadata only: the catalog, the shared knowledge and the imported reference sets, with no row from a warehouse table. Their inputs and outputs follow the original `tools.yaml` tools as the original agent B saw them.
 
 ### get_context
 
@@ -163,9 +163,9 @@ Input:
 
 The sets are `supply_contracts`, `dc_service_regions`, `list_prices`, `lead_times`, `approved_substitutes`, `prior_decisions`, `market_definition`, `reject_codes`, `channels`, `territories` and `ndc_crosswalk`.
 
-Result for an imported set (the first six): a list of rows from the named set. With `key`, only rows whose key matches are returned. The key matches without regard to case, so `lacrivia` finds `LACRIVIA`. The values come from the generator's `data/knowledge/` files.
+Result: every set returns `{function, columns, rows, row_count, truncated}`, with the columns `set_name`, `key_value` and `row_json`. `row_json` is the row's fields as JSON text. An imported set (the first six) reads only the graph. With `key`, only rows whose key matches are returned. The key matches without regard to case, so `lacrivia` finds `LACRIVIA`. The values come from the generator's `data/knowledge/` files.
 
-Result for a warehouse set (the last five): `{source, key, fields, join}`, with no rows. `source` is the table to query, `key` lists the key field, `fields` maps each field to the column it reads, and `join` is the join to a second table, or `null`. The agent queries the table with `run_sql`.
+A warehouse set (the last five) runs on the warehouse as the run's principal, and returns the same envelope.
 
 The sets and their fields are defined in `semantic/shared/knowledge/reference_sets.yaml`.
 
@@ -189,6 +189,27 @@ Result:
 The role must name a Role in the graph, matched without regard to case. An unknown role, such as `CEO`, is an error that lists the known roles.
 
 The original agent B ran this check automatically inside `describe_table` and `run_sql`. This experiment drops that gate for every arm. `check_policy` is advisory, and the agent decides whether to call it.
+
+## Arm S tools
+
+Arm S adds eight tools over the Snowflake semantic layer. It runs on Snowflake only, and `eval/config/arms.yaml` wires the tools. Each tool mirrors one contract pair of `docs/b3/tool-contract.md`. Its input schema equals the arm N tool's, and its result has the same shape.
+
+| Arm S tool | Arm N partner | Pair |
+|---|---|---|
+| `sf_get_context` | `get_context` | P1 |
+| `sf_describe_object` | `describe_object` | P2 |
+| `sf_query_metric` | `query_metric` | P3 |
+| `sf_join_path` | `join_path` | P4 |
+| `sf_trace_supply_exposure` | `trace_supply_exposure` | P5 |
+| `sf_shortest_bom_path` | `shortest_bom_path` | P6 |
+| `sf_get_reference` | `get_reference` | P7 |
+| `sf_check_policy` | `check_policy` | P8 |
+
+- **Role:** Every statement runs as the question's role. A `role` argument never changes the principal.
+- **Envelope:** `meta.platform` is `snowflake` for a tool that runs a statement, and `meta.sql` lists every statement.
+- **Values:** An input reaches Snowflake only as a bound parameter, never in the SQL text.
+- **Names:** Objects are named `DATABASE.SCHEMA.TABLE`, as Snowflake shows them. The layer's objects are in the schema `PHARMA_SEMANTIC`.
+- **Metrics:** `sf_query_metric` serves the ratified metrics only.
 
 ## Arm D tools
 
@@ -234,7 +255,7 @@ Arm D gets one tool per UC SQL function: `uc_trace_supply_exposure`, `uc_shortes
 
 ### trace_supply_exposure
 
-Arm N no longer has this tool. Its input schema stays in `tool_contract.py`, because `uc_trace_supply_exposure` mirrors it:
+Arm N has this tool, and arm D has `uc_trace_supply_exposure`. Both take this input:
 
 ```json
 {"supplier_id": "SUP-014", "material_id": "optional RM id"}

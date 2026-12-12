@@ -156,7 +156,7 @@ class MirroredTool:
         return f"{TOOLS_SCHEMA}.{self.function}"
 
 
-def _params(schema: dict[str, Any]) -> tuple[Param, ...]:
+def input_params(schema: dict[str, Any]) -> tuple[Param, ...]:
     """The input fields of a C3 tool schema, in schema order."""
     required = set(schema["required"])
     return tuple(
@@ -170,7 +170,7 @@ def _uc_tool(function: str, *, certified: bool = False) -> MirroredTool:
     named ``function``, or of its own arm D schema when arm N has no such tool."""
     tool = f"uc_{function}"
     schema = ARM_N_TOOL_SCHEMAS.get(function) or ARM_D_FIXED_TOOL_SCHEMAS[tool]
-    return MirroredTool(tool, function, _params(schema.input_schema), certified)
+    return MirroredTool(tool, function, input_params(schema.input_schema), certified)
 
 
 _GET_REFERENCE = _uc_tool("get_reference")
@@ -184,12 +184,12 @@ MIRRORED: tuple[MirroredTool, ...] = (
 queries. ``uc_get_reference`` has its own handler."""
 
 UC_DESCRIBE = "uc_describe_object"
-_UC_DESCRIBE_PARAMS = _params(ARM_D_FIXED_TOOL_SCHEMAS[UC_DESCRIBE].input_schema)
+_UC_DESCRIBE_PARAMS = input_params(ARM_D_FIXED_TOOL_SCHEMAS[UC_DESCRIBE].input_schema)
 UC_GET_CONTEXT = "uc_get_context"
-_UC_GET_CONTEXT_PARAMS = _params(TOOL_PAIRS["P1"].d.input_schema)
+_UC_GET_CONTEXT_PARAMS = input_params(TOOL_PAIRS["P1"].d.input_schema)
 """Contract P1 inputs, N's ``get_context`` inputs (arms-wire rule 8)."""
 UC_JOIN_PATH = "uc_join_path"
-_UC_JOIN_PATH_PARAMS = _params(TOOL_PAIRS["P4"].d.input_schema)
+_UC_JOIN_PATH_PARAMS = input_params(TOOL_PAIRS["P4"].d.input_schema)
 UC_QUERY_METRIC = "uc_query_metric"
 TOOL_NAMES = (
     UC_DESCRIBE,
@@ -200,7 +200,7 @@ TOOL_NAMES = (
 )
 
 
-def _check_input(tool_input: dict[str, Any], params: Sequence[Param]) -> None:
+def check_input(tool_input: dict[str, Any], params: Sequence[Param]) -> None:
     known = {p.name for p in params}
     if extra := sorted(set(tool_input) - known):
         raise ToolInputError(f"unknown input fields: {', '.join(extra)}")
@@ -262,7 +262,7 @@ def certified_inputs(
     each input, in schema order. An empty string counts as missing. A missing
     required input is an error, and a missing optional one is ``None``."""
     given = {k: None if v == "" else v for k, v in tool_input.items()}
-    _check_input(given, params)
+    check_input(given, params)
     if any(p.json_type not in _SQL_TYPES for p in params):
         raise ToolInputError("a certified query input is not a string")
     return {p.name: given.get(p.name) for p in params}
@@ -434,7 +434,7 @@ def p2_lookup(named: Iterable[P2Name]) -> dict[str, P2Name]:
 
 
 @functools.cache
-def _p2_names() -> dict[str, P2Name]:
+def p2_names() -> dict[str, P2Name]:
     """What N's ``describe_object`` finds: the frozen tables, the ratified
     metrics and the certified queries."""
     kb = load_knowledge()
@@ -527,6 +527,11 @@ Store = dict[str, list[dict[str, Any]]]
 """Each ``CONTEXT_STORE`` table's rows, by bare table name."""
 
 
+UcName = Callable[[str], str]
+"""The name a store's ``replaced_by`` gives a catalog table. A Databricks store
+names it by UC name. A Snowflake store uses one form, so it passes ``str``."""
+
+
 class ContextStoreError(LookupError):
     """D's store did not return every table P1 reads."""
 
@@ -589,10 +594,10 @@ def context_terms(s: Store) -> list[ConceptTerms]:
     return terms
 
 
-def _table_states(s: Store) -> dict[str, dict[str, Any]]:
+def _table_states(s: Store, uc_name: UcName) -> dict[str, dict[str, Any]]:
     """Each catalog table's status, knowledge replacement and reason. A table
     without a table status entry is ratified (dbx-layer-9, table status)."""
-    knowledge = {uc_table(t["table"]): t["table"] for t in s["catalog_tables"]}
+    knowledge = {uc_name(t["table"]): t["table"] for t in s["catalog_tables"]}
     listed = {r["source_table"]: r for r in s["table_status"]}
     return {
         t: {
@@ -683,11 +688,13 @@ def product_rows(s: Store, names: Sequence[str]) -> list[dict[str, Any]]:
     return rows
 
 
-def table_rows(s: Store, names: Sequence[str]) -> list[dict[str, Any]]:
+def table_rows(
+    s: Store, names: Sequence[str], uc_name: UcName = uc_table
+) -> list[dict[str, Any]]:
     """The named tables and the tables they replace. A ratified table lists each
     column a ratified metric is computed from or a policy restricts."""
     catalog = {t["table"]: t for t in s["catalog_tables"]}
-    states = _table_states(s)
+    states = _table_states(s, uc_name)
     found = {t for t in names if t in catalog}
     found |= {t for t, st in states.items() if st["replaced_by"] in found}
     metrics = [m for m in _by(s["metric_links"]) if m["status"] == RATIFIED]
@@ -711,9 +718,9 @@ def table_rows(s: Store, names: Sequence[str]) -> list[dict[str, Any]]:
     return rows
 
 
-def policy_rows(s: Store) -> list[dict[str, Any]]:
+def policy_rows(s: Store, uc_name: UcName = uc_table) -> list[dict[str, Any]]:
     """Each policy as N's ``policy_rules`` returns it, sorted by id."""
-    states = sorted(_table_states(s).items())
+    states = sorted(_table_states(s, uc_name).items())
     rows = []
     for p in _by(s["policies"], "id"):
         named = p["table_status"] or []
@@ -759,7 +766,13 @@ def platform_rows(s: Store) -> list[dict[str, Any]]:
     return rows
 
 
-def get_context(s: Store, question: str, role: str, focus: list[str]) -> dict[str, Any]:
+def get_context(
+    s: Store,
+    question: str,
+    role: str,
+    focus: list[str],
+    uc_name: UcName = uc_table,
+) -> dict[str, Any]:
     """P1 over the store rows, shaped by the shared helpers as N shapes it."""
     terms = context_terms(s)
     names = list(match_concepts(terms, question, role, focus))
@@ -777,7 +790,7 @@ def get_context(s: Store, question: str, role: str, focus: list[str]) -> dict[st
     if not names:
         empty = ("concepts", "data_products", "tables", "prior_decisions")
         result |= {key: [] for key in (*empty, "certified_queries")}
-        result["policies"] = context_policies(policy_rows(s), [], role)
+        result["policies"] = context_policies(policy_rows(s, uc_name), [], role)
         return result | {"knowledge_keys": knowledge_keys(result)}
     concepts = list(map(concept_entry, concept_rows(s, names)))
     concepts.sort(key=lambda c: names.index(c["name"]))
@@ -786,7 +799,7 @@ def get_context(s: Store, question: str, role: str, focus: list[str]) -> dict[st
         {m["table"] for c in concepts for m in c["maps_to"]}
         | {t for p in products for t in p["tables"]}
     )
-    tables = [context_table(row) for row in table_rows(s, table_names)]
+    tables = [context_table(row) for row in table_rows(s, table_names, uc_name)]
     prefixes = {p for t in terms for p in t.id_prefixes}
     artifacts = (
         set(names)
@@ -805,7 +818,7 @@ def get_context(s: Store, question: str, role: str, focus: list[str]) -> dict[st
         "concepts": concepts,
         "data_products": products,
         "tables": tables,
-        "policies": context_policies(policy_rows(s), tables, role),
+        "policies": context_policies(policy_rows(s, uc_name), tables, role),
         "prior_decisions": prior_decisions(text, prefixes, artifacts, decision_rows(s)),
         "certified_queries": [keyed(q, "certified_queries") for q in certified],
     }
@@ -965,7 +978,7 @@ class DatabricksTools:
             parameters: dict[str, str | None] | None = None
             try:
                 if query is None:
-                    _check_input(tool_input, tool.params)
+                    check_input(tool_input, tool.params)
                     sql = function_sql(tool, tool_input)
                 else:
                     parameters = certified_inputs(tool_input, tool.params)
@@ -1010,13 +1023,13 @@ class DatabricksTools:
         "P2 type"]; the rest comes from the shared knowledge."""
         meta = ToolMeta(platform=Platform.DATABRICKS)
         try:
-            _check_input(tool_input, _UC_DESCRIBE_PARAMS)
+            check_input(tool_input, _UC_DESCRIBE_PARAMS)
         except ToolInputError as exc:
             return ToolResult(result=None, meta=meta, error=str(exc))
         if not (obj := tool_input["object"].strip(INPUT_WHITESPACE)):
             return ToolResult(result=None, meta=meta, error="object is required")
         names = ResourceNames.from_env()
-        entry = _p2_names().get(names.logical(obj.lower()))
+        entry = p2_names().get(names.logical(obj.lower()))
         if entry is None:
             return ToolResult(object_description(obj, None), meta)
         try:
@@ -1033,7 +1046,7 @@ class DatabricksTools:
         shape (dbx-layer-7 rules 1 to 7, dbx-layer-9)."""
         meta = ToolMeta(platform=Platform.DATABRICKS)
         try:
-            _check_input(tool_input, _UC_GET_CONTEXT_PARAMS)
+            check_input(tool_input, _UC_GET_CONTEXT_PARAMS)
             for name in ("question", "role"):
                 if not tool_input[name]:
                     raise ToolInputError(f"{name} is required")
@@ -1069,7 +1082,7 @@ class DatabricksTools:
         """Contract P4 over the approved join paths of the compiled layer only."""
         meta = ToolMeta(platform=Platform.DATABRICKS)
         try:
-            _check_input(tool_input, _UC_JOIN_PATH_PARAMS)
+            check_input(tool_input, _UC_JOIN_PATH_PARAMS)
             rows = self._execute(join_paths_sql(), ctx, meta)
             if rows.truncated:
                 return ToolResult(
@@ -1092,7 +1105,7 @@ class DatabricksTools:
         name and key as named parameters [contract 3.1, 3.8, seq S1, check 1]."""
         try:
             given = reference_input(tool_input)
-            _check_input(tool_input, _GET_REFERENCE.params)
+            check_input(tool_input, _GET_REFERENCE.params)
         except (ToolInputError, ReferenceInputError) as exc:
             meta = ToolMeta(platform=Platform.DATABRICKS)
             return ToolResult(result=None, meta=meta, error=str(exc))

@@ -29,11 +29,13 @@ from typing import Any
 
 from neo4j.exceptions import DriverError, Neo4jError
 
+from pharma_eval.agent import sf_tools
 from pharma_eval.agent.config import ConfigError, Principal
 from pharma_eval.agent.infra import infra_error, is_infra_failure
 from pharma_eval.agent.registry import ToolContext, ToolError, ToolHandler
 from pharma_eval.agent.sql_backends import QueryResult, SqlBackend, SqlExecutionError
 from pharma_eval.agent.sql_guard import ReadOnlyViolationError, check_read_only
+from pharma_eval.warehouse_names import SnowflakeNames
 from pharma_semantic.databricks import tools as dbx_tools
 from pharma_semantic.neo4j.config import Neo4jSettings, SettingsError
 from pharma_semantic.neo4j.graph import Graph
@@ -86,6 +88,11 @@ class GuardedExecutor:
 def configure_arm_d(backend: SqlBackend) -> None:
     """Give the arm D tools a guarded Databricks executor."""
     dbx_tools.configure(GuardedExecutor(backend), (SqlExecutionError,))
+
+
+def configure_arm_s(backend: SqlBackend, names: SnowflakeNames) -> None:
+    """Give the arm S tools a guarded Snowflake executor."""
+    sf_tools.configure(GuardedExecutor(backend), names, (SqlExecutionError,))
 
 
 def neo_warehouse(backend: SqlBackend) -> Warehouse:

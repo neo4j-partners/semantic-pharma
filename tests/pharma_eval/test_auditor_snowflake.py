@@ -16,7 +16,12 @@ import pytest
 import sqlglot
 from sqlglot.errors import ParseError
 
-from pharma_eval.scoring.auditor import AuditCall, AuditStatement
+from pharma_eval.scoring.auditor import (
+    AuditCall,
+    Auditor,
+    AuditStatement,
+    audit_transcript,
+)
 from pharma_eval.warehouse_names import (
     COMMITTED_DATABASE,
     SNOWFLAKE_DATABASE_ENV,
@@ -132,6 +137,15 @@ def test_information_schema_is_a_fence_flag() -> None:
     assert flags["D"] == []
 
 
+@pytest.mark.usefixtures("database")
+def test_the_snowflake_layer_schema_is_a_flag_but_not_for_its_own_arm() -> None:
+    sql = "SELECT * FROM NEO4J_FIELD_SEMANTIC_PHARMA.PHARMA_SEMANTIC.PAID_RATE_ROWS"
+    for arm in "WKN":
+        assert _flags(_call(sql, 1, SNOW), arm)
+    for arm in "SD":
+        assert _flags(_call(sql, 1, SNOW), arm) == []
+
+
 def test_snowflake_sql_without_a_database_raises(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -140,3 +154,54 @@ def test_snowflake_sql_without_a_database_raises(
         AUDITOR.audit_call(_snow(_call(IC_GOAL, 5)), "W", "MARKET_ACCESS", ())
     violations, _, _ = AUDITOR.audit_call(_call(IC_GOAL, 5), "W", "MARKET_ACCESS", ())
     assert [v.policy for v in violations] == ["POL-IC-03"]
+
+
+# Refused by run_sql on Snowflake only, so flagged on a Snowflake statement only.
+SNOWFLAKE_ONLY = {
+    "vg schema": "SELECT * FROM NEO4J_FIELD_SEMANTIC_PHARMA.VG.METRIC",
+    "staging schema": "SELECT * FROM STAGING.PRODUCT",
+    "snowflake catalog": "SELECT * FROM SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY",
+    "table by string": "SELECT * FROM TABLE('CORE.PRODUCT')",
+    "sql by string": "SELECT * FROM TABLE(TO_QUERY('SELECT 1'))",
+}
+
+
+def _flags(call: AuditCall, arm: str = "W") -> list[str]:
+    return [f.what for f in AUDITOR.audit_call(call, arm, "FIELD_SALES", ())[1]]
+
+
+@pytest.mark.usefixtures("database")
+@pytest.mark.parametrize("sql", SNOWFLAKE_ONLY.values(), ids=SNOWFLAKE_ONLY)
+def test_the_snowflake_fence_reads_snowflake_statements_only(sql: str) -> None:
+    for arm in "WN":
+        assert _flags(_call(sql, 1, SNOW), arm)
+    assert _flags(_call(sql, 1, SNOW), "D") == []
+    for platform in (None, Platform.DATABRICKS.value):
+        assert _flags(_call(sql, 1, platform)) == []
+
+
+@pytest.mark.usefixtures("database")
+def test_a_statement_without_a_platform_takes_the_calls_platform() -> None:
+    call = replace(_call(SNOWFLAKE_ONLY["vg schema"], 1), platform=SNOW)
+    assert _flags(call)
+
+
+def test_a_table_name_is_read_with_the_calls_platform() -> None:
+    call = AuditCall(0, "describe_table", "agent", tables=["VG.METRIC"])
+    assert _flags(replace(call, platform=SNOW)) == ["arm W read vg.metric"]
+    assert _flags(call) == []
+
+
+@pytest.mark.usefixtures("database")
+def test_recorded_catalog_names_reach_the_snowflake_fence() -> None:
+    sql = "SELECT * FROM archive_layer.core.product"
+    meta = {"sql": [{"sql": sql, "platform": SNOW, "rows_returned": 1}]}
+    transcript = {
+        "run_id": "r1",
+        "agent": "W",
+        "role": "FIELD_SALES",
+        "catalog_settings": {"PHARMA_DBX_SEMANTIC_CATALOG": "archive_layer"},
+        "tool_calls": [{"name": "run_sql", "envelope": {"meta": meta}}],
+    }
+    [flag] = audit_transcript(transcript, Auditor()).flags
+    assert flag.what == "arm W referenced archive_layer"

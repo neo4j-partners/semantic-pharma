@@ -349,13 +349,15 @@ def _priced(d: Path, rows: Rows, prices: Mapping[str, Prices]) -> dict[str, Pric
 
 
 def table_25(d: Path, rows: Rows, prices: Mapping[str, Prices]) -> list[str]:
-    """Per arm, mean peak context, chars and cost parts; chars by tool; cost gaps."""
+    """Per arm, mean peak context, chars and cost parts; chars by tool; cost gaps.
+    Arm S is listed when it ran. It is in no gap."""
     attempts = Counter(r.run_id for r in read_runs(d / "runs.jsonl"))
     priced = _priced(d, rows, prices)
     _, means = _question_means(rows, lambda r: priced[r["run_id"]][2].total)
     per_arm, by_tool, ratios, waste, agree = [list[list[Any]]() for _ in range(5)]
     platform, precise = list[list[Any]](), list[list[Any]]()
-    for arm, got in _by_arm(rows).items():  # every arm has runs, as means checks
+    for arm in _with_s(rows, B2_ARMS):  # each has runs, as means checks for B2
+        got = [r for r in rows if r["agent"] == arm]
         runs = [priced[r["run_id"]] for r in got]
         pairs = [(c, k) for _, c, k in runs]
         sizes = [(c.peak_context, c.metadata_chars, c.data_chars) for c, _ in pairs]
@@ -714,11 +716,13 @@ def _group_tables(
 
 
 def _layer_use(rows: Rows) -> list[str]:
-    """Table 22, arms D and N: mean layer calls, share with none, turns to data."""
-    body, by_arm = list[list[Any]](), _by_arm(rows)
-    for arm in (Arm.DATABRICKS, Arm.NEO4J):
-        calls = [int(c) for r in by_arm[arm] if (c := r["layer_calls"])]
-        turns = [int(t) - 1 for r in by_arm[arm] if (t := r["first_data_turn"])]
+    """Table 22, arms D and N, and S when it ran: mean layer calls, share with none,
+    turns to data."""
+    body = list[list[Any]]()
+    for arm in _with_s(rows, (Arm.DATABRICKS, Arm.NEO4J)):
+        got = [r for r in rows if r["agent"] == arm]
+        calls = [int(c) for r in got if (c := r["layer_calls"])]
+        turns = [int(t) - 1 for r in got if (t := r["first_data_turn"])]
         body.append([arm, _mean(calls), _mean(turns), _mean([c == 0 for c in calls])])
     lines = ["", "### Table 22: layer use", "", SCORED, "", OUTSIDE, ""]
     head = ["arm", "layer calls per run", "turns before the first data call"]
@@ -737,6 +741,12 @@ def _genie_split(d_runs: Rows) -> list[str]:
     head = ["arm D runs", "runs", "strict", "route recall", "cost per run"]
     lines = ["", "### Table 23: Genie split", "", SCORED, "", OUTSIDE, ""]
     return lines + _table(head, body)
+
+
+def _with_s(rows: Rows, arms: tuple[Arm, ...]) -> tuple[Arm, ...]:
+    """arms, then arm S when the run set has it."""
+    ran = any(r["agent"] == Arm.SNOWFLAKE for r in rows)
+    return (*arms, Arm.SNOWFLAKE) if ran else arms
 
 
 def _by_arm(rows: Rows) -> dict[Arm, list[Mapping[str, str]]]:
