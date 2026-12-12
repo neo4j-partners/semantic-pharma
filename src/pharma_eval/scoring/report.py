@@ -714,11 +714,14 @@ def _group_tables(
 
 
 def _layer_use(rows: Rows) -> list[str]:
-    """Table 22, arms D and N: mean layer calls, share with none, turns to data."""
-    body, by_arm = list[list[Any]](), _by_arm(rows)
-    for arm in (Arm.DATABRICKS, Arm.NEO4J):
-        calls = [int(c) for r in by_arm[arm] if (c := r["layer_calls"])]
-        turns = [int(t) - 1 for r in by_arm[arm] if (t := r["first_data_turn"])]
+    """Table 22, arms D and N, and S when it ran: mean layer calls, share with none,
+    turns to data."""
+    body = list[list[Any]]()
+    ran_s = any(r["agent"] == Arm.SNOWFLAKE for r in rows)
+    for arm in (Arm.DATABRICKS, Arm.NEO4J, *((Arm.SNOWFLAKE,) if ran_s else ())):
+        got = [r for r in rows if r["agent"] == arm]
+        calls = [int(c) for r in got if (c := r["layer_calls"])]
+        turns = [int(t) - 1 for r in got if (t := r["first_data_turn"])]
         body.append([arm, _mean(calls), _mean(turns), _mean([c == 0 for c in calls])])
     lines = ["", "### Table 22: layer use", "", SCORED, "", OUTSIDE, ""]
     head = ["arm", "layer calls per run", "turns before the first data call"]

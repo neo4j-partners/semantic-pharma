@@ -187,7 +187,7 @@ def test_statement_error_blocks_without_an_envelope_error() -> None:
     assert blocked is True
 
 
-@pytest.mark.parametrize("tool", UC_DESCRIBE_TOOLS)
+@pytest.mark.parametrize("tool", [*UC_DESCRIBE_TOOLS, "sf_describe_object"])
 def test_uc_describe_object_input_is_a_note(tool: str) -> None:
     transcript = _transcript() | {
         "agent": "D",

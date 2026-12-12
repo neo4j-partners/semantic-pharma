@@ -9,10 +9,11 @@ from pathlib import Path
 import pytest
 
 from pharma_eval.agent.config import ConfigError
-from pharma_eval.records import read_runs
+from pharma_eval.records import Arm, read_runs
 from pharma_eval.scoring import context, report, scoring_files
 from pharma_eval.scoring.context import RunContext, RunCost, TokenUsage
-from pharma_semantic.shared.tool_contract import UC_DESCRIBE_TOOLS
+from pharma_eval.warehouse_names import COMMITTED_DATABASE as DB
+from pharma_semantic.shared.tool_contract import UC_DESCRIBE_TOOLS, Platform
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures/scoring/context"
 W, D, N, W2 = "t_W_QX1_r1", "t_D_QX1_r1", "t_N_QX1_r1", "t_W_QX1_r2"
@@ -178,6 +179,58 @@ def test_w_precision_reads_the_resolved_name(tmp_path: Path, given: str) -> None
     (tmp_path / "transcripts").mkdir()
     (tmp_path / record.transcript_path).write_text(json.dumps({"tool_calls": [call]}))
     assert context.precision(tmp_path, record) == 1.0
+
+
+SHOWN = (
+    ("pharma_demo.core.product", f"{DB}.CORE.PRODUCT"),
+    ("pharma_semantic.metrics.paid_rate", f"{DB}.PHARMA_SEMANTIC.PAID_RATE"),
+    (
+        "pharma_semantic.tools.shortest_bom_path",
+        f"{DB}.PHARMA_SEMANTIC.SHORTEST_BOM_PATH",
+    ),
+)
+FROM = "SELECT * FROM {}"
+
+
+def _describe(tool: str, given: str, shown: str, found: bool) -> dict[str, object]:
+    result = {"object": shown, "found": found}
+    envelope = {"result": result, "error": None}
+    return {"name": tool, "input": {"object": given}, "envelope": envelope}
+
+
+def test_s_precision_scores_as_d_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Step 8.4: arm S's context tables are the objects sf_describe_object found,
+    under their logical names. An object it did not find is none."""
+    monkeypatch.setenv("SNOWFLAKE_DATABASE", DB)
+    runs = {r.run_id: r for r in scoring_files.runs(FIXTURES)}
+    base = runs[D].executed_sql[0]
+    calls = {
+        Arm.DATABRICKS: [_describe("uc_describe", uc, uc, True) for uc, _ in SHOWN],
+        Arm.SNOWFLAKE: [
+            _describe("sf_describe_object", shown.lower(), shown, True)
+            for _, shown in SHOWN
+        ],
+    }
+    missed = _describe("sf_describe_object", "no.object", "no.object", False)
+    calls[Arm.SNOWFLAKE].append(missed)
+    read = {
+        Arm.DATABRICKS: (FROM.format(SHOWN[0][0]), Platform.DATABRICKS),
+        Arm.SNOWFLAKE: (FROM.format(SHOWN[0][1]), Platform.SNOWFLAKE),
+    }
+    (tmp_path / "transcripts").mkdir()
+    got = {}
+    for arm, (sql, platform) in read.items():
+        statement = replace(base, sql=sql, platform=platform, source="agent")
+        record = replace(runs[D], arm=arm, executed_sql=[statement])
+        transcript = json.dumps({"tool_calls": calls[arm]})
+        (tmp_path / record.transcript_path).write_text(transcript)
+        got[arm] = context.precision(tmp_path, record)
+    want = got[Arm.DATABRICKS]
+    assert want is not None
+    assert 0 < want < 1
+    assert got[Arm.SNOWFLAKE] == want
 
 
 def _row(question: str, replicate: str, strict: str) -> dict[str, str]:
