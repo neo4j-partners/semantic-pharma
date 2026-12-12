@@ -64,6 +64,7 @@ _KINDS = (
     ("CREATE TAG ", "tags"),
     ("ALTER TABLE ", "tags"),  # SET TAG is the only ALTER TABLE a plan holds
     ("GRANT ", "grants"),
+    ("REVOKE ", "grants"),
 )
 
 

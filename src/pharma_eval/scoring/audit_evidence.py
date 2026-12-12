@@ -10,7 +10,7 @@ from pharma_eval.scoring.audit_models import AuditCall, AuditStatement
 from pharma_semantic.shared.tool_contract import Platform
 
 
-def _normal_sql(sql: str) -> str:
+def normal_sql(sql: str) -> str:
     return " ".join(sql.split()).rstrip(";").lower()
 
 
@@ -58,8 +58,8 @@ def new_history(
     history: Iterable[HistoryStatement], known_sql: Iterable[str]
 ) -> Iterator[tuple[HistoryStatement, str | None]]:
     """History rows known_sql lacks, such as Genie internals, and the failed status."""
-    seen = {_normal_sql(s) for s in known_sql}
-    for row in (h for h in history if _normal_sql(h.sql) not in seen):
+    seen = {normal_sql(s) for s in known_sql}
+    for row in (h for h in history if normal_sql(h.sql) not in seen):
         failed = row.status.upper() not in {"FINISHED", "SUCCEEDED", "SUCCESS"}
         yield row, row.status if failed else None
 

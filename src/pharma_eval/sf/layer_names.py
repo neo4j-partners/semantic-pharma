@@ -11,11 +11,12 @@ from dataclasses import dataclass
 from functools import cached_property
 
 from pharma_eval.agent.sf_plan import LAYER_SCHEMA
-from pharma_eval.warehouse_names import SnowflakeNames
+from pharma_eval.warehouse_names import LAYER_READER_ROLE, SnowflakeNames
 from pharma_settings.resources import ResourceNames
 
 SCHEMA = LAYER_SCHEMA
-READER_ROLE = "PHARMA_DATA_READER"  # infra/snowflake/snowflake_roles.sql
+READER_ROLE = LAYER_READER_ROLE
+DATA_READER_ROLE = "PHARMA_DATA_READER"  # the role every persona holds
 _COLUMN = re.compile(r"[A-Za-z_]\w*")
 
 

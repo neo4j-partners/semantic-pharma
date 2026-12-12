@@ -1,12 +1,14 @@
 -- Run in a Snowsight SQL worksheet after snowflake_load.sql and snowflake_supply_load.sql.
--- Creates the warehouse, the four read-only benchmark roles, the auditor role and
--- their two key-pair service users. Every statement is safe to run again.
+-- Creates the warehouse, the four read-only benchmark roles, the layer reader role,
+-- the auditor role and two key-pair service users. Run it before the layer deploy.
+-- Every statement is safe to run again.
 -- The roles get the same table access as infra/databricks/sql/grants_pharma.sql
 -- and grants_supply_demo.sql: USAGE and SELECT on every data schema, nothing more.
 -- No role gets STAGING or VG.
--- One shared service user holds the four benchmark roles. It has no default
--- secondary roles, so each session runs as exactly the role it signs in with,
--- and the auditor matches each statement to its role on ROLE_NAME.
+-- One shared service user holds the four benchmark roles and the layer reader. It
+-- has no default secondary roles, so a session runs as exactly the role it signs
+-- in with, and the auditor matches each statement to its role on ROLE_NAME. Only
+-- arm S turns the layer reader on, as a secondary role, after it signs in.
 -- After the run, set each user's public key (step 0.5):
 --   ALTER USER PHARMA_BENCH_SVC SET RSA_PUBLIC_KEY = '<public key body>';
 --   ALTER USER PHARMA_AUDITOR_SVC SET RSA_PUBLIC_KEY = '<public key body>';
@@ -62,6 +64,14 @@ GRANT ROLE FIELD_SALES TO USER PHARMA_BENCH_SVC;
 GRANT ROLE COMP_ANALYST TO USER PHARMA_BENCH_SVC;
 GRANT ROLE MARKET_ACCESS TO USER PHARMA_BENCH_SVC;
 GRANT ROLE SUPPLY_PLANNER TO USER PHARMA_BENCH_SVC;
+
+-- PHARMA_LAYER_READER reads the semantic layer: the deploy grants it the views and
+-- functions. No role holds it, so Snowflake refuses the layer to every session that
+-- has not run USE SECONDARY ROLES PHARMA_LAYER_READER. The warehouse stays with the
+-- persona, which remains the session's primary role. UNTESTED: no Snowflake access.
+CREATE ROLE IF NOT EXISTS PHARMA_LAYER_READER;
+GRANT USAGE ON DATABASE "NEO4J_FIELD_SEMANTIC_PHARMA" TO ROLE PHARMA_LAYER_READER;
+GRANT ROLE PHARMA_LAYER_READER TO USER PHARMA_BENCH_SVC;
 
 -- The auditor reads the service user's INFORMATION_SCHEMA.QUERY_HISTORY_BY_USER.
 -- MONITOR on the warehouse lets it see another user's queries there. It gets no data grants.

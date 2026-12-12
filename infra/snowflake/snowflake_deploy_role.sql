@@ -3,8 +3,9 @@
 -- Creates the role and the service user that deploy the semantic layer (step 7.2).
 -- The role owns the layer schema and the data tables, because Snowflake lets only
 -- the owner set a table or column comment. It holds no account-level privilege.
--- It gives PHARMA_DATA_READER nothing: the deploy issues the reader's grants one
--- object at a time, so the reader never gets the unratified metric.
+-- It grants no role the layer: the deploy issues PHARMA_LAYER_READER's grants one
+-- object at a time, so it never gets the unratified metric. The deploy also takes
+-- back the schema grant an earlier deploy gave PHARMA_DATA_READER.
 -- Every statement is safe to run again.
 -- Then set the user's public key:
 --   ALTER USER PHARMA_DEPLOYER_SVC SET RSA_PUBLIC_KEY = '<public key body>';

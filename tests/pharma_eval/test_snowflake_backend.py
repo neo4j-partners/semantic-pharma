@@ -17,6 +17,7 @@ from pharma_eval.agent.config import (
     SnowflakeCredentials,
     SnowflakeEndpoint,
 )
+from pharma_eval.agent.infra import InfraError
 from pharma_eval.agent.sql_backends import (
     DbApiBackend,
     SqlExecutionError,
@@ -248,3 +249,53 @@ def test_a_principal_without_snowflake_sign_in_cannot_connect(
     fake_driver(monkeypatch, FakeDriver())
     with pytest.raises(SqlExecutionError, match="no Snowflake sign-in"):
         snowflake_backend(ENDPOINT).execute("SELECT 1", principal, 10, 60)
+
+
+# ------------------------------------------------------- arm S, the layer reader
+
+USE_LAYER_READER = "USE SECONDARY ROLES PHARMA_LAYER_READER"
+
+
+def _statements(conn: FakeConnection) -> list[str]:
+    return [sql for sql, _ in conn.executed]
+
+
+def test_a_layer_session_turns_the_layer_reader_on_after_each_sign_in(
+    key_file: Path, monkeypatch: pytest.MonkeyPatch, sf_principal: Principal
+) -> None:
+    driver = fake_driver(monkeypatch, FakeDriver(rows=[(1,)]))
+    backend = snowflake_backend(ENDPOINT, layer_reader=True)
+    backend.execute("SELECT 1", sf_principal, 1, 5)
+    backend.execute("SELECT 2", sf_principal, 1, 5)
+    [first] = driver.made
+    assert _statements(first) == [USE_LAYER_READER, "SELECT 1", "SELECT 2"]
+    assert driver.calls[0]["role"] == "FIELD_SALES"
+    # A broken connection is dropped, and the next sign-in turns the role on again.
+    first.error = snowflake.connector.errors.OperationalError("connection lost")
+    with pytest.raises(InfraError):
+        backend.execute("SELECT 3", sf_principal, 1, 5)
+    backend.execute("SELECT 4", sf_principal, 1, 5)
+    [_, second] = driver.made
+    assert _statements(second) == [USE_LAYER_READER, "SELECT 4"]
+
+
+def test_a_refused_layer_reader_closes_the_session_and_ends_the_run(
+    key_file: Path, monkeypatch: pytest.MonkeyPatch, sf_principal: Principal
+) -> None:
+    refused = snowflake.connector.errors.ProgrammingError("role not granted")
+    driver = fake_driver(monkeypatch, FakeDriver(statement_error=refused))
+    backend = snowflake_backend(ENDPOINT, layer_reader=True)
+    for _ in range(2):
+        with pytest.raises(InfraError, match=r"USE SECONDARY ROLES.*not granted"):
+            backend.execute("SELECT 1", sf_principal, 1, 5)
+    # Nothing runs on the session, and it is not kept for the next statement.
+    assert [_statements(c) for c in driver.made] == [[USE_LAYER_READER]] * 2
+    assert all(c.closed for c in driver.made)
+
+
+def test_a_plain_session_turns_no_role_on(
+    key_file: Path, monkeypatch: pytest.MonkeyPatch, sf_principal: Principal
+) -> None:
+    driver = fake_driver(monkeypatch, FakeDriver(rows=[(1,)]))
+    snowflake_backend(ENDPOINT).execute("SELECT 1", sf_principal, 1, 5)
+    assert _statements(driver.made[0]) == ["SELECT 1"]

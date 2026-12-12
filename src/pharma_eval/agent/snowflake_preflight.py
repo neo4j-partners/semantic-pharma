@@ -9,11 +9,14 @@ compares each table's sums, date ranges and distinct counts with the
 fingerprints.json beside the manifest [step 9.0]. Every problem is collected, and
 any problem is a ConfigError, so run_main exits 2.
 
-With --plan-dir it also checks the deployed semantic layer [step 9.1]: each role
-lists the semantic views the plan grants and calls every function the plan
-creates. Without it the layer is not read, so the preflight works before any
-deploy. The views and reference tables no role is granted are reached only
-through those functions, and PAID_RATE_REP_V1 is not checked at all.
+With --plan-dir it also checks the deployed semantic layer [step 9.1]. Only arm S
+may read the layer. So each role's plain session has no secondary roles and is
+refused on one semantic view and one function. Each role's arm S session keeps
+the role as CURRENT_ROLE(), lists the semantic views the plan grants, reads one
+of them and calls every function the plan creates. Without --plan-dir the layer
+is not read, so the preflight works before any deploy. The views and reference
+tables the layer reader is not granted are reached only through those functions,
+and PAID_RATE_REP_V1 is not checked at all. The session checks are UNTESTED.
 """
 
 # ruff: noqa: T201
@@ -39,7 +42,7 @@ from pharma_eval.agent.config import (
     load_snowflake_auditor,
     require_environment,
 )
-from pharma_eval.agent.infra import error_text
+from pharma_eval.agent.infra import InfraError, error_text
 from pharma_eval.agent.sf_plan import LAYER_SCHEMA, PLAN_FILE
 from pharma_eval.agent.sql_backends import (
     DbApiConnection,
@@ -60,7 +63,7 @@ from pharma_eval.fingerprints import (
 )
 from pharma_eval.records import Role
 from pharma_eval.snowflake_catalog import SNOWFLAKE_CATALOG
-from pharma_eval.warehouse_names import SnowflakeNames
+from pharma_eval.warehouse_names import LAYER_READER_ROLE, SnowflakeNames
 from pharma_load.dialects import Dialect
 from pharma_semantic.shared.cli_common import EXIT_OK
 from pharma_semantic.shared.manifest import ManifestError, load_manifest
@@ -91,6 +94,12 @@ LAYER_CALLS = {
     "JOIN_PATHS": "",
 }
 MAX_FUNCTION_ROWS = 100  # CHECK_POLICY's error row is its only row
+# What a plain session is refused on and an arm S session reads. A test ties the
+# names to the compiled plan.
+PROBE_VIEW, PROBE_METRIC, PROBE_FUNCTION = "PAID_RATE", "paid_rate", "JOIN_PATHS"
+# Snowflake's "does not exist or not authorized" and "insufficient privileges".
+# UNTESTED: a live refusal with another code fails the check and prints it.
+NOT_AUTHORIZED = frozenset({2003, 3001})
 
 
 @dataclass(frozen=True)
@@ -110,6 +119,12 @@ class _PlanStatement(BaseModel):
 class _Plan(BaseModel):
     database: str
     statements: tuple[_PlanStatement, ...]
+
+
+class _SecondaryRoles(BaseModel):
+    """CURRENT_SECONDARY_ROLES(), a JSON object. roles lists the active ones."""
+
+    roles: str
 
 
 @dataclass(frozen=True)
@@ -347,20 +362,84 @@ def _function_problem(
     return None
 
 
+def _secondary_roles(backend: SqlBackend, principal: Principal) -> str:
+    value = _scalar(backend, principal, "SELECT CURRENT_SECONDARY_ROLES()")
+    try:
+        return _SecondaryRoles.model_validate_json(str(value)).roles
+    except ValidationError as exc:
+        raise SqlExecutionError(f"cannot read secondary roles {value!r}") from exc
+
+
+def _probes(schema: str) -> dict[str, str]:
+    """One read of the probe view and one of the probe function, by object name."""
+    view = f"SEMANTIC_VIEW({schema}.{PROBE_VIEW} METRICS metric_rows.{PROBE_METRIC})"
+    return {
+        PROBE_VIEW: f"SELECT * FROM {view}",  # noqa: S608 - fixed names
+        PROBE_FUNCTION: f"SELECT * FROM TABLE({schema}.{PROBE_FUNCTION}())",  # noqa: S608
+    }
+
+
+def _plain_problems(
+    backend: SqlBackend, role: Role, principal: Principal, schema: str
+) -> list[str]:
+    """A session of an arm other than S has no secondary roles, and Snowflake
+    refuses it the layer. A refusal for any other reason proves nothing."""
+    try:
+        active = _secondary_roles(backend, principal)
+    except SqlExecutionError as exc:
+        return [f"{role.value}: plain session: {exc}"]
+    problems = []
+    if active:
+        problems.append(f"{role.value}: a plain session has secondary roles {active!r}")
+    for name, sql in _probes(schema).items():
+        where = f"{role.value}: {schema}.{name}"
+        try:
+            backend.execute(sql, principal, 1, TIMEOUT_S)
+        except SqlExecutionError as exc:
+            if getattr(exc.__cause__, "errno", None) not in NOT_AUTHORIZED:
+                problems.append(f"{where}: refused for another reason: {exc}")
+            continue
+        problems.append(f"{where}: a session with no secondary roles reads it")
+    return problems
+
+
+def _arm_s_session_problems(
+    backend: SqlBackend, role: Role, principal: Principal
+) -> list[str]:
+    """An arm S session keeps its role and holds the layer reader alone."""
+    problems = check_roles(backend, {role: principal})
+    problems = [p.replace(": ", ": arm S session: ", 1) for p in problems]
+    active = _secondary_roles(backend, principal)
+    if active != LAYER_READER_ROLE:
+        problems.append(
+            f"{role.value}: an arm S session has secondary roles {active!r}, "
+            f"not {LAYER_READER_ROLE}"
+        )
+    return problems
+
+
 def check_layer(
-    backend: SqlBackend,
+    plain: SqlBackend,
+    arm_s: SqlBackend,
     principals: Mapping[Role, Principal],
     database: str,
     layer: LayerObjects,
 ) -> list[str]:
-    """Each role sees every granted semantic view and runs every function. A role
-    that cannot list the views gets one line, and its functions are not called."""
+    """Each role's plain session is refused the layer. Its arm S session sees every
+    granted semantic view, reads one and runs every function. A role that cannot
+    list the views gets one line, and nothing more of the layer is read for it."""
     schema = f"{database}.{LAYER_SCHEMA}"
     show = f"SHOW SEMANTIC VIEWS IN SCHEMA {schema}"
     problems = []
     for role, principal in principals.items():
+        problems += _plain_problems(plain, role, principal, schema)
         try:
-            shown = backend.execute(show, principal, MAX_COLUMNS, TIMEOUT_S)
+            problems += _arm_s_session_problems(arm_s, role, principal)
+        except (SqlExecutionError, InfraError) as exc:
+            problems.append(f"{role.value}: no arm S session: {exc}")
+            continue
+        try:
+            shown = arm_s.execute(show, principal, MAX_COLUMNS, TIMEOUT_S)
             name = shown.columns.index("name")
         except (SqlExecutionError, ValueError) as exc:
             problems.append(
@@ -373,10 +452,13 @@ def check_layer(
             for view in layer.semantic_views
             if view not in found
         ]
+        view_sql = _probes(schema)[PROBE_VIEW]
+        if problem := _function_problem(arm_s, principal, PROBE_VIEW, view_sql):
+            problems.append(f"{role.value}: {schema}.{PROBE_VIEW}: {problem}")
         for function in layer.functions:
             args = LAYER_CALLS[function].format(database=database, role=role.value)
             sql = f"SELECT * FROM TABLE({schema}.{function}({args}))"  # noqa: S608 - fixed names and a checked database
-            if problem := _function_problem(backend, principal, function, sql):
+            if problem := _function_problem(arm_s, principal, function, sql):
                 problems.append(f"{role.value}: {schema}.{function}: {problem}")
     return problems
 
@@ -385,6 +467,7 @@ def preflight(  # noqa: PLR0913
     backend: SqlBackend,
     principals: Mapping[Role, Principal],
     *,
+    arm_s: SqlBackend,
     auditor: Callable[[], DbApiConnection],
     expected: Mapping[str, int],
     fingerprints: Sequence[TableFigures],
@@ -400,7 +483,7 @@ def preflight(  # noqa: PLR0913
     problems += check_fingerprints(backend, reader, fingerprints)
     problems += check_policies(backend, principals, database, expected)
     if layer is not None:
-        problems += check_layer(backend, principals, database, layer)
+        problems += check_layer(backend, arm_s, principals, database, layer)
     return problems
 
 
@@ -420,10 +503,15 @@ def cmd_snowflake_preflight(args: argparse.Namespace) -> int:
         None if args.plan_dir is None else layer_objects(args.plan_dir, names.database)
     )
     backend = snowflake_backend(endpoint)
-    with closing_backends({backend.platform: backend}):
+    arm_s = snowflake_backend(endpoint, layer_reader=True)
+    with (
+        closing_backends({backend.platform: backend}),
+        closing_backends({arm_s.platform: arm_s}),
+    ):
         problems = preflight(
             backend,
             principals,
+            arm_s=arm_s,
             auditor=lambda: sql_backends.snowflake_connect(
                 auditor, endpoint, TIMEOUT_S
             ),
@@ -439,7 +527,8 @@ def cmd_snowflake_preflight(args: argparse.Namespace) -> int:
         "the semantic layer was not checked (no --plan-dir)"
         if layer is None
         else f"{len(layer.semantic_views)} semantic views and "
-        f"{len(layer.functions)} functions for each role"
+        f"{len(layer.functions)} functions for each role's arm S session, and "
+        "a plain session is refused"
     )
     print(
         f"snowflake preflight passed: {len(principals)} roles and the auditor, "

@@ -27,6 +27,7 @@ DBX_SQL = REPO / "infra" / "databricks" / "sql"
 DB = '"NEO4J_FIELD_SEMANTIC_PHARMA"'
 READER = "PHARMA_DATA_READER"
 AUDITOR = "PHARMA_AUDITOR"
+LAYER_READER = "PHARMA_LAYER_READER"
 SERVICE_USER = "PHARMA_BENCH_SVC"
 AUDITOR_USER = "PHARMA_AUDITOR_SVC"
 WAREHOUSE = "PHARMA_BENCH_WH"
@@ -58,9 +59,8 @@ def governance() -> list[str]:
 
 def test_roles_script_creates_benchmark_roles_and_auditor() -> None:
     created = {s for s in roles() if s.startswith("CREATE ROLE")}
-    assert created == {
-        f"CREATE ROLE IF NOT EXISTS {role}" for role in (*PHARMA_ROLES, READER, AUDITOR)
-    }
+    names = (*PHARMA_ROLES, READER, AUDITOR, LAYER_READER)
+    assert created == {f"CREATE ROLE IF NOT EXISTS {role}" for role in names}
 
 
 def test_databricks_data_grants_are_read_only() -> None:
@@ -113,8 +113,34 @@ def test_shared_user_holds_the_four_roles_with_no_secondary_roles() -> None:
     ) in script
     granted = {s for s in script if s.endswith(f"TO USER {SERVICE_USER}")}
     assert granted == {
-        f"GRANT ROLE {role} TO USER {SERVICE_USER}" for role in PHARMA_ROLES
+        f"GRANT ROLE {role} TO USER {SERVICE_USER}"
+        for role in (*PHARMA_ROLES, LAYER_READER)
     }
+
+
+def test_only_the_service_user_holds_the_layer_reader() -> None:
+    # No role holds it, so no persona session reads the layer until it turns
+    # the role on as a secondary role.
+    script = roles()
+    held = [s for s in script if s.startswith(f"GRANT ROLE {LAYER_READER} ")]
+    assert held == [f"GRANT ROLE {LAYER_READER} TO USER {SERVICE_USER}"]
+    # It needs the database to reach the schema. The deploy grants the rest.
+    assert [s for s in script if s.endswith(f"TO ROLE {LAYER_READER}")] == [
+        f"GRANT USAGE ON DATABASE {DB} TO ROLE {LAYER_READER}"
+    ]
+    assert [s for s in script if s.startswith(f"GRANT ROLE {READER} TO USER")] == []
+
+
+@pytest.mark.parametrize("path", sorted(SNOWFLAKE.glob("*.sql")), ids=lambda p: p.name)
+def test_no_script_lets_a_persona_read_the_layer(path: Path) -> None:
+    holders = (READER, *PHARMA_ROLES)
+    assert [
+        s
+        for s in statements(path)
+        if s.startswith("GRANT ")
+        and "PHARMA_SEMANTIC" in s
+        and s.split(" TO ROLE ")[-1].split()[0] in holders
+    ] == []
 
 
 def test_auditor_user_holds_only_the_auditor_role() -> None:

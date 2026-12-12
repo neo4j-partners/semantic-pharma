@@ -81,6 +81,7 @@ class HistoryRow(_Row):
     role_name: str
     start_time: AwareDatetime
     execution_status: str
+    session_id: int
 
 
 class SemanticViewRow(_Row):
