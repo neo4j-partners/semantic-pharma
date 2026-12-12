@@ -6,6 +6,9 @@ unless every check passes.
 
 ``pharma-sf compile`` writes the semantic layer's SQL and deploy plan (step 7.1).
 It reads files only.
+
+``pharma-sf deploy`` runs that plan (step 7.2). It signs in as the deployer, which
+owns the data tables, and no other command does.
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ from pharma_eval.agent.config import (
     require_environment,
 )
 from pharma_eval.agent.infra import InfraError
+from pharma_eval.agent.principals import load_deployer_principal
 from pharma_eval.agent.snowflake_preflight import READER
 from pharma_eval.agent.sql_backends import (
     SqlExecutionError,
@@ -36,6 +40,7 @@ from pharma_eval.sf.compile import (
     compile_layer,
     write_layer,
 )
+from pharma_eval.sf.deploy import SNAPSHOT_FILE, DeployError, prepare, run_deploy
 from pharma_eval.warehouse_names import (
     COMMITTED_DATABASE,
     SNOWFLAKE_DATABASE_ENV,
@@ -79,6 +84,20 @@ def cmd_compile(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_deploy(args: argparse.Namespace) -> int:
+    harness = load_harness_config(args.config_dir / "harness.yaml")
+    prepared = prepare(args.plan_dir, SnowflakeNames.from_env().database)
+    principal = load_deployer_principal(args.config_dir / "principals.yaml")
+    if (credentials := principal.snowflake) is None:
+        raise ConfigError(f"principal {principal.name} has no Snowflake sign-in")
+    credentials.sign_in()  # an unset name fails here, before any connection
+    backend = snowflake_backend(harness.snowflake_endpoint())
+    with closing_backends({backend.platform: backend}):
+        run_deploy(prepared, backend, principal)
+    print(f"wrote {args.plan_dir / SNAPSHOT_FILE}: {prepared.snapshot.layer_snapshot}")
+    return EXIT_OK
+
+
 def main(argv: list[str] | None = None) -> int:
     load_settings(PROG)
     parser = argparse.ArgumentParser(prog=PROG, description="Snowflake commands.")
@@ -94,12 +113,18 @@ def main(argv: list[str] | None = None) -> int:
     build.add_argument("--catalog", type=Path, default=NATIVE_CATALOG)
     build.add_argument("--out", type=Path, default=COMPILED_DIR)
     build.set_defaults(func=cmd_compile)
+    deploy = commands.add_parser("deploy", help="run the compiled layer's plan")
+    deploy.add_argument("--plan-dir", type=Path, required=True)
+    deploy.set_defaults(func=cmd_deploy)
     args = parser.parse_args(argv)
     try:
         return int(args.func(args))
     except (ConfigError, EnvFileError, CompileError) as exc:
         print(f"config error: {exc}", file=sys.stderr)
         return EXIT_CONFIG
+    except DeployError as exc:
+        print(f"{PROG}: deploy: {exc}", file=sys.stderr)
+        return EXIT_FAILED
     except SqlExecutionError as exc:
         print(f"{PROG}: a read failed: {exc}", file=sys.stderr)
         return EXIT_FAILED
