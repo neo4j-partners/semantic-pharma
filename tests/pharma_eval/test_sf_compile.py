@@ -184,6 +184,19 @@ def test_the_layer_serves_the_shared_tools(layer: CompiledLayer) -> None:
     assert f"{LAYER}.PRIOR_DECISIONS" in sql
 
 
+def test_the_layer_is_granted_to_the_layer_reader_alone(
+    layer: CompiledLayer,
+) -> None:
+    """Arms W, K and N hold PHARMA_DATA_READER, so it reaches nothing here."""
+    sql = [s.sql for s in layer.plan.statements]
+    granted = [s for s in sql if s.startswith("GRANT ")]
+    assert granted
+    assert all(s.endswith(" TO ROLE PHARMA_LAYER_READER") for s in granted)
+    # An account deployed before this has the old usage grant on the schema.
+    revoke = f"REVOKE USAGE ON SCHEMA {LAYER} FROM ROLE PHARMA_DATA_READER"
+    assert [s for s in sql if s.startswith("REVOKE ")] == [revoke]
+
+
 def test_the_fence_refuses_the_layer_schema() -> None:
     """Arms W and N may not read the layer. The fence knows the schema by name."""
     fence = semantic_fence(platform=Platform.SNOWFLAKE)

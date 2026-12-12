@@ -24,7 +24,7 @@ from pharma_eval.agent.sf_plan import (
     Statement,
 )
 from pharma_eval.sf.layer_functions import Function, functions
-from pharma_eval.sf.layer_names import READER_ROLE, SCHEMA, Layer
+from pharma_eval.sf.layer_names import DATA_READER_ROLE, READER_ROLE, SCHEMA, Layer
 from pharma_eval.sf.layer_tables import (
     metadata_statements,
     reference_tables,
@@ -154,7 +154,12 @@ def _metric(
 def _grants(
     layer: Layer, native: NativeKnowledge, served: list[Function]
 ) -> list[Statement]:
-    """What the reader role needs. The unratified metric gets no grant."""
+    """What the layer reader needs. The unratified metric gets no grant.
+
+    An earlier deploy granted the schema to the personas' data role, and that
+    grant outlives a redeploy, so the plan takes it back first. Without USAGE on
+    the schema, nothing in it is reachable. UNTESTED: no Snowflake access yet.
+    """
     schema = f"{layer.database}.{SCHEMA}"
     grants = [(schema, f"USAGE ON SCHEMA {schema}")]
     ratified = {m.name for m in native.knowledge.metric_links if m.status == "ratified"}
@@ -169,14 +174,14 @@ def _grants(
         )
         for f in served
     ]
+    revoke = f"REVOKE USAGE ON SCHEMA {schema} FROM ROLE {DATA_READER_ROLE}"
+    statements = [(schema, revoke)]
+    statements += [
+        (name, f"GRANT {grant} TO ROLE {READER_ROLE}") for name, grant in grants
+    ]
     return [
-        Statement(
-            phase="governance",
-            file="50_grants.sql",
-            name=name,
-            sql=f"GRANT {grant} TO ROLE {READER_ROLE}",
-        )
-        for name, grant in grants
+        Statement(phase="governance", file="50_grants.sql", name=name, sql=sql)
+        for name, sql in statements
     ]
 
 

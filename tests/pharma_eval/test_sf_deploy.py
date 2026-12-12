@@ -130,6 +130,7 @@ RERUN_SAFE = re.compile(
     r"|CREATE (SCHEMA|TAG) IF NOT EXISTS "
     r"|COMMENT ON (TABLE|COLUMN) "
     r"|GRANT "
+    r"|REVOKE "
     r"|ALTER TABLE \S+( ALTER COLUMN \S+)? SET TAG "
 )
 
@@ -223,7 +224,8 @@ def _unknown_statement(plan: DeployPlan) -> DeployPlan:
 
 
 def _no_grants(plan: DeployPlan) -> DeployPlan:
-    kept = tuple(s for s in plan.statements if not s.sql.startswith("GRANT "))
+    grants = ("GRANT ", "REVOKE ")
+    kept = tuple(s for s in plan.statements if not s.sql.startswith(grants))
     return plan.model_copy(update={"statements": kept})
 
 
@@ -317,6 +319,7 @@ def _differs(before: Snapshot, after: Snapshot) -> set[str]:
         ("CREATE TAG ", "tags"),
         ("ALTER TABLE ", "tags"),
         ("GRANT ", "grants"),
+        ("REVOKE ", "grants"),
     ],
 )
 def test_the_snapshot_changes_with_each_statement(prefix: str, part: str) -> None:
