@@ -432,13 +432,14 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Done when:** Every fixture loads through a typed model, and each file carries the UNTESTED mark. A test lists every fixture still marked UNTESTED. Step 9.1 confirms or replaces each one.
 
 **Step 6.1: Write the native knowledge files.** Owner: agent, task SF-015. Size: M, about 320 lines.
-- **Work:** The agent writes the five platform files in full for Snowflake, with Snowflake names. It writes the 11 ratified metric specs and the two certified queries, trace supply exposure and shortest BOM path, in Snowflake SQL for the layer. Each one also gets structured mapping fields for the graph, written by hand, so no parser has to read the SQL. The files live in `semantic/snowflake/knowledge/`. The neutral shared files stay as they are, so the Databricks text does not change. K serves every key of a knowledge file except those in `_HIDDEN_KEYS` in `src/pharma_eval/agent/prompts.py`. The agent adds the new mapping keys to that list, so K never sees them on either platform, also after Phase 12 switches K to the native files.
+- **Work:** The agent writes the five platform files in full for Snowflake, with Snowflake names. It writes the 11 metric specs, 10 ratified and one unratified, and the two certified queries, trace supply exposure and shortest BOM path, in Snowflake SQL for the layer. Each one also gets structured mapping fields for the graph, written by hand, so no parser has to read the SQL. A dimension names its column and, where it is derived, its period, month or quarter. The files live in `semantic/snowflake/knowledge/`. The neutral shared files stay as they are, so the Databricks text does not change. K serves every key of a knowledge file except those in `_HIDDEN_KEYS` in `src/pharma_eval/agent/prompts.py`. The agent adds the new mapping keys to that list, so K never sees them on either platform, also after Phase 12 switches K to the native files.
 - **Done when:** Each native query parses in the Snowflake dialect and reads only tables in the catalog. Each metric and trace has its mapping fields, and they name only tables and columns in the catalog. The knowledge validator passes against the manifest. A test shows that no mapping key appears in K's knowledge text, and the Databricks K text is byte-identical to before the task. The live proof against the golden answers is step 9.3.
 
 **Step 6.2: Build the catalog from the live database.** Owner: agent, task SF-016. Size: S, about 150 lines.
-- **Work:** The agent adds the command `pharma-sf catalog`. It reads `INFORMATION_SCHEMA.COLUMNS` and the comments from the live database. It freezes the result in `eval/config/tables.snowflake.json` with a hash.
-- **Round 1 file stays:** The Round 1 catalog stays in use until Phase 12. Step 9.4 compares the two and lists every difference.
-- **Done when:** A recorded fixture freezes to the same bytes twice. A missing comment raises an error.
+- **Work:** The agent adds the command `pharma-sf catalog`. It reads `INFORMATION_SCHEMA.COLUMNS` and the comments from the live database. It freezes the result in `eval/config/tables.snowflake.native.json` with a hash, because Round 1 uses `tables.snowflake.json` until Phase 12. The native file does not exist until the operator runs step 9.1, so the tests of SF-017 and SF-020 build a catalog from the fixtures.
+- **Comments:** A column comment may be empty, as in the Round 1 catalog, because `contracts/tables.json` has none. A table comment that `contracts/tables.json` has and the live table lacks raises an error. The task also adds the 7 missing table comments to `infra/snowflake/snowflake_load.sql` and fixes the `ACCOUNT` comment, so all 14 match the contract word for word, with a test.
+- **Round 1 file stays:** The Round 1 catalog stays in use until Phase 12. Step 9.4 compares the two and lists every difference. It compares names without regard to case and lists the case difference once, because Snowflake shows upper case and the Round 1 names are lower case.
+- **Done when:** A recorded fixture freezes to the same bytes twice. A missing table comment that the contract has raises an error.
 
 #### Phase 7: Layer compiler and deployer
 
@@ -456,7 +457,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 
 **Step 7.2: Deploy the layer.** Owner: agent, task SF-018. Size: M, about 300 lines.
 - **Work:** The deploy runs the plan through the Snowflake backend in three phases: build, metadata and governance. Every step is safe to run again. The governance phase re-applies the mask on `PAT_KEY` and the row access policy on `IC_GOAL`. The deploy writes `snapshot.json`, which holds the arm S hash over the views, function bodies, comments, tags and policies.
-- **Deploy role:** The deploy needs an owner role and a user. The roles script gains about 30 lines, and `.env.sample` gains two names. The maintainer makes both changes, as in Round 1.
+- **Deploy role:** The deploy needs an owner role and a user. A new script, `infra/snowflake/snowflake_deploy_role.sql`, creates the role and user, and `.env.sample` gains two names. It is a separate file because tests forbid a fifth role and write grants in `snowflake_roles.sql`. `eval/config/principals.yaml` also gains a `deployer` entry, a top-level key like `auditor`, so it does not become a benchmark role. A test shows that no arm or run path can get the deployer principal, because an owner can change data and unset the policies. The role takes ownership of the data tables, because only an owner can set table comments. The ownership grant uses `COPY CURRENT GRANTS`, or every arm loses its `SELECT` grants. Task SF-018 writes the script, the `principals.yaml` entry and a test that the script is safe to run again and holds no account-level grant. The maintainer adds the two `.env.sample` names, and the operator runs the script by hand.
 - **Done when:** A fake connection shows each phase runs in order and a second run changes nothing. The snapshot hash is stable.
 
 #### Phase 8: Arm S tools and wiring
@@ -482,11 +483,11 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **How to build it:** One operator runs these steps after the offline gate passes. The user approves the live deploy.
 
 **Step 9.0: Add table fingerprints to the preflight.** Owner: agent, task SF-024. Size: M, about 220 lines.
-- **Work:** A row count cannot catch changed values. A new script writes `data/fingerprints.json` from the parquet files with DuckDB. For each table it holds the sum of each numeric column, the minimum and maximum of each date column and the distinct count of each key column. The manifest stays unchanged, so its hash and the Databricks pins do not move. The preflight computes the same figures on Snowflake and compares them, with a tolerance for decimal sums. It covers all 29 commercial tables and the 14 supply tables.
+- **Work:** A row count cannot catch changed values. A new module, `src/pharma_eval/fingerprints.py`, writes `data/fingerprints.json` from the parquet files with DuckDB, with the manifest hash. For each table it holds the sum of each numeric column, the minimum and maximum of each date column and the distinct count of each key column. A key column is every `STRING`, `INT` and `BIGINT` column. The masked `PAT_KEY` is skipped, and so are the `VG` views. Snowflake runs one query per table as `FIELD_SALES`. The manifest stays unchanged, so its hash and the Databricks pins do not move. The preflight computes the same figures on Snowflake and compares them, with a tolerance for decimal sums. It covers all 29 commercial tables and the 14 supply tables. A missing, malformed, partial or other-manifest file is exit 2.
 - **Done when:** A recorded fixture passes. One changed value in a fake table stops the preflight with exit 2, and the message names the table and the column.
 
 **Step 9.1: Deploy and run the preflight.** Owner: operator. Size: S, about 1 hour. Status: deferred, no Snowflake access.
-- **Work:** The operator reviews the deploy plan, deploys the layer and runs `pharma-eval snowflake-preflight`. This step also covers Round 1 step 5.4. The agent first adds about 100 lines to the preflight. The new checks confirm the layer's objects exist and each function runs as each role. The run also compares the table fingerprints from step 9.0.
+- **Work:** The operator runs `python -m pharma_eval.fingerprints` once for each data build, or the preflight exits 2. The operator runs `pharma-sf catalog` and keeps the frozen file, before the layer is ever deployed. The deploy writes comments on data tables, so a later freeze would serve the layer's comments to arms W and K. Then the operator reviews the deploy plan, deploys the layer and runs `pharma-eval snowflake-preflight`. This step also covers Round 1 step 5.4. The agent first adds about 100 lines to the preflight. The new checks confirm the layer's objects exist and each function runs as each role. The run also compares the table fingerprints from step 9.0.
 - **Done when:** Every role passes every check. The mask and the row filter still apply inside a function.
 
 **Step 9.2: Run each tool pair on Snowflake.** Owner: operator. Size: S, about 1 hour. Status: deferred, no Snowflake access.
@@ -498,7 +499,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Done when:** Every row set matches under the row rule, or the difference is written down and ruled on.
 
 **Step 9.4: Freeze the native catalog and compare.** Owner: operator. Size: S, about 30 minutes. Status: deferred, no Snowflake access.
-- **Work:** The operator runs `pharma-sf catalog` and compares the file with the Round 1 catalog.
+- **Work:** The operator compares the catalog frozen at the start of step 9.1 with the Round 1 catalog. It is not frozen again after the deploy.
 - **Done when:** The report lists every difference, and the user has read it.
 
 ### Round 3: Arm N on Snowflake
@@ -652,7 +653,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 | SF-015 | 6.1 | about 320 lines | Round 1, SF-031. Step 6.0 is deferred, so the agent assumes semantic views and recursive functions work and marks that UNTESTED. | Native knowledge files with graph mapping fields. `semantic/` is a sensitive path. |
 | SF-016 | 6.2 | about 150 lines | SF-015, SF-031 | Catalog from the live database. Recorded fixtures. |
 | SF-017 | 7.1 | about 500 lines | SF-015, SF-016 | Layer compiler. May split in two if over 400 lines. |
-| SF-018 | 7.2 | about 300 lines | SF-017 | Deployer. The maintainer adds the deploy role and the `.env.sample` names first. |
+| SF-018 | 7.2 | about 300 lines | SF-017 | Deployer and the deploy role script. The maintainer adds the two `.env.sample` names. |
 | SF-019 | 8.1, 8.2, 8.3 | about 400 lines | SF-017 | Arm S. `arms.yaml` is a sensitive path. Only the maintainer edits `contracts/`. |
 | SF-020 | 10.1 | about 350 lines | SF-015, SF-016 | Graph build from the mapping fields. No SQL in the graph. |
 | SF-021 | 10.2 | about 260 lines | SF-015, SF-016 to build, SF-020 to merge | Arm N on Snowflake. `arms.yaml` is a sensitive path. Only the maintainer edits `contracts/`. |
@@ -866,6 +867,15 @@ These are the bottlenecks found in the plan. The Status column says what the use
 - **seq second integrator, zim reviewer, 2026-12-11:** The user chose seq as a second integrator, on its own branch, and accepts the risk of conflicts. The user started zim as the reviewer. The wave split is the plan's default.
 - **No Snowflake access, 2026-12-11:** The user has no Snowflake access. Rounds 2 and 3 and Phase 15 are built offline with hand-written fixtures marked UNTESTED. Live steps are deferred, and the Phase 15 merge is held until a pilot can run.
 - **Cycle changes and risks, 2026-12-11:** The user approved four cycle changes: independent review before merge, touched tests after each merge with one full run per wave, builder time and quiet-log limits, and shared fixtures first. The user also asked for the Delivery time risks section. Its fixes stay proposed until approved.
+- **Agents settle design choices, 2026-12-11:** The user asked that agents settle design choices with seq or zim, record them here and put other questions in `operator-questions.md`. The user reviews at the end.
+- **Deployer owns the data tables, 2026-12-11:** flk and seq agreed. Only an owner can set table comments, and without them arm S would get less than arm D. The user runs the script by hand and can refuse.
+- **Column comments may be empty, 2026-12-11:** flk and seq agreed, as step 6.2 says.
+- **SF-018 writes the deploy role script, 2026-12-11:** flk and seq agreed. `.env.sample` and `contracts/` stay with the maintainer.
+- **Native catalog path, 2026-12-11:** flk and zim agreed. `pharma-sf catalog` writes `tables.snowflake.native.json`, and Phase 12 renames it.
+- **Names compared without case, 2026-12-11:** flk and zim agreed, for step 9.4.
+- **Typed dimensions, 2026-12-11:** flk and zim agreed. A mapped dimension holds its column and its period, because the Snowflake graph has no expression to show how a month or quarter is derived.
+- **Notes for later tasks, 2026-12-11:** From zim's review of SF-015. SF-017 and SF-020 map the Databricks and Fabric names in the neutral knowledge files before they use them. Some joins match derived keys and say so only in `note`, so the graph must not show them as plain equality. Step 9.3 compares `alternates` as parsed JSON, because Snowflake orders object keys.
+- **Arm S waits for the contract patch, 2026-12-11:** SF-019 cannot merge green without the `contracts/` changes. It stays on its own branch until the maintainer applies them.
 - **No separate W and K pilot, 2026-12-11:** The user skipped the Round 1 pilot. W and K join the first four-arm pilot in Phase 11.
 
 ## Open questions for the user
