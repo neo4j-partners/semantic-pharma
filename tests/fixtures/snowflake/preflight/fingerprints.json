@@ -1,0 +1,58 @@
+{
+ "manifest_hash": "f9650b5adcc4da9a63370820957fe2004717757728872e69ad968fe9317698f1",
+ "tables": {
+  "pharma_demo.core.product": {
+   "prod_ndc11": {
+    "distinct": "12"
+   },
+   "brand_nm": {
+    "distinct": "10"
+   },
+   "pack_desc": {
+    "distinct": "9"
+   },
+   "molecule": {
+    "distinct": "6"
+   },
+   "co_flg": {
+    "distinct": "2"
+   }
+  },
+  "pharma_demo.core.ic_goal": {
+   "rep_id": {
+    "distinct": "54"
+   },
+   "brand_nm": {
+    "distinct": "2"
+   },
+   "fqtr": {
+    "distinct": "1"
+   },
+   "trx_goal": {
+    "sum": "31929",
+    "distinct": "51"
+   }
+  },
+  "pharma_demo.raw_3p.pathpt_lvl": {
+   "pat_key": {
+    "distinct": "27730"
+   },
+   "clm_dt": {
+    "min": "2025-09-27",
+    "max": "2026-09-25"
+   },
+   "prod_ndc11": {
+    "distinct": "12"
+   },
+   "prscrbr_me": {
+    "distinct": "400"
+   },
+   "plan_id": {
+    "distinct": "53"
+   },
+   "abndn_flg": {
+    "distinct": "2"
+   }
+  }
+ }
+}

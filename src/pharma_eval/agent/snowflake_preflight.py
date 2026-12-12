@@ -4,8 +4,10 @@ It signs in to Snowflake as each role and as the auditor, and checks
 CURRENT_ROLE(). It compares each table's row count with data/manifest.json. It
 checks the mask and the row filter from step 0.3 by behaviour, with SELECT only,
 as the hand checks in step 0.6 do: no role reads policy metadata. It compares
-eval/config/tables.snowflake.json with the live INFORMATION_SCHEMA.COLUMNS. Every
-problem is collected, and any problem is a ConfigError, so run_main exits 2.
+eval/config/tables.snowflake.json with the live INFORMATION_SCHEMA.COLUMNS. It
+compares each table's sums, date ranges and distinct counts with the
+fingerprints.json beside the manifest [step 9.0]. Every problem is collected, and
+any problem is a ConfigError, so run_main exits 2.
 """
 
 # ruff: noqa: T201
@@ -14,8 +16,8 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from pharma_eval.agent import sql_backends
@@ -38,9 +40,19 @@ from pharma_eval.agent.sql_backends import (
     fetch_limited,
     snowflake_backend,
 )
+from pharma_eval.fingerprints import (
+    FILE_NAME,
+    FingerprintError,
+    TableFigures,
+    differences,
+    figures_sql,
+    load_figures,
+    read_manifest,
+)
 from pharma_eval.records import Role
 from pharma_eval.snowflake_catalog import SNOWFLAKE_CATALOG
 from pharma_eval.warehouse_names import SnowflakeNames
+from pharma_load.dialects import Dialect
 from pharma_semantic.shared.cli_common import EXIT_OK
 from pharma_semantic.shared.manifest import ManifestError, load_manifest
 
@@ -131,6 +143,44 @@ def check_row_counts(
     return problems
 
 
+def expected_fingerprints(manifest: Path, names: SnowflakeNames) -> list[TableFigures]:
+    """The file's figures under each table's Snowflake name, without VG. The
+    masked column is left out: every role sees PAT_KEY masked, so its Snowflake
+    figures can never match parquet. The table's other columns are checked."""
+    masked = (f"{names.database}.{MASKED_TABLE}", MASKED_COLUMN)
+    path = manifest.with_name(FILE_NAME)
+    try:
+        loaded = load_figures(path, read_manifest(manifest))
+    except FingerprintError as exc:
+        raise ConfigError(str(exc)) from exc
+    tables = []
+    for table in loaded:
+        name = names.snowflake_name(names.resources.physical(table.table))
+        if name.split(".")[1] == VG_SCHEMA:
+            continue
+        kept = [m for m in table.measures if (name, m.column.upper()) != masked]
+        tables.append(replace(table, table=name, measures=tuple(kept)))
+    return tables
+
+
+def check_fingerprints(
+    backend: SqlBackend, reader: Principal, expected: Sequence[TableFigures]
+) -> list[str]:
+    """One SELECT per table, the one the script ran on the parquet file."""
+    quote = Dialect().quote
+    problems = []
+    for table in expected:
+        sql = figures_sql(table.table, table.measures, lambda c: quote(c.upper()))
+        try:
+            [row] = backend.execute(sql, reader, 1, TIMEOUT_S).rows
+            found = differences(table, row)
+        except (SqlExecutionError, ValueError, ArithmeticError) as exc:
+            problems.append(f"{table.table}: cannot fingerprint: {exc}")
+            continue
+        problems += [f"{table.table}.{line}" for line in found]
+    return problems
+
+
 def check_policies(
     backend: SqlBackend,
     principals: Mapping[Role, Principal],
@@ -207,6 +257,7 @@ def preflight(  # noqa: PLR0913
     *,
     auditor: Callable[[], DbApiConnection],
     expected: Mapping[str, int],
+    fingerprints: Sequence[TableFigures],
     catalog: TableCatalog,
     database: str,
 ) -> list[str]:
@@ -215,6 +266,7 @@ def preflight(  # noqa: PLR0913
     problems = check_roles(backend, principals) + check_auditor(auditor)
     problems += check_catalog(catalog, live_columns(backend, reader, database))
     problems += check_row_counts(backend, reader, expected)
+    problems += check_fingerprints(backend, reader, fingerprints)
     return problems + check_policies(backend, principals, database, expected)
 
 
@@ -228,6 +280,7 @@ def cmd_snowflake_preflight(args: argparse.Namespace) -> int:
     endpoint = harness.snowflake_endpoint()
     names = SnowflakeNames.from_env()
     expected = expected_row_counts(args.manifest, names)
+    fingerprints = expected_fingerprints(args.manifest, names)
     catalog = TableCatalog.load(SNOWFLAKE_CATALOG)
     backend = snowflake_backend(endpoint)
     with closing_backends({backend.platform: backend}):
@@ -238,6 +291,7 @@ def cmd_snowflake_preflight(args: argparse.Namespace) -> int:
                 auditor, endpoint, TIMEOUT_S
             ),
             expected=expected,
+            fingerprints=fingerprints,
             catalog=catalog,
             database=names.database,
         )
@@ -245,6 +299,7 @@ def cmd_snowflake_preflight(args: argparse.Namespace) -> int:
         raise ConfigError("snowflake preflight failed: " + "; ".join(problems))
     print(
         f"snowflake preflight passed: {len(principals)} roles and the auditor, "
-        f"{len(expected)} row counts, the mask, the row filter and the catalog"
+        f"{len(expected)} row counts, {len(fingerprints)} table fingerprints, "
+        "the mask, the row filter and the catalog"
     )
     return EXIT_OK
