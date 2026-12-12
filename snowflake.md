@@ -487,8 +487,8 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Done when:** A recorded fixture passes. One changed value in a fake table stops the preflight with exit 2, and the message names the table and the column.
 
 **Step 9.1: Deploy and run the preflight.** Owner: operator. Size: S, about 1 hour. Status: deferred, no Snowflake access.
-- **Work:** The operator runs `python -m pharma_eval.fingerprints` once for each data build, or the preflight exits 2. The operator runs `pharma-sf catalog` and keeps the frozen file, before the layer is ever deployed. The deploy writes comments on data tables, so a later freeze would serve the layer's comments to arms W and K. Then the operator compiles the layer with `--out` set to a new directory, so the committed fixture copy stays as it is. The operator reviews the deploy plan, deploys the layer and runs `pharma-eval snowflake-preflight`. A deploy that fails or loses its connection is run again before anything else, because `PAT_KEY` or `IC_GOAL` can be left without its policy. This step also covers Round 1 step 5.4. The agent first adds about 100 lines to the preflight. The new checks confirm the layer's objects exist and each function runs as each role. The run also compares the table fingerprints from step 9.0.
-- **Done when:** Every role passes every check. The mask and the row filter still apply inside a function.
+- **Work:** The operator runs `python -m pharma_eval.fingerprints` once for each data build, or the preflight exits 2. The operator runs `pharma-sf catalog` and keeps the frozen file, before the layer is ever deployed. The deploy writes comments on data tables, so a later freeze would serve the layer's comments to arms W and K. Then the operator compiles the layer with `--out` set to a new directory, so the committed fixture copy stays as it is. The operator reviews the deploy plan, deploys the layer and runs `pharma-eval snowflake-preflight --plan-dir <dir>`, naming the compile output directory used for the deploy. Without it the layer is not checked. A deploy that fails or loses its connection is run again before anything else, because `PAT_KEY` or `IC_GOAL` can be left without its policy. This step also covers Round 1 step 5.4. The preflight checks that the layer's semantic views are listed and that each function runs as each role. The run also compares the table fingerprints from step 9.0.
+- **Done when:** Every role passes every check. No layer function reads a masked or filtered column, so step 9.3 checks the row filter through a semantic view.
 
 **Step 9.2: Run each tool pair on Snowflake.** Owner: operator. Size: S, about 1 hour. Status: deferred, no Snowflake access.
 - **Work:** The operator runs each arm S tool with its generated calls. The run records the rows and the Snowflake credits.
@@ -497,6 +497,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 **Step 9.3: Check results against the golden answers.** Owner: operator. Size: S, about 1 hour. Status: deferred, no Snowflake access.
 - **Work:** The operator runs each metric and both certified queries natively and compares the rows with the DuckDB golden answers.
 - **Done when:** Every row set matches under the row rule, or the difference is written down and ruled on.
+- **Goal rows:** As `MARKET_ACCESS`, `IC_ATTAINMENT` returns no goal rows. As `FIELD_SALES` it returns rows, so an empty result is not just a broken view.
 - **Guard checks:** The operator also tries to read a stage file with a quoted path, `FROM '@stage/path'`. If it runs, the guard must refuse it. The guard does not check functions that only return metadata about an object named by a string, such as `TAG_REFERENCES`. Functions that take a stage as a string, such as `TO_FILE('@stage','path')`, pass the same way and are checked with it. The operator also checks whether a lone carriage return ends a `--` comment on Snowflake. The guard assumes it does. The operator checks whether a form feed or `U+2028` ends a comment. The guard assumes they do not. The guard finds `SHOW` and `DESCRIBE` with one of its readings only, and refuses the known `//` case before that.
 
 **Step 9.4: Freeze the native catalog and compare.** Owner: operator. Size: S, about 30 minutes. Status: deferred, no Snowflake access.
@@ -582,7 +583,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **How to build it:** One operator runs it after Phase 13 merges. The user gives the go and the dollar cap first.
 
 **Step 14.1: Check the federated layer.** Owner: operator. Size: S, about 1 hour. Status: deferred, no Snowflake access.
-- **Work:** The operator redeploys the layer with the federated setting and runs the preflight. The operator then reruns step 9.3 for the supply metrics and both certified queries.
+- **Work:** The operator redeploys the layer with the federated setting and runs the preflight with `--plan-dir`, as in step 9.1. The operator then reruns step 9.3 for the supply metrics and both certified queries.
 - **Done when:** Every row set matches the golden answers, and the preflight passes.
 
 **Step 14.2: Run the final pilot.** Owner: operator. Size: S, about 1 hour. Paid. Status: deferred, no Snowflake access.
