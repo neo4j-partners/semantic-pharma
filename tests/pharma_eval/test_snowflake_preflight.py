@@ -40,7 +40,9 @@ from pharma_eval.sf.compile import COMPILED_DIR
 from pharma_eval.sf.layer_names import SCHEMA
 from pharma_eval.sf.plan import PLAN_FILE, load_plan
 from pharma_eval.snowflake_catalog import SNOWFLAKE_CATALOG
+from pharma_eval.warehouse_names import SnowflakeNames
 from pharma_semantic.shared.cli_common import DEFAULT_CONFIG, EXIT_CONFIG, EXIT_OK
+from pharma_settings.resources import ResourceNames
 
 from ._harness_fakes import QUESTIONS, _plan
 from ._harness_fakes import no_credentials as no_credentials
@@ -219,6 +221,43 @@ def test_a_changed_row_count_stops_with_exit_2(
     code, out = _preflight(capsys, path)
     assert code == EXIT_CONFIG
     assert f"{DATABASE}.CORE.PRODUCT: 12 rows, data/manifest.json has 13" in out
+
+
+def test_a_renamed_databricks_catalog_passes(
+    snowflake: FakeSnowflake,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The manifest keeps the committed names, and the name map has the renamed
+    ones. Snowflake's names stay the same."""
+    monkeypatch.setenv("PHARMA_DBX_DATA_CATALOG", "renamed_demo")
+    code, out = _preflight(capsys)
+    assert code == EXIT_OK, out
+    assert "3 row counts" in out
+
+
+@pytest.mark.parametrize(
+    "resources",
+    [
+        ResourceNames(data_catalog="renamed_demo"),
+        ResourceNames(lakehouse="RENAMED", foreign_catalog="renamed_supply"),
+    ],
+    ids=["data-catalog", "supply"],
+)
+def test_row_counts_are_keyed_by_snowflake_name_after_a_rename(
+    resources: ResourceNames, tmp_path: Path
+) -> None:
+    manifest = json.loads((FIXTURES / "manifest.json").read_text(encoding="utf-8"))
+    product = manifest["tables"][0]
+    bom = product | {"platform": "fabric", "namespace": "SUPPLY_DEMO.dbo"}
+    manifest["tables"] = [product, bom | {"name": "BOM", "row_count": 7}]
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    names = SnowflakeNames(resources, DATABASE)
+    assert snowflake_preflight.expected_row_counts(path, names) == {
+        f"{DATABASE}.CORE.PRODUCT": 12,
+        f"{DATABASE}.SUPPLY.BOM": 7,
+    }
 
 
 def test_a_missing_mask_stops_with_exit_2(
