@@ -50,6 +50,23 @@ class _Object(BaseModel, frozen=True):
     found: bool
 
 
+class _Answer(BaseModel, frozen=True):
+    """Whether uc_describe_object found the name. A result that does not say
+    counts as found."""
+
+    found: bool = True
+
+
+def _d_described(call: Mapping[str, Any]) -> list[str]:
+    """The name uc_describe_object was given. One of fewer than three parts that
+    it did not find is a miss, under the placeholder arm S writes."""
+    given = call["input"]["object"]
+    short = len(given.split(".")) < 3
+    if short and not _Answer.model_validate(call["envelope"]["result"]).found:
+        return [f"not.found.{given}"]
+    return [given]
+
+
 def _sf_described(call: Mapping[str, Any]) -> list[str]:
     """The logical name of the object sf_describe_object found, as arm D writes it.
     One it did not find is a miss, as arm D counts it, under a name no SQL reads."""
@@ -71,7 +88,7 @@ CONTEXT_TABLES: dict[Arm, tuple[tuple[str, ...], Names]] = {
         ("get_context",),
         lambda c: [t["table"] for t in c["envelope"]["result"]["tables"]],
     ),
-    Arm.DATABRICKS: (UC_DESCRIBE_TOOLS, lambda c: [c["input"]["object"]]),
+    Arm.DATABRICKS: (UC_DESCRIBE_TOOLS, _d_described),
     Arm.SNOWFLAKE: (("sf_describe_object",), _sf_described),
     Arm.WAREHOUSE: (
         ("describe_table",),
