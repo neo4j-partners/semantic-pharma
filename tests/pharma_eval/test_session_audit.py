@@ -36,8 +36,11 @@ def _at(seconds: float) -> str:
     return (START + timedelta(seconds=seconds)).isoformat()
 
 
-def _run(run_id: str, arm: str, at: float, *sql: str) -> dict[str, Any]:
-    entries = [{"platform": "snowflake", "sql": s, "rows_returned": 1} for s in sql]
+def _run(
+    run_id: str, arm: str, at: float, *sql: str, error: str | None = None
+) -> dict[str, Any]:
+    done: dict[str, Any] = {"rows_returned": 1} if error is None else {"error": error}
+    entries = [{"platform": "snowflake", "sql": s} | done for s in sql]
     call = {"name": "run_sql", "input": {"platform": "snowflake", "sql": sql[0]}}
     call |= {"started_at": _at(at), "envelope": {"meta": {"sql": entries}}}
     return {
@@ -89,6 +92,23 @@ def test_the_same_sql_from_both_arms_fails_on_one_session() -> None:
     w = _run("B_W_1", "W", 5, LAYER_SQL)
     with pytest.raises(ConfigError, match="arm W"):
         _check([*S_ROWS, _row(LAYER_SQL, 1, 6)], S_RUN, w)
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [[], [_row(LAYER_SQL, 1, 2), _row(OTHER_SQL, 1, 3601)]],
+    ids=["empty history", "history without the USE"],
+)
+def test_an_arm_s_statement_that_ran_needs_a_layer_session(
+    rows: list[HistoryStatement],
+) -> None:
+    with pytest.raises(ConfigError, match=r"run B_S_1 .* no session .* ran"):
+        _check(rows, S_RUN, W_RUN)
+
+
+def test_a_folder_with_no_arm_s_statement_that_ran_needs_no_layer_session() -> None:
+    failed = _run("B_S_1", "S", 0, LAYER_SQL, error="could not connect")
+    _check([], failed, W_RUN)
 
 
 def test_a_statement_no_transcript_holds_is_not_another_arms() -> None:

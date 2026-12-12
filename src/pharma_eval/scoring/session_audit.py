@@ -3,8 +3,9 @@
 
 The history gives each statement its session. A session that ran USE_LAYER_READER
 holds the layer for its whole life, and a cached connection runs it once and serves
-many runs. So this reads the history over every run of the folder at once, not one
-run's window. It takes no other USE statement.
+many runs and retries. So this reads the history over every attempt of the folder at
+once, not one run's window. It takes no other USE statement. When an arm S statement
+ran and no session in the history ran the USE, it saw too little to pass.
 
 A statement belongs to an arm when that arm's transcript holds its text for the same
 role at the same time. Arm S's statements are matched first, one transcript
@@ -41,6 +42,7 @@ class _Sent:
     role: str
     sql: str
     at: datetime
+    ran: bool  # it has no error
 
     def explains(self, row: HistoryStatement) -> bool:
         started = datetime.fromisoformat(row.start_time)
@@ -58,7 +60,8 @@ def _sent(transcript: dict[str, Any], role: str) -> Iterator[_Sent]:
         for statement in call.statements:
             platform = statement.platform or call.platform
             if platform in (None, Platform.SNOWFLAKE.value):
-                yield _Sent(run_id, arm, role, normal_sql(statement.sql), at)
+                sql, ran = normal_sql(statement.sql), statement.error is None
+                yield _Sent(run_id, arm, role, sql, at, ran)
 
 
 def _refuse_other_use(rows: Sequence[HistoryStatement]) -> None:
@@ -71,13 +74,23 @@ def _refuse_other_use(rows: Sequence[HistoryStatement]) -> None:
             )
 
 
+def _require_layer_session(own: Sequence[_Sent]) -> None:
+    if ran := next((s for s in own if s.ran), None):
+        raise ConfigError(
+            f"arm {ran.arm.value}, run {ran.run_id} holds a statement that ran, but "
+            f"no session in the query history ran {USE_LAYER_READER!r}. The history "
+            "is incomplete, or the arm ran without the layer reader."
+        )
+
+
 def check_sessions(
     transcripts: Sequence[dict[str, Any]],
     history: QueryHistorySource,
     snowflake_roles: Mapping[Role, str],
 ) -> None:
     """Raise ConfigError when a session that turned the layer reader on also ran
-    another arm's statement, or when any session ran another USE."""
+    another arm's statement, when any session ran another USE, or when arm S ran a
+    statement and no session turned the reader on. transcripts holds every attempt."""
     sent = [s for t in transcripts for s in _sent(t, snowflake_roles[Role(t["role"])])]
     if not sent:
         return
@@ -87,6 +100,8 @@ def check_sessions(
     layer = {r.session_id for r in rows if r.sql == USE_LAYER_READER}
     own = sorted((s for s in sent if s.arm in SNOWFLAKE_LAYER_ARMS), key=lambda s: s.at)
     others = [s for s in sent if s.arm not in SNOWFLAKE_LAYER_ARMS]
+    if not layer:
+        _require_layer_session(own)
     for row in sorted(rows, key=lambda r: datetime.fromisoformat(r.start_time)):
         if row.session_id not in layer or row.sql == USE_LAYER_READER:
             continue

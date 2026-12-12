@@ -23,7 +23,7 @@ from pharma_eval.agent.config import (
 )
 from pharma_eval.agent.principals import AUDITOR_BORROWED_ROLE, load_auditor_principal
 from pharma_eval.agent.sql_backends import snowflake_backend
-from pharma_eval.records import Role, append_run
+from pharma_eval.records import Arm, Role, append_run
 from pharma_eval.scoring import cli
 from pharma_eval.scoring.audit_evidence import history_calls
 from pharma_eval.scoring.audit_history import (
@@ -194,6 +194,52 @@ def test_a_snowflake_audit_refuses_a_session_two_arms_shared(
     monkeypatch.setattr(cli, "SnowflakeQueryHistory", reader)
     assert cli.main(["audit", "--results-dir", str(results)]) == 2
     assert "arm W" in capsys.readouterr().err
+    assert not (results / "audit.jsonl").exists()
+
+
+def _attempt(results: Path, run_id: str, arm: Arm, name: str, at: float) -> None:
+    """One attempt of a FIELD_SALES run, with one run_sql that ran at START + at."""
+    sql = f"SELECT '{name}'"
+    started = (START + timedelta(seconds=at)).isoformat()
+    call: dict[str, Any] = {"name": "run_sql", "started_at": started}
+    call["input"] = {"platform": "snowflake", "sql": sql}
+    entry = {"platform": "snowflake", "sql": sql, "rows_returned": 1}
+    call["envelope"] = {"meta": {"sql": [entry]}}
+    transcript: dict[str, Any] = {"run_id": run_id, "agent": arm.value}
+    transcript["role"] = "FIELD_SALES"
+    transcript |= {"latency_s": 20, "tool_calls": [call]}
+    (results / f"transcripts/{name}.json").write_text(json.dumps(transcript))
+    record = replace(_record(run_id, arm=arm), warehouse_source="snowflake")
+    append_run(
+        results / "runs.jsonl",
+        replace(record, transcript_path=f"transcripts/{name}.json"),
+    )
+
+
+def test_a_snowflake_audit_sees_the_use_of_a_superseded_attempt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Attempt 1 of the arm S run turned the layer reader on. Its retry and the
+    arm W run used the same cached connection ten minutes later."""
+    _sign_in(tmp_path, monkeypatch, ["PHARMA_SVC"] * 4)
+    results = tmp_path / "results"
+    (results / "transcripts").mkdir(parents=True)
+    _attempt(results, "B1_S_S1_r1", Arm.SNOWFLAKE, "first", 0)
+    _attempt(results, "B1_S_S1_r1", Arm.SNOWFLAKE, "retry", 600)
+    _attempt(results, "B1_W_S1_r1", Arm.WAREHOUSE, "warehouse", 700)
+    driver = _recorded_driver()
+    sent = [(USE_LAYER_READER, 1), ("SELECT 'first'", 2), ("SELECT 'retry'", 601)]
+    sent.append(("SELECT 'warehouse'", 701))
+    whens = [START + timedelta(seconds=at) for _, at in sent]
+    driver.rows = [
+        (f"q{i}", sql, "PHARMA_SVC", "FIELD_SALES", when, "SUCCESS", 7001)
+        for i, ((sql, _), when) in enumerate(zip(sent, whens, strict=True))
+    ]
+    monkeypatch.setattr(snowflake.connector, "connect", driver)
+    reader = functools.partial(SnowflakeQueryHistory, now=lambda: NOW)
+    monkeypatch.setattr(cli, "SnowflakeQueryHistory", reader)
+    assert cli.main(["audit", "--results-dir", str(results)]) == 2
+    assert "arm W, run B1_W_S1_r1" in capsys.readouterr().err
     assert not (results / "audit.jsonl").exists()
 
 

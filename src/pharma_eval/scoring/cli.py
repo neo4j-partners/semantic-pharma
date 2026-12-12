@@ -218,8 +218,10 @@ def cmd_audit(args: argparse.Namespace) -> int:
             sf = _snowflake_history(common.DEFAULT_CONFIG)
             history, roles = stack.enter_context(sf)
         if history is not None and roles is not None:
-            # Every attempt's statements ran, so an infra error run counts too.
-            paths = dict.fromkeys(r.transcript_path for r in records)
+            # Every attempt's statements ran, a superseded one's too, and a cached
+            # connection outlives the attempt that turned the layer reader on.
+            attempts = read_runs(d / "runs.jsonl")
+            paths = dict.fromkeys(r.transcript_path for r in attempts)
             every = [audit.load_transcript(d / p) for p in paths]
             session_audit.check_sessions(every, history, roles)
         transcripts = (audit.load_transcript(d / r.transcript_path) for r in runs)
