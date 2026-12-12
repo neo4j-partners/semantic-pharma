@@ -19,6 +19,7 @@ REPO = Path(__file__).resolve().parents[2]
 SNOWFLAKE = REPO / "infra" / "snowflake"
 ROLES_SQL = SNOWFLAKE / "snowflake_roles.sql"
 GOVERNANCE_SF_SQL = SNOWFLAKE / "snowflake_governance.sql"
+DEPLOY_ROLE_SQL = SNOWFLAKE / "snowflake_deploy_role.sql"
 DBX_SQL = REPO / "infra" / "databricks" / "sql"
 
 DB = '"NEO4J_FIELD_SEMANTIC_PHARMA"'
@@ -27,6 +28,8 @@ AUDITOR = "PHARMA_AUDITOR"
 SERVICE_USER = "PHARMA_BENCH_SVC"
 AUDITOR_USER = "PHARMA_AUDITOR_SVC"
 WAREHOUSE = "PHARMA_BENCH_WH"
+DEPLOYER = "PHARMA_DEPLOYER"
+DEPLOYER_USER = "PHARMA_DEPLOYER_SVC"
 # The Databricks data catalog's schemas, plus SUPPLY, the loaded copy of the
 # supply_demo foreign catalog. STAGING holds the load stage and VG the Aura views.
 DATA_SCHEMAS = (*(s.upper() for s in PHARMA_DEMO_SCHEMAS), "SUPPLY")
@@ -154,7 +157,9 @@ def test_warehouse_is_xsmall_with_short_auto_suspend() -> None:
 
 
 @pytest.mark.parametrize(
-    "path", [ROLES_SQL, GOVERNANCE_SF_SQL], ids=["roles", "governance"]
+    "path",
+    [ROLES_SQL, GOVERNANCE_SF_SQL, DEPLOY_ROLE_SQL],
+    ids=["roles", "governance", "deploy role"],
 )
 def test_every_create_is_safe_to_run_again(path: Path) -> None:
     script = statements(path)
@@ -242,3 +247,75 @@ def test_attaches_follow_their_detach_and_body_updates() -> None:
         f"ALTER ROW ACCESS POLICY {row} SET BODY"
     )
     assert at(f"{ic_goal} DROP ALL") < at(f"{ic_goal} ADD ROW ACCESS POLICY")
+
+
+def deploy_role() -> list[str]:
+    return statements(DEPLOY_ROLE_SQL)
+
+
+def test_deploy_role_script_creates_only_the_deployer() -> None:
+    script = deploy_role()
+    assert [s for s in script if s.startswith("CREATE ROLE")] == [
+        f"CREATE ROLE IF NOT EXISTS {DEPLOYER}"
+    ]
+    assert f"CREATE USER IF NOT EXISTS {DEPLOYER_USER} TYPE = SERVICE" in script
+    assert (
+        f"ALTER USER {DEPLOYER_USER} SET TYPE = SERVICE DEFAULT_SECONDARY_ROLES = () "
+        f"DEFAULT_ROLE = {DEPLOYER} DEFAULT_WAREHOUSE = {WAREHOUSE}"
+    ) in script
+    # The user holds the deployer role alone, and the deployer holds no other role.
+    assert [s for s in script if s.startswith("GRANT ROLE ")] == [
+        f"GRANT ROLE {DEPLOYER} TO ROLE SYSADMIN",
+        f"GRANT ROLE {DEPLOYER} TO USER {DEPLOYER_USER}",
+    ]
+
+
+def test_deploy_role_script_is_safe_to_run_again() -> None:
+    safe = re.compile(
+        r"USE ROLE |GRANT |ALTER USER \w+ SET |CREATE (\w+ ){1,3}IF NOT EXISTS "
+    )
+    assert [s for s in deploy_role() if not safe.match(s)] == []
+
+
+def test_every_ownership_grant_keeps_the_current_grants() -> None:
+    owned = [s for s in deploy_role() if s.startswith("GRANT OWNERSHIP ")]
+    assert [s for s in owned if not s.endswith(" COPY CURRENT GRANTS")] == []
+    # The layer schema, and the tables of every data schema the arms read.
+    layer = f'{DB}."PHARMA_SEMANTIC"'
+    targets = [f"SCHEMA {layer}"] + [
+        f'ALL TABLES IN SCHEMA {DB}."{schema}"' for schema in DATA_SCHEMAS
+    ]
+    assert sorted(owned) == sorted(
+        f"GRANT OWNERSHIP ON {t} TO ROLE {DEPLOYER} COPY CURRENT GRANTS"
+        for t in targets
+    )
+
+
+def test_deploy_role_script_holds_no_account_level_or_future_grant() -> None:
+    grants = [s for s in deploy_role() if s.startswith("GRANT ")]
+    assert [s for s in grants if re.search(r"\bON ACCOUNT\b", s)] == []
+    assert [s for s in grants if re.search(r"\bFUTURE\b", s)] == []
+    # The deploy issues the reader's grants itself, one object at a time.
+    assert [s for s in grants if s.endswith(f"TO ROLE {READER}")] == []
+
+
+def test_deployer_may_apply_only_the_two_named_policies() -> None:
+    applies = [s for s in deploy_role() if re.match(r"GRANT APPLY\b", s)]
+    assert applies == [
+        f'GRANT APPLY ON {kind} POLICY {POLICY_SCHEMA}."{name}" TO ROLE {DEPLOYER}'
+        for kind, name in (
+            ("MASKING", "GOV_MASK_POL_PHI_02"),
+            ("ROW ACCESS", "GOV_FILTER_POL_IC_03"),
+        )
+    ]
+
+
+def test_deployer_has_the_warehouse_and_may_create_the_schema() -> None:
+    script = deploy_role()
+    for grant in (
+        f"GRANT USAGE ON WAREHOUSE {WAREHOUSE} TO ROLE {DEPLOYER}",
+        f"GRANT USAGE ON DATABASE {DB} TO ROLE {DEPLOYER}",
+        f"GRANT CREATE SCHEMA ON DATABASE {DB} TO ROLE {DEPLOYER}",
+    ):
+        assert grant in script
+    assert "UNTESTED" in DEPLOY_ROLE_SQL.read_text(encoding="utf-8")

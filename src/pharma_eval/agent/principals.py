@@ -194,43 +194,56 @@ def load_principals(path: Path) -> dict[Role, Principal]:
     return principals
 
 
-class _Auditor(BaseModel):
+class _TopLevelEntry(BaseModel):
+    """A sign-in outside principals: the auditor or the deployer."""
+
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     name: _Name
     snowflake: Any
 
 
-def _auditor(path: Path) -> tuple[str, SnowflakeCredentials]:
+def _top_level(path: Path, key: str) -> tuple[str, SnowflakeCredentials]:
     data = _load_yaml(path)
     try:
-        auditor = _Auditor.model_validate(data.get("auditor"))
+        entry = _TopLevelEntry.model_validate(data.get(key))
     except ValidationError as exc:
         raise ConfigError(
-            f"{path}: the auditor needs a name and a snowflake block"
+            f"{path}: the {key} needs a name and a snowflake block"
         ) from exc
-    if (creds := _snowflake(auditor.snowflake, f"{path} auditor")) is None:
-        raise ConfigError(f"{path} auditor: the snowflake block is empty")
-    return auditor.name, creds
+    if (creds := _snowflake(entry.snowflake, f"{path} {key}")) is None:
+        raise ConfigError(f"{path} {key}: the snowflake block is empty")
+    return entry.name, creds
 
 
 def load_snowflake_auditor(path: Path) -> SnowflakeCredentials:
     """The auditor's Snowflake sign-in names from principals.yaml's top-level
     auditor key. The auditor is no benchmark Role."""
-    return _auditor(path)[1]
+    return _top_level(path, "auditor")[1]
 
 
-# The auditor holds no benchmark role, but SqlBackend and its fakes take a Principal,
-# whose role is required. The Snowflake backend signs in by name and the snowflake
-# block only, so this role is never used.
+# The auditor and the deployer hold no benchmark role, but SqlBackend and its fakes
+# take a Principal, whose role is required. The Snowflake backend signs in by name
+# and the snowflake block only, so this role is never used.
 AUDITOR_BORROWED_ROLE = Role.FIELD_SALES
+
+
+def _top_level_principal(path: Path, key: str) -> Principal:
+    name, creds = _top_level(path, key)
+    return Principal(role=AUDITOR_BORROWED_ROLE, name=name, snowflake=creds)
 
 
 def load_auditor_principal(path: Path) -> Principal:
     """The auditor as a Principal the Snowflake backend signs in as. Its role is
     AUDITOR_BORROWED_ROLE, which the backend never reads."""
-    name, creds = _auditor(path)
-    return Principal(role=AUDITOR_BORROWED_ROLE, name=name, snowflake=creds)
+    return _top_level_principal(path, "auditor")
+
+
+def load_deployer_principal(path: Path) -> Principal:
+    """The deployer as a Principal, for pharma-sf deploy alone. It owns the data
+    tables, so it can change data and unset the policies. No arm or run path may
+    load it. Its role is AUDITOR_BORROWED_ROLE, which the backend never reads."""
+    return _top_level_principal(path, "deployer")
 
 
 def resolve_application_ids(
