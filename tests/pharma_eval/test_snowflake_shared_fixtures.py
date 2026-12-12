@@ -24,12 +24,14 @@ from pharma_semantic.shared.tool_contract import Platform
 
 from ._snowflake_fixtures import (
     COLUMNS,
+    FIXTURES,
     FUNCTIONS,
     HISTORY,
     ROW_MODELS,
     SEMANTIC_VIEWS,
     SHARED,
     TABLES,
+    UNMARKABLE,
     ColumnRow,
     HistoryRow,
     SemanticViewRow,
@@ -72,23 +74,33 @@ def test_every_shared_fixture_exists() -> None:
 
 def test_untested_fixtures_are_listed() -> None:
     listed = untested_fixtures()
-    shared = {f"shared/{name}" for name in ROW_MODELS}
-    assert shared <= set(listed)
+    hand_written = {
+        path.relative_to(FIXTURES).as_posix()
+        for folder in ("audit", "backend", "history", "preflight", "shared")
+        for path in (FIXTURES / folder).rglob("*.json")
+    }
+    assert hand_written <= set(listed)
+    assert set(UNMARKABLE) <= hand_written
     # Shows in pytest's warnings summary, so each full run lists what step 9.1 owes.
     warnings.warn(f"UNTESTED Snowflake fixtures: {', '.join(listed)}", stacklevel=1)
 
 
-def test_the_list_covers_every_folder_and_only_marked_files(tmp_path: Path) -> None:
+def test_the_list_covers_every_folder_and_only_owed_files(tmp_path: Path) -> None:
     files = {
         "shared/a.json": {"fixture_status": "UNTESTED"},
         "layer/deep/b.json": {"fixture_status": "UNTESTED", "rows": []},
         "layer/confirmed.json": {"rows": []},
-        "preflight/list.json": [{"role": "FIELD_SALES"}],
+        "layer/list.json": [{"role": "FIELD_SALES"}],
+        "preflight/recorded.json": [{"role": "FIELD_SALES"}],
     }
     for name, content in files.items():
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text(json.dumps(content))
-    assert untested_fixtures(tmp_path) == ["layer/deep/b.json", "shared/a.json"]
+    assert untested_fixtures(tmp_path) == [
+        "layer/deep/b.json",
+        "preflight/recorded.json",
+        "shared/a.json",
+    ]
 
 
 def test_columns_match_the_repo_table_list() -> None:
@@ -121,25 +133,24 @@ def test_columns_match_the_repo_table_list() -> None:
 
 
 def test_table_rows_match_the_repo_table_list() -> None:
+    contract = json.loads((REPO / "contracts/tables.json").read_text())
+    comments = {
+        tuple(t["fq_name"].upper().split(".")[-2:]): t["comment"]
+        for t in contract["tables"]
+        if t["comment"]
+    }
     rows = load(TABLES, TableRow).rows
     catalog = _commercial_tables()
     assert [(r.table_schema, r.table_name) for r in rows] == list(catalog)
-    for row, meta in zip(rows, catalog.values(), strict=True):
-        key = f"{row.table_schema}.{row.table_name}"
-        assert row.comment == (meta["comment"] or f"No repo comment: {key}")
-        assert row.row_count == meta["row_count"]
+    assert [r.row_count for r in rows] == [t["row_count"] for t in catalog.values()]
+    assert len(comments) == 14
+    assert {
+        (r.table_schema, r.table_name): r.comment for r in rows if r.comment is not None
+    } == comments
 
 
-def test_column_comments_come_from_the_repo_descriptions() -> None:
-    described = yaml.safe_load((KNOWLEDGE / "table_descriptions.yaml").read_text())
-    repo = {
-        (*t["table"].upper().split(".")[-2:], name.upper()): text
-        for t in described["tables"]
-        for name, text in t["columns"].items()
-    }
-    for r in load(COLUMNS, ColumnRow).rows:
-        key = (r.table_schema, r.table_name, r.column_name)
-        assert r.comment == repo.get(key, f"No repo comment: {'.'.join(key)}")
+def test_column_comments_are_null_as_live_snowflake_returns_them() -> None:
+    assert {r.comment for r in load(COLUMNS, ColumnRow).rows} == {None}
 
 
 def test_history_fixture_reads_through_the_history_reader() -> None:
@@ -201,8 +212,8 @@ def test_show_user_functions_has_the_four_layer_table_functions() -> None:
 @pytest.mark.parametrize(
     ("model", "name", "field"),
     [
-        (ColumnRow, COLUMNS, "comment"),
-        (TableRow, TABLES, "comment"),
+        (ColumnRow, COLUMNS, "data_type"),
+        (TableRow, TABLES, "table_name"),
         (HistoryRow, HISTORY, "query_id"),
     ],
 )

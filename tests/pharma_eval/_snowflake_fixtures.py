@@ -32,6 +32,12 @@ FUNCTIONS = "show_user_functions.json"
 
 YesNo = Literal["Y", "N"]
 
+# Hand-written files that cannot hold the mark. The list names them all the same.
+UNMARKABLE = {
+    "backend/driver_errors.json": "its loader refuses an extra key",
+    "preflight/recorded.json": "it is a JSON list",
+}
+
 
 class _Row(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -47,7 +53,7 @@ class ColumnRow(_Row):
     ordinal_position: int
     is_nullable: Literal["YES", "NO"]
     data_type: str
-    comment: str = Field(min_length=1)
+    comment: str | None
 
 
 class TableRow(_Row):
@@ -58,7 +64,7 @@ class TableRow(_Row):
     table_name: str
     table_type: Literal["BASE TABLE"]
     row_count: int
-    comment: str = Field(min_length=1)
+    comment: str | None
 
 
 class HistoryRow(_Row):
@@ -147,10 +153,13 @@ def load[Row: BaseModel](name: str, model: type[Row]) -> SnowflakeFixture[Row]:
 
 
 def untested_fixtures(root: Path = FIXTURES) -> list[str]:
-    """Every JSON fixture under ``root`` still marked UNTESTED, in any folder."""
-    marked = []
+    """Every JSON fixture under ``root`` that a live run still owes: marked UNTESTED
+    in any folder, or named in ``UNMARKABLE``."""
+    owed = []
     for path in sorted(root.rglob("*.json")):
+        name = path.relative_to(root).as_posix()
         data = json.loads(path.read_text("utf-8"))
-        if isinstance(data, dict) and data.get("fixture_status") == "UNTESTED":
-            marked.append(path.relative_to(root).as_posix())
-    return marked
+        marked = isinstance(data, dict) and data.get("fixture_status") == "UNTESTED"
+        if marked or name in UNMARKABLE:
+            owed.append(name)
+    return owed
