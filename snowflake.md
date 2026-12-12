@@ -437,7 +437,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 
 **Step 6.2: Build the catalog from the live database.** Owner: agent, task SF-016. Size: S, about 150 lines.
 - **Work:** The agent adds the command `pharma-sf catalog`. It reads `INFORMATION_SCHEMA.COLUMNS` and the comments from the live database. It freezes the result in `eval/config/tables.snowflake.json` with a hash.
-- **Comments:** A column comment may be empty, as in the Round 1 catalog, because `contracts/tables.json` has none. A table comment that `contracts/tables.json` has and the live table lacks raises an error. The task also adds the 7 missing table comments to `infra/snowflake/snowflake_load.sql`, word for word, with a test that the script matches the contract.
+- **Comments:** A column comment may be empty, as in the Round 1 catalog, because `contracts/tables.json` has none. A table comment that `contracts/tables.json` has and the live table lacks raises an error. The task also adds the 7 missing table comments to `infra/snowflake/snowflake_load.sql` and fixes the `ACCOUNT` comment, so all 14 match the contract word for word, with a test.
 - **Round 1 file stays:** The Round 1 catalog stays in use until Phase 12. Step 9.4 compares the two and lists every difference.
 - **Done when:** A recorded fixture freezes to the same bytes twice. A missing table comment that the contract has raises an error.
 
@@ -457,7 +457,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 
 **Step 7.2: Deploy the layer.** Owner: agent, task SF-018. Size: M, about 300 lines.
 - **Work:** The deploy runs the plan through the Snowflake backend in three phases: build, metadata and governance. Every step is safe to run again. The governance phase re-applies the mask on `PAT_KEY` and the row access policy on `IC_GOAL`. The deploy writes `snapshot.json`, which holds the arm S hash over the views, function bodies, comments, tags and policies.
-- **Deploy role:** The deploy needs an owner role and a user. A new script, `infra/snowflake/snowflake_deploy_role.sql`, creates the role and user, and `.env.sample` gains two names. It is a separate file because tests forbid a fifth role and write grants in `snowflake_roles.sql`. `eval/config/principals.yaml` also gains a `deployer` entry. The role takes ownership of the data tables, because only an owner can set table comments. Task SF-018 writes the script, the `principals.yaml` entry and a test that the script is safe to run again and holds no account-level grant. The maintainer adds the two `.env.sample` names, and the operator runs the script by hand.
+- **Deploy role:** The deploy needs an owner role and a user. A new script, `infra/snowflake/snowflake_deploy_role.sql`, creates the role and user, and `.env.sample` gains two names. It is a separate file because tests forbid a fifth role and write grants in `snowflake_roles.sql`. `eval/config/principals.yaml` also gains a `deployer` entry, a top-level key like `auditor`, so it does not become a benchmark role. A test shows that no arm or run path can get the deployer principal, because an owner can change data and unset the policies. The role takes ownership of the data tables, because only an owner can set table comments. Task SF-018 writes the script, the `principals.yaml` entry and a test that the script is safe to run again and holds no account-level grant. The maintainer adds the two `.env.sample` names, and the operator runs the script by hand.
 - **Done when:** A fake connection shows each phase runs in order and a second run changes nothing. The snapshot hash is stable.
 
 #### Phase 8: Arm S tools and wiring
@@ -653,7 +653,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 | SF-015 | 6.1 | about 320 lines | Round 1, SF-031. Step 6.0 is deferred, so the agent assumes semantic views and recursive functions work and marks that UNTESTED. | Native knowledge files with graph mapping fields. `semantic/` is a sensitive path. |
 | SF-016 | 6.2 | about 150 lines | SF-015, SF-031 | Catalog from the live database. Recorded fixtures. |
 | SF-017 | 7.1 | about 500 lines | SF-015, SF-016 | Layer compiler. May split in two if over 400 lines. |
-| SF-018 | 7.2 | about 300 lines | SF-017 | Deployer. The maintainer adds the deploy role and the `.env.sample` names first. |
+| SF-018 | 7.2 | about 300 lines | SF-017 | Deployer and the deploy role script. The maintainer adds the two `.env.sample` names. |
 | SF-019 | 8.1, 8.2, 8.3 | about 400 lines | SF-017 | Arm S. `arms.yaml` is a sensitive path. Only the maintainer edits `contracts/`. |
 | SF-020 | 10.1 | about 350 lines | SF-015, SF-016 | Graph build from the mapping fields. No SQL in the graph. |
 | SF-021 | 10.2 | about 260 lines | SF-015, SF-016 to build, SF-020 to merge | Arm N on Snowflake. `arms.yaml` is a sensitive path. Only the maintainer edits `contracts/`. |
