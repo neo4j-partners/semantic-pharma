@@ -1,8 +1,37 @@
 # Proposal: run the benchmark on Snowflake or Databricks
 
+## Status
+
+Status as of 2026-12-11. Round 1 is built and merged. No Round 2 to 5 work has started. There is no Snowflake access, so every live step is deferred. Offline work goes ahead, using fixtures marked UNTESTED. Nothing in this plan is running now.
+
+| Round | Scope | Done | Remaining | Size left | Time left |
+|---|---|---|---|---|---|
+| 1 | W and K on Snowflake, data loaded by hand | Tasks SF-001 to SF-014 are merged: setting, backend, query history, catalog, guard, scoring, audit, preflight and the SQL scripts | Operator steps 0.1, 0.5 and 0.6, then the offline gate on the tip. Live step 5.4 moved to step 9.1. Step 5.5 was skipped | S, operator steps only | About 1.25 hours of operator time, after access returns |
+| 2 | Snowflake semantic layer and arm S | Nothing | Phases 6 to 9: native knowledge, catalog, layer compiler and deployer, arm S, fingerprints and the live deploy | L, about 2,110 lines | 3 to 5 working days of agent time, 1 operator day |
+| 3 | Arm N on Snowflake, first four-arm pilot | Nothing | Phases 10 and 11: mapping-only graph, five arm N tools, the pilot and its report | L, about 740 lines plus 80 of notes | 1.25 to 1.75 working days of agent time, 0.5 operator day, paid |
+| 4 | Retire the mapping, federate Fabric | Nothing | Phases 12 to 14: retire the name map, federate the supply tables, final live check and pilot | L, about 600 lines | 1.5 working days of agent time, 1.25 operator days, paid |
+| 5 | Databricks graph and the docs | Nothing | Phases 15 and 16: mapping-only Databricks graph, tool contract, two architecture pages, other docs, Snowflake runbook | XL, about 1,610 lines, mostly prose | 2.5 to 3.5 working days of agent time, 0.25 operator day, paid |
+| **All** | | Round 1 | Rounds 1 to 5 | **XL, about 5,000 lines** | **8 to 12 working days of agent time, about 3.5 operator days** |
+
+- **Scale:** S is under 150 changed lines. M is 150 to 450. L is 450 to 900. XL is over 900.
+- **Parallel work:** With agents building in parallel, the agent time drops to about 7 to 11 working days. The section "How agents, integrators and the reviewer work together" says how.
+- **Not counted:** The times leave out the wait for Snowflake access, user approvals, the Entra consent for federation and pilot run times.
+- **Deferred steps:** Steps 6.0, 9.1 to 9.4, 11.1 and 14.1 to 14.3, and the Phase 13 live setup, wait for Snowflake access. Phase 11 and Phase 14 cannot produce reports until then.
+- **Updating this table:** The integrator that owns a wave updates the Done and Remaining columns when the wave merges and its gate is green.
+
 ## Overview
 
 This proposal adds Snowflake as a second warehouse for the benchmark. One setting picks the warehouse for a whole run: `WAREHOUSE_SOURCE=snowflake` or `WAREHOUSE_SOURCE=databricks`. Databricks stays the default, so every current run works with no change.
+
+Round 1 is built and merged. It runs the plain warehouse arms W and K on Snowflake, with data loaded by hand. This revision changes the plan from Round 2 on:
+
+- **Semantic layer first:** Round 2 builds a Snowflake semantic layer, the Snowflake equivalent of the Databricks arm D layer. A new arm S uses it.
+- **Arm N second:** Round 3 builds arm N on Snowflake. Its Neo4j graph describes the Snowflake data.
+- **Native, not mapped:** New work uses Snowflake names, Snowflake SQL and a catalog read from the live database. It does not translate from Databricks names or SQL.
+- **Mapping, not SQL, in the graph:** The Snowflake graph holds the semantic mapping only. That means business meaning, Snowflake tables and columns, join keys, rules and policies. It holds no SQL text, and the model writes the SQL.
+- **Snowflake data first, Fabric last:** The layer starts on the 29 commercial tables, with the supply tables as a loaded copy in Snowflake. Round 4 retires the Round 1 name map and then federates the supply tables from Fabric. The end state reads Fabric through Snowflake, with no copy.
+- **Databricks graph and docs:** Round 5 gives the Databricks graph the same mapping-only design. It then updates the tool contract, the two architecture pages and the other docs, and adds a Snowflake runbook.
+- **Size and time:** Rounds 2 to 5 are sized XL, about 5,000 changed lines and 8 to 12 working days of agent time. About 1,200 of the lines are prose. The "Size and time estimates" section has the detail.
 
 The questions, the golden answers and the scoring stay the same on both warehouses. The golden answers come from DuckDB, so they do not depend on the warehouse. Only the place where the agent's SQL runs changes.
 
@@ -10,24 +39,35 @@ The Snowflake data is loaded by hand with the scripts in `infra/snowflake/`. The
 
 Each arm declares which warehouses it supports. An arm that has no Snowflake version is left out of a Snowflake run, and the run says so up front.
 
-Model calls keep going through the Databricks AI Gateway on both warehouses. The Genie arm G is dropped from the Snowflake plan, and nothing replaces it.
+Model calls keep going through the Databricks AI Gateway on both warehouses. The Genie arm G is dropped from the Snowflake plan, and nothing replaces it. Arm S has no Genie or Cortex Analyst tool either, because arm D has none on Databricks.
 
 ## Key terms
 
 - **Warehouse source:** The warehouse source is the platform where the agent's SQL runs for a run. The `WAREHOUSE_SOURCE` environment variable sets it.
-- **Arm:** An arm is one agent setup in the benchmark. Each arm has its own prompt and tools. The arms are W, K, N, D and G.
+- **Arm:** An arm is one agent setup in the benchmark. Each arm has its own prompt and tools. The arms are W, K, N, D, G and the new S.
 - **Base tools:** The base tools are `list_tables`, `describe_table` and `run_sql`. Every arm except G gets them.
 - **SQL backend:** A SQL backend is the code that connects to a warehouse and runs one statement as one role. Today the only real backend is Databricks.
 - **Role principal:** A role principal is the login the agent uses for one business role, such as FIELD_SALES. The role decides which tables the agent may read.
 - **Table catalog:** The table catalog is the frozen list of tables, columns and comments that `list_tables` and `describe_table` return.
-- **Certified query:** A certified query is a fixed, reviewed SQL file that an arm N tool runs, such as `semantic/shared/certified/shortest_bom_path.sql`.
+- **Certified query:** A certified query is a fixed, reviewed SQL file, such as `semantic/shared/certified/shortest_bom_path.sql`. Arm S compiles it into a SQL function. The Snowflake graph does not store it.
+- **Semantic mapping:** The mapping says what each business term means and which tables and columns hold it. It also says how tables join and which rules apply. It contains no SQL statement.
 - **Metric spec:** A metric spec is the stored SQL source for one business metric. Arm N's `query_metric` tool builds its SQL from it.
-- **Name map:** The name map turns a Databricks table name into its Snowflake name. For example, `pharma_demo.core.product` becomes `NEO4J_FIELD_SEMANTIC_PHARMA.CORE.PRODUCT`.
+- **Name map:** The name map turns a Databricks table name into its Snowflake name. For example, `pharma_demo.core.product` becomes `NEO4J_FIELD_SEMANTIC_PHARMA.CORE.PRODUCT`. Round 1 uses it. New work does not, and Phase 12 removes it.
+- **Native:** Native work names objects the way Snowflake shows them and writes SQL in the Snowflake dialect. It starts from the live Snowflake database, not from a Databricks name or query.
+- **Snowflake semantic layer:** The layer is a set of Snowflake objects that carry business meaning: semantic views for the metrics, SQL functions for the shared tools, comments, tags and governance policies. It is the Snowflake equivalent of the Databricks layer for arm D.
+- **Semantic view:** A semantic view is a Snowflake object that defines a metric once, with its measures and dimensions. It plays the role of a Databricks metric view.
+- **Arm S:** Arm S is the arm that uses the Snowflake semantic layer. It is the equivalent of arm D.
+- **Federation:** Federation means Snowflake reads the Fabric tables in place, through OneLake, with no copy.
 
 ## Key requirements
 
 - **One switch:** The `WAREHOUSE_SOURCE` variable picks the warehouse for the whole run. A missing value means `databricks`. A value other than `snowflake` or `databricks` stops the run with exit code 2.
-- **No change to Databricks runs:** A Databricks run must give the same tools, prompts and SQL as today. The existing tests must pass with no edits. A task may change an existing test only where its `allowed_paths` lists the file and its Goal says what to change. Such a change keeps every Databricks assertion the test makes today. No other test changes.
+- **No change to Databricks runs:** A Databricks run must give the same tools, prompts and SQL as today. The existing tests must pass with no edits. A task may change an existing test only where its `allowed_paths` lists the file and its Goal says what to change. Such a change keeps every Databricks assertion the test makes today. No other test changes. This requirement covers Rounds 1 to 4.
+- **The Round 5 exception:** Phase 15 changes arm N on Databricks. SF-025 and SF-026 may change or remove tests and pins that cover arm N's graph build, its three removed tools and the edited knowledge files, where `allowed_paths` lists them. Arms W, K, D and G keep the same tools, prompts and SQL.
+- **Native Snowflake from Round 2:** New knowledge files, catalogs, SQL and layer objects use Snowflake names and Snowflake SQL. No new code passes through the name map or through `sqlglot` translation.
+- **Layer before arm N:** The Snowflake semantic layer is built, deployed and checked before the first paid run. Arm N builds from the same shared knowledge and does not call the layer's objects.
+- **Snowflake data before Fabric:** The layer and both arms work on Snowflake data alone until Phase 13 federates the supply tables from Fabric.
+- **Graph holds mapping, not SQL:** The Neo4j graph for Snowflake stores no SQL text and no rows. The model writes the SQL from the mapping. A test fails the build if a graph property comes from a SQL field.
 - **Same questions and answers:** Both warehouses use the same question set and the same golden answers. The scoring rules stay the same. Step 3.6 changes scoring code only so it can read Snowflake SQL.
 - **Manual data load:** The operator loads Snowflake with `infra/snowflake/snowflake_load.sql` and `infra/snowflake/snowflake_supply_load.sql`. The harness checks row counts against the data manifest before a paid run and stops if they differ.
 - **Read-only access:** The agent connects to Snowflake as one read-only role per benchmark role. The read-only SQL guard checks every statement in the Snowflake dialect before it runs.
@@ -44,23 +84,51 @@ Model calls keep going through the Databricks AI Gateway on both warehouses. The
 |---|---|---|---|
 | W | Warehouse tables only | Yes | Yes, in this plan |
 | K | Warehouse tables plus the shared knowledge text | Yes | Yes, in this plan |
-| N | Neo4j knowledge layer, with SQL run on the warehouse | Yes | Yes, in this plan |
+| N | Neo4j knowledge layer. The model writes SQL from the mapping and runs it on the warehouse. | Yes | Yes, in Round 3, with a mapping-only graph |
 | D | Databricks semantic layer: metric views and Unity Catalog functions | Yes | No. It is Databricks only. |
+| S | Snowflake semantic layer: semantic views and SQL functions | No | Yes, in Round 2. It is the Snowflake equivalent of D. |
 | G | Databricks Genie | Yes | No. The Snowflake plan drops it. |
 
 - **Why W and K move easily:** W and K use only the base tools. They need a Snowflake backend, a Snowflake table catalog and a prompt that names the Snowflake SQL dialect.
-- **Why N moves with some work:** The Neo4j graph holds no warehouse rows. N's data tools run certified queries and metric SQL on the warehouse. That SQL is written in Databricks SQL today, so it needs a Snowflake version.
-- **Why D stays on Databricks:** D depends on Unity Catalog metric views and functions. Snowflake's version of a metric view is called a semantic view. Building a Snowflake D arm is a separate project, listed as an optional Phase 8.
-- **Why G is dropped:** G depends on the Genie service. The plan builds no Snowflake replacement for it.
+- **Why N moves with some work:** The Neo4j graph holds no warehouse rows. On Snowflake it also holds no SQL. It holds the mapping from business meaning to Snowflake tables and columns, and the model writes the SQL. The mapping needs Snowflake names, so Round 3 builds it from the native knowledge with no translation.
+- **Why D stays on Databricks:** D depends on Unity Catalog metric views and functions. Arm S is its Snowflake equivalent, built in Round 2 from Snowflake semantic views and SQL functions.
+- **Why S is a separate arm:** S and D use different platform objects, so they are separate arms. They share the tool contract, so each S tool has a D partner and an N partner.
+- **Why G is dropped:** G depends on the Genie service. The plan builds no Snowflake replacement for it, and Cortex Analyst is out of scope.
+
+## What is comparable
+
+Snowflake and Databricks runs are meant to be compared. Model calls go through the Databricks AI Gateway on both, so the model is a constant. The parts below are the same or different.
+
+**Same on both platforms**
+- **Model:** Both use Claude Opus 5.5 through the same gateway.
+- **Questions and answers:** Both use the same question set and answer keys.
+- **Scoring and report:** The scoring, the AI grader and the report are the same code.
+- **Tool contract:** Arms S and D expose eight paired tools with the same inputs and outputs. A test checks that each pair gives equal results. Arm N shares five of them: get context, describe object, join path, get reference and check policy.
+- **Arms W, K and N:** They run on both platforms with the same prompts and guards. Only the SQL dialect and the table names differ.
+
+**Different, by design**
+- **Arm D and arm S:** They are equivalents, not copies. D uses Unity Catalog functions and metric views. S uses Snowflake semantic views and SQL functions. A score gap between them includes platform effects as well as layer effects.
+- **Arm G:** Genie has no Snowflake counterpart, and the plan builds no Cortex Analyst arm. Databricks runs five arms and Snowflake runs four.
+- **Arm N:** Arm N holds mapping and no SQL, so the model writes the SQL for metrics and for the supply and bill-of-materials traces. Arms S and D run SQL stored in the warehouse. The comparison tests an executable layer against a mapping layer.
+- **Governance:** Both platforms have the mask and the row policy. The mechanism differs. Step 6.0 checks that the policies behave the same inside a function.
+- **Audit source:** Databricks reads its own query history. Snowflake reads Snowflake query history.
+
+**Limits on a like-for-like comparison**
+- **Supply tables:** Until Phase 13, the 14 supply tables are a loaded copy in Snowflake. After federation, Snowflake reads them from Fabric. Query speed, and so run time and credit cost, can change.
+- **Databricks gateway:** Model calls go through the Databricks AI Gateway on both platforms. A Snowflake-only customer needs a Databricks workspace to run the benchmark. The reports count gateway errors apart from warehouse errors.
+- **Databricks arm N:** The Databricks graph today stores each metric's source query, its measure expression and the certified query text. Arm N runs them through `query_metric`, `trace_supply_exposure` and `shortest_bom_path`. Until Phase 15 gives the Databricks graph the same change, arm N is not like for like across the two platforms.
+- **Neo4j graph:** The graph describes one warehouse at a time. Arm N on Snowflake and arm N on Databricks cannot share the Aura instance at the same time. They run one after the other, with the reset step between.
 
 ## Approach
 
 The harness already has a clean split between the tools and the warehouse. Every SQL call goes through one `SqlBackend` protocol in `src/pharma_eval/agent/sql_backends.py`. The plan adds a second backend behind that protocol and picks it with the new setting.
 
+The nine steps below are the Round 1 approach, and they are built. Steps 4 to 6 map names and translate SQL. Rounds 2 to 4 replace that with a native approach. The knowledge files, the catalog and the layer use Snowflake names and Snowflake SQL, written by hand or compiled from the shared knowledge. The Round 1 mapping stays in place until Phase 12 retires it.
+
 1. **Add the setting:** Read `WAREHOUSE_SOURCE` once at start-up into a typed value. Add `SNOWFLAKE` to the `Platform` enum in `src/pharma_semantic/shared/tool_contract.py`.
 2. **Add the backend:** Write `snowflake_backend()` next to `databricks_backend()`. It reuses the existing `DbApiBackend` class, because the Snowflake driver follows the same DB-API standard. Each role signs in with its own key pair from `.env`.
 3. **Classify errors:** Teach `src/pharma_eval/agent/infra.py` the Snowflake driver's network and server errors. This keeps one rule for what ends a run.
-4. **Map names:** Build one name map from Databricks names to Snowflake names. The Snowflake tables sit in one database, `NEO4J_FIELD_SEMANTIC_PHARMA`. The supply tables sit in its `SUPPLY` schema as a loaded copy, so the first phases need no federation to Fabric. Phase 7 adds federation later.
+4. **Map names:** Build one name map from Databricks names to Snowflake names. The Snowflake tables sit in one database, `NEO4J_FIELD_SEMANTIC_PHARMA`. The supply tables sit in its `SUPPLY` schema as a loaded copy, so the first phases need no federation to Fabric. Phase 13 adds federation later.
 5. **Freeze a Snowflake catalog:** Build the Snowflake table catalog from the Databricks one through the name map, so the comments stay the same. `list_tables` and `describe_table` read the catalog that matches the run's warehouse. The preflight checks it against the live database.
 6. **Translate arm N's SQL:** Use `sqlglot`, which the project already uses, to turn each metric spec from Databricks SQL into Snowflake SQL. Write the two recursive certified queries by hand, because they use Databricks-only functions such as `POSEXPLODE` and `MIN_BY` over a `STRUCT`. Check every result against the DuckDB golden answers.
 7. **Filter arms:** Add a `platforms:` list to each arm in `arms.yaml`. The harness drops or refuses arms that do not support the chosen warehouse.
@@ -69,7 +137,7 @@ The harness already has a clean split between the tools and the warehouse. Every
 
 ## Phased implementation plan
 
-The work runs in two rounds. Round 1 is the MVP. Round 2 adds arm N, federation and the optional arm D.
+The work runs in five rounds. Round 1 is the MVP and is built. Round 2 builds the Snowflake semantic layer and arm S. Round 3 builds arm N on Snowflake. Round 4 retires the Round 1 mapping and federates the supply tables from Fabric. Round 5 gives the Databricks graph the same mapping-only design and updates the docs.
 
 Sizes use changed lines, including tests. The project rule caps one change at about 400 lines, so each phase below is one review round unless marked otherwise.
 
@@ -78,7 +146,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **MVP scope:** The MVP runs arms W and K on Snowflake with the loaded data. Model calls go through the Databricks AI Gateway.
 - **Size:** The MVP is about 1,760 changed lines across twelve sandwright tasks, plus the manual Snowflake setup and a paid pilot.
 - **Why this cut:** W and K use only the base tools. They prove the connection, the roles, the read-only guard, the table catalog and the scoring end to end. They need no SQL translation.
-- **Left out of the MVP:** Arm N, federation and arm D wait for Round 2. Arm G is dropped.
+- **Left out of the MVP:** Arm N, the Snowflake layer and federation wait for Rounds 2 to 4. Arm D and arm G stay on Databricks.
 
 | Phase | Name | Size | Depends on | Can run in parallel with |
 |---|---|---|---|---|
@@ -164,7 +232,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 
 - **Goal:** The goal is a backend that runs one statement on Snowflake as one role, and an auditor that can read Snowflake's query history.
 - **How to build it:** Task SF-004 adds the driver, the sign-ins and the environment check. Tasks SF-005 and SF-006 then run at the same time. The driver dependency must be approved first.
-- **Moved to Round 2:** Server-side parameter binding moves to Phase 6. The base tools never pass parameters. Only arm N binds values.
+- **Moved to Round 2:** Server-side parameter binding moves to step 8.2. The base tools never pass parameters. Only the layer tools bind values.
 
 **Step 2.1: Add the driver.** Owner: agent, task SF-004. Size: about 5 lines, plus the lock file.
 - **Work:** The agent adds `snowflake-connector-python` to `pyproject.toml` and updates `uv.lock`.
@@ -197,7 +265,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 #### Phase 3: Table catalog, name map, guard and scoring
 
 - **Goal:** The goal is correct base tools and correct scoring on Snowflake.
-- **How to build it:** Task SF-007 builds the name map and catalog first, because Phase 4, the scoring step and Round 2 need them. Tasks SF-008 and SF-010 follow it. Task SF-009 has no dependency and can start at once.
+- **How to build it:** Task SF-007 builds the name map and catalog first, because Phase 4 and the scoring step need them. Phase 12 later retires the map. Tasks SF-008 and SF-010 follow it. Task SF-009 has no dependency and can start at once.
 
 **Step 3.1: Build the name map.** Owner: agent, task SF-007. Size: about 80 lines.
 - **Work:** The agent writes one module that maps Databricks names to Snowflake names and back. The map starts from the physical names after `ResourceNames.physical`, so environment renames still work.
@@ -282,17 +350,17 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Work:** The operator runs `uv run pytest`, `uv run ruff check`, `uv run ruff format --check` and `uv run mypy` once on the Round 1 tip.
 - **Done when:** All four pass.
 
-**Step 5.4: Run the preflight live.** Owner: operator. Size: about 10 minutes.
+**Step 5.4: Run the preflight live.** Owner: operator. Size: about 10 minutes. Status: waits for Snowflake access. Step 9.1 runs it with the new layer checks.
 - **Work:** The operator runs the preflight with `WAREHOUSE_SOURCE=snowflake`.
 - **Done when:** Every role passes every check.
 
-**Step 5.5: Run the MVP pilot.** Owner: operator. Size: about 1 hour; paid.
+**Step 5.5: Run the MVP pilot.** Owner: operator. Size: about 1 hour; paid. Status: skipped by the user on 2026-12-11. W and K run in the Phase 11 pilot with arms S and N.
 - **Work:** The operator runs a few questions on W and K on Snowflake, then scores and audits them. The user gives the go and the dollar cap first.
 - **Done when:** Every run finishes or stops with a clear reason. Scoring works, and the audit matches every statement to its role.
 
-**Step 5.6: Write the pilot report.** Owner: agent, outside sandwright. Size: about 80 lines of notes.
+**Step 5.6: Write the pilot report.** Owner: agent, outside sandwright. Size: about 80 lines of notes. Status: moved to step 11.2.
 - **Work:** The agent writes a short report. It covers model cost, Snowflake credits, audit results and any problems found. It puts the scores next to the same questions' Databricks results.
-- **Done when:** The report ends with a clear go or no-go for Round 2.
+- **Done when:** The report ends with a clear go or no-go for the next round.
 
 #### Sandwright tasks for Round 1
 
@@ -320,73 +388,492 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Wave 5:** SF-012 runs after SF-004, SF-005 and SF-008 merge.
 - **Wave 6:** SF-013 and SF-014 run after SF-012 merges. SF-014 also needs SF-006.
 
-### Round 2: arm N, federation and arm D
+### Round 2: Snowflake semantic layer and arm S
 
-- **Round 2 scope:** Round 2 adds arm N on Snowflake, then federation of the supply tables from Fabric. A Snowflake version of arm D is optional.
-- **Size:** Arm N and federation are about 950 to 1,150 changed lines across four reviews, plus the federation setup. Arm D needs its own proposal.
-- **Start point:** Round 2 code can start once Phase 3 merges, because it needs the name map. Its live pilots wait for the MVP pilot result.
+- **Round 2 scope:** Round 2 builds the Snowflake semantic layer and the new arm S that uses it. The layer covers the 29 commercial tables and the loaded supply copy. It is the Snowflake equivalent of the Databricks arm D layer.
+- **What native means:** Every new file names objects as `DATABASE.SCHEMA.TABLE`, the way Snowflake shows them. The layer's SQL is Snowflake SQL. Nothing new passes through the Round 1 name map or through `sqlglot` translation.
+- **Same source as arm N:** The layer and the Neo4j graph both build from the shared knowledge. They do not depend on each other. The next section explains why.
+- **Size:** About 2,110 changed lines across four phases, sized L. Arm S has no Genie or Cortex Analyst tool, because arm D has none either. On Databricks, Genie belongs to arm G.
+- **Live runs in Round 2:** Round 2 has no paid model run. Its live steps use Snowflake credits only. The first paid pilot is Phase 11.
 
 | Phase | Name | Size | Depends on | Can run in parallel with |
 |---|---|---|---|---|
-| 6 | Arm N on Snowflake | Large, about 450 to 650 lines, two changes; paid pilot | Phase 3, MVP pilot for its live step | Phases 7 and 8 |
-| 7 | Federate the supply tables from Fabric | Medium, about 250 lines plus manual setup | Phase 3, Phase 6 for its arm N check | Phases 6 and 8 |
-| 8 | Optional: Snowflake semantic arm D | Large, its own proposal | Phase 5 | Phases 6 and 7 |
+| 6 | Native knowledge and catalog | L, about 590 lines | Round 1 merged, live check 6.0 for its decisions, which is deferred | Nothing |
+| 7 | Layer compiler and deployer | L, about 800 lines, two tasks | Step 6.1 | Phase 10, the arm N code |
+| 8 | Arm S tools and wiring | M, about 400 lines | Step 7.1 | Step 7.2, Phase 10 |
+| 9 | Deploy the layer and run live checks | M, about 320 lines plus operator time | Phases 7 and 8 | Nothing |
 
-#### Phase 6: Arm N on Snowflake
+#### Why N does not call the layer's objects
 
-- **Goal:** The goal is arm N tools that return the same rows on Snowflake as on Databricks.
-- **Parts built:** This phase adds a translator from metric specs to Snowflake SQL with `sqlglot` and the name map, plus hand-written Snowflake versions of `shortest_bom_path.sql` and `trace_supply_exposure.sql`. It also adds server-side parameter binding to the Snowflake backend, because arm N's tools bind values and the driver writes values into the SQL text by default. The arm N warehouse runner picks the SQL that matches the warehouse source. The N prompt names the dialect, and arm N lists `snowflake` in `arms.yaml`.
-- **Tests:** Each translated metric runs in a parity test against the DuckDB golden data. Each certified query returns the same rows as its Databricks version on a recorded fixture.
-- **Metric spec check:** Before the N pilot, the operator runs every metric spec source once on Snowflake and lists any that fail, for example SQL that works only on Databricks. This is part of the pilot preflight, not a new paid task.
-- **Live steps:** After the offline checks pass, run a small pilot of a few questions on N with a cost cap the user sets.
-- **How to build it:** Split it into two changes. Change A covers the metric translator. Change B covers the two certified queries and the N prompt. Two agents build A and B at the same time.
+- **Different roles:** Arm D calls Unity Catalog functions, and arm S calls Snowflake functions. Arm N reads the mapping from its graph, and the model writes the SQL. All three start from the same shared knowledge.
+- **Why the split matters:** If arm N called the Snowflake layer's functions, a score gap between S and N would no longer measure the layer. Both arms would run the same objects.
+- **What N maps to:** The graph holds Snowflake table and column nodes, so it does map to the data. It does not map to the layer's functions or views.
 
-#### Phase 7: Federate the supply tables from Fabric
+#### Why the graph holds no SQL
+
+- **Purpose of the graph:** The graph is a semantic mapping layer. Its job is to give the model the meaning and the structure it needs to write SQL. Stored SQL turns the graph into a query library.
+- **What the Databricks graph does today:** It stores each metric's source query, measure expression and filter. It also stores the text of both certified queries. Arm N's metric and supply tools run that text. Phase 15 changes it the same way.
+- **What the Snowflake graph holds instead:** A metric node holds its meaning, the source tables and columns, the grain, the filters and the column behind each dimension. The supply and bill-of-materials nodes hold the edge tables and columns, the direction, the current-row rule, the depth limit and the stop rule. The model writes the recursive SQL from them.
+- **No method hint:** The graph holds facts about the data and no recipe for the two supply questions. A prose recipe would be a worked answer to two questions, and it would not generalize. A real semantic layer describes the data, and the analyst or model writes the SQL.
+- **Where the SQL lives:** The SQL stays in the shared knowledge files, because arm S compiles its views and functions from it. The graph builder never reads those fields.
+- **How a test keeps it true:** One test lists every property the graph build writes and fails if one comes from a SQL field. A second test uses `sqlglot`, which the project already uses, to check that each metric's mapped tables and columns match the ones the layer's SQL reads.
+
+#### Phase 6: Native knowledge and catalog
+
+- **Goal:** The goal is one set of knowledge files and one table catalog written in Snowflake terms. Both the layer and the graph build from them.
+- **How to build it:** Step 6.0 is a live check that needs Snowflake access. Steps 6.1 and 6.2 are agent tasks that use recorded fixtures.
+
+**Step 6.0: Check what the account supports.** Owner: operator with an agent. Size: S, about 1 hour. Status: deferred, no Snowflake access.
+- **Work:** The operator confirms four things on the live account. First, `CREATE SEMANTIC VIEW` works, and a read-only role can query the view. Second, a SQL table function can run a recursive CTE. Third, a masking policy and a row access policy still see the calling role inside a function. Fourth, the account edition is Enterprise or higher.
+- **Done when:** Each check has a one-line result in the task file of SF-015. If the second or third check fails, Phase 7 changes, and the plan goes back to the user before any code starts.
+
+**Step 6.0a: Record the shared Snowflake fixtures.** Owner: agent, task SF-031. Size: S, about 120 lines.
+- **Work:** The agent writes the fixtures that more than one task needs, in `tests/fixtures/snowflake/shared/`. They are `INFORMATION_SCHEMA.COLUMNS` rows for the 29 commercial tables, query history rows, and `SHOW` output for semantic views and functions. With no Snowflake access, the agent writes them by hand from Snowflake's documented formats and marks each file UNTESTED.
+- **Done when:** Every fixture loads through a typed model, and each file carries the UNTESTED mark. A test lists every fixture still marked UNTESTED. Step 9.1 confirms or replaces each one.
+
+**Step 6.1: Write the native knowledge files.** Owner: agent, task SF-015. Size: M, about 320 lines.
+- **Work:** The agent writes the five platform files in full for Snowflake, with Snowflake names. It writes the 11 ratified metric specs and the two certified queries, trace supply exposure and shortest BOM path, in Snowflake SQL for the layer. Each one also gets structured mapping fields for the graph, written by hand, so no parser has to read the SQL. The files live in `semantic/snowflake/knowledge/`. The neutral shared files stay as they are, so the Databricks text does not change. K serves every key of a knowledge file except those in `_HIDDEN_KEYS` in `src/pharma_eval/agent/prompts.py`. The agent adds the new mapping keys to that list, so K never sees them on either platform, also after Phase 12 switches K to the native files.
+- **Done when:** Each native query parses in the Snowflake dialect and reads only tables in the catalog. Each metric and trace has its mapping fields, and they name only tables and columns in the catalog. The knowledge validator passes against the manifest. A test shows that no mapping key appears in K's knowledge text, and the Databricks K text is byte-identical to before the task. The live proof against the golden answers is step 9.3.
+
+**Step 6.2: Build the catalog from the live database.** Owner: agent, task SF-016. Size: S, about 150 lines.
+- **Work:** The agent adds the command `pharma-sf catalog`. It reads `INFORMATION_SCHEMA.COLUMNS` and the comments from the live database. It freezes the result in `eval/config/tables.snowflake.json` with a hash.
+- **Round 1 file stays:** The Round 1 catalog stays in use until Phase 12. Step 9.4 compares the two and lists every difference.
+- **Done when:** A recorded fixture freezes to the same bytes twice. A missing comment raises an error.
+
+#### Phase 7: Layer compiler and deployer
+
+- **Goal:** The goal is a command that builds the Snowflake layer from the native knowledge and deploys it. The command is `pharma-sf`.
+- **How to build it:** Task SF-017 builds the compile step. Task SF-018 builds the deploy step after it.
+
+**Step 7.1: Compile the layer.** Owner: agent, task SF-017. Size: L, about 500 lines.
+- **Work:** The compile reads the manifest and the native knowledge. It writes SQL files into a new schema, `PHARMA_SEMANTIC`, in the same database. The files cover these objects.
+  - **Semantic views:** One semantic view defines each ratified metric. The unratified metric is compiled but kept out of the tool pair, as on Databricks.
+  - **Functions:** SQL table functions serve the shared tool pairs, such as trace supply exposure, shortest BOM path, get reference and check policy.
+  - **Reference tables:** The reference sets and the prior decisions load into tables.
+  - **Metadata:** Table and column comments and certification tags mark deprecated and sandbox tables.
+- **Plan:** The compile also writes a deploy plan. Two compiles of the same inputs write the same bytes.
+- **Done when:** A test checks the byte-identical recompile. Every table and column the SQL names exists in the catalog. The committed copy comes from the test fixtures, and a test checks it.
+
+**Step 7.2: Deploy the layer.** Owner: agent, task SF-018. Size: M, about 300 lines.
+- **Work:** The deploy runs the plan through the Snowflake backend in three phases: build, metadata and governance. Every step is safe to run again. The governance phase re-applies the mask on `PAT_KEY` and the row access policy on `IC_GOAL`. The deploy writes `snapshot.json`, which holds the arm S hash over the views, function bodies, comments, tags and policies.
+- **Deploy role:** The deploy needs an owner role and a user. The roles script gains about 30 lines, and `.env.sample` gains two names. The maintainer makes both changes, as in Round 1.
+- **Done when:** A fake connection shows each phase runs in order and a second run changes nothing. The snapshot hash is stable.
+
+#### Phase 8: Arm S tools and wiring
+
+- **Goal:** The goal is arm S, with the base tools plus eight tools that call the layer.
+- **How to build it:** Task SF-019 builds it. It starts when step 7.1 merges, because it needs the function names. The maintainer first updates `contracts/tools.md` and `contracts/results.schema.json` for arm S, as in Round 1.
+
+**Step 8.1: Write the eight arm S tools.** Owner: agent, task SF-019. Size: M, about 250 lines.
+- **Work:** Each `sf_` tool matches one contract pair, such as `sf_query_metric` for `query_metric`. It runs as the question's role and returns the standard envelope. `meta.sql` lists every statement.
+- **Done when:** A fake connection shows each handler calls the right function with the right role. Each tool's input schema equals its arm N partner.
+
+**Step 8.2: Bind values on the server.** Owner: agent, task SF-019. Size: S, about 80 lines.
+- **Work:** The Snowflake backend binds values server side. The tools pass inputs as parameters, and no value goes into the SQL text. Arm N has no stored SQL to bind, so only the layer tools use this code.
+- **Done when:** A test sends a backslash, a quote and a value that looks like a marker. Each value reaches the backend only as a parameter.
+
+**Step 8.3: Add the arm, the prompt and the fence.** Owner: agent, task SF-019. Size: S, about 70 lines.
+- **Work:** The agent adds arm S to `arms.yaml` with `platforms: [snowflake]`. Its prompt names Snowflake SQL and the eight tools. The fence refuses the `PHARMA_SEMANTIC` schema for arms W, K and N. The auditor flags the same use.
+- **Done when:** A test shows arms W, K and N cannot read the schema, and arm S can.
+
+#### Phase 9: Deploy the layer and run live checks
+
+- **Goal:** The goal is proof that the layer works on live Snowflake before any model call.
+- **How to build it:** One operator runs these steps after the offline gate passes. The user approves the live deploy.
+
+**Step 9.0: Add table fingerprints to the preflight.** Owner: agent, task SF-024. Size: M, about 220 lines.
+- **Work:** A row count cannot catch changed values. A new script writes `data/fingerprints.json` from the parquet files with DuckDB. For each table it holds the sum of each numeric column, the minimum and maximum of each date column and the distinct count of each key column. The manifest stays unchanged, so its hash and the Databricks pins do not move. The preflight computes the same figures on Snowflake and compares them, with a tolerance for decimal sums. It covers all 29 commercial tables and the 14 supply tables.
+- **Done when:** A recorded fixture passes. One changed value in a fake table stops the preflight with exit 2, and the message names the table and the column.
+
+**Step 9.1: Deploy and run the preflight.** Owner: operator. Size: S, about 1 hour. Status: deferred, no Snowflake access.
+- **Work:** The operator reviews the deploy plan, deploys the layer and runs `pharma-eval snowflake-preflight`. This step also covers Round 1 step 5.4. The agent first adds about 100 lines to the preflight. The new checks confirm the layer's objects exist and each function runs as each role. The run also compares the table fingerprints from step 9.0.
+- **Done when:** Every role passes every check. The mask and the row filter still apply inside a function.
+
+**Step 9.2: Run each tool pair on Snowflake.** Owner: operator. Size: S, about 1 hour. Status: deferred, no Snowflake access.
+- **Work:** The operator runs each arm S tool with its generated calls. The run records the rows and the Snowflake credits.
+- **Done when:** Every call returns rows or a clear error.
+
+**Step 9.3: Check results against the golden answers.** Owner: operator. Size: S, about 1 hour. Status: deferred, no Snowflake access.
+- **Work:** The operator runs each metric and both certified queries natively and compares the rows with the DuckDB golden answers.
+- **Done when:** Every row set matches under the row rule, or the difference is written down and ruled on.
+
+**Step 9.4: Freeze the native catalog and compare.** Owner: operator. Size: S, about 30 minutes. Status: deferred, no Snowflake access.
+- **Work:** The operator runs `pharma-sf catalog` and compares the file with the Round 1 catalog.
+- **Done when:** The report lists every difference, and the user has read it.
+
+### Round 3: Arm N on Snowflake
+
+- **Round 3 scope:** Round 3 builds the Neo4j graph and the arm N tools for Snowflake. They build from the native knowledge and catalog, so there is no translation step.
+- **Size:** About 740 changed lines across two phases, sized L.
+- **Start point:** The code can start when Phase 6 merges, beside Phases 7 and 8. The live steps keep the order, so Phase 11 runs after Phase 9.
+
+#### Phase 10: Graph and arm N tools on native Snowflake
+
+- **Goal:** The goal is a graph that holds the mapping and no SQL, and arm N tools that return that mapping. The model then writes the Snowflake SQL itself.
+- **How to build it:** Two tasks run at the same time. Task SF-020 builds the graph and defines the graph snapshot hash. Task SF-021 builds the tools and the prompt, and merges after SF-020. Task SF-032 adds the pair tests after arm S has merged.
+
+**Step 10.1: Build the graph from native inputs.** Owner: agent, task SF-020. Size: M, about 350 lines.
+- **Work:** `pharma-neo build` reads the native knowledge and the native catalog when `WAREHOUSE_SOURCE=snowflake`. The graph holds Snowflake table and column nodes and the mapping fields from step 6.1. It holds no rows and no SQL text. The builder reads only the mapping fields, and never a source query, a measure expression or a certified query file.
+- **One warehouse at a time:** The graph describes one warehouse at a time. Each warehouse has its own snapshot hash. The reset step clears the graph before a rebuild for the other warehouse.
+- **Done when:** A fake build produces the expected Cypher, and the check command compares the graph with the plan. A test fails if any written property comes from a SQL field.
+
+**Step 10.2: Give arm N the mapping tools, the dialect prompt and the hash check.** Owner: agent, task SF-021. Size: M, about 260 lines.
+- **Work:** On Snowflake, arm N keeps five mapping tools: `get_context`, `describe_object`, `join_path`, `get_reference` and `check_policy`. It drops `query_metric`, `trace_supply_exposure` and `shortest_bom_path`. The model writes SQL from the mapping and runs it with the base SQL tool, under the same read-only guard and role. `describe_object` returns a metric's mapping and no SQL. `arms.yaml` lists `snowflake` for arm N, and the prompt names the dialect and the five tools. `arms.yaml` and `ArmConfig` hold one tool list per arm today, so the task also lets an arm declare its list per platform, in `config.py` and `arms.yaml`. Arm N keeps its eight Databricks tools until Phase 15 merges. The maintainer first updates `contracts/tools.md`. That file is already stale, because it gives arm N three tools and `arms.yaml` gives it eight.
+- **Graph hash check:** The arm N preflight reads the snapshot hash stored in the graph and compares it with the hash of the target warehouse's native knowledge and catalog. A mismatch stops the run with exit 2 before any paid call. This guards against a graph built for the other warehouse.
+- **Done when:** A fake graph returns the mapping for each tool, and no arm N tool result carries stored SQL text. A fake graph with the wrong hash stops the preflight.
+
+**Step 10.3: Test each pair across arms S and N.** Owner: agent, task SF-032. Size: S, about 130 lines.
+- **Work:** The agent adds offline tests for the five shared pairs. P1 returns equal knowledge item keys. P2, P4, P7 and P8 return equal output. For P3, P5 and P6, a test checks that the mapping names the same tables and columns that arm S's functions read.
+- **Done when:** All pair tests pass.
+
+#### Phase 11: First pilot with all four arms
+
+- **Goal:** The goal is proof that arms W, K, S and N work end to end on Snowflake.
+- **How to build it:** One operator runs it after Phases 9 and 10 merge. The user gives the go and the dollar cap first. This pilot replaces Round 1 steps 5.5 and 5.6.
+
+**Step 11.1: Run the pilot.** Owner: operator. Size: S, about 1 hour. Paid. Status: deferred, no Snowflake access.
+- **Work:** The operator runs a few questions on W, K, S and N, then scores and audits them.
+- **Done when:** Every run finishes or stops with a clear reason. The audit matches every statement to its role.
+
+**Step 11.2: Write the pilot report.** Owner: agent, outside sandwright. Size: S, about 80 lines of notes.
+- **Work:** The report covers model cost, Snowflake credits, audit results and any problems. It puts the scores next to the same questions' Databricks results. It scores arm N's two supply questions apart from its 11 metric questions, because the supply questions test the model's recursive SQL as well as the mapping. It counts gateway errors apart from warehouse errors.
+- **Done when:** The report ends with a go or no-go for Round 4.
+
+### Round 4: Retire the mapping, then federate Fabric
+
+- **Round 4 scope:** Round 4 removes the Round 1 mapping, then replaces the loaded supply copy with federation to Fabric. The end state reads the 14 supply tables from the Fabric lakehouse through Snowflake.
+- **Size:** About 600 changed lines across three phases, sized L.
+
+#### Phase 12: Retire the Round 1 mapping
+
+- **Goal:** The goal is one native path for every arm on Snowflake.
+- **How to build it:** One task, SF-022, runs after the Phase 11 report says go.
+
+**Step 12.1: Remove the name map, the derived catalog and the overlays.** Owner: agent, task SF-022. Size: M, about 300 lines, mostly deletions.
+- **Work:** The agent removes the name map, the command that builds the catalog through it and the five overlay files. Arms W and K switch to the native catalog and the native knowledge files. Scoring looks up each table in the frozen native catalog.
+- **Done when:** Nothing imports the name map. The W and K prompts differ from Round 1 only by a deliberate diff, which the review reads. The runtime pin takes the new hashes.
+
+**Step 12.2: Re-check W and K.** Owner: operator. Size: S, about 30 minutes. Paid.
+- **Work:** The operator runs a few questions on W and K after the switch. The user gives the go and the cap.
+- **Done when:** Scores and audit results match the Phase 11 results for the same questions, or the difference is explained.
+
+#### Phase 13: Federate the supply tables from Fabric
 
 - **Goal:** The goal is to have Snowflake read the 14 supply tables straight from the Fabric lakehouse, with no copy in the `SUPPLY` schema.
 - **How it works:** Fabric OneLake can show its Delta tables to other engines as Iceberg tables. Snowflake reads them through three objects: a catalog integration for the OneLake REST catalog, an external volume that points at the lakehouse, and a catalog-linked database. Microsoft and Snowflake list this as generally available.
-- **Manual setup:** The operator creates the catalog integration, the external volume and the catalog-linked database in Snowsight. The operator then consents to Snowflake's Entra app and gives it read access to the Fabric workspace. Last, the operator grants the SUPPLY_PLANNER role read access to the new database.
-- **Parts built:** This phase adds a setting that picks loaded or federated supply tables. It adds the federated names to the name map, a table catalog snapshot for the federated tables, and a preflight check that compares their row counts with the data manifest.
-- **Tests:** Every supply table maps to one federated name. The federated snapshot matches a fresh build. After Phase 6 merges, arm N's two certified queries return the same rows on a recorded fixture.
-- **Risks to check first:** Federated tables may keep lowercase names, which Snowflake then needs in double quotes. Delta column types, such as timestamps and decimals, may arrive as different Snowflake types. Queries may run slower than on the loaded copy. The Fabric capacity must be running for every run.
-- **How to build it:** One operator does the setup and one agent builds the code. The manual setup can start at any time after Phase 0.
+- **Manual setup:** The operator creates the three objects in Snowsight. The operator then consents to Snowflake's Entra app and gives it read access to the Fabric workspace. Last, the operator grants the SUPPLY_PLANNER role read access to the new database.
+- **How to build it:** One operator does the setup and one agent builds the code, in task SF-023. The setup can start at any time after Phase 9.
 
-#### Phase 8: Optional Snowflake semantic arm D
+**Step 13.1: Add the federated source.** Owner: agent, task SF-023. Size: M, about 300 lines.
+- **Work:** The agent adds a setting that picks loaded or federated supply tables. The native knowledge, the catalog and the layer compile gain the federated names. The layer's supply views and functions point at the federated database. The preflight compares the federated row counts and fingerprints with the manifest and `data/fingerprints.json`.
+- **Done when:** Every supply table maps to one federated name. A recompile with the setting on changes only the supply objects. The catalog freeze matches a fresh build on a recorded fixture.
 
-- **Goal:** The goal is a fair Snowflake match for arm D.
-- **Parts built:** This phase would add a Snowflake semantic layer built from semantic views, Snowflake functions, tags, masking policies and row access policies.
-- **How to build it:** This phase needs its own proposal. It is out of scope for this plan.
+**Risks to check first:**
+- **Name case:** Federated tables may keep lower case names, which Snowflake then needs in double quotes.
+- **Types:** Delta types, such as timestamps and decimals, may arrive as different Snowflake types.
+- **Speed:** Queries may run slower than on the loaded copy.
+- **Capacity:** The Fabric capacity must be running for every run.
+
+#### Phase 14: Final live check
+
+- **Goal:** The goal is proof that the final architecture works before the full batch.
+- **How to build it:** One operator runs it after Phase 13 merges. The user gives the go and the dollar cap first.
+
+**Step 14.1: Check the federated layer.** Owner: operator. Size: S, about 1 hour. Status: deferred, no Snowflake access.
+- **Work:** The operator redeploys the layer with the federated setting and runs the preflight. The operator then reruns step 9.3 for the supply metrics and both certified queries.
+- **Done when:** Every row set matches the golden answers, and the preflight passes.
+
+**Step 14.2: Run the final pilot.** Owner: operator. Size: S, about 1 hour. Paid. Status: deferred, no Snowflake access.
+- **Work:** The operator runs a few supply questions on all four arms, then scores and audits them. The report scores the supply questions apart from the metric questions and counts gateway errors apart from warehouse errors.
+- **Done when:** Every run finishes or stops with a clear reason. The report ends with a go or no-go for the full batch.
+
+**Step 14.3: Drop the loaded supply copy.** Owner: operator. Size: S, about 15 minutes. Status: deferred, no Snowflake access.
+- **Work:** The operator drops the `SUPPLY` schema copy, after the user agrees.
+- **Done when:** The preflight passes again with no copy present.
+
+### Round 5: Databricks graph and the docs
+
+- **Round 5 scope:** Round 5 gives the Databricks graph the same mapping-only design, so arm N compares across platforms. It then updates the tool contract and the docs to match the built system.
+- **Size:** About 1,610 changed lines across two phases, sized XL. About 1,210 of them are prose in the docs.
+- **Start point:** Phase 15 is built offline once SF-015 merges. Its merge waits for the Phase 11 report to give a go, so the design is proven on Snowflake first. Phase 16 starts when Phase 14 passes, because the docs describe the end state.
+
+#### Phase 15: Databricks graph holds mapping, not SQL
+
+- **Goal:** The goal is a Databricks graph that holds no SQL, and an arm N on Databricks that uses the same five mapping tools as on Snowflake.
+- **How to build it:** Task SF-025 adds the mapping fields. Task SF-026 changes the graph build and the tools. The operator then rebuilds the graph and runs a pilot.
+- **Effect on old results:** Earlier Databricks arm N runs used the stored SQL. They are not comparable with new runs, and the pilot report says so.
+
+**Step 15.1: Add mapping fields to the shared knowledge.** Owner: agent, task SF-025. Size: M, about 150 lines.
+- **Work:** The agent adds the step 6.1 mapping fields to the 11 metric specs and the two certified queries. They go in the neutral shared files in `semantic/shared/knowledge/`. The fields name only Databricks tables and columns. The SQL stays in place, because arm D compiles its metric views and functions from it.
+- **Done when:** The knowledge validator passes. Each metric and trace has its mapping fields, and they name only tables and columns in the catalog. The keys are the ones step 6.1 hides from K, and the Databricks K knowledge text is byte-identical to before the task. `semantic/` is a sensitive path.
+
+**Step 15.2: Change the Databricks graph build and the arm N tools.** Owner: agent, task SF-026. Size: M, about 250 lines.
+- **Work:** `compile_metric_specs` and `_certified` in `src/pharma_semantic/neo4j/semantic.py` stop writing the source query, the measure expression, the filter, the dimension expressions and the certified text. They write the mapping fields. On Databricks, arm N drops `query_metric`, `trace_supply_exposure` and `shortest_bom_path` from `src/pharma_semantic/neo4j/tools.py`. `describe_object` returns a metric's mapping and no SQL. The maintainer first updates `contracts/tools.md` for the shorter list, as in step 10.2.
+- **Tests:** The two tests named under "Why the graph holds no SQL" run on the Databricks build. One fails if a graph property comes from a SQL field. One checks that the mapped tables and columns match what arm D's functions read.
+- **Done when:** The tests pass, and no arm N tool result carries stored SQL text.
+
+**Step 15.3: Rebuild the graph and run a pilot.** Owner: operator. Size: S, about 1 hour. Paid.
+- **Work:** The operator resets the Aura graph, rebuilds it for Databricks and runs the preflight with the hash check. The operator then runs a few questions on arm N. The user gives the go and the dollar cap first. The operator rebuilds the Snowflake graph before the next Snowflake run.
+- **Done when:** The preflight passes, and every run finishes or stops with a clear reason.
+
+#### Phase 16: Contract and docs
+
+- **Goal:** The goal is docs that describe the built system and match the code.
+- **How to build it:** Steps 16.1 to 16.4 are agent tasks. Step 16.1 starts after SF-026 merges. Steps 16.2 to 16.4 start after Phase 14 passes, because the runbook needs the live results. Step 16.5 comes last.
+- **Writing rules:** Every doc follows the `no-emdash` skill. The architecture pages and pictures follow the `architecture-writing-guide` skill. The agent checks every count in a doc against the code, because `docs/layer-design.md` lists wrong counts in the old architecture page.
+
+**Step 16.1: Update the tool contract.** Owner: agent, task SF-027. Size: S, about 100 lines.
+- **Work:** The agent updates `docs/b3/tool-contract.md`. Pairs P3, P5 and P6 lose their arm N side. The notes on certified queries, the binding rule and the `sql` output say that arm N holds no SQL. The doc names arm S's `sf_` tools next to the `uc_` tools.
+- **Done when:** Every pair in the doc matches `contracts/tools.md` and the code.
+
+**Step 16.2: Write the two architecture pages.** Owner: agent, task SF-028. Size: M, about 450 lines.
+- **Databricks page:** The agent writes `docs/architecture-databricks.md` from the current `architecture.md` and brings it up to date. It covers five arms, W, K, D, N and G, with Genie as its own arm. It covers the eight tool pairs and the mapping-only graph.
+- **Snowflake page:** The agent writes `docs/architecture-snowflake.md` for the end state. It covers the 29 commercial tables, the supply tables federated from Fabric, arms W, K, S and N, the semantic layer and model calls through the Databricks AI Gateway. It embeds `docs/images/architecture-snowflake.svg`.
+- **Old page and links:** The agent deletes `docs/architecture.md` and repoints every link to it. The links are in `README.md`, `docs/pipeline.md`, `docs/knowledge-layers.md`, `docs/walkthrough.md` and the runbooks `local-dev.md`, `neo4j-aura.md`, `run-eval.md` and `fabric-databricks.md`. `docs/layer-design.md` quotes line numbers from the old page, and it stays as a record.
+- **Pictures:** A background agent redraws `docs/images/architecture.svg` as the Databricks picture, because it shows three arms and puts Genie inside arm D. A second background agent checks `docs/images/architecture-snowflake.svg` against the built system and fixes any difference.
+- **Done when:** Both pages and both pictures agree with the code, and no link to `architecture.md` remains. Both pictures pass `xmllint` and a render check.
+
+**Step 16.3: Update the other docs.** Owner: agent, task SF-029. Size: M, about 300 lines.
+- **Work:** The agent updates `README.md` for both platforms, both pictures and the `WAREHOUSE_SOURCE` setting. It updates `docs/walkthrough.md` for the arms, the Snowflake modules and the `pharma-sf` command. It updates `docs/pipeline.md` for the Snowflake load and the federation path. It updates `docs/knowledge-layers.md` for the Snowflake layer and the mapping-only graph. It updates `docs/evaluation.md` for what is comparable and the Snowflake audit source.
+- **Done when:** Each page's claims about platforms, arms and tools match the code, and every doc link resolves.
+
+**Step 16.4: Write the Snowflake runbook.** Owner: agent, task SF-030. Size: M, about 300 lines.
+- **Work:** The agent writes `docs/runbooks/snowflake.md` from the live results of Phases 9, 11 and 14. It covers account setup, the load scripts, the roles, governance, the catalog, the layer deploy, the preflight, federation, the pilot and the cleanup. It links from `run-eval.md` and `local-dev.md`.
+- **Done when:** An operator who has not read this plan can follow it. Every command in it has run once on the live account.
+
+**Step 16.5: Update this plan's status.** Owner: agent, outside sandwright. Size: S, about 60 lines.
+- **Work:** The agent marks each step done or skipped and links the new docs.
+- **Done when:** No finished step reads as future work.
+
+#### Sandwright tasks for Rounds 2 to 5
+
+| Task | Steps | Size | Depends on | Notes |
+|---|---|---|---|---|
+| SF-015 | 6.1 | about 320 lines | Round 1, SF-031. Step 6.0 is deferred, so the agent assumes semantic views and recursive functions work and marks that UNTESTED. | Native knowledge files with graph mapping fields. `semantic/` is a sensitive path. |
+| SF-016 | 6.2 | about 150 lines | SF-015, SF-031 | Catalog from the live database. Recorded fixtures. |
+| SF-017 | 7.1 | about 500 lines | SF-015, SF-016 | Layer compiler. May split in two if over 400 lines. |
+| SF-018 | 7.2 | about 300 lines | SF-017 | Deployer. The maintainer adds the deploy role and the `.env.sample` names first. |
+| SF-019 | 8.1, 8.2, 8.3 | about 400 lines | SF-017 | Arm S. `arms.yaml` is a sensitive path. Only the maintainer edits `contracts/`. |
+| SF-020 | 10.1 | about 350 lines | SF-015, SF-016 | Graph build from the mapping fields. No SQL in the graph. |
+| SF-021 | 10.2 | about 260 lines | SF-015, SF-016 to build, SF-020 to merge | Arm N on Snowflake. `arms.yaml` is a sensitive path. Only the maintainer edits `contracts/`. |
+| SF-032 | 10.3 | about 130 lines | SF-019, SF-020, SF-021 | Pair tests across arms S and N. Needs arm S. |
+| SF-022 | 12.1 | about 300 lines | Phase 11 report | Retires the Round 1 mapping. |
+| SF-023 | 13.1 | about 300 lines | SF-022, manual setup | Federated source. |
+| SF-024 | 9.0 | about 220 lines | Round 1 preflight | Table fingerprints in the preflight. |
+| SF-031 | 6.0a | about 120 lines | Round 1 merged | Shared hand-written fixtures marked UNTESTED. Merges before SF-015 and SF-016. |
+| SF-025 | 15.1 | about 150 lines | SF-015 to build, Phase 11 report to merge | Mapping fields in the neutral shared files. `semantic/` is a sensitive path. |
+| SF-026 | 15.2 | about 250 lines | SF-025, SF-020 to build, Phase 11 report to merge | Databricks graph and arm N tools. `arms.yaml` is a sensitive path. Only the maintainer edits `contracts/`. |
+| SF-027 | 16.1 | about 100 lines | SF-026 | Tool contract doc. |
+| SF-028 | 16.2 | about 450 lines | Phase 14, SF-027 | Two architecture pages, links and pictures. |
+| SF-029 | 16.3 | about 300 lines | Phase 14, SF-027 | README, walkthrough, pipeline, knowledge layers and evaluation. |
+| SF-030 | 16.4 | about 300 lines | Phase 14 | Snowflake runbook. |
+
+## Size and time estimates
+
+- **T-shirt scale:** S is under 150 changed lines. M is 150 to 450. L is 450 to 900. XL is over 900. Lines include tests.
+- **Time basis:** Round 1 merged about 1,760 lines in about one working day of agent runs. The first merge came at 14:52 and the last at 23:19 on 2026-12-10, after its plan was written. The estimates below use that pace and add review rounds. They treat the semantic views and functions as new ground, so they are more cautious than Round 1.
+- **Not counted:** The docs lines are prose, so they build faster per line than code, and the estimate reflects that. The times leave out the wait for Snowflake access, which is paused. They also leave out user approvals, the Entra admin for federation and the pilot run times.
+
+| Phase | Size | Changed lines | Agent build and review | Operator time |
+|---|---|---|---|---|
+| 6 Native knowledge and catalog | L | about 590 | 1 to 1.5 days | 1 hour |
+| 7 Layer compiler and deployer | L | about 800 | 1 to 2 days | None |
+| 8 Arm S tools and wiring | M | about 400 | 0.5 to 1 day | None |
+| 9 Deploy and live checks | M | about 320 | 0.5 day | 0.5 day |
+| 10 Graph and arm N tools | L | about 740 | 1 to 1.5 days | None |
+| 11 First four-arm pilot | S | about 80 of notes | 0.25 day | 0.5 day, paid |
+| 12 Retire the mapping | M | about 300 | 0.5 day | 0.25 day, paid |
+| 13 Federation | M | about 300 | 1 day | 0.5 day, plus the Entra wait |
+| 14 Final live check | S | None | None | 0.5 day, paid |
+| 15 Databricks graph | M | about 400 | 1 to 1.5 days | 0.25 day, paid |
+| 16 Contract and docs | XL | about 1,210 of prose | 1.5 to 2 days | None |
+| **Total** | **XL** | **about 5,000** | **8 to 12 working days** | **about 3.5 days** |
+
+- **With parallel work:** Arm N code in Phase 10 can run beside Phases 7 and 8. Phase 15 can run beside Phases 12 to 14, and steps 16.2 to 16.4 run at the same time. That cuts the elapsed time to about 7 to 11 working days.
+- **Round totals:** Round 2 is L and about 2,110 lines. Round 3 is L and about 740 lines. Round 4 is L and about 600 lines. Round 5 is XL and about 1,610 lines, and about 1,210 of them are prose.
+- **What could stretch it:** Step 6.0 could show that semantic views or recursive functions behave differently than planned. A function that hides the caller's role from the policies would force a new governance design. Federation could stall on the Entra consent.
 
 ## How the work runs in parallel
 
 ### Round 1
 
-- **Operator lane:** The operator does steps 0.1, 0.5 and 0.6 once SF-003 merges. These steps block only Phase 5.
-- **Waves:** The tasks run in the five waves listed under "Sandwright tasks for Round 1". SF-001 sets the shared types, so most other tasks wait for it.
-- **Final gate:** The full test suite runs once on the Round 1 tip. Phase 5 runs after that.
+- **Operator lane:** The operator does steps 0.1, 0.5 and 0.6 once SF-003 merges. These steps block only the live phases.
+- **Waves:** The tasks run in the waves listed under "Sandwright tasks for Round 1". SF-001 sets the shared types, so most other tasks wait for it.
+- **Final gate:** The full test suite runs once on the Round 1 tip. Rounds 2 to 5 follow "How agents, integrators and the reviewer work together".
 
-### Round 2
+### Rounds 2 to 5
 
-- **Early start:** Round 2 agents can start as soon as Phase 3 merges. They do not need to wait for the MVP pilot.
-- **Lanes for arm N, two agents:** One agent builds Phase 6 Change A and one builds Phase 6 Change B.
-- **Lane for federation, one operator and one agent:** The operator does the Phase 7 setup. One agent builds the Phase 7 code beside Phase 6.
-- **Lane for arm D:** Phase 8 runs on its own proposal, beside Phases 6 and 7.
-- **Merge order:** Phase 6 merges before the arm N check in Phase 7 runs.
-- **Final gate:** The full test suite runs once on the Round 2 tip. The arm N pilot runs after that.
+- **Operator lane:** The operator runs step 6.0 first and the federation setup at any time after Phase 9. Every live step needs Snowflake access.
+- **Layer lane:** SF-031 goes first, then SF-015 and SF-016. SF-017 follows them, then SF-018 and SF-019 run at the same time.
+- **Arm N lane:** SF-020 and SF-021 start after SF-015 and SF-016. SF-021 merges after SF-020. SF-032 starts after SF-019, SF-020 and SF-021 merge.
+- **Merge order:** Phases 7, 8 and 10 merge before Phase 9 runs. Phase 11 runs after Phase 9 and Phase 10.
+- **Databricks lane:** SF-025 and SF-026 are built offline once SF-015 merges. Their merge waits for the Phase 11 report and comes before step 15.3.
+- **Docs lane:** SF-027 starts after SF-026 merges. SF-028 to SF-030 start after Phase 14 passes and run at the same time. Step 16.5 runs last.
+- **Final gate:** An integrator runs the full test suite once per wave. The runs on the Round 3 tip before Phase 11, the Round 4 tip before Phase 14 and the Round 5 tip before step 15.3 are the last wave of each round, not extra runs.
+
+## How agents, integrators and the reviewer work together
+
+Earlier projects lost time and money because several agents each ran the full test suite, often more than once. This plan splits the work so the shared checks run once per wave, and only an integrator runs them.
+
+### Roles
+
+- **Builder agents:** A builder is a background agent that owns one sandwright task. Builders for tasks in the same wave run in parallel, each in its own git worktree and on its own branch named `agent/sf-NNN-<id>`.
+- **Integrators:** flk and seq are the two integrators. Each owns a set of waves and has its own integration branch cut from `next`, named `integ/flk` and `integ/seq`. An integrator is the only one that merges its waves' branches, runs the shared checks and decides what goes back to a builder. The user accepts the risk of conflicts between the two branches.
+- **Reviewer:** zim is the reviewer. It reads a diff against its "Done when" line and reports findings to the integrator. It changes no files and merges nothing.
+- **Operator:** The operator runs the live steps and the paid runs. A builder never runs a live step.
+
+### Who owns which waves
+
+- **flk:** flk owns Round 2, which is waves 0, A, B and C, and Round 4, which is wave E.
+- **seq:** seq owns Round 3, which is wave D, and Round 5, which is waves F and G.
+- **Start of wave D:** seq starts wave D after flk merges wave A into `next`, because SF-020 and SF-021 need SF-015 and SF-016.
+- **Changing the split:** The split is the plan's default. The user can move any wave to the other integrator.
+
+### Keeping two integration branches in step
+
+- **Worktrees:** Each integrator works in its own git worktree, so the two never share a checkout.
+- **The `next` branch:** flk creates a local `next` from `origin/next` once, and the plan is committed on it before wave A starts. Nobody keeps `next` checked out. An integrator advances it with `git fetch . integ/<name>:next`, which only fast-forwards.
+- **Held Phase 15:** SF-025 and SF-026 go on a separate branch, `integ/seq-f`, so their held merge cannot reach `next` with another wave.
+- **Merge into `next`:** An integrator merges its branch into `next` when its wave's gate is green. Before that, it merges `next` into its own branch and reruns the touched node ids. It reruns the full suite only when the merge had a conflict in code.
+- **Shared files:** `src/pharma_semantic/neo4j/tools.py`, `eval/config/arms.yaml`, `semantic/shared/knowledge/` and `pyproject.toml` are the files most likely to clash. An integrator messages the other before it merges a task that touches one of them. SF-019 and SF-021 both edit `arms.yaml`. The one that merges second merges `next` first and keeps both changes.
+- **Order:** When both integrators are ready, the one whose gate went green first merges first. The other merges `next` into its branch and rechecks.
+
+### The loop for one wave
+
+1. **Start:** The integrator picks the next wave it owns from the task tables. A task is ready when every task it depends on has merged. The integrator starts one builder per ready task, each from its integration tip.
+2. **Build:** Each builder writes its failing test first, then the code, as `CLAUDE.md` requires. The builder runs only the tests it wrote or changed, by node id, and `ruff check` and `ruff format --check` on its own files. It does not run the full suite, a whole slow test file or repo-wide `mypy`.
+3. **Hand over:** The builder stops and hands the integrator a note. The note holds the branch, the commit, the files changed, the node ids it ran and their results, the failing-test output from before the code, the fixtures added and any open problem. The builder does not merge, push or open a pull request.
+4. **Review:** For each task on the review list, the integrator sends zim the base commit, the head commit, the step numbers with their "Done when" lines quoted in full, the task's `allowed_paths` and the builder's note. zim returns findings. The integrator sends each finding to the builder as a fix. Other tasks get the integrator's own read.
+5. **Merge:** The integrator merges the wave's branches one at a time into its integration branch. After each merge it runs the touched node ids. It resolves a plain text conflict itself. It sends a conflict that changes meaning back to the later builder to rebase.
+6. **Gate:** The integrator runs the shared checks once on the merged wave, in this order: `uv run ruff check`, `uv run ruff format --check`, `uv run mypy` and `uv run pytest`. Every run is wrapped in `timeout` and ends with `< /dev/null`.
+7. **Hand back:** The integrator maps each failure to the task that caused it. It sends that builder the failing node ids and the output, and nothing else. The builder fixes the code, runs only those node ids and hands over a new commit. A builder gets at most two fix rounds. After that, the integrator logs the problem under "Open questions for the user" and goes on.
+8. **Recheck:** The integrator merges the fix and runs only the node ids that failed. It runs the full suite a second time only when a fix touched code outside the tests that failed.
+9. **Close:** When the gate is green, the integrator merges its branch into `next`, updates the status table and starts the next wave.
+
+### Rules
+
+- **One full run per wave:** Only an integrator runs the full suite, once per wave of its own. The runs named under "Final gate" are the last wave of each round, not extra runs.
+- **No retry loops:** Nobody reruns a failing test to see if it passes. A failure goes to the builder that caused it.
+- **Builders stay addressable:** The integrator sends fix notes to the same builder, so it keeps its context.
+- **Builder limits:** A builder has a time limit of 90 minutes and writes one log line per step to a file in the scratchpad. The integrator checks a builder whose log gains no line for 10 minutes with `ps`, stops it and reports. The 90 minutes is a starting point, and the integrator can change it.
+- **Sensitive paths:** `orchestrator.toml` lists them: `src/pharma_semantic/`, `semantic/`, `eval/config/`, `eval/plans/`, `scripts/live/`, `pyproject.toml` and `uv.lock`. An integrator merges such a change after the review and a green gate, and the user checks it later.
+- **Protected paths:** `orchestrator.toml` also lists paths that agents may not change, among them `contracts/`, `tasks/`, `CLAUDE.md`, `.github/`, `.claude/` and `scripts/live/guard.py`. Only the maintainer changes them. A builder diff that touches one is a review finding, and it does not merge.
+- **Allowed paths:** `tasks/` has files up to SF-014 only, and agents cannot write there. For SF-015 on, the integrator sets `allowed_paths` in the builder brief from the plan step. The list names any existing test the task may change and says why. zim gets the same list and checks the diff against it.
+- **Review list:** zim reviews every task on a sensitive path, plus SF-016 to SF-024, SF-031 and SF-032. zim also reviews any change to `src/pharma_eval/agent/sql_guard.py`, the tool fence or `src/pharma_eval/scoring/`.
+- **Re-review:** On a task on the review list, every new commit and every hand-resolved conflict goes back to zim as a delta before the merge into `next`. This covers fixes for review findings and fixes for a failed gate.
+- **Push and pull request:** Integrators never push. The push of an integration branch and the pull request into `main` stay the user's call.
+- **Live and paid steps:** These stay with the operator and need the user's go and a dollar cap first. They are deferred while there is no Snowflake access.
+- **No stalls:** Every builder brief copies the no-stall rules from `CLAUDE.md`. Each command ends with `< /dev/null`, runs under `timeout` when it can take over a minute, and never prompts.
+- **Cost of the loop:** Merge and gate time per wave is about 30 to 60 minutes and is counted in the review time of the estimates.
+
+### Waves
+
+- **Round 2:** Wave 0 is SF-031, the shared fixtures. Wave A is SF-015 and SF-016. Wave B is SF-017. Wave C is SF-018 and SF-019. SF-024 runs in any wave, because it only needs the Round 1 preflight.
+- **Round 3:** Wave D is SF-020 and SF-021. They can start with wave B, because they need only SF-015 and SF-016. SF-032 follows after flk merges wave C, because it tests against arm S. All three merge before Phase 11.
+- **Round 4:** Wave E is SF-022 and SF-023.
+- **Round 5:** Wave F is SF-025, then SF-026, then SF-027. Wave G is SF-028, SF-029 and SF-030 together, after Phase 14.
+
+## Development cycle
+
+"How agents, integrators and the reviewer work together" says who does what for a wave. This section gives the cycle for one task, from brief to close. Every sandwright task, SF-015 on, follows it.
+
+### Stages for one task
+
+| Stage | Owner | Work | Exit rule |
+|---|---|---|---|
+| 1 Brief | Integrator | Writes the builder brief from the plan step. | The brief holds the step text, the "Done when" line, the files to touch, the sensitive paths, the fixtures to use and the no-stall rules. |
+| 2 Acceptance test | Builder | Writes the failing test for the "Done when" line before any code. | The test fails for the right reason. It checks behavior, not only that a key exists. |
+| 3 Build | Builder | Writes the code. Searches the vendor SDKs and PyPI before writing a parser, client or retry loop. Uses frozen dataclasses inside the code and Pydantic where outside data enters. Follows the `python-focus` skill. | The change stays near 400 changed lines. No new dependency is added without the user's approval. |
+| 4 Self-check | Builder | Runs the tests it wrote or changed by node id. Runs `ruff check` and `ruff format --check` on its own files. | Both pass. The builder runs no full suite and no repo-wide `mypy`. |
+| 5 Hand over | Builder | Stops and sends the integrator a note. | The note holds the branch, the commit, the files changed, the node ids run with results, the failing-test output from before the code, the fixtures added and any open problem. |
+| 6 Review | zim, or the integrator | For a task on the review list, zim reads the diff against the "Done when" line. For any other task, the integrator reads it. The reader checks that tests check behavior and that no generated file is stale. | The diff matches the step and nothing outside it changed. Each finding is fixed, or the integrator records why not. |
+| 7 Merge | Integrator | Merges the branch into the wave's integration branch and runs the touched node ids. | The merge is clean, or the integrator has resolved the conflict, and the touched tests pass. |
+| 8 Gate | Integrator | Runs the shared checks once for the whole wave, in this order: `ruff check`, `ruff format --check`, `mypy`, then `pytest`. | All four pass. The cheap checks run first, so a lint error does not wait for the full suite. |
+| 9 Fix | Builder | Takes the failing node ids and output for its own failures. Fixes the code and runs only those node ids. | Two fix rounds at most. A fix on a review-list task goes back to zim before the merge into `next`. |
+| 10 Close | Integrator | Merges its branch into `next`, then updates the status table and the task table. Starts the next wave. | The gate is green and the status table matches the merged work. |
+
+### Handling a failed gate
+
+- **One cause:** When a failure names one task's files or tests, the integrator sends it to that builder.
+- **Unclear cause:** When the cause is unclear, the integrator reruns only the failing node ids on each branch in turn, so it finds which merge broke them. It does not rerun the full suite.
+- **Same failure twice:** A failure that survives the second fix round goes to "Open questions for the user". The wave then ends without that task, and later tasks that depend on it wait.
+- **Failure outside any task:** A failure in code no task touched is logged, and the integrator checks it against `next` before the wave.
+
+### Offline fixtures
+
+- **Why:** There is no Snowflake access, so builders cannot record live output.
+- **Hand-written fixtures:** A builder writes a Snowflake fixture by hand from Snowflake's documented formats. It marks the file UNTESTED. The shared ones come from SF-031, so two builders do not invent two versions.
+- **Tracking:** A test from SF-031 lists every fixture still marked UNTESTED. The reports for Phases 9 and 14 count them.
+- **Clearing the mark:** A live run in step 9.1 confirms or replaces each fixture. The mark is removed only then.
+
+### Operator steps
+
+- **Dry run first:** Every live step has a script or fixture run that passes offline before the operator runs it live.
+- **Go and cap:** A paid step starts only after the user gives a go and a dollar cap. A run that reaches the cap stops, and resuming it needs its own go.
+- **Log:** The operator writes one log line per step to a file in the scratchpad. The integrator checks the log if it gains no line for 10 minutes.
+- **Result:** The operator's output goes back to the integrator, who records it in the status table and the pilot report.
+- **Deferred:** While there is no Snowflake access, the live steps wait. Their step headers say so.
+
+### Definition of done for a task
+
+- **Test:** The failing test now passes, and it checks behavior.
+- **Size:** The change stays within one review round, about 400 lines.
+- **Checks:** `ruff check`, `ruff format --check`, `mypy` and `pytest` pass on the merged wave.
+- **Sources:** The code uses a maintained library where one exists. The builder's note names what it found.
+- **Types:** Values that pass between modules have declared types. No `dict[str, Any]` crosses a module boundary, and a failed read raises an error.
+- **Generated files:** Every committed generated file matches a fresh build.
+- **Fixtures:** Every hand-written Snowflake fixture is marked UNTESTED.
+
+## Delivery time risks
+
+These are the bottlenecks found in the plan. The Status column says what the user decided. A proposed fix is not part of the plan until the user approves it.
+
+| # | Bottleneck | Cost | Fix | Status |
+|---|---|---|---|---|
+| 1 | No Snowflake access | Every live step, about 3.5 operator days | Build offline with fixtures marked UNTESTED. Run step 6.0 first when access returns. | Accepted |
+| 2 | Serial chain in Round 2 | 3 to 5 days on the critical path | Split SF-017 into a view compiler and a function compiler, and fix their shared output type in SF-015. | Proposed |
+| 3 | User approvals and maintainer steps | Idle waits at each paid step and each `contracts/` edit | One dialog for all pilot caps. One `contracts/` edit for steps 10.2 and 15.2. | Proposed |
+| 4 | One integrator | One wave at a time | Two integrators, flk and seq, and zim as reviewer. | Accepted |
+| 5 | Federation consent | A wait on people outside this team | Send the Entra consent request at the start. | Proposed |
+| 6 | Docs tail | 1.5 to 2 days after Phase 14 | Start SF-027 and the Databricks page early. Draft the Snowflake page against the end state and check it after Phase 14. | Proposed |
+| 7 | Phase 15 waits for the Phase 11 report | About 1 day idle | Build SF-025 and SF-026 offline now. Hold their merge until the report gives a go. | Accepted |
+| 8 | One Aura instance | Arm N runs on the two platforms cannot overlap | A second Aura instance. | Open question |
+| 9 | Pilot rate limits | Longer pilots from Snowflake 429 errors and AI Gateway limits | Check both limits before Phase 11 and size the batches to them. | Proposed |
+| 10 | Test suite time | Every wave's gate. `tests/test_run_scripts.py` alone takes about 10 minutes. | Add `pytest-xdist`. | Needs the user's approval, because it is a new dependency |
 
 ## Decisions made
 
 - **Driver:** The user approved `snowflake-connector-python` as a new dependency on 2026-12-10, and PR #55 added it. It is pinned below 5, because every 5.x release caps protobuf below 7 and would move protobuf down. Driver 4.8.1 raises a typed `TooManyRequests` on HTTP 429.
 - **Role setup:** The user chose one shared service user that holds all four roles, plus one auditor user. The auditor matches each statement on its role name.
-- **K knowledge text:** The user chose option (a). A Snowflake version replaces only the platform lines, and the Databricks K text stays the same.
+- **K knowledge text:** The user chose option (a). A Snowflake version replaces only the platform lines, and the Databricks K text stays the same. Phase 12 replaces the overlays with full native files.
 - **Maintainer step:** The `contracts/` update and the `.env.sample` names are done in commit 7415322d on branch `snowflake`.
 - **Sensitive paths:** Agents merge sensitive-path tasks into `next` after a review and green checks. The user checks them later.
 - **Sandwright spending limit:** The Round 1 sandwright build has a $100 cap. Bedrock does not stop a run at a dollar limit, so the operator watches spend.
+- **Semantic layer first, 2026-12-11:** The user moved the Snowflake semantic layer ahead of arm N. The layer is the Snowflake equivalent of arm D, and its arm is called S.
+- **Native, not mapped, 2026-12-11:** The user chose native Snowflake names, SQL and catalog for all new work. Phase 12 replaces the Round 1 name map and overlays after the first four-arm pilot.
+- **Snowflake data only until federation, 2026-12-11:** The layer starts on Snowflake data, with the supply tables as a loaded copy. Fabric joins only in Phase 13.
+- **Layer contents, 2026-12-11:** The layer holds semantic views, functions and governance. It has no Cortex Analyst. Arm D on Databricks has no Genie either, because Genie is arm G. Arm S therefore has no counterpart for G.
+- **N and S build separately, 2026-12-11:** Arm N and arm S both build from the shared knowledge. Arm N does not call the layer's objects.
+- **Graph holds mapping, not SQL, 2026-12-11:** The user ruled that SQL in the graph is an anti-pattern. The Snowflake graph holds the semantic mapping only, and the model writes the SQL.
+- **Federation stays in Round 4, 2026-12-11:** The user kept the order. A failed federation check in Round 4 can force a layer redesign after the pilot, and the plan accepts that risk.
+- **Graph hash check, 2026-12-11:** The arm N preflight compares the graph's snapshot hash with the target warehouse and stops on a mismatch. The plan keeps one Aura instance.
+- **Table fingerprints, 2026-12-11:** The preflight checks column sums, date ranges and key counts for all 43 tables, in addition to row counts.
+- **No method hint, report apart, 2026-12-11:** The graph holds no recipe for the supply and bill-of-materials questions. The reports score those two questions apart from the metric questions.
+- **Gateway kept, 2026-12-11:** Model calls stay on the Databricks AI Gateway. The plan records the dependency as a limit and plans no replacement.
+- **Databricks graph in Round 5, 2026-12-11:** The Databricks graph gets the same mapping-only design after the Snowflake pilot proves it. This changes an existing arm and makes older Databricks arm N runs not comparable.
+- **Docs scope defaults, 2026-12-11:** The user asked for these items in the plan without choosing the scope. The plan uses two pages named `architecture-databricks.md` and `architecture-snowflake.md`, an updated Databricks page, updates to the README, walkthrough, pipeline, knowledge layers and evaluation docs, and a new Snowflake runbook. The user can change any of them.
+- **Parallel builders and integrators, 2026-12-11:** The user asked for background agents to build in parallel and hand their changes to an integrator. The integrator merges, runs the shared checks once per wave and sends failures back to the builder that caused them.
+- **seq second integrator, zim reviewer, 2026-12-11:** The user chose seq as a second integrator, on its own branch, and accepts the risk of conflicts. The user started zim as the reviewer. The wave split is the plan's default.
+- **No Snowflake access, 2026-12-11:** The user has no Snowflake access. Rounds 2 and 3 and Phase 15 are built offline with hand-written fixtures marked UNTESTED. Live steps are deferred, and the Phase 15 merge is held until a pilot can run.
+- **Cycle changes and risks, 2026-12-11:** The user approved four cycle changes: independent review before merge, touched tests after each merge with one full run per wave, builder time and quiet-log limits, and shared fixtures first. The user also asked for the Delivery time risks section. Its fixes stay proposed until approved.
+- **No separate W and K pilot, 2026-12-11:** The user skipped the Round 1 pilot. W and K join the first four-arm pilot in Phase 11.
 
 ## Open questions for the user
 
-- **Account edition:** Masking policies and row access policies need Snowflake Enterprise Edition or higher. The user is not sure of the edition. The operator checks it in Snowsight before running the governance script. If the account is Standard Edition, the governance step needs a new design.
-- **Arm D:** The plan leaves D as Databricks only. The user must decide whether Phase 8 is wanted.
-- **Federation access:** Phase 7 needs an Entra admin to consent to Snowflake's app and a Fabric workspace grant for it. The user must confirm who can do this.
-- **Pilot cost caps:** The MVP pilot in Phase 5 and the arm N pilot in Phase 6 each need a dollar cap from the user.
+- **Stale tool contract:** `contracts/tools.md` gives arm N three tools, and `arms.yaml` gives it eight. Agents cannot edit the file. Steps 10.2 and 15.2 both wait on the user's edit, and one edit can cover both.
+- **Snowflake access:** There is none now. Every live step is deferred. When access returns, step 6.0 runs first.
+- **Account features:** Step 6.0 checks the edition, semantic views, recursive functions and caller roles inside functions. Masking and row access policies need Enterprise Edition or higher. If the account is Standard Edition, the governance step needs a new design.
+- **Graph layout in Aura:** Arm N on Snowflake needs a graph of the Snowflake data. The plan reuses the one shared Aura instance with the reset step, so Databricks and Snowflake arm N runs cannot share the graph at the same time. The preflight hash check guards against a wrong-warehouse graph. The user decides whether to add a second instance as well.
+- **Federation access:** Phase 13 needs an Entra admin to consent to Snowflake's app and a Fabric workspace grant for it. The user must confirm who can do this.
+- **Pilot cost caps:** The pilots in Phases 11, 12 and 14 each need a dollar cap from the user.
 - **Virtual graph views:** `infra/snowflake/snowflake_vg_views.sql` builds views for Neo4j Aura Virtual Graph. The user must decide whether arm N should ever read Snowflake through those views. This plan does not use them.
