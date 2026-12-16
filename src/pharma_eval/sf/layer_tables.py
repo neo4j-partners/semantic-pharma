@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from dataclasses import asdict, dataclass
 
-from pharma_eval.agent.sf_plan import Statement
+from pharma_eval.agent.sf_plan import GOVERNED_VIEWS, Statement
 from pharma_eval.sf.layer_names import Layer
 from pharma_semantic.databricks import uc_metadata
 from pharma_semantic.databricks.common import CONTEXT_STORE
@@ -235,8 +235,10 @@ def reference_tables(
 
 
 def metadata_statements(layer: Layer, ctx: BuildContext) -> list[Statement]:
-    """COMMENT ON and SET TAG for the data tables, as arm D sets them."""
+    """Comments and tags for the data tables, as arm D sets them. Two of the
+    names are secure views, which take the VIEW forms."""
     out: list[Statement] = []
+    views = {f"{layer.database}.{name}" for name in GOVERNED_VIEWS}
 
     def add(name: str, sql: str) -> None:
         out.append(Statement(phase="metadata", file=_METADATA_FILE, name=name, sql=sql))
@@ -245,10 +247,16 @@ def metadata_statements(layer: Layer, ctx: BuildContext) -> list[Statement]:
         name = layer.native(table or "")
         text = sql_str(layer.native(comment or ""))
         if column is None:
-            add(name, f"COMMENT ON TABLE {name} IS {text}")
+            kind = "VIEW" if name in views else "TABLE"
+            add(name, f"COMMENT ON {kind} {name} IS {text}")
+            continue
+        field = column.upper()
+        if name in views:
+            # COMMENT ON COLUMN is documented for tables only.
+            sql = f"ALTER VIEW {name} ALTER COLUMN {field} COMMENT {text}"
         else:
-            name = f"{name}.{column.upper()}"
-            add(name, f"COMMENT ON COLUMN {name} IS {text}")
+            sql = f"COMMENT ON COLUMN {name}.{field} IS {text}"
+        add(f"{name}.{field}", sql)
 
     tables = {layer.native(t.fq_name) for t in ctx.tables()}
     tags: dict[str, dict[str, str]] = {
@@ -263,11 +271,11 @@ def metadata_statements(layer: Layer, ctx: BuildContext) -> list[Statement]:
         add(tag, f"CREATE TAG IF NOT EXISTS {tag}")
     for name, values in sorted(tags.items()):
         table, _, column = name.rpartition(".")
-        target = (
-            f"ALTER TABLE {name}"
-            if name in tables
-            else f"ALTER TABLE {table} ALTER COLUMN {column}"
-        )
+        owner = name if name in tables else table
+        kind = "VIEW" if owner in views else "TABLE"
+        target = f"ALTER {kind} {owner}"
+        if name not in tables:
+            target += f" ALTER COLUMN {column}"
         for key, value in sorted(values.items()):
             tag = layer.own(key.rpartition(".")[2])
             add(name, f"{target} SET TAG {tag} = {sql_str(value)}")

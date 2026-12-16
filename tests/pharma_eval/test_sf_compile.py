@@ -154,8 +154,24 @@ def test_every_table_and_column_exists(layer: CompiledLayer, catalog: Path) -> N
             assert fq in schema or fq in created, (fq, statement.name)
         if found := re.match(r"COMMENT ON COLUMN (\S+)\.(\w+) IS", statement.sql):
             assert found[2] in schema[found[1]], statement.name
-        if found := re.match(r"ALTER TABLE (\S+) ALTER COLUMN (\w+) ", statement.sql):
+        column = r"ALTER (?:TABLE|VIEW) (\S+) ALTER COLUMN (\w+) "
+        if found := re.match(column, statement.sql):
             assert found[2] in schema[found[1]], statement.name
+
+
+def test_the_two_secure_views_get_view_statements(layer: CompiledLayer) -> None:
+    """Snowflake refuses the TABLE forms on a view."""
+    sql = [s.sql for s in layer.plan.statements if s.phase == "metadata"]
+    for name in ("CORE.IC_GOAL", "RAW_3P.PATHPT_LVL"):
+        view = re.escape(f"{DATABASE}.{name}")
+        refused = rf"(COMMENT ON TABLE|COMMENT ON COLUMN|ALTER TABLE) {view}\b"
+        assert [s for s in sql if re.match(refused, s)] == []
+        assert [s for s in sql if re.match(rf"COMMENT ON VIEW {view} IS ", s)]
+        column = rf"ALTER VIEW {view} ALTER COLUMN \w+ "
+        assert [s for s in sql if re.match(column + "COMMENT ", s)]
+        assert [s for s in sql if re.match(rf"ALTER VIEW {view} SET TAG ", s)]
+    policy = r"(MASKING|ROW ACCESS) POLIC|GOV_MASK|GOV_FILTER"
+    assert [s.sql for s in layer.plan.statements if re.search(policy, s.sql)] == []
 
 
 def test_no_databricks_or_fabric_name_is_left(layer: CompiledLayer) -> None:

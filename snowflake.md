@@ -2,21 +2,21 @@
 
 ## Status
 
-Status as of 2026-12-12. Round 1 is built and on `main`. Round 2 is built and on `next`, merged by PR #71 as commit 1591519c. PR #70, the plan, merged with it. Round 2 is not on `main` yet, and nothing in it has run on live Snowflake. Round 3 has not started. There is no Snowflake access, so every live step is deferred. Offline work goes ahead, using fixtures marked UNTESTED.
+Status as of 2026-12-16. Round 1 is built and on `main`. Round 2 is built and on `next`, merged by PR #71 as commit 1591519c. PR #70, the plan, merged with it. Round 2 is not on `main` yet, and no Round 2 step has run on live Snowflake. Round 3 has not started. Snowflake access is back. The account that `SNOWFLAKE_ACCOUNT` names in `.env` is Standard Edition, which has no masking or row access policies. Step 9.0a replaces them with secure views, and it merges before any setup script runs.
 
 | Round | Scope | Done | Remaining | Size left | Time left |
 |---|---|---|---|---|---|
-| 1 | W and K on Snowflake, data loaded by hand | SF-001 to SF-014: setting, backend, query history, catalog, guard, scoring, audit, preflight and the SQL scripts. Offline gate, step 5.3 | Operator steps 0.1, 0.5 and 0.6. Live step 5.4 moved to step 9.1. Step 5.5 was skipped | S, operator steps only | About 1.25 hours of operator time, after access returns |
-| 2 | Snowflake semantic layer and arm S | SF-031, SF-015 to SF-019 and SF-024: fixtures, native knowledge, catalog command, layer compiler, deployer, arm S, table fingerprints and layer checks. A separate layer reader role, and two fixes for the preflight and the arm D report | The deploy role setup and live steps 9.1 to 9.4 | No code left | 1 operator day |
+| 1 | W and K on Snowflake, data loaded by hand | SF-001 to SF-014: setting, backend, query history, catalog, guard, scoring, audit, preflight and the SQL scripts. Offline gate, step 5.3. Step 0.1, checked by row count | Operator steps 0.5 and 0.6. Live step 5.4 moved to step 9.1. Step 5.5 was skipped | S, operator steps only | About 1 hour of operator time |
+| 2 | Snowflake semantic layer and arm S | SF-031, SF-015 to SF-019 and SF-024: fixtures, native knowledge, catalog command, layer compiler, deployer, arm S, table fingerprints and layer checks. A separate layer reader role, and two fixes for the preflight and the arm D report | Step 9.0a, the deploy role setup, step 6.0 and live steps 9.1 to 9.4 | M, about 300 lines | 0.5 day of agent time, 1 operator day |
 | 3 | Arm N on Snowflake, first four-arm pilot | Nothing | Phases 10 and 11: the audit fix, mapping-only graph, five arm N tools, pair tests, the pilot and its report | L, about 840 lines plus 80 of notes. Round 2 ran well over its estimate | 1.25 to 1.75 working days of agent time, 0.5 operator day, paid |
 | 4 | Retire the mapping, federate Fabric | Nothing | Phases 12 to 14: retire the name map, federate the supply tables, final live check and pilot | L, about 600 lines | 1.5 working days of agent time, 1.25 operator days, paid |
 | 5 | Databricks graph and the docs | Nothing | Phases 15 and 16: mapping-only Databricks graph, tool contract, two architecture pages, other docs, Snowflake runbook | XL, about 1,610 lines, mostly prose | 2.5 to 3.5 working days of agent time, 0.25 operator day, paid |
-| **All** | | The code of Rounds 1 and 2 | Live steps of Rounds 1 and 2, and Rounds 3 to 5 | **XL, about 3,100 lines** | **5 to 8 working days of agent time, about 3.5 operator days** |
+| **All** | | The code of Rounds 1 and 2 | Live steps of Rounds 1 and 2, and Rounds 3 to 5 | **XL, about 3,400 lines** | **5.5 to 8.5 working days of agent time, about 3.5 operator days** |
 
 - **Scale:** S is under 150 changed lines. M is 150 to 450. L is 450 to 900. XL is over 900.
-- **Parallel work:** With agents building in parallel, the agent time drops to about 5 to 8 working days. The section "How agents, integrators and the reviewer work together" says how.
-- **Not counted:** The times leave out the wait for Snowflake access, user approvals, the Entra consent for federation and pilot run times.
-- **Deferred steps:** Steps 6.0, 9.1 to 9.4, 11.1 and 14.1 to 14.3, and the Phase 13 live setup, wait for Snowflake access. Phase 11 and Phase 14 cannot produce reports until then.
+- **Parallel work:** With agents building in parallel, the agent time drops to about 5.5 to 8.5 working days. The section "How agents, integrators and the reviewer work together" says how.
+- **Not counted:** The times leave out user approvals, the Entra consent for federation and pilot run times.
+- **Live steps:** Steps 6.0, 9.1 to 9.4, 11.1 and 14.1 to 14.3, and the Phase 13 live setup, can run now that access is back. Step 9.0a comes first.
 - **Release to `main`:** The pull request from `next` into `main` is the user's call.
 - **Round 3:** Builders follow "Build agent guide for Round 3". "How Round 2 went" records the process used so far.
 - **Updating this table:** The integrator that owns a wave updates the Done and Remaining columns when the wave merges and its gate is green.
@@ -33,7 +33,7 @@ Round 1 is built and merged. It runs the plain warehouse arms W and K on Snowfla
 - **Mapping, not SQL, in the graph:** The Snowflake graph holds the semantic mapping only. That means business meaning, Snowflake tables and columns, join keys, rules and policies. It holds no SQL text, and the model writes the SQL.
 - **Snowflake data first, Fabric last:** The layer starts on the 29 commercial tables, with the supply tables as a loaded copy in Snowflake. Round 4 retires the Round 1 name map and then federates the supply tables from Fabric. The end state reads Fabric through Snowflake, with no copy.
 - **Databricks graph and docs:** Round 5 gives the Databricks graph the same mapping-only design. It then updates the tool contract, the two architecture pages and the other docs, and adds a Snowflake runbook.
-- **Size and time:** Rounds 2 to 5 are sized XL, about 5,000 changed lines and 8 to 12 working days of agent time. About 1,200 of the lines are prose. The "Size and time estimates" section has the detail.
+- **Size and time:** Rounds 2 to 5 are sized XL, about 5,400 changed lines and 8.5 to 12.5 working days of agent time. About 1,200 of the lines are prose. The "Size and time estimates" section has the detail.
 
 The questions, the golden answers and the scoring stay the same on both warehouses. The golden answers come from DuckDB, so they do not depend on the warehouse. Only the place where the agent's SQL runs changes.
 
@@ -56,7 +56,7 @@ Model calls keep going through the Databricks AI Gateway on both warehouses. The
 - **Metric spec:** A metric spec is the stored SQL source for one business metric. Arm N's `query_metric` tool builds its SQL from it.
 - **Name map:** The name map turns a Databricks table name into its Snowflake name. For example, `pharma_demo.core.product` becomes `NEO4J_FIELD_SEMANTIC_PHARMA.CORE.PRODUCT`. Round 1 uses it. New work does not, and Phase 12 removes it.
 - **Native:** Native work names objects the way Snowflake shows them and writes SQL in the Snowflake dialect. It starts from the live Snowflake database, not from a Databricks name or query.
-- **Snowflake semantic layer:** The layer is a set of Snowflake objects that carry business meaning: semantic views for the metrics, SQL functions for the shared tools, comments, tags and governance policies. It is the Snowflake equivalent of the Databricks layer for arm D.
+- **Snowflake semantic layer:** The layer is a set of Snowflake objects that carry business meaning: semantic views for the metrics, SQL functions for the shared tools, comments, tags and governance controls. It is the Snowflake equivalent of the Databricks layer for arm D.
 - **Semantic view:** A semantic view is a Snowflake object that defines a metric once, with its measures and dimensions. It plays the role of a Databricks metric view.
 - **Arm S:** Arm S is the arm that uses the Snowflake semantic layer. It is the equivalent of arm D.
 - **Federation:** Federation means Snowflake reads the Fabric tables in place, through OneLake, with no copy.
@@ -112,7 +112,7 @@ Snowflake and Databricks runs are meant to be compared. Model calls go through t
 - **Arm D and arm S:** They are equivalents, not copies. D uses Unity Catalog functions and metric views. S uses Snowflake semantic views and SQL functions. A score gap between them includes platform effects as well as layer effects.
 - **Arm G:** Genie has no Snowflake counterpart, and the plan builds no Cortex Analyst arm. Databricks runs five arms and Snowflake runs four.
 - **Arm N:** Arm N holds mapping and no SQL, so the model writes the SQL for metrics and for the supply and bill-of-materials traces. Arms S and D run SQL stored in the warehouse. The comparison tests an executable layer against a mapping layer.
-- **Governance:** Both platforms have the mask and the row policy. The mechanism differs. Step 6.0 checks that the policies behave the same inside a function.
+- **Governance:** Both platforms mask `PAT_KEY` and filter `IC_GOAL` rows. The mechanism differs. Databricks uses a mask and a row filter. Snowflake uses two secure views, because the account is Standard Edition. Step 6.0 checks that the views behave the same inside a function.
 - **Audit source:** Databricks reads its own query history. Snowflake reads Snowflake query history.
 
 **Limits on a like-for-like comparison**
@@ -171,9 +171,9 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 
 - **Goal:** The goal is a loaded, read-only Snowflake database the harness can reach, with the same access rules as Databricks.
 - **How to build it:** An agent writes the scripts in task SF-003. The settings names are already in `.env.sample`. The operator runs the scripts by hand.
-- **Account edition:** Masking policies and row access policies need Snowflake Enterprise Edition or higher. The user has not yet confirmed the edition. The operator checks it in Snowsight before running the governance script.
+- **Account edition:** The account is Standard Edition, checked on 2026-12-16. It refuses `SHOW ROW ACCESS POLICIES` and `SHOW MATERIALIZED VIEWS` as unsupported features. Step 9.0a replaces the two Enterprise policies with secure views.
 
-**Step 0.1: Load the data.** Owner: operator. Size: about 30 minutes. Status: waits for Snowflake access.
+**Step 0.1: Load the data.** Owner: operator. Size: about 30 minutes. Status: done. On 2026-12-16 the row counts of all 29 commercial and 14 supply tables matched `data/manifest.json`. Values are not compared until step 9.1.
 - **Work:** The operator runs `snowflake_load.sql` and `snowflake_supply_load.sql` in Snowsight. The operator uploads the parquet files between their steps.
 - **Done when:** Every table's row count in STEP 3 matches `data/manifest.json`. The VG views are left out of the comparison, because they have no row count.
 
@@ -183,7 +183,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Other objects:** The script creates an X-Small virtual warehouse with a short auto-suspend. It creates one shared service user that holds all four roles, as the user decided. It creates an auditor role and an auditor user that can read the service users' query history.
 - **Done when:** The grants match `infra/databricks/sql/grants_pharma.sql` for the data tables. The service user has no default secondary roles, so each session runs as one persona. Only arm S turns on a second role, the layer reader.
 
-**Step 0.3: Write the governance script.** Owner: agent, task SF-003. Size: about 50 lines of SQL and tests. Status: done.
+**Step 0.3: Write the governance script.** Owner: agent, task SF-003. Size: about 50 lines of SQL and tests. Status: done, replaced by step 9.0a. The lines below describe the Enterprise script.
 - **Work:** The agent writes `infra/snowflake/snowflake_governance.sql`. It mirrors the two controls in `semantic/databricks/governance/40_governance.sql`.
 - **Mask:** A masking policy shows `***MASKED***` for `RAW_3P.PATHPT_LVL.PAT_KEY` to every role. This enforces POL-PHI-02.
 - **Row filter:** A row access policy lets only FIELD_SALES and COMP_ANALYST read rows of `CORE.IC_GOAL`. This enforces POL-IC-03.
@@ -193,13 +193,13 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Work:** The maintainer adds the new names to `.env.sample` by hand, because sandwright tasks cannot edit `.env` files. They are `WAREHOUSE_SOURCE`, `SNOWFLAKE_ACCOUNT`, `SNOWFLAKE_WAREHOUSE`, `SNOWFLAKE_DATABASE`, and `PHARMA_SF_<ROLE>_USER` and `PHARMA_SF_<ROLE>_PRIVATE_KEY_PATH` for FIELD_SALES, COMP_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER and AUDITOR. With one shared user, the four role entries hold the same user and key path.
 - **Done when:** Each name has a one-line comment, and no value is filled in.
 
-**Step 0.5: Run the setup and make the keys.** Owner: operator. Size: about 30 minutes. Status: waits for Snowflake access.
+**Step 0.5: Run the setup and make the keys.** Owner: operator. Size: about 30 minutes. Status: not started, waits for step 9.0a.
 - **Work:** The operator makes a key pair for each service user and for the auditor. The operator sets each public key on its user and runs the roles and governance scripts. The roles script runs before any layer deploy, or the deploy fails. The operator then fills in `.env`.
 - **Done when:** Each role and the auditor can sign in with their key from the command line.
 
-**Step 0.6: Check access by hand.** Owner: operator. Size: about 15 minutes. Status: waits for Snowflake access.
-- **Work:** The operator confirms the account is Enterprise Edition or higher. The operator then signs in as each role and runs four checks.
-- **Done when:** `PAT_KEY` shows as masked for every role. MARKET_ACCESS and SUPPLY_PLANNER see no `IC_GOAL` rows. FIELD_SALES and COMP_ANALYST see all of them. No role can create or change a table.
+**Step 0.6: Check access by hand.** Owner: operator. Size: about 15 minutes. Status: not started, waits for step 0.5.
+- **Work:** The operator signs in as each role and runs five checks.
+- **Done when:** `PAT_KEY` shows as masked for every role. MARKET_ACCESS and SUPPLY_PLANNER see no `IC_GOAL` rows. FIELD_SALES and COMP_ANALYST see all of them. No role can read the two base tables in `GOVERNANCE`. No role can create or change a table.
 
 #### Phase 1: Setting, platform and arm filter
 
@@ -352,7 +352,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Work:** The operator runs `uv run pytest`, `uv run ruff check`, `uv run ruff format --check` and `uv run mypy` once on the Round 1 tip.
 - **Done when:** All four pass.
 
-**Step 5.4: Run the preflight live.** Owner: operator. Size: about 10 minutes. Status: waits for Snowflake access. Step 9.1 runs it with the new layer checks.
+**Step 5.4: Run the preflight live.** Owner: operator. Size: about 10 minutes. Status: not started. Step 9.1 runs it with the new layer checks.
 - **Work:** The operator runs the preflight with `WAREHOUSE_SOURCE=snowflake`.
 - **Done when:** Every role passes every check.
 
@@ -370,7 +370,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 |---|---|---|---|---|
 | SF-001 | 1.1, 1.2 | about 90 lines | Nothing | Sensitive path. `contracts/` is already updated. |
 | SF-002 | 1.3, 1.4, 1.5 | about 170 lines | SF-001 | `eval/config/arms.yaml` is a sensitive path. |
-| SF-003 | 0.2, 0.3 | about 110 lines | Nothing | One shared user. The operator checks the edition before running the governance script. |
+| SF-003 | 0.2, 0.3 | about 110 lines | Nothing | One shared user. Step 9.0a replaces the governance script. |
 | SF-004 | 2.1, 2.2, 2.3 | about 125 lines | SF-002 | `pyproject.toml`, `uv.lock` and `principals.yaml` are sensitive paths. |
 | SF-005 | 2.4, 2.5 | about 180 lines | SF-004 | Backend and error rules. Fixtures in `tests/fixtures/snowflake/backend/`. |
 | SF-006 | 2.6 | about 130 lines | SF-004 | Query history reader. Fixtures in `tests/fixtures/snowflake/history/`. |
@@ -401,10 +401,10 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 
 | Phase | Name | Size | Depends on | Can run in parallel with |
 |---|---|---|---|---|
-| 6 | Native knowledge and catalog | L, about 590 lines | Round 1 merged, live check 6.0 for its decisions, which is deferred | Nothing |
+| 6 | Native knowledge and catalog | L, about 590 lines | Round 1 merged, live check 6.0 for its decisions, which has not run | Nothing |
 | 7 | Layer compiler and deployer | L, about 800 lines, two tasks | Step 6.1 | Phase 10, the arm N code |
 | 8 | Arm S tools and wiring | M, about 400 lines | Step 7.1 | Step 7.2, Phase 10 |
-| 9 | Deploy the layer and run live checks | M, about 320 lines plus operator time | Phases 7 and 8 | Nothing |
+| 9 | Deploy the layer and run live checks | L, about 620 lines plus operator time | Phases 7 and 8 | Nothing |
 
 #### Why N does not call the layer's objects
 
@@ -424,10 +424,10 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 #### Phase 6: Native knowledge and catalog
 
 - **Goal:** The goal is one set of knowledge files and one table catalog written in Snowflake terms. Both the layer and the graph build from them.
-- **How to build it:** Step 6.0 is a live check that needs Snowflake access. Steps 6.1 and 6.2 are agent tasks that use recorded fixtures.
+- **How to build it:** Step 6.0 is a live check. Steps 6.1 and 6.2 are agent tasks that use recorded fixtures.
 
-**Step 6.0: Check what the account supports.** Owner: operator with an agent. Size: S, about 1 hour. Status: deferred, no Snowflake access.
-- **Work:** The operator confirms four things on the live account. First, `CREATE SEMANTIC VIEW` works, and a read-only role can query the view. Second, a SQL table function can run a recursive CTE. Third, a masking policy and a row access policy still see the calling role inside a function. Fourth, the account edition is Enterprise or higher.
+**Step 6.0: Check what the account supports.** Owner: operator with an agent. Size: S, about 1 hour. Status: partly done. The edition is Standard, and the account already holds semantic views. The other checks wait for step 0.5.
+- **Work:** The operator confirms three things on the live account. First, `CREATE SEMANTIC VIEW` works, and a read-only role can query the view. Second, a SQL table function can run a recursive CTE. Third, the two secure views from step 9.0a still see the calling role inside a function and inside a semantic view.
 - **Done when:** Each check has a one-line result in the task file of SF-015. If the second or third check fails, Phase 7 changes, and the plan goes back to the user before any code starts.
 
 **Step 6.0a: Record the shared Snowflake fixtures.** Owner: agent, task SF-031. Size: S, about 120 lines. Status: done.
@@ -459,7 +459,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Done when:** A test checks the byte-identical recompile. Every table and column the SQL names exists in the catalog. The committed copy comes from the test fixtures, and a test checks it.
 
 **Step 7.2: Deploy the layer.** Owner: agent, task SF-018. Size: M, about 300 lines. Status: done.
-- **Work:** The deploy runs the plan through the Snowflake backend in three phases: build, metadata and governance. Every step is safe to run again. The governance phase re-applies the mask on `PAT_KEY` and the row access policy on `IC_GOAL`. The deploy writes `snapshot.json`, which holds the arm S hash over the views, function bodies, comments, tags and policies.
+- **Work:** The deploy runs the plan through the Snowflake backend in three phases: build, metadata and governance. Every step is safe to run again. The governance phase holds the layer's grants. Step 9.0a removed the statements that attached the two policies. The deploy writes `snapshot.json`, which holds the arm S hash over the views, function bodies, comments, tags and policies.
 - **Deploy role:** The deploy needs an owner role and a user. A new script, `infra/snowflake/snowflake_deploy_role.sql`, creates the role and user, and `.env.sample` gains two names. It is a separate file because tests forbid a fifth role and write grants in `snowflake_roles.sql`. `eval/config/principals.yaml` also gains a `deployer` entry, a top-level key like `auditor`, so it does not become a benchmark role. A test shows that no arm or run path can get the deployer principal, because an owner can change data and unset the policies. The role takes ownership of the data tables, because only an owner can set table comments. The ownership grant uses `COPY CURRENT GRANTS`, or every arm loses its `SELECT` grants. Task SF-018 writes the script, the `principals.yaml` entry and a test that the script is safe to run again and holds no account-level grant. The maintainer adds the two `.env.sample` names, and the operator runs the script by hand.
 - **Done when:** A fake connection shows each phase runs in order and a second run changes nothing. The snapshot hash is stable.
 
@@ -493,23 +493,35 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Work:** A row count cannot catch changed values. A new module, `src/pharma_eval/fingerprints.py`, writes `data/fingerprints.json` from the parquet files with DuckDB, with the manifest hash. For each table it holds the sum of each numeric column, the minimum and maximum of each date column and the distinct count of each key column. A key column is every `STRING`, `INT` and `BIGINT` column. The masked `PAT_KEY` is skipped, and so are the `VG` views. Snowflake runs one query per table as `FIELD_SALES`. The manifest stays unchanged, so its hash and the Databricks pins do not move. The preflight computes the same figures on Snowflake and compares them, with a tolerance for decimal sums. It covers all 29 commercial tables and the 14 supply tables. A missing, malformed, partial or other-manifest file is exit 2.
 - **Done when:** A recorded fixture passes. One changed value in a fake table stops the preflight with exit 2, and the message names the table and the column.
 
-**Step 9.1: Deploy and run the preflight.** Owner: operator. Size: S, about 1 hour. Status: deferred, no Snowflake access.
+**Step 9.0a: Replace the policies with secure views.** Owner: agent, task SF-034. Size: M, about 300 lines, not counting compiled files. Status: built on 2026-12-16 and not yet committed. The offline checks cover it, and nothing has run on Snowflake. It merges before step 0.5.
+- **Why:** The account is Standard Edition, which has no masking or row access policies. Snowflake's edition table does not list secure views as an Enterprise feature, and the first run of the script confirms it. The views keep the old table names, so prompts, the catalog, the guard, scoring and the audit need no name change.
+- **Base tables:** `PATHPT_LVL` and `IC_GOAL` move to the `GOVERNANCE` schema. No benchmark role gets a grant there. Admin roles and the deployer can still read them, which a masking policy would have prevented. `snowflake_load.sql` loads them there, so a reload keeps the views. The data is already loaded, so the operator moves the two tables once with `ALTER TABLE ... RENAME TO`.
+- **Views:** `snowflake_governance.sql` creates secure views at `RAW_3P.PATHPT_LVL` and `CORE.IC_GOAL`, with the same columns, types and comments. The first shows `***MASKED***` for `PAT_KEY` to every role. The second returns rows only when `CURRENT_ROLE()` is `FIELD_SALES` or `COMP_ANALYST`. Each view's comment stays the table's comment, because the catalog reads it. The script names each policy id in a SQL comment above its view.
+- **Grants:** The governance script grants `SELECT` on the two views to `PHARMA_DATA_READER`, because the table grants in `snowflake_roles.sql` do not cover views. It revokes any grant that the renamed tables carried over. It uses `COPY GRANTS`, so a second run keeps the view grants.
+- **Deploy role:** `snowflake_deploy_role.sql` gives `PHARMA_DEPLOYER` ownership of the two views and `SELECT` on the two base tables. It drops the two `APPLY ... POLICY` grants.
+- **Catalog:** A view has no row count in `INFORMATION_SCHEMA`, so `pharma-sf catalog` takes the count from the table behind it.
+- **Run order:** The operator moves the two tables, then runs the governance script before `snowflake_vg_views.sql`, the deploy role script and the layer deploy. A later run of the governance script drops the layer's comments and tags on the two views. The operator then runs the deploy role script and `pharma-sf deploy` again.
+- **Layer:** The compiler writes `COMMENT ON VIEW` and `ALTER VIEW` for the two names. The deploy no longer attaches policies. The arm S hash still covers the governance script.
+- **Preflight:** The mask and row checks do not change. A new check confirms that each role is refused both base tables.
+- **Done when:** A test checks that the script names the same roles, tables and column as `40_governance.sql`. The script is safe to run again. No compiled statement names a masking or row access policy. A fake role that can read a base table stops the preflight with exit 2.
+
+**Step 9.1: Deploy and run the preflight.** Owner: operator. Size: S, about 1 hour. Status: not started.
 - **Before it:** The operator runs `infra/snowflake/snowflake_deploy_role.sql` and sets the two deployer names in `.env`.
-- **Work:** The operator runs `python -m pharma_eval.fingerprints` once for each data build, or the preflight exits 2. The operator runs `pharma-sf catalog` and keeps the frozen file, before the layer is ever deployed. The deploy writes comments on data tables, so a later freeze would serve the layer's comments to arms W and K. Then the operator compiles the layer with `--out runs-local/snowflake-layer`, so the committed fixture copy stays as it is. The deploy and the preflight get the same directory with `--plan-dir`, and arm S reads it by default. The operator reviews the deploy plan, deploys the layer and runs `pharma-eval snowflake-preflight --plan-dir runs-local/snowflake-layer`. Without it the layer is not checked. A deploy that fails or loses its connection is run again before anything else, because `PAT_KEY` or `IC_GOAL` can be left without its policy. This step also covers Round 1 step 5.4. The preflight checks that the layer's semantic views are listed and that each function runs as each role. For all four personas it checks that a plain session is refused the layer and an arm S session reads it. The run also compares the table fingerprints from step 9.0.
+- **Work:** The operator runs `python -m pharma_eval.fingerprints` once for each data build, or the preflight exits 2. The operator runs `pharma-sf catalog` and keeps the frozen file, before the layer is ever deployed. The deploy writes comments on data tables, so a later freeze would serve the layer's comments to arms W and K. Then the operator compiles the layer with `--out runs-local/snowflake-layer`, so the committed fixture copy stays as it is. The deploy and the preflight get the same directory with `--plan-dir`, and arm S reads it by default. The operator reviews the deploy plan, deploys the layer and runs `pharma-eval snowflake-preflight --plan-dir runs-local/snowflake-layer`. Without it the layer is not checked. A deploy that fails or loses its connection is run again before anything else, because the layer can be left half built. This step also covers Round 1 step 5.4. The preflight checks that the layer's semantic views are listed and that each function runs as each role. For all four personas it checks that a plain session is refused the layer and an arm S session reads it. The run also compares the table fingerprints from step 9.0.
 - **Done when:** Every role passes every check. No layer function reads a masked or filtered column, so step 9.3 checks the row filter through a semantic view.
 
-**Step 9.2: Run each tool pair on Snowflake.** Owner: operator. Size: S, about 1 hour. Status: deferred, no Snowflake access.
+**Step 9.2: Run each tool pair on Snowflake.** Owner: operator. Size: S, about 1 hour. Status: not started.
 - **Work:** The operator runs each arm S tool with its generated calls. The run records the rows and the Snowflake credits.
 - **Done when:** Every call returns rows or a clear error.
 
-**Step 9.3: Check results against the golden answers.** Owner: operator. Size: S, about 1 hour. Status: deferred, no Snowflake access.
+**Step 9.3: Check results against the golden answers.** Owner: operator. Size: S, about 1 hour. Status: not started.
 - **Work:** The operator runs each metric and both certified queries natively and compares the rows with the DuckDB golden answers.
 - **Done when:** Every row set matches under the row rule, or the difference is written down and ruled on.
 - **Bound values:** The operator runs one metric with a filter and one `check_policy` call, because binding inside them is not tested offline. The query history may show `?` where `meta.sql` shows `:name`, which would audit a bound statement twice. Step 10.0 fixes this offline.
 - **Goal rows:** As `MARKET_ACCESS`, `IC_ATTAINMENT` returns no goal rows. As `FIELD_SALES` it returns rows, so an empty result is not just a broken view.
 - **Guard checks:** The operator also tries to read a stage file with a quoted path, `FROM '@stage/path'`. If it runs, the guard must refuse it. The guard does not check functions that only return metadata about an object named by a string, such as `TAG_REFERENCES`. Functions that take a stage as a string, such as `TO_FILE('@stage','path')`, pass the same way and are checked with it. The operator also checks whether a lone carriage return ends a `--` comment on Snowflake. The guard assumes it does. The operator checks whether a form feed or `U+2028` ends a comment. The guard assumes they do not. The guard finds `SHOW` and `DESCRIBE` with one of its readings only, and refuses the known `//` case before that.
 
-**Step 9.4: Freeze the native catalog and compare.** Owner: operator. Size: S, about 30 minutes. Status: deferred, no Snowflake access.
+**Step 9.4: Freeze the native catalog and compare.** Owner: operator. Size: S, about 30 minutes. Status: not started.
 - **Work:** The operator compares the catalog frozen at the start of step 9.1 with the Round 1 catalog. It is not frozen again after the deploy.
 - **Done when:** The report lists every difference, and the user has read it.
 
@@ -550,7 +562,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Goal:** The goal is proof that arms W, K, S and N work end to end on Snowflake.
 - **How to build it:** One operator runs it after Phases 9 and 10 merge. The user gives the go and the dollar cap first. This pilot replaces Round 1 steps 5.5 and 5.6.
 
-**Step 11.1: Run the pilot.** Owner: operator. Size: S, about 1 hour. Paid. Status: deferred, no Snowflake access.
+**Step 11.1: Run the pilot.** Owner: operator. Size: S, about 1 hour. Paid. Status: not started.
 - **Work:** The operator runs a few questions on W, K, S and N, then scores and audits them.
 - **Done when:** Every run finishes or stops with a clear reason. The audit matches every statement to its role.
 
@@ -598,15 +610,15 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Goal:** The goal is proof that the final architecture works before the full batch.
 - **How to build it:** One operator runs it after Phase 13 merges. The user gives the go and the dollar cap first.
 
-**Step 14.1: Check the federated layer.** Owner: operator. Size: S, about 1 hour. Status: deferred, no Snowflake access.
+**Step 14.1: Check the federated layer.** Owner: operator. Size: S, about 1 hour. Status: not started.
 - **Work:** The operator redeploys the layer with the federated setting and runs the preflight with `--plan-dir`, as in step 9.1. The operator then reruns step 9.3 for the supply metrics and both certified queries.
 - **Done when:** Every row set matches the golden answers, and the preflight passes.
 
-**Step 14.2: Run the final pilot.** Owner: operator. Size: S, about 1 hour. Paid. Status: deferred, no Snowflake access.
+**Step 14.2: Run the final pilot.** Owner: operator. Size: S, about 1 hour. Paid. Status: not started.
 - **Work:** The operator runs a few supply questions on all four arms, then scores and audits them. The report scores the supply questions apart from the metric questions and counts gateway errors apart from warehouse errors.
 - **Done when:** Every run finishes or stops with a clear reason. The report ends with a go or no-go for the full batch.
 
-**Step 14.3: Drop the loaded supply copy.** Owner: operator. Size: S, about 15 minutes. Status: deferred, no Snowflake access.
+**Step 14.3: Drop the loaded supply copy.** Owner: operator. Size: S, about 15 minutes. Status: not started.
 - **Work:** The operator drops the `SUPPLY` schema copy, after the user agrees.
 - **Done when:** The preflight passes again with no copy present.
 
@@ -689,20 +701,20 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 | SF-030 | 16.4 | about 300 lines | Phase 14 | Snowflake runbook. |
 
 - **Done and on `next`:** SF-031, SF-015 to SF-019 and SF-024.
-- **Not started:** SF-020 to SF-023, SF-025 to SF-030, SF-032 and SF-033.
+- **Not started:** SF-020 to SF-023, SF-025 to SF-030, SF-032 and SF-033. SF-034, which is step 9.0a, is built and not yet committed.
 
 ## Size and time estimates
 
 - **T-shirt scale:** S is under 150 changed lines. M is 150 to 450. L is 450 to 900. XL is over 900. Lines include tests.
 - **Time basis:** Round 1 merged about 1,760 lines in about one working day of agent runs. The first merge came at 14:52 and the last at 23:19 on 2026-12-10, after its plan was written. The estimates below use that pace and add review rounds. They treat the semantic views and functions as new ground, so they are more cautious than Round 1.
-- **Not counted:** The docs lines are prose, so they build faster per line than code, and the estimate reflects that. The times leave out the wait for Snowflake access, which is paused. They also leave out user approvals, the Entra admin for federation and the pilot run times.
+- **Not counted:** The docs lines are prose, so they build faster per line than code, and the estimate reflects that. The times leave out user approvals, the Entra admin for federation and the pilot run times.
 
 | Phase | Size | Changed lines | Agent build and review | Operator time |
 |---|---|---|---|---|
 | 6 Native knowledge and catalog | L | about 590 | 1 to 1.5 days | 1 hour |
 | 7 Layer compiler and deployer | L | about 800 | 1 to 2 days | None |
 | 8 Arm S tools and wiring | M | about 400 | 0.5 to 1 day | None |
-| 9 Deploy and live checks | M | about 320 | 0.5 day | 0.5 day |
+| 9 Deploy and live checks | L | about 620 | 1 day | 0.5 day |
 | 10 Graph and arm N tools | L | about 840 | 1 to 1.5 days | None |
 | 11 First four-arm pilot | S | about 80 of notes | 0.25 day | 0.5 day, paid |
 | 12 Retire the mapping | M | about 300 | 0.5 day | 0.25 day, paid |
@@ -710,12 +722,12 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 | 14 Final live check | S | None | None | 0.5 day, paid |
 | 15 Databricks graph | M | about 400 | 1 to 1.5 days | 0.25 day, paid |
 | 16 Contract and docs | XL | about 1,210 of prose | 1.5 to 2 days | None |
-| **Total** | **XL** | **about 5,100** | **8 to 12 working days** | **about 3.5 days** |
+| **Total** | **XL** | **about 5,400** | **8.5 to 12.5 working days** | **about 3.5 days** |
 
 - **Round 2 actual:** It added about 3,400 lines of source and 3,900 lines of tests, against an estimate of 2,110 lines for both. Knowledge files, the compiled layer and fixtures added about 5,200 more. Treat the line estimates below as low.
 - **With parallel work:** Arm N code in Phase 10 can run beside Phases 7 and 8. Phase 15 can run beside Phases 12 to 14, and steps 16.2 to 16.4 run at the same time. That cuts the elapsed time to about 7 to 11 working days.
-- **Round totals:** Round 2 is L and about 2,110 lines. Round 3 is L and about 840 lines. Round 4 is L and about 600 lines. Round 5 is XL and about 1,610 lines, and about 1,210 of them are prose.
-- **What could stretch it:** Step 6.0 could show that semantic views or recursive functions behave differently than planned. A function that hides the caller's role from the policies would force a new governance design. Federation could stall on the Entra consent.
+- **Round totals:** Round 2 is L and about 2,410 lines. Round 3 is L and about 840 lines. Round 4 is L and about 600 lines. Round 5 is XL and about 1,610 lines, and about 1,210 of them are prose.
+- **What could stretch it:** Step 6.0 could show that semantic views or recursive functions behave differently than planned. A function or semantic view that hides the caller's role from the secure views would force a new governance design. Federation could stall on the Entra consent.
 
 ## How the work runs in parallel
 
@@ -727,7 +739,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 
 ### Rounds 2 to 5
 
-- **Operator lane:** The operator runs step 6.0 first and the federation setup at any time after Phase 9. Every live step needs Snowflake access.
+- **Operator lane:** The operator runs step 6.0 first and the federation setup at any time after Phase 9.
 - **Layer lane:** SF-031 goes first, then SF-015 and SF-016. SF-017 follows them, then SF-018 and SF-019 run at the same time.
 - **Arm N lane:** SF-033 goes first. SF-020 and SF-021 need SF-015 and SF-016, which are merged. SF-021 merges after SF-020. SF-032 starts after SF-020 and SF-021 merge.
 - **Merge order:** Phases 7, 8 and 10 merge before Phase 9 runs. Phase 11 runs after Phase 9 and Phase 10.
@@ -787,7 +799,7 @@ Earlier projects lost time and money because several agents each ran the full te
 - **Review list:** zim reviews every task on a sensitive path, plus SF-016 to SF-024, SF-031 and SF-032. zim also reviews SF-033 and any change to `src/pharma_eval/agent/sql_guard.py`, the tool fence or `src/pharma_eval/scoring/`.
 - **Re-review:** On a task on the review list, every new commit and every hand-resolved conflict goes back to zim as a delta before the merge into `next`. This covers fixes for review findings and fixes for a failed gate.
 - **Push and pull request:** Integrators never push. Each push, the pull request into `next` and the pull request into `main` stay the user's call.
-- **Live and paid steps:** These stay with the operator and need the user's go and a dollar cap first. They are deferred while there is no Snowflake access.
+- **Live and paid steps:** These stay with the operator and need the user's go and a dollar cap first.
 - **No stalls:** Every builder brief copies the no-stall rules from `CLAUDE.md`. Each command ends with `< /dev/null`, runs under `timeout` when it can take over a minute, and never prompts.
 - **Cost of the loop:** Merge and gate time per wave is about 30 to 60 minutes and is counted in the review time of the estimates.
 
@@ -826,7 +838,7 @@ Earlier projects lost time and money because several agents each ran the full te
 
 ### Offline fixtures
 
-- **Why:** There is no Snowflake access, so builders cannot record live output.
+- **Why:** Builders make no live Snowflake calls, so they cannot record live output.
 - **Hand-written fixtures:** A builder writes a Snowflake fixture by hand from Snowflake's documented formats. It marks the file UNTESTED. The shared ones come from SF-031, so two builders do not invent two versions.
 - **Tracking:** A test from SF-031 lists every fixture still marked UNTESTED. The reports for Phases 9 and 14 count them.
 - **Clearing the mark:** A live run in step 9.1 confirms or replaces each fixture. The mark is removed only then.
@@ -837,7 +849,7 @@ Earlier projects lost time and money because several agents each ran the full te
 - **Go and cap:** A paid step starts only after the user gives a go and a dollar cap. A run that reaches the cap stops, and resuming it needs its own go.
 - **Log:** The operator writes one log line per step to a file in the scratchpad. The integrator checks the log if it gains no line for 10 minutes.
 - **Result:** The operator's output goes back to the integrator, who records it in the status table and the pilot report.
-- **Deferred:** While there is no Snowflake access, the live steps wait. Their step headers say so.
+- **Order:** Step 9.0a merges first. Steps 0.5, 0.6 and 6.0 follow, and then step 9.1.
 
 ### Definition of done for a task
 
@@ -909,7 +921,7 @@ The integrator does these.
 - **Stay in your task:** Change only the files your brief allows. Report anything else you think needs a change.
 - **Test first:** Write the failing test for the "Done when" line, run it and keep its output. Then write the code.
 - **Databricks does not change:** Prompts, tool lists, Cypher and audit results on Databricks stay the same. Do not edit an existing test unless your brief names it.
-- **No live calls:** There is no Snowflake access, and tests never call Aura or a model. A new hand-written Snowflake fixture is marked UNTESTED.
+- **No live calls:** Builders and tests never call Snowflake, Aura or a model. A new hand-written Snowflake fixture is marked UNTESTED.
 - **Protected paths:** Never edit `.github/`, `.claude/`, `CLAUDE.md`, `.mcp.json`, `contracts/`, `tasks/`, `scripts/live/guard.py`, `scripts/box_pytest.sh`, `orchestrator.toml` or `.env*`.
 - **Python:** Load the `python-focus` skill. Search for a maintained library before you write a parser or client. Use frozen dataclasses inside the code and Pydantic where outside data enters. No new dependency is added without the user's approval.
 - **Size:** Tell the integrator when your change passes about 400 lines, fixtures not counted.
@@ -982,7 +994,7 @@ These are the bottlenecks found in the plan. The Status column says what the use
 
 | # | Bottleneck | Cost | Fix | Status |
 |---|---|---|---|---|
-| 1 | No Snowflake access | Every live step, about 3.5 operator days | Build offline with fixtures marked UNTESTED. Run step 6.0 first when access returns. | Accepted |
+| 1 | No Snowflake access | Every live step, about 3.5 operator days | Build offline with fixtures marked UNTESTED. Run step 6.0 first when access returns. | Closed. Access is back |
 | 2 | Serial chain in Round 2 | 3 to 5 days on the critical path | Split SF-017 into a view compiler and a function compiler, and fix their shared output type in SF-015. | Closed. Round 2 is built |
 | 3 | User approvals and maintainer steps | Idle waits at each paid step and each `contracts/` edit | One dialog for all pilot caps. One `contracts/` edit for steps 10.2 and 15.2. | Proposed |
 | 4 | One integrator | One wave at a time | Two integrators, flk and seq, and zim as reviewer. | Accepted |
@@ -1046,14 +1058,14 @@ These are the bottlenecks found in the plan. The Status column says what the use
 - **No separate W and K pilot, 2026-12-11:** The user skipped the Round 1 pilot. W and K join the first four-arm pilot in Phase 11.
 - **Round 2 published, 2026-12-12:** The user applied the maintainer patches with a script and merged PR #71 and PR #70 into `next`.
 - **Round 3 process, 2026-12-12:** The user asked for the Round 2 process, its improvements and a builder guide in this plan. The changes are in "How Round 2 went", and the user can strike any of them.
+- **Standard Edition, 2026-12-16:** The user has no access to the Enterprise account, so the work stays on the account that `SNOWFLAKE_ACCOUNT` names in `.env`, which is Standard Edition. Step 9.0a replaces the masking and row access policies with secure views. This replaces the policy part of the "Layer access" decision. The user approved the secure view design on 2026-12-16.
 
 ## Open questions for the user
 
 - **Arm N contract:** `contracts/tools.md` now says arm N has eight tools. It does not yet give the five-tool list for Snowflake or what `get_context` returns there. Agents cannot edit the file. Steps 10.2 and 15.2 both wait on the user's edit, and one edit can cover both.
 - **Who builds Round 3:** The plan gives it to seq. flk has offered to build it.
 - **Second Snowflake service user:** All arms share one user, so the guard and the audit keep other arms out of the layer. A second user for arm S would let Snowflake enforce it. flk and zim suggest keeping one user.
-- **Snowflake access:** There is none now. Every live step is deferred. When access returns, step 6.0 runs first.
-- **Account features:** Step 6.0 checks the edition, semantic views, recursive functions and caller roles inside functions. Masking and row access policies need Enterprise Edition or higher. If the account is Standard Edition, the governance step needs a new design.
+- **Account features:** Step 6.0 checks recursive functions and caller roles inside functions and semantic views.
 - **Graph layout in Aura:** Arm N on Snowflake needs a graph of the Snowflake data. The plan reuses the one shared Aura instance with the reset step, so Databricks and Snowflake arm N runs cannot share the graph at the same time. The preflight hash check guards against a wrong-warehouse graph. The user decides whether to add a second instance as well.
 - **Federation access:** Phase 13 needs an Entra admin to consent to Snowflake's app and a Fabric workspace grant for it. The user must confirm who can do this.
 - **Pilot cost caps:** The pilots in Phases 11, 12 and 14 each need a dollar cap from the user.

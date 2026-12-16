@@ -18,6 +18,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from pharma_eval.agent.config import ConfigError, Principal
+from pharma_eval.agent.sf_plan import BASE_SCHEMA
 from pharma_eval.agent.snowflake_preflight import MAX_COLUMNS, TIMEOUT_S
 from pharma_eval.agent.sql_backends import SqlBackend
 from pharma_eval.warehouse_names import (
@@ -167,6 +168,10 @@ def freeze_catalog(
             problems.append(f"{schema}.{name}: no columns")
         if wanted.comment and not _text(table.comment):
             problems.append(f"{schema}.{name}: table comment missing")
+        row_count = table.row_count
+        # A secure view has no row count. Its table is in BASE_SCHEMA.
+        if row_count is None and (behind := live.get((BASE_SCHEMA, name))):
+            row_count = behind.row_count
         tables.append(
             NativeTable(
                 # The committed database: the reader swaps in SNOWFLAKE_DATABASE.
@@ -174,7 +179,7 @@ def freeze_catalog(
                 platform="snowflake",
                 namespace=f"{COMMITTED_DATABASE}.{schema}",
                 name=name,
-                row_count=table.row_count,
+                row_count=row_count,
                 comment=_text(table.comment),
                 columns=tuple(
                     NativeColumn(

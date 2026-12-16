@@ -138,6 +138,12 @@ class _Cursor:
         refusal = self.fake.plain_refusal
         if LAYER in operation and not self.session.layer and refusal is not None:
             raise sf.ProgrammingError("not authorized", errno=refusal)
+        if f"FROM {DATABASE}.GOVERNANCE." in operation:
+            if self.role not in self.fake.base_readers:
+                errno = self.fake.base_refusal
+                raise sf.ProgrammingError("not authorized", errno=errno)
+            self.description, self.rows = [("COUNT(*)",)], [[54]]
+            return
         if (answer := self.fake.answers.get((self.role, operation))) is None:
             raise sf.ProgrammingError(f"SQL compilation error: {operation}")
         self.description = [(c,) for c in answer.columns]
@@ -189,6 +195,10 @@ class FakeSnowflake:
         # layer. None means it lets the session read it.
         self.plain_refusal: int | None = SF_NOT_AUTHORIZED
         self.use_error: sf.Error | None = None
+        # What Snowflake answers a read of a table behind a secure view, and
+        # the roles that read one anyway.
+        self.base_refusal: int = SF_NOT_AUTHORIZED
+        self.base_readers: set[str] = set()
         self.secondary: dict[tuple[str, bool], str] = {}
         self.layer_current_role: dict[str, str] = {}
 
@@ -332,6 +342,27 @@ def test_an_allowed_role_that_misses_rows_stops_with_exit_2(
     code, out = _preflight(capsys)
     assert code == EXIT_CONFIG
     assert f"COMP_ANALYST: {DATABASE}.CORE.IC_GOAL shows 0 rows, not 54" in out
+
+
+def test_a_role_that_reads_a_table_behind_a_view_stops_with_exit_2(
+    snowflake: FakeSnowflake, capsys: pytest.CaptureFixture[str]
+) -> None:
+    snowflake.base_readers = {"MARKET_ACCESS"}
+    code, out = _preflight(capsys)
+    assert code == EXIT_CONFIG
+    for table in ("PATHPT_LVL", "IC_GOAL"):
+        name = f"{DATABASE}.GOVERNANCE.{table}"
+        assert f"MARKET_ACCESS: {name}: the role reads the table behind" in out
+    assert "FIELD_SALES" not in out
+
+
+def test_a_table_refused_for_another_reason_stops_with_exit_2(
+    snowflake: FakeSnowflake, capsys: pytest.CaptureFixture[str]
+) -> None:
+    snowflake.base_refusal = 604  # cancelled, so it proves nothing
+    code, out = _preflight(capsys)
+    assert code == EXIT_CONFIG
+    assert f"{DATABASE}.GOVERNANCE.IC_GOAL: refused for another reason" in out
 
 
 def test_a_session_on_another_role_stops_with_exit_2(

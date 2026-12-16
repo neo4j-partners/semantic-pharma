@@ -39,16 +39,6 @@ ENV = {
     DEPLOYER_KEYS[0]: "deployer",
     DEPLOYER_KEYS[1]: "/keys/deployer.p8",
 }
-PATHPT = f'ALTER TABLE "{DB}"."RAW_3P"."PATHPT_LVL" MODIFY COLUMN "PAT_KEY"'
-IC_GOAL = f'ALTER TABLE "{DB}"."CORE"."IC_GOAL"'
-GOVERNANCE_SCHEMA = f'"{DB}"."GOVERNANCE"'
-ATTACHES = [
-    f"{PATHPT} UNSET MASKING POLICY",
-    f'{PATHPT} SET MASKING POLICY {GOVERNANCE_SCHEMA}."GOV_MASK_POL_PHI_02"',
-    f"{IC_GOAL} DROP ALL ROW ACCESS POLICIES",
-    f'{IC_GOAL} ADD ROW ACCESS POLICY {GOVERNANCE_SCHEMA}."GOV_FILTER_POL_IC_03" '
-    'ON ("REP_ID")',
-]
 
 
 @pytest.fixture
@@ -79,9 +69,7 @@ def _sent(backend: FakeSqlBackend) -> list[str]:
     return [sql for _, sql in backend.calls]
 
 
-def test_each_phase_runs_in_order_with_the_attaches_before_the_grants(
-    plan_dir: Path, backend: FakeSqlBackend
-) -> None:
+def test_each_phase_runs_in_order(plan_dir: Path, backend: FakeSqlBackend) -> None:
     assert _run(plan_dir) == 0
     plan = load_plan(plan_dir / PLAN_FILE)
     build, metadata, grants = (
@@ -89,7 +77,7 @@ def test_each_phase_runs_in_order_with_the_attaches_before_the_grants(
         for phase in ("build", "metadata", "governance")
     )
     assert build and metadata and grants
-    assert _sent(backend) == [*build, *metadata, *ATTACHES, *grants]
+    assert _sent(backend) == [*build, *metadata, *grants]
     assert {name for name, _ in backend.calls} == {DEPLOYER}
 
 
@@ -128,10 +116,12 @@ def test_the_snapshot_holds_a_hash_per_part_and_one_over_them(
 RERUN_SAFE = re.compile(
     r"CREATE OR REPLACE (TABLE|VIEW|SEMANTIC VIEW|FUNCTION) "
     r"|CREATE (SCHEMA|TAG) IF NOT EXISTS "
-    r"|COMMENT ON (TABLE|COLUMN) "
+    r"|COMMENT ON (TABLE|VIEW|COLUMN) "
     r"|GRANT "
     r"|REVOKE "
     r"|ALTER TABLE \S+( ALTER COLUMN \S+)? SET TAG "
+    r"|ALTER VIEW \S+( ALTER COLUMN \S+)? SET TAG "
+    r"|ALTER VIEW \S+ ALTER COLUMN \S+ COMMENT "
 )
 
 
@@ -146,13 +136,10 @@ def test_every_statement_sent_is_safe_to_run_again(
             table = sql.split()[2]
             assert table in empty, table
             empty.remove(table)
-        elif sql not in ATTACHES:
+        else:
             assert RERUN_SAFE.match(sql), sql[:80]
             if found := re.match(r"CREATE OR REPLACE TABLE (\S+)", sql):
                 empty.add(found[1])
-    # Each attach that would fail a second time follows its detach.
-    for detach, attach in (ATTACHES[:2], ATTACHES[2:]):
-        assert sent.index(detach) < sent.index(attach)
 
 
 def _fail_on(backend: FakeSqlBackend, text: str, error: Exception) -> None:
@@ -169,7 +156,8 @@ def _fail_on(backend: FakeSqlBackend, text: str, error: Exception) -> None:
     [
         (f"VIEW {DB}.PHARMA_SEMANTIC.PAID_RATE_ROWS ", r"build \S*PAID_RATE_ROWS"),
         (f"COMMENT ON TABLE {DB}.CORE.ACCOUNT ", r"metadata \S*CORE\.ACCOUNT"),
-        (f"{IC_GOAL} ADD", r"governance \S*CORE\.IC_GOAL"),
+        (f"ALTER VIEW {DB}.CORE.IC_GOAL ", r"metadata \S*CORE\.IC_GOAL"),
+        ("REVOKE USAGE ON SCHEMA ", r"governance \S*PHARMA_SEMANTIC"),
     ],
 )
 def test_a_failed_statement_stops_the_deploy_and_leaves_no_hash(
@@ -318,6 +306,9 @@ def _differs(before: Snapshot, after: Snapshot) -> set[str]:
         ("COMMENT ON ", "comments"),
         ("CREATE TAG ", "tags"),
         ("ALTER TABLE ", "tags"),
+        (f"COMMENT ON VIEW {DB}.CORE.IC_GOAL ", "comments"),
+        (f"ALTER VIEW {DB}.CORE.IC_GOAL ALTER COLUMN FQTR COMMENT ", "comments"),
+        (f"ALTER VIEW {DB}.RAW_3P.PATHPT_LVL ALTER COLUMN PAT_KEY SET TAG ", "tags"),
         ("GRANT ", "grants"),
         ("REVOKE ", "grants"),
     ],
@@ -338,35 +329,6 @@ def test_the_snapshot_changes_with_a_policy_body(
     assert _differs(before, sf_plan.layer_snapshot(_plan())) == {"policies"}
 
 
-def test_the_snapshot_changes_with_an_attach_statement(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    before = sf_plan.layer_snapshot(_plan())
-    real = sf_plan.attach_statements
-    monkeypatch.setattr(sf_plan, "attach_statements", lambda db: real(db)[:-1])
-    assert _differs(before, sf_plan.layer_snapshot(_plan())) == {"policies"}
-
-
-def test_the_attach_statements_are_those_of_the_governance_script() -> None:
-    text = "\n".join(
-        line.split("--", 1)[0]
-        for line in sf_plan.GOVERNANCE_SCRIPT.read_text("utf-8").splitlines()
-    )
-    in_script = [
-        " ".join(s.split())
-        for s in text.split(";")
-        if s.split()[:2] == ["ALTER", "TABLE"]
-    ]
-    built = sf_plan.attach_statements(DB)
-    assert [s.sql for s in built] == in_script == ATTACHES
-    assert {s.phase for s in built} == {"governance"}
-
-
-def test_the_attach_statements_name_the_plans_database() -> None:
-    assert all('"OTHER_DB".' in s.sql for s in sf_plan.attach_statements("OTHER_DB"))
-    assert all(DB not in s.sql for s in sf_plan.attach_statements("OTHER_DB"))
-
-
 def test_no_benchmark_role_signs_in_as_the_deployer() -> None:
     deployer = load_deployer_principal(CONFIG / "principals.yaml")
     assert deployer.snowflake is not None
@@ -378,8 +340,8 @@ def test_no_benchmark_role_signs_in_as_the_deployer() -> None:
 
 
 def test_only_pharma_sf_can_get_the_deployer() -> None:
-    """An owner can change data and unset the policies, so no arm or run path
-    may load the deployer."""
+    """An owner can change data and replace the views that hide it, so no arm or run
+    path may load the deployer."""
     referring = {
         path.relative_to(REPO_DIR).as_posix()
         for root in ("src", "scripts", "infra")

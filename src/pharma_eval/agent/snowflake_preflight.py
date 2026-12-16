@@ -2,8 +2,9 @@
 
 It signs in to Snowflake as each role and as the auditor, and checks
 CURRENT_ROLE(). It compares each table's row count with data/manifest.json. It
-checks the mask and the row filter from step 0.3 by behaviour, with SELECT only,
-as the hand checks in step 0.6 do: no role reads policy metadata. It compares
+checks the mask and the row filter of the secure views from step 9.0a by
+behaviour, with SELECT only, and that each role is refused the two tables behind
+them. No role reads policy or view metadata. It compares
 eval/config/tables.snowflake.json with the live INFORMATION_SCHEMA.COLUMNS. It
 compares each table's sums, date ranges and distinct counts with the
 fingerprints.json beside the manifest [step 9.0]. Every problem is collected, and
@@ -43,7 +44,12 @@ from pharma_eval.agent.config import (
     require_environment,
 )
 from pharma_eval.agent.infra import InfraError, error_text
-from pharma_eval.agent.sf_plan import LAYER_SCHEMA, PLAN_FILE
+from pharma_eval.agent.sf_plan import (
+    BASE_SCHEMA,
+    GOVERNED_VIEWS,
+    LAYER_SCHEMA,
+    PLAN_FILE,
+)
 from pharma_eval.agent.sql_backends import (
     DbApiConnection,
     SqlBackend,
@@ -69,8 +75,8 @@ from pharma_semantic.shared.cli_common import EXIT_OK
 from pharma_semantic.shared.manifest import ManifestError, load_manifest
 
 AUDITOR_ROLE = "PHARMA_AUDITOR"
-# Step 0.3's controls. POL-PHI-02 masks PAT_KEY for every role. POL-IC-03 shows
-# IC_GOAL's rows only to FIELD_SALES and COMP_ANALYST.
+# Step 9.0a's controls, in two secure views. POL-PHI-02 masks PAT_KEY for every
+# role. POL-IC-03 shows IC_GOAL's rows only to FIELD_SALES and COMP_ANALYST.
 MASKED_TABLE, MASKED_COLUMN, MASK = "RAW_3P.PATHPT_LVL", "PAT_KEY", "***MASKED***"
 FILTERED_TABLE = "CORE.IC_GOAL"
 FILTER_ROLES = frozenset({Role.FIELD_SALES, Role.COMP_ANALYST})
@@ -307,6 +313,26 @@ def check_policies(
     return problems
 
 
+def check_base_tables(
+    backend: SqlBackend, principals: Mapping[Role, Principal], database: str
+) -> list[str]:
+    """No role may read a table behind a secure view, so each read is refused."""
+    problems = []
+    for view in GOVERNED_VIEWS:
+        table = f"{database}.{BASE_SCHEMA}.{view.rpartition('.')[2]}"
+        count = f"SELECT COUNT(*) FROM {table}"  # noqa: S608 - fixed names
+        for role, principal in principals.items():
+            where = f"{role.value}: {table}"
+            try:
+                _scalar(backend, principal, count)
+            except SqlExecutionError as exc:
+                if getattr(exc.__cause__, "errno", None) not in NOT_AUTHORIZED:
+                    problems.append(f"{where}: refused for another reason: {exc}")
+                continue
+            problems.append(f"{where}: the role reads the table behind its view")
+    return problems
+
+
 def live_columns(
     backend: SqlBackend, reader: Principal, database: str
 ) -> list[LiveColumn]:
@@ -482,6 +508,7 @@ def preflight(  # noqa: PLR0913
     problems += check_row_counts(backend, reader, expected)
     problems += check_fingerprints(backend, reader, fingerprints)
     problems += check_policies(backend, principals, database, expected)
+    problems += check_base_tables(backend, principals, database)
     if layer is not None:
         problems += check_layer(backend, arm_s, principals, database, layer)
     return problems
@@ -533,6 +560,6 @@ def cmd_snowflake_preflight(args: argparse.Namespace) -> int:
     print(
         f"snowflake preflight passed: {len(principals)} roles and the auditor, "
         f"{len(expected)} row counts, {len(fingerprints)} table fingerprints, "
-        f"the mask, the row filter and the catalog; {checked}"
+        f"the mask, the row filter, the closed base tables and the catalog; {checked}"
     )
     return EXIT_OK

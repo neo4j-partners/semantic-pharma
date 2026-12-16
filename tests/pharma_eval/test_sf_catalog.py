@@ -169,6 +169,20 @@ def test_every_problem_is_named_at_once(principal: Principal) -> None:
         freeze_catalog(backend, principal, DATABASE)
 
 
+def test_a_secure_view_takes_the_row_count_of_its_table(principal: Principal) -> None:
+    """INFORMATION_SCHEMA gives a view no row count."""
+
+    def behind_a_view(rows: Rows) -> Rows:
+        [goals] = [r for r in rows if r[2] == "IC_GOAL"]
+        view = [*goals[:4], None, *goals[5:]]
+        table = [goals[0], "GOVERNANCE", *goals[2:]]
+        return [*[r for r in rows if r is not goals], view, table]
+
+    frozen = freeze_catalog(_backend(tables=behind_a_view), principal, DATABASE)
+    assert frozen.text == freeze_catalog(_backend(), principal, DATABASE).text
+    assert frozen.left_out == ("GOVERNANCE.IC_GOAL",)
+
+
 def test_tables_outside_the_contract_are_left_out_and_named(
     principal: Principal,
 ) -> None:
