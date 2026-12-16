@@ -158,8 +158,12 @@ class Case:
     def sql_dir(self) -> Path:
         return self.root / "sql"
 
+    @property
+    def bin_dir(self) -> Path:
+        return self.root / "bin"
+
     def context(self) -> Context:
-        env = {ENV_FILE_VAR: str(self.env_file)}
+        env = {ENV_FILE_VAR: str(self.env_file), "PATH": str(self.bin_dir)}
         if self.env_file.is_file():
             env |= read_env_file(self.env_file)
         return Context(
@@ -194,6 +198,10 @@ class Case:
 def case(tmp_path: Path) -> Case:
     case = Case(tmp_path)
     _write_data(case.manifest.parent)
+    # The script looks for these programs on PATH. FakeShell runs neither.
+    case.bin_dir.mkdir()
+    for program in ("snow", "openssl"):
+        (case.bin_dir / program).touch(mode=0o755)
     case.sql_dir.mkdir()
     for name in (*(load.script for load in setup.LOADS), *setup.SCRIPTS):
         (case.sql_dir / name).write_text("SELECT 1;")
