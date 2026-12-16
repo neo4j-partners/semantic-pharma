@@ -69,6 +69,20 @@ def test_two_compiles_write_the_same_bytes(catalog: Path, tmp_path: Path) -> Non
     assert _tree(tmp_path / "first") == _tree(tmp_path / "second")
 
 
+def test_a_plan_for_another_database_never_names_the_committed_one(
+    catalog: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The committed name is another user's database [scripts/snowflake_setup.py]."""
+    monkeypatch.setenv("SNOWFLAKE_DATABASE", "PHARMA_BENCH")
+    argv = ["compile", "--manifest", str(MANIFEST), "--catalog", str(catalog)]
+
+    assert cli.main([*argv, "--out", str(tmp_path / "out")]) == 0
+
+    files = _tree(tmp_path / "out")
+    assert b"PHARMA_BENCH." in files["deploy_plan.json"]
+    assert [n for n, d in files.items() if DATABASE.encode() in d.upper()] == []
+
+
 def test_the_committed_copy_is_a_fresh_build(
     layer: CompiledLayer, tmp_path: Path
 ) -> None:

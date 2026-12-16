@@ -61,7 +61,7 @@ def test_the_governed_tables_load_behind_their_views() -> None:
     created = {f"{schema}.{table}" for schema, table, _ in _TABLE.findall(script)}
     assert set(BEHIND_VIEWS) <= created
     assert not set(BEHIND_VIEWS.values()) & created
-    schema = 'CREATE SCHEMA IF NOT EXISTS "NEO4J_FIELD_SEMANTIC_PHARMA"."GOVERNANCE";'
+    schema = 'CREATE SCHEMA IF NOT EXISTS "PHARMA_BENCH"."GOVERNANCE";'
     assert script.index(schema) < script.index('."GOVERNANCE"."IC_GOAL"')
     # A reload keeps the grant the view's owner reads the table with.
     assert script.count("\n)\nCOPY GRANTS") == len(BEHIND_VIEWS)

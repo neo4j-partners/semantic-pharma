@@ -353,5 +353,12 @@ def test_only_pharma_sf_can_get_the_deployer() -> None:
     }
     loader = "src/pharma_eval/agent/principals.py"
     assert loader in referring
-    # Arm code may live under pharma_eval/sf too, so name the one caller.
-    assert referring - {loader} == {"src/pharma_eval/sf/cli.py"}
+    # Arm code may live under pharma_eval/sf too, so name each caller. The setup
+    # script is run by hand. It takes the deployer's .env names and leaves the
+    # sign-in to pharma-sf, which it starts.
+    assert referring - {loader} == {
+        "src/pharma_eval/sf/cli.py",
+        "scripts/snowflake_setup.py",
+    }
+    setup = (REPO_DIR / "scripts" / "snowflake_setup.py").read_text("utf-8")
+    assert not re.search(r"sign_in\(|snowflake_backend", setup)

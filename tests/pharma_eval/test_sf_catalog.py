@@ -50,8 +50,12 @@ def _same(rows: Rows) -> Rows:
     return rows
 
 
-def _backend(columns: Change = _same, tables: Change = _same) -> FakeSqlBackend:
+def _backend(
+    columns: Change = _same, tables: Change = _same, goals: int = 0
+) -> FakeSqlBackend:
     def respond(sql: str) -> QueryResult:
+        if sql == f"SELECT COUNT(*) FROM {DATABASE}.CORE.IC_GOAL":  # noqa: S608
+            return QueryResult(["COUNT(*)"], [[goals]])
         for name, view, change in (
             (COLUMNS, "COLUMNS", columns),
             (TABLES, "TABLES", tables),
@@ -169,18 +173,23 @@ def test_every_problem_is_named_at_once(principal: Principal) -> None:
         freeze_catalog(backend, principal, DATABASE)
 
 
-def test_a_secure_view_takes_the_row_count_of_its_table(principal: Principal) -> None:
-    """INFORMATION_SCHEMA gives a view no row count."""
+def _as_a_view(rows: Rows) -> Rows:
+    """INFORMATION_SCHEMA gives a view no row count, and shows the reader nothing
+    of the table behind it."""
+    return _set("IC_GOAL", 4, None)(rows)
 
-    def behind_a_view(rows: Rows) -> Rows:
-        [goals] = [r for r in rows if r[2] == "IC_GOAL"]
-        view = [*goals[:4], None, *goals[5:]]
-        table = [goals[0], "GOVERNANCE", *goals[2:]]
-        return [*[r for r in rows if r is not goals], view, table]
 
-    frozen = freeze_catalog(_backend(tables=behind_a_view), principal, DATABASE)
+def test_a_secure_view_is_counted_through_the_view(principal: Principal) -> None:
+    [goals] = [r for r in _result(TABLES).rows if r[2] == "IC_GOAL"]
+    backend = _backend(tables=_as_a_view, goals=goals[4])
+    frozen = freeze_catalog(backend, principal, DATABASE)
     assert frozen.text == freeze_catalog(_backend(), principal, DATABASE).text
-    assert frozen.left_out == ("GOVERNANCE.IC_GOAL",)
+
+
+def test_a_secure_view_that_shows_no_rows_raises(principal: Principal) -> None:
+    """A reader the row filter shuts out counts zero."""
+    with pytest.raises(ConfigError, match=r"CORE\.IC_GOAL: no rows"):
+        freeze_catalog(_backend(tables=_as_a_view), principal, DATABASE)
 
 
 def test_tables_outside_the_contract_are_left_out_and_named(

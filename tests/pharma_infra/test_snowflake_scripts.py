@@ -7,6 +7,7 @@ views against the hand-written ``40_governance.sql`` that the auditor scores aga
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -25,7 +26,12 @@ DEPLOY_ROLE_SQL = SNOWFLAKE / "snowflake_deploy_role.sql"
 LOAD_SQL = SNOWFLAKE / "snowflake_load.sql"
 DBX_SQL = REPO / "infra" / "databricks" / "sql"
 
-DB = '"NEO4J_FIELD_SEMANTIC_PHARMA"'
+# The user's own database. The committed one is another user's, so no script
+# names it.
+DB = '"PHARMA_BENCH"'
+OTHER_DB = "NEO4J_FIELD_SEMANTIC_PHARMA"
+SUPPLY_LOAD_SQL = SNOWFLAKE / "snowflake_supply_load.sql"
+CONTRACT = REPO / "contracts" / "tables.json"
 READER = "PHARMA_DATA_READER"
 AUDITOR = "PHARMA_AUDITOR"
 LAYER_READER = "PHARMA_LAYER_READER"
@@ -206,11 +212,26 @@ def test_every_create_is_safe_to_run_again(path: Path) -> None:
     assert script[0].startswith("USE ROLE ACCOUNTADMIN")
 
 
-def test_governance_header_says_how_to_move_the_loaded_tables() -> None:
-    header = GOVERNANCE_SF_SQL.read_text(encoding="utf-8").split("\n\n", 1)[0]
-    assert "Standard Edition" in header
-    for view, base in zip(VIEWS, BASES, strict=True):
-        assert f"ALTER TABLE {view} RENAME TO {base};" in header
+@pytest.mark.parametrize("path", sorted(SNOWFLAKE.glob("*.sql")), ids=lambda p: p.name)
+def test_no_script_names_the_other_users_database(path: Path) -> None:
+    assert OTHER_DB not in path.read_text(encoding="utf-8").upper()
+
+
+@pytest.mark.parametrize(
+    ("path", "stage", "platform"),
+    [(LOAD_SQL, "LOAD", "databricks"), (SUPPLY_LOAD_SQL, "SUPPLY_LOAD", "fabric")],
+    ids=["commercial", "supply"],
+)
+def test_each_load_script_reads_a_file_for_each_contract_table(
+    path: Path, stage: str, platform: str
+) -> None:
+    script = path.read_text(encoding="utf-8")
+    read = re.findall(rf"@PHARMA_BENCH\.STAGING\.{stage}/(\w+)\.parquet", script)
+    tables = json.loads(CONTRACT.read_text(encoding="utf-8"))["tables"]
+    expected = [
+        t["fq_name"].split(".")[-1] for t in tables if t["platform"] == platform
+    ]
+    assert sorted(n.lower() for n in read) == sorted(n.lower() for n in expected)
 
 
 def _name(table: str) -> str:
@@ -360,7 +381,12 @@ def test_the_role_script_creates_the_schema_as_the_plan_does() -> None:
     # The script runs first, so the plan's CREATE SCHEMA IF NOT EXISTS then does
     # nothing. Its comment reaches Snowflake only if the script carries it.
     plan = load_plan(COMPILED_DIR / PLAN_FILE)
-    planned = [s.sql for s in plan.statements if s.sql.startswith("CREATE SCHEMA ")]
+    # The committed plan is a fixture compiled under the other name.
+    planned = [
+        s.sql.replace(OTHER_DB, DB.strip('"'))
+        for s in plan.statements
+        if s.sql.startswith("CREATE SCHEMA ")
+    ]
     created = [
         s.replace('"', "")
         for s in statements(DEPLOY_ROLE_SQL, upper=False)
