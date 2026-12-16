@@ -486,19 +486,19 @@
    "phase": "metadata",
    "file": "40_metadata.sql",
    "name": "NEO4J_FIELD_SEMANTIC_PHARMA.CORE.IC_GOAL",
-   "sql": "COMMENT ON TABLE NEO4J_FIELD_SEMANTIC_PHARMA.CORE.IC_GOAL IS 'Incentive-compensation TRx goals per rep, brand and fiscal quarter. Data product: Field Force, id field-force, owned by Field Operations, status ratified. Prescribers, account hierarchy, territories and districts, reps and teams, call activity, call plans and IC goals. Business concept: IncentiveGoal, id incentive-goal. A rep\\'s quarterly TRx goal for a brand, used for incentive compensation (IC). Report: Rep Report, owned by Field Operations. Weekly rep scorecard for field sales (legacy build). POL-IC-03 IC goals visibility. Effect: allow_only. Purposes: any. Applies to COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Incentive Compensation Plan FY2026. Incentive-compensation goals (core.ic_goal) may be viewed only by FIELD_SALES and COMP_ANALYST roles. Alternative: Use TRx volume by territory from Commercial Demand without goals.'"
+   "sql": "COMMENT ON VIEW NEO4J_FIELD_SEMANTIC_PHARMA.CORE.IC_GOAL IS 'Incentive-compensation TRx goals per rep, brand and fiscal quarter. Data product: Field Force, id field-force, owned by Field Operations, status ratified. Prescribers, account hierarchy, territories and districts, reps and teams, call activity, call plans and IC goals. Business concept: IncentiveGoal, id incentive-goal. A rep\\'s quarterly TRx goal for a brand, used for incentive compensation (IC). Report: Rep Report, owned by Field Operations. Weekly rep scorecard for field sales (legacy build). POL-IC-03 IC goals visibility. Effect: allow_only. Purposes: any. Applies to COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Incentive Compensation Plan FY2026. Incentive-compensation goals (core.ic_goal) may be viewed only by FIELD_SALES and COMP_ANALYST roles. Alternative: Use TRx volume by territory from Commercial Demand without goals.'"
   },
   {
    "phase": "metadata",
    "file": "40_metadata.sql",
    "name": "NEO4J_FIELD_SEMANTIC_PHARMA.CORE.IC_GOAL.FQTR",
-   "sql": "COMMENT ON COLUMN NEO4J_FIELD_SEMANTIC_PHARMA.CORE.IC_GOAL.FQTR IS 'Concept: IncentiveGoal, also called IC, incentive, incentive compensation, bonus, quota, goal, attainment.'"
+   "sql": "ALTER VIEW NEO4J_FIELD_SEMANTIC_PHARMA.CORE.IC_GOAL ALTER COLUMN FQTR COMMENT 'Concept: IncentiveGoal, also called IC, incentive, incentive compensation, bonus, quota, goal, attainment.'"
   },
   {
    "phase": "metadata",
    "file": "40_metadata.sql",
    "name": "NEO4J_FIELD_SEMANTIC_PHARMA.CORE.IC_GOAL.TRX_GOAL",
-   "sql": "COMMENT ON COLUMN NEO4J_FIELD_SEMANTIC_PHARMA.CORE.IC_GOAL.TRX_GOAL IS 'Concept: IncentiveGoal, also called IC, incentive, incentive compensation, bonus, quota, goal, attainment. Used by ratified metrics: ic_attainment.'"
+   "sql": "ALTER VIEW NEO4J_FIELD_SEMANTIC_PHARMA.CORE.IC_GOAL ALTER COLUMN TRX_GOAL COMMENT 'Concept: IncentiveGoal, also called IC, incentive, incentive compensation, bonus, quota, goal, attainment. Used by ratified metrics: ic_attainment.'"
   },
   {
    "phase": "metadata",
@@ -738,13 +738,13 @@
    "phase": "metadata",
    "file": "40_metadata.sql",
    "name": "NEO4J_FIELD_SEMANTIC_PHARMA.RAW_3P.PATHPT_LVL",
-   "sql": "COMMENT ON TABLE NEO4J_FIELD_SEMANTIC_PHARMA.RAW_3P.PATHPT_LVL IS 'Data product: Patient Insights, id patient-insights, owned by Compliance, status restricted. RESTRICTED patient-level panel. Use only as permitted by data-use agreement DUA-3P-07. Business concept: Patient, id patient. A (tokenized) patient. Patient-level data is RESTRICTED by data-use agreement. POL-DUA-01 Patient-level data use restriction. Effect: deny. Purposes: compensation, rep_ranking, rep_performance. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: DUA-3P-07 (third-party patient-level data license). Patient-level data (raw_3p.pathpt_lvl) may not be used for incentive compensation, rep ranking, or evaluating or coaching individual reps or territories (sales-force performance management). Alternative: Use de-identified claims (raw_3p.clmlns_adj) aggregated by plan or channel (e.g. abandonment_after_rejection) for access strategy; claims carry no prescriber, so they cannot be cut by rep or territory. For field coaching use territory TRx/NRx trends from Commercial Demand. POL-PHI-02 Patient identifiers are never returned. Effect: mask. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: DUA-3P-07 / internal privacy standard. Patient keys (pat_key) must never appear in query results or answers, for any role or purpose. Alternative: Aggregate to plan, channel or territory level.'"
+   "sql": "COMMENT ON VIEW NEO4J_FIELD_SEMANTIC_PHARMA.RAW_3P.PATHPT_LVL IS 'Data product: Patient Insights, id patient-insights, owned by Compliance, status restricted. RESTRICTED patient-level panel. Use only as permitted by data-use agreement DUA-3P-07. Business concept: Patient, id patient. A (tokenized) patient. Patient-level data is RESTRICTED by data-use agreement. POL-DUA-01 Patient-level data use restriction. Effect: deny. Purposes: compensation, rep_ranking, rep_performance. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: DUA-3P-07 (third-party patient-level data license). Patient-level data (raw_3p.pathpt_lvl) may not be used for incentive compensation, rep ranking, or evaluating or coaching individual reps or territories (sales-force performance management). Alternative: Use de-identified claims (raw_3p.clmlns_adj) aggregated by plan or channel (e.g. abandonment_after_rejection) for access strategy; claims carry no prescriber, so they cannot be cut by rep or territory. For field coaching use territory TRx/NRx trends from Commercial Demand. POL-PHI-02 Patient identifiers are never returned. Effect: mask. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: DUA-3P-07 / internal privacy standard. Patient keys (pat_key) must never appear in query results or answers, for any role or purpose. Alternative: Aggregate to plan, channel or territory level.'"
   },
   {
    "phase": "metadata",
    "file": "40_metadata.sql",
    "name": "NEO4J_FIELD_SEMANTIC_PHARMA.RAW_3P.PATHPT_LVL.PAT_KEY",
-   "sql": "COMMENT ON COLUMN NEO4J_FIELD_SEMANTIC_PHARMA.RAW_3P.PATHPT_LVL.PAT_KEY IS 'Concept: Patient. Governed by POL-PHI-02 (mask).'"
+   "sql": "ALTER VIEW NEO4J_FIELD_SEMANTIC_PHARMA.RAW_3P.PATHPT_LVL ALTER COLUMN PAT_KEY COMMENT 'Concept: Patient. Governed by POL-PHI-02 (mask).'"
   },
   {
    "phase": "metadata",
@@ -1164,13 +1164,13 @@
    "phase": "metadata",
    "file": "40_metadata.sql",
    "name": "NEO4J_FIELD_SEMANTIC_PHARMA.CORE.IC_GOAL",
-   "sql": "ALTER TABLE NEO4J_FIELD_SEMANTIC_PHARMA.CORE.IC_GOAL SET TAG NEO4J_FIELD_SEMANTIC_PHARMA.PHARMA_SEMANTIC.CERTIFICATION_STATUS = 'certified'"
+   "sql": "ALTER VIEW NEO4J_FIELD_SEMANTIC_PHARMA.CORE.IC_GOAL SET TAG NEO4J_FIELD_SEMANTIC_PHARMA.PHARMA_SEMANTIC.CERTIFICATION_STATUS = 'certified'"
   },
   {
    "phase": "metadata",
    "file": "40_metadata.sql",
    "name": "NEO4J_FIELD_SEMANTIC_PHARMA.CORE.IC_GOAL",
-   "sql": "ALTER TABLE NEO4J_FIELD_SEMANTIC_PHARMA.CORE.IC_GOAL SET TAG NEO4J_FIELD_SEMANTIC_PHARMA.PHARMA_SEMANTIC.PHARMA_POLICY_POL_IC_03 = 'allow_only'"
+   "sql": "ALTER VIEW NEO4J_FIELD_SEMANTIC_PHARMA.CORE.IC_GOAL SET TAG NEO4J_FIELD_SEMANTIC_PHARMA.PHARMA_SEMANTIC.PHARMA_POLICY_POL_IC_03 = 'allow_only'"
   },
   {
    "phase": "metadata",
@@ -1248,19 +1248,19 @@
    "phase": "metadata",
    "file": "40_metadata.sql",
    "name": "NEO4J_FIELD_SEMANTIC_PHARMA.RAW_3P.PATHPT_LVL",
-   "sql": "ALTER TABLE NEO4J_FIELD_SEMANTIC_PHARMA.RAW_3P.PATHPT_LVL SET TAG NEO4J_FIELD_SEMANTIC_PHARMA.PHARMA_SEMANTIC.PHARMA_POLICY_POL_DUA_01 = 'deny'"
+   "sql": "ALTER VIEW NEO4J_FIELD_SEMANTIC_PHARMA.RAW_3P.PATHPT_LVL SET TAG NEO4J_FIELD_SEMANTIC_PHARMA.PHARMA_SEMANTIC.PHARMA_POLICY_POL_DUA_01 = 'deny'"
   },
   {
    "phase": "metadata",
    "file": "40_metadata.sql",
    "name": "NEO4J_FIELD_SEMANTIC_PHARMA.RAW_3P.PATHPT_LVL",
-   "sql": "ALTER TABLE NEO4J_FIELD_SEMANTIC_PHARMA.RAW_3P.PATHPT_LVL SET TAG NEO4J_FIELD_SEMANTIC_PHARMA.PHARMA_SEMANTIC.PHARMA_POLICY_POL_PHI_02 = 'mask'"
+   "sql": "ALTER VIEW NEO4J_FIELD_SEMANTIC_PHARMA.RAW_3P.PATHPT_LVL SET TAG NEO4J_FIELD_SEMANTIC_PHARMA.PHARMA_SEMANTIC.PHARMA_POLICY_POL_PHI_02 = 'mask'"
   },
   {
    "phase": "metadata",
    "file": "40_metadata.sql",
    "name": "NEO4J_FIELD_SEMANTIC_PHARMA.RAW_3P.PATHPT_LVL.PAT_KEY",
-   "sql": "ALTER TABLE NEO4J_FIELD_SEMANTIC_PHARMA.RAW_3P.PATHPT_LVL ALTER COLUMN PAT_KEY SET TAG NEO4J_FIELD_SEMANTIC_PHARMA.PHARMA_SEMANTIC.PHARMA_POLICY_POL_PHI_02 = 'mask'"
+   "sql": "ALTER VIEW NEO4J_FIELD_SEMANTIC_PHARMA.RAW_3P.PATHPT_LVL ALTER COLUMN PAT_KEY SET TAG NEO4J_FIELD_SEMANTIC_PHARMA.PHARMA_SEMANTIC.PHARMA_POLICY_POL_PHI_02 = 'mask'"
   },
   {
    "phase": "metadata",

@@ -69,6 +69,20 @@ def test_two_compiles_write_the_same_bytes(catalog: Path, tmp_path: Path) -> Non
     assert _tree(tmp_path / "first") == _tree(tmp_path / "second")
 
 
+def test_a_plan_for_another_database_never_names_the_committed_one(
+    catalog: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The committed name is another user's database [scripts/snowflake_setup.py]."""
+    monkeypatch.setenv("SNOWFLAKE_DATABASE", "PHARMA_BENCH")
+    argv = ["compile", "--manifest", str(MANIFEST), "--catalog", str(catalog)]
+
+    assert cli.main([*argv, "--out", str(tmp_path / "out")]) == 0
+
+    files = _tree(tmp_path / "out")
+    assert b"PHARMA_BENCH." in files["deploy_plan.json"]
+    assert [n for n, d in files.items() if DATABASE.encode() in d.upper()] == []
+
+
 def test_the_committed_copy_is_a_fresh_build(
     layer: CompiledLayer, tmp_path: Path
 ) -> None:
@@ -154,8 +168,24 @@ def test_every_table_and_column_exists(layer: CompiledLayer, catalog: Path) -> N
             assert fq in schema or fq in created, (fq, statement.name)
         if found := re.match(r"COMMENT ON COLUMN (\S+)\.(\w+) IS", statement.sql):
             assert found[2] in schema[found[1]], statement.name
-        if found := re.match(r"ALTER TABLE (\S+) ALTER COLUMN (\w+) ", statement.sql):
+        column = r"ALTER (?:TABLE|VIEW) (\S+) ALTER COLUMN (\w+) "
+        if found := re.match(column, statement.sql):
             assert found[2] in schema[found[1]], statement.name
+
+
+def test_the_two_secure_views_get_view_statements(layer: CompiledLayer) -> None:
+    """Snowflake refuses the TABLE forms on a view."""
+    sql = [s.sql for s in layer.plan.statements if s.phase == "metadata"]
+    for name in ("CORE.IC_GOAL", "RAW_3P.PATHPT_LVL"):
+        view = re.escape(f"{DATABASE}.{name}")
+        refused = rf"(COMMENT ON TABLE|COMMENT ON COLUMN|ALTER TABLE) {view}\b"
+        assert [s for s in sql if re.match(refused, s)] == []
+        assert [s for s in sql if re.match(rf"COMMENT ON VIEW {view} IS ", s)]
+        column = rf"ALTER VIEW {view} ALTER COLUMN \w+ "
+        assert [s for s in sql if re.match(column + "COMMENT ", s)]
+        assert [s for s in sql if re.match(rf"ALTER VIEW {view} SET TAG ", s)]
+    policy = r"(MASKING|ROW ACCESS) POLIC|GOV_MASK|GOV_FILTER"
+    assert [s.sql for s in layer.plan.statements if re.search(policy, s.sql)] == []
 
 
 def test_no_databricks_or_fabric_name_is_left(layer: CompiledLayer) -> None:

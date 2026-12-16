@@ -20,6 +20,10 @@ from pharma_settings import REPO_DIR
 
 GOVERNANCE_SCRIPT = REPO_DIR / "infra" / "snowflake" / "snowflake_governance.sql"
 LAYER_SCHEMA = "PHARMA_SEMANTIC"
+# snowflake_governance.sql puts a secure view at each of these names, over the
+# table of the same name in BASE_SCHEMA.
+GOVERNED_VIEWS = ("CORE.IC_GOAL", "RAW_3P.PATHPT_LVL")
+BASE_SCHEMA = "GOVERNANCE"
 PLAN_FILE = "deploy_plan.json"
 SNAPSHOT_FILE = "snapshot.json"
 Phase = Literal["build", "metadata", "governance"]
@@ -74,28 +78,12 @@ class Snapshot:
     layer_snapshot: str
 
 
-def attach_statements(database: str) -> tuple[Statement, ...]:
-    """The four statements of snowflake_governance.sql that attach the policies,
-    for this database. A reload drops them, so each deploy sends them again."""
-    policies = f'"{database}"."GOVERNANCE"'
-    pathpt = f'ALTER TABLE "{database}"."RAW_3P"."PATHPT_LVL" MODIFY COLUMN "PAT_KEY"'
-    ic_goal = f'ALTER TABLE "{database}"."CORE"."IC_GOAL"'
-    mask = f'SET MASKING POLICY {policies}."GOV_MASK_POL_PHI_02"'
-    row = f'ADD ROW ACCESS POLICY {policies}."GOV_FILTER_POL_IC_03" ON ("REP_ID")'
-    pat_key = f"{database}.RAW_3P.PATHPT_LVL.PAT_KEY"
-    goals = f"{database}.CORE.IC_GOAL"
-    return tuple(
-        Statement(phase="governance", file=GOVERNANCE_SCRIPT.name, name=name, sql=sql)
-        for name, sql in (
-            (pat_key, f"{pathpt} UNSET MASKING POLICY"),
-            (pat_key, f"{pathpt} {mask}"),
-            (goals, f"{ic_goal} DROP ALL ROW ACCESS POLICIES"),
-            (goals, f"{ic_goal} {row}"),
-        )
-    )
-
-
 def _part(statement: Statement) -> str:
+    if statement.sql.startswith("ALTER VIEW "):
+        # It sets a tag or a column comment. Only the text before the first
+        # quoted value says which.
+        head = statement.sql.split("'", 1)[0]
+        return "tags" if " SET TAG " in head else "comments"
     for prefix, part in _KINDS:
         if statement.sql.startswith(prefix):
             return part
@@ -113,7 +101,7 @@ def layer_snapshot(plan: DeployPlan) -> Snapshot:
         bodies = GOVERNANCE_SCRIPT.read_text(encoding="utf-8")
     except OSError as exc:
         raise ConfigError(f"cannot read {GOVERNANCE_SCRIPT}: {exc}") from exc
-    found["policies"] = [s.sql for s in attach_statements(plan.database)] + [bodies]
+    found["policies"] = [bodies]
     parts = {part: sha256(sql) for part, sql in found.items()}
     return Snapshot(parts, f"sha256:{sha256(parts)}")
 

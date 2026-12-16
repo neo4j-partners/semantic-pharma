@@ -16,15 +16,26 @@ CONTRACT = REPO / "contracts" / "tables.json"
 
 _TABLE = re.compile(
     r'CREATE OR REPLACE TABLE "\w+"\."(\w+)"\."(\w+)" \(\n.*?\n\)'
+    r"(?:\nCOPY GRANTS)?"
     r"(?:\nCOMMENT = '((?:[^']|'')*)')?;",
     re.DOTALL,
 )
 
 
+# The script loads these into GOVERNANCE, and a secure view takes the old name.
+BEHIND_VIEWS = {
+    "GOVERNANCE.PATHPT_LVL": "RAW_3P.PATHPT_LVL",
+    "GOVERNANCE.IC_GOAL": "CORE.IC_GOAL",
+}
+
+
 def script_comments() -> dict[str, str | None]:
-    """Each table the script creates, with its comment or None."""
+    """Each table the script creates, under the name arms read it by, with its
+    comment or None."""
     return {
-        f"{schema}.{table}": comment.replace("''", "'") if comment else None
+        BEHIND_VIEWS.get(f"{schema}.{table}", f"{schema}.{table}"): (
+            comment.replace("''", "'") if comment else None
+        )
         for schema, table, comment in _TABLE.findall(LOAD_SQL.read_text("utf-8"))
     }
 
@@ -43,3 +54,14 @@ def contract_comments() -> dict[str, str | None]:
 
 def test_the_load_script_sets_each_table_comment_of_the_contract() -> None:
     assert script_comments() == contract_comments()
+
+
+def test_the_governed_tables_load_behind_their_views() -> None:
+    script = LOAD_SQL.read_text("utf-8")
+    created = {f"{schema}.{table}" for schema, table, _ in _TABLE.findall(script)}
+    assert set(BEHIND_VIEWS) <= created
+    assert not set(BEHIND_VIEWS.values()) & created
+    schema = 'CREATE SCHEMA IF NOT EXISTS "PHARMA_BENCH"."GOVERNANCE";'
+    assert script.index(schema) < script.index('."GOVERNANCE"."IC_GOAL"')
+    # A reload keeps the grant the view's owner reads the table with.
+    assert script.count("\n)\nCOPY GRANTS") == len(BEHIND_VIEWS)

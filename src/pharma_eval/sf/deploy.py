@@ -1,13 +1,13 @@
 """pharma-sf deploy: run the compiled Snowflake layer [snowflake.md step 7.2].
 
-The plan's build statements run first, then its metadata, then governance. In
-governance the two policies are attached again before the plan's grants. Every
-statement is safe to run again. None of this SQL has run on Snowflake.
+The plan's build statements run first, then its metadata, then governance, which
+is its grants. Every statement is safe to run again. None of this SQL has run on
+Snowflake.
 
 snapshot.json holds the arm S hash. It is computed from the SQL the deploy sends,
 not read back from Snowflake. The deploy does not run snowflake_governance.sql,
-which holds the policy bodies, so those are hashed from the script's text. An
-edited body that the operator has not run changes the hash while the live policy
+which creates the two secure views, so those are hashed from the script's text. An
+edited view that the operator has not run changes the hash while the live view
 stays old.
 """
 
@@ -22,7 +22,6 @@ from pharma_eval.agent.sf_plan import (
     SNAPSHOT_FILE,
     DeployPlan,
     Snapshot,
-    attach_statements,
     layer_snapshot,
     read_plan,
 )
@@ -56,11 +55,9 @@ def run_deploy(prepared: Prepared, backend: SqlBackend, principal: Principal) ->
     """Run every statement in phase order, then write snapshot.json. A deploy that
     stops early leaves no snapshot.json."""
     plan = prepared.plan
-    statements = (*attach_statements(plan.database), *plan.statements)
     target = prepared.plan_dir / SNAPSHOT_FILE
     target.unlink(missing_ok=True)
-    # The sort is stable, so the attaches stay ahead of the plan's grants.
-    for statement in sorted(statements, key=lambda s: PHASES.index(s.phase)):
+    for statement in sorted(plan.statements, key=lambda s: PHASES.index(s.phase)):
         try:
             backend.execute(statement.sql, principal, _MAX_ROWS, TIMEOUT_S)
         except SqlExecutionError as exc:
