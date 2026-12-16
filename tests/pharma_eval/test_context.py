@@ -9,10 +9,11 @@ from pathlib import Path
 import pytest
 
 from pharma_eval.agent.config import ConfigError
-from pharma_eval.records import read_runs
+from pharma_eval.records import Arm, read_runs
 from pharma_eval.scoring import context, report, scoring_files
 from pharma_eval.scoring.context import RunContext, RunCost, TokenUsage
-from pharma_semantic.shared.tool_contract import UC_DESCRIBE_TOOLS
+from pharma_eval.warehouse_names import COMMITTED_DATABASE as DB
+from pharma_semantic.shared.tool_contract import UC_DESCRIBE_TOOLS, Platform
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures/scoring/context"
 W, D, N, W2 = "t_W_QX1_r1", "t_D_QX1_r1", "t_N_QX1_r1", "t_W_QX1_r2"
@@ -178,6 +179,117 @@ def test_w_precision_reads_the_resolved_name(tmp_path: Path, given: str) -> None
     (tmp_path / "transcripts").mkdir()
     (tmp_path / record.transcript_path).write_text(json.dumps({"tool_calls": [call]}))
     assert context.precision(tmp_path, record) == 1.0
+
+
+SHOWN = (
+    ("pharma_demo.core.product", f"{DB}.CORE.PRODUCT"),
+    ("pharma_semantic.metrics.paid_rate", f"{DB}.PHARMA_SEMANTIC.PAID_RATE"),
+    (
+        "pharma_semantic.tools.shortest_bom_path",
+        f"{DB}.PHARMA_SEMANTIC.SHORTEST_BOM_PATH",
+    ),
+)
+FROM = "SELECT * FROM {}"
+
+
+def _describe(tool: str, given: str, shown: str, found: bool) -> dict[str, object]:
+    result = {"object": shown, "found": found}
+    envelope = {"result": result, "error": None}
+    return {"name": tool, "input": {"object": given}, "envelope": envelope}
+
+
+def test_s_precision_scores_as_d_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Step 8.4: arm S's context tables are the objects sf_describe_object found,
+    under their logical names. A describe that found nothing is a miss in both arms."""
+    monkeypatch.setenv("SNOWFLAKE_DATABASE", DB)
+    runs = {r.run_id: r for r in scoring_files.runs(FIXTURES)}
+    base = runs[D].executed_sql[0]
+    calls = {
+        Arm.DATABRICKS: [_describe("uc_describe", uc, uc, True) for uc, _ in SHOWN],
+        Arm.SNOWFLAKE: [
+            _describe("sf_describe_object", shown.lower(), shown, True)
+            for _, shown in SHOWN
+        ],
+    }
+    # Arm D counts the name it was given. S takes a name of any form, here two parts.
+    for arm, tool, name in (
+        (Arm.DATABRICKS, "uc_describe", "no.such.object"),
+        (Arm.SNOWFLAKE, "sf_describe_object", "no.object"),
+    ):
+        calls[arm].append(_describe(tool, name, name, False))
+    read = {
+        Arm.DATABRICKS: (FROM.format(SHOWN[0][0]), Platform.DATABRICKS),
+        Arm.SNOWFLAKE: (FROM.format(SHOWN[0][1]), Platform.SNOWFLAKE),
+    }
+    (tmp_path / "transcripts").mkdir()
+    got = {}
+    for arm, (sql, platform) in read.items():
+        statement = replace(base, sql=sql, platform=platform, source="agent")
+        record = replace(runs[D], arm=arm, executed_sql=[statement])
+        transcript = json.dumps({"tool_calls": calls[arm]})
+        (tmp_path / record.transcript_path).write_text(transcript)
+        got[arm] = context.precision(tmp_path, record)
+    want = got[Arm.DATABRICKS]
+    assert want is not None
+    assert 0 < want < 1
+    assert got[Arm.SNOWFLAKE] == want
+
+
+@pytest.mark.parametrize(
+    ("given", "want"),
+    [("product", 0.5), ("core.product", 0.5), (SHOWN[0][0], 1.0)],
+    ids=["one part", "two parts", "three parts, counted as given"],
+)
+def test_d_describe_that_found_nothing_under_a_short_name_is_a_miss(
+    tmp_path: Path, given: str, want: float
+) -> None:
+    """A name of fewer than three parts that uc_describe_object did not find is a
+    miss. A longer one is counted as given, so SQL that reads it is a hit."""
+    record = next(r for r in scoring_files.runs(FIXTURES) if r.run_id == D)
+    table = SHOWN[0][0]
+    sql = replace(record.executed_sql[0], sql=FROM.format(table), source="agent")
+    record = replace(record, executed_sql=[sql])
+    calls = [
+        _describe("uc_describe_object", table, table, True),
+        _describe("uc_describe_object", given, given, False),
+    ]
+    (tmp_path / "transcripts").mkdir()
+    (tmp_path / record.transcript_path).write_text(json.dumps({"tool_calls": calls}))
+    assert context.precision(tmp_path, record) == want
+
+
+def test_table_25_lists_arm_s_when_the_run_set_has_it(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An S run adds an S row to each per-arm part. Without one, no line has S."""
+    monkeypatch.setenv("SNOWFLAKE_DATABASE", DB)
+    prices = context.price_tables(root / "eval/config")
+    without = report.table_25(FIXTURES, ROWS, prices)
+    assert [line for line in without if line.startswith("| S |")] == []
+    shutil.copytree(FIXTURES, d := tmp_path / "d")
+    s = "t_S_QX1_r1"
+    lines = (d / "runs.jsonl").read_text().splitlines()
+    record = json.loads(next(x for x in lines if f'"{D}"' in x))
+    record |= {"run_id": s, "arm": "S", "raw_path": f"raw/{s}.jsonl"}
+    record["transcript_path"] = f"transcripts/{s}.json"
+    sql = FROM.format(f"{DB}.CORE.PRODUCT")
+    record["executed_sql"][0] |= {"platform": "snowflake", "sql": sql}
+    (d / "runs.jsonl").write_text("\n".join([*lines, json.dumps(record)]) + "\n")
+    shutil.copy(d / f"raw/{D}.jsonl", d / record["raw_path"])
+    shown = f"{DB}.CORE.PRODUCT"
+    calls = [_describe("sf_describe_object", shown, shown, True)]
+    (d / record["transcript_path"]).write_text(json.dumps({"tool_calls": calls}))
+    row = {"run_id": s, "agent": "S", "question": "QX1", "replicate": "1"}
+    text = report.table_25(d, [*ROWS, row | {"strict": "1"}], prices)
+    s_rows = [line for line in text if line.startswith("| S |")]
+    assert s_rows[0] == PER_ARM[1].replace("| D |", "| S |")
+    assert "| S | genie_ask | 1500.000 |" in s_rows
+    assert s_rows[-1] == "| S | 1 | 1.000 | 0 |"
+    # Per arm, by tool, ratios, waste, agreement, platform cost and precision.
+    assert len(s_rows) == 6 + len(D_CHARS)
+    assert [line for line in text if not line.startswith("| S |")] == without
 
 
 def _row(question: str, replicate: str, strict: str) -> dict[str, str]:

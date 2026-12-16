@@ -12,10 +12,15 @@ from datetime import date
 from enum import StrEnum
 from pathlib import Path
 
+from .graph_mapping import MetricMapping
 from .knowledge import _read_yaml
 from .knowledge_input import Input, Strs, parse
 from .knowledge_model import MetricLinksFile, SemanticModelFile
-from .knowledge_schema import DEFAULT_KNOWLEDGE_DIR, KnowledgeError
+from .knowledge_schema import (
+    DATABASE_PLACEHOLDER,
+    DEFAULT_KNOWLEDGE_DIR,
+    KnowledgeError,
+)
 
 SPEC_FILE = "metric_specs.yaml"
 AS_OF = "${AS_OF}"
@@ -81,6 +86,8 @@ class SharedMetricSpec:
     """Guidance for callers."""
     notes: tuple[str, ...] = ()
     """Why the measure or source differs from the knowledge expression."""
+    graph_mapping: MetricMapping | None = None
+    """The same facts for arm N's graph. Only the native Snowflake specs have it."""
 
     @property
     def filter_columns(self) -> tuple[str, ...]:
@@ -109,6 +116,7 @@ class _MetricSpecIn(Input):
     dimensions: tuple[_DimensionIn, ...]
     usage: str = ""
     notes: Strs = ()
+    graph_mapping: MetricMapping | None = None
 
     def build(
         self, name: str, as_of: str, translated: tuple[str, str | None], status: str
@@ -130,6 +138,7 @@ class _MetricSpecIn(Input):
             filter=condition,
             usage=self.usage.replace(AS_OF, as_of),
             notes=tuple(n.replace(AS_OF, as_of) for n in self.notes),
+            graph_mapping=self.graph_mapping,
         )
 
 
@@ -138,19 +147,30 @@ class _MetricSpecsFile(Input):
 
 
 def load_metric_specs(
-    as_of: str, root: Path = DEFAULT_KNOWLEDGE_DIR
+    as_of: str,
+    root: Path = DEFAULT_KNOWLEDGE_DIR,
+    *,
+    database: str | None = None,
+    links_root: Path | None = None,
 ) -> dict[str, SharedMetricSpec]:
     """Every metric's spec by metric name, for a run as of an ISO date.
 
     A spec without an authored measure takes its knowledge metric's expression
     and ``WHERE`` comment, translated as D's metric views translate them.
+
+    The native Snowflake specs name their ``database`` and take the neutral
+    ``metric_links.yaml`` from ``links_root``.
     """
     date.fromisoformat(as_of)
-    data = parse(_MetricSpecsFile, _read_yaml(root / SPEC_FILE), SPEC_FILE)
-    links = _read_yaml(root / "metric_links.yaml")
+    fills = {AS_OF: as_of}
+    if database:
+        fills[DATABASE_PLACEHOLDER] = database
+    raw = _read_yaml(root / SPEC_FILE, fills)
+    data = parse(_MetricSpecsFile, raw, SPEC_FILE)
+    links = _read_yaml((links_root or root) / "metric_links.yaml")
     links_in = parse(MetricLinksFile, links, "metric_links.yaml")
     status = {link.name: link.status for link in links_in.build()}
-    models = _read_yaml(root / "semantic_model.yaml")
+    models = _read_yaml(root / "semantic_model.yaml", fills)
     models_in = parse(SemanticModelFile, models, "semantic_model.yaml")
     translated: dict[str, tuple[str, str | None]] = {}
     for model in (m.build() for m in models_in.semantic_model):

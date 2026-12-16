@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from neo4j.exceptions import Neo4jError
 
-from pharma_eval.agent import arm_adapters, cli, loop
+from pharma_eval.agent import arm_adapters, cli, loop, sf_tools
 from pharma_eval.agent.arm_tools import STUB_ERROR
 from pharma_eval.agent.base_tools import BaseTools
 from pharma_eval.agent.cli import _registries
@@ -26,11 +26,13 @@ from pharma_eval.agent.plan import Plan
 from pharma_eval.agent.registry import ToolContext, ToolRegistry
 from pharma_eval.agent.sql_backends import QueryResult, SqlExecutionError
 from pharma_eval.records import Arm, Role
+from pharma_eval.warehouse_names import SnowflakeNames
 from pharma_semantic.databricks import tools as dbx_tools
 from pharma_semantic.neo4j.tool_warehouse import Warehouse
 from pharma_semantic.shared.knowledge import load_knowledge
 from pharma_semantic.shared.reference_sql import N_REFERENCE_SHOWN
 from pharma_semantic.shared.tool_contract import TOOL_PAIRS, Platform
+from pharma_settings.resources import DEFAULT_NAMES
 
 ARMS = load_arms_config(Path(__file__).resolve().parents[2] / "eval/config/arms.yaml")
 PRINCIPAL = Principal(role=Role.SUPPLY_PLANNER, name="sp-test-supply-planner")
@@ -58,6 +60,8 @@ def backend() -> Iterator[FakeSqlBackend]:
     """The run's warehouse, shared by the base tools, D and N's warehouse tools."""
     backend = FakeSqlBackend(Platform.DATABRICKS, lambda sql: QueryResult([], []))
     arm_adapters.configure_arm_d(backend)
+    names = SnowflakeNames(DEFAULT_NAMES, "NEO4J_FIELD_SEMANTIC_PHARMA")
+    arm_adapters.configure_arm_s(backend, names)
     warehouse = arm_adapters.neo_warehouse(backend)
     arm_adapters.configure_neo(NoGraph(), None, warehouse)
     try:
@@ -65,6 +69,7 @@ def backend() -> Iterator[FakeSqlBackend]:
     finally:
         arm_adapters.configure_neo(None)
         dbx_tools._configured = None
+        sf_tools._configured = None
 
 
 def _registry(backend: FakeSqlBackend, arms: list[Arm]) -> dict[Arm, ToolRegistry]:
@@ -116,6 +121,8 @@ def test_every_offered_tool_reaches_its_handler(backend: FakeSqlBackend) -> None
     assert names[Arm.NEO4J] == base | {p.n_tool for p in TOOL_PAIRS.values()}
     assert names[Arm.DATABRICKS] == base | {p.d_tool for p in TOOL_PAIRS.values()}
     assert names[Arm.GENIE] == {"genie_ask"}
+    sf_names = {f"sf_{p.n_tool}" for p in TOOL_PAIRS.values()}
+    assert names[Arm.SNOWFLAKE] == base | sf_names
 
 
 def test_a_removed_handler_is_caught(

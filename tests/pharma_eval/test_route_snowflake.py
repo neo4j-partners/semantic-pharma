@@ -6,6 +6,9 @@ and decoy use as the Databricks statements. A Snowflake record's crossing label 
 "not applicable", after "unknown" for missing Genie SQL. The map is built only for
 a Snowflake statement, so a Databricks run and a Snowflake run with no Snowflake
 statement need no SNOWFLAKE_DATABASE.
+
+Arm S's layer scores as arm D's does [step 8.4]. The expected tables are read from
+the compiled layer in semantic/snowflake/compiled.
 """
 
 from __future__ import annotations
@@ -13,17 +16,19 @@ from __future__ import annotations
 from dataclasses import replace
 
 import pytest
+import sqlglot
 
-from pharma_eval.records import ExecutedStatement
+from pharma_eval.records import Arm, ExecutedStatement, ToolUse
 from pharma_eval.scoring import report, route, scores
 from pharma_eval.scoring.answer_schema import AnswerSchema
+from pharma_eval.scoring.compare import _statements, databricks_tables
 from pharma_eval.warehouse_names import (
     COMMITTED_DATABASE,
     SNOWFLAKE_DATABASE_ENV,
     SnowflakeNames,
 )
 from pharma_semantic.shared.tool_contract import Platform
-from pharma_settings import EnvFileError
+from pharma_settings import REPO_DIR, EnvFileError
 from pharma_settings.resources import DEFAULT_NAMES
 
 from .scores_fixtures import TAGS, UNITS, _record, _section
@@ -165,3 +170,86 @@ def test_table_5_counts_not_applicable() -> None:
     assert "| did not cross | not applicable | no route score |" in table
     assert "| W | 0 | 0 | 0 | 0 | 0 | 0 | 2 | 0 |" in table
     assert "| N | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 |" in table
+
+
+COMPILED = REPO_DIR / "semantic" / "snowflake" / "compiled"
+LAYER = f"{COMMITTED_DATABASE}.PHARMA_SEMANTIC"
+VIEWS = sorted(p.stem.removeprefix("20_metric_") for p in COMPILED.glob("20_*.sql"))
+BOM_CALL = f"TABLE({LAYER}.SHORTEST_BOM_PATH(CAST(:m AS VARCHAR), 'FG-1'))"
+TRACE_CALL = "TABLE(PHARMA_SEMANTIC.TRACE_SUPPLY_EXPOSURE(p_supplier_id => 'S-1'))"
+STAR = "SELECT * FROM {}"
+VIEW_QUERY = "SEMANTIC_VIEW({} METRICS metric_rows.{})"
+
+
+def _compiled_tables(sql: str) -> frozenset[str]:
+    [tree] = _statements(sql)
+    return route._tables(databricks_tables(tree, NAMES), D)
+
+
+def test_every_compiled_view_has_its_databricks_sources() -> None:
+    assert [f"pharma_semantic.metrics.{v}" for v in VIEWS] == sorted(
+        route._view_sources()
+    )
+
+
+@pytest.mark.usefixtures("database")
+@pytest.mark.parametrize("view", VIEWS)
+def test_a_snowflake_view_read_counts_its_source_tables(view: str) -> None:
+    text = (COMPILED / f"20_metric_{view}.sql").read_text()
+    rows_view, _ = text.split("CREATE OR REPLACE SEMANTIC VIEW")
+    built = sqlglot.parse_one(rows_view, read="snowflake").expression
+    sources = _compiled_tables(built.sql("snowflake"))
+    name = f"{LAYER}.{view.upper()}"
+    short = f"PHARMA_SEMANTIC.{view.upper()}_ROWS"
+    for source in (VIEW_QUERY.format(name, view), f"{name}_ROWS", short):
+        sql = STAR.format(source)
+        assert list(route._reads(_sql(sql, S))) == [([], sources)], sql
+
+
+@pytest.mark.usefixtures("database")
+@pytest.mark.parametrize("function", ["shortest_bom_path", "trace_supply_exposure"])
+def test_a_layer_function_call_counts_its_certified_tables(function: str) -> None:
+    text = (COMPILED / "30_functions.sql").read_text()
+    created = f"CREATE OR REPLACE FUNCTION {LAYER}.{function.upper()}("
+    body = text.split(created)[1].split("$$")[1]
+    want = _compiled_tables(body)
+    [certified] = [c for c in route._certified() if c.name == function]
+    assert certified.tables == want
+    call = BOM_CALL if function == "shortest_bom_path" else TRACE_CALL
+    for sql in (
+        STAR.format(call),
+        STAR.format(f"{call} AS t ORDER BY 1"),
+        STAR.format(f"(VALUES (1)) AS v, LATERAL {call} AS f"),
+    ):
+        assert list(route._reads(_sql(sql, S))) == [([want], frozenset())], sql
+    assert route.sql_use([_sql(STAR.format(call), S)]) == (True, "certified")
+
+
+@pytest.mark.usefixtures("database")
+def test_arm_s_recall_and_decoys_see_through_the_layer() -> None:
+    metric = STAR.format(VIEW_QUERY.format(f"{LAYER}.PAID_RATE", "paid_rate"))
+    sent = [_sql(metric, S, "sf_query_metric")]
+    sent += [_sql(STAR.format(BOM_CALL), S, "sf_shortest_bom_path")]
+    got = route.route_score(KEY, sent, False, "snowflake")
+    assert got == route.RouteScore(1.0, True, "not applicable")
+
+
+@pytest.mark.parametrize(
+    ("uses", "want"),
+    [
+        ([("sf_describe_object", 1), ("sf_query_metric", 2)], (2, 2)),
+        ([("sf_get_context", 1)], (1, 1)),
+        ([("sf_describe_object", 1)], (1, None)),
+        ([("describe_table", 1), ("run_sql", 2)], (0, None)),
+    ],
+)
+def test_arm_s_tool_calls_are_layer_calls(
+    uses: list[tuple[str, int]], want: tuple[int, int | None]
+) -> None:
+    assert route.layer_use(Arm.SNOWFLAKE, [ToolUse(*u) for u in uses], []) == want
+
+
+def test_arm_s_run_sql_data_call_is_the_first_data_turn() -> None:
+    sent = [replace(_sql(PRODUCT, S), turn=1)]
+    uses = [ToolUse("sf_query_metric", 3)]
+    assert route.layer_use(Arm.SNOWFLAKE, uses, sent) == (1, 1)

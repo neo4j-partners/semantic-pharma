@@ -25,6 +25,11 @@ from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 SNOWFLAKE_DATABASE_ENV = "SNOWFLAKE_DATABASE"
 COMMITTED_DATABASE = "NEO4J_FIELD_SEMANTIC_PHARMA"
 SUPPLY_SCHEMA = "SUPPLY"
+# The role that reads the layer, held by the benchmark's service user alone, and
+# the one statement by which arm S's session turns it on. The audit takes this
+# text and no other.
+LAYER_READER_ROLE = "PHARMA_LAYER_READER"  # infra/snowflake/snowflake_roles.sql
+USE_LAYER_READER = f"USE SECONDARY ROLES {LAYER_READER_ROLE}"
 TABLES_CONTRACT = REPO_DIR / "contracts" / "tables.json"
 
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_$]*")

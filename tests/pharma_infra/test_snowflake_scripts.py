@@ -1,37 +1,53 @@
 """The Snowflake roles and governance scripts, read as text.
 
 The operator runs both scripts in Snowsight, so these tests run nothing against
-Snowflake. They check the grants against the Databricks grants, and the policies
-against the hand-written ``40_governance.sql`` that the auditor scores against.
+Snowflake. They check the grants against the Databricks grants, and the secure
+views against the hand-written ``40_governance.sql`` that the auditor scores against.
 """
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
 import pytest
 
 from pharma_eval.agent.governance_check import GOVERNANCE_SQL, Governance
+from pharma_eval.agent.sf_plan import PLAN_FILE, load_plan
+from pharma_eval.sf.compile import COMPILED_DIR
 from pharma_infra.core.names import PHARMA_DEMO_SCHEMAS, PHARMA_ROLES
 
 REPO = Path(__file__).resolve().parents[2]
 SNOWFLAKE = REPO / "infra" / "snowflake"
 ROLES_SQL = SNOWFLAKE / "snowflake_roles.sql"
 GOVERNANCE_SF_SQL = SNOWFLAKE / "snowflake_governance.sql"
+DEPLOY_ROLE_SQL = SNOWFLAKE / "snowflake_deploy_role.sql"
+LOAD_SQL = SNOWFLAKE / "snowflake_load.sql"
 DBX_SQL = REPO / "infra" / "databricks" / "sql"
 
-DB = '"NEO4J_FIELD_SEMANTIC_PHARMA"'
+# The user's own database. The committed one is another user's, so no script
+# names it.
+DB = '"PHARMA_BENCH"'
+OTHER_DB = "NEO4J_FIELD_SEMANTIC_PHARMA"
+SUPPLY_LOAD_SQL = SNOWFLAKE / "snowflake_supply_load.sql"
+CONTRACT = REPO / "contracts" / "tables.json"
 READER = "PHARMA_DATA_READER"
 AUDITOR = "PHARMA_AUDITOR"
+LAYER_READER = "PHARMA_LAYER_READER"
 SERVICE_USER = "PHARMA_BENCH_SVC"
 AUDITOR_USER = "PHARMA_AUDITOR_SVC"
 WAREHOUSE = "PHARMA_BENCH_WH"
+DEPLOYER = "PHARMA_DEPLOYER"
+DEPLOYER_USER = "PHARMA_DEPLOYER_SVC"
 # The Databricks data catalog's schemas, plus SUPPLY, the loaded copy of the
 # supply_demo foreign catalog. STAGING holds the load stage and VG the Aura views.
 DATA_SCHEMAS = (*(s.upper() for s in PHARMA_DEMO_SCHEMAS), "SUPPLY")
 HIDDEN_SCHEMAS = ("STAGING", "VG", "GOVERNANCE")
-POLICY_SCHEMA = f'{DB}."GOVERNANCE"'
+BASE_SCHEMA = f'{DB}."GOVERNANCE"'
+# Each governed name is a secure view over the same-named table in GOVERNANCE.
+VIEWS = (f'{DB}."RAW_3P"."PATHPT_LVL"', f'{DB}."CORE"."IC_GOAL"')
+BASES = (f'{BASE_SCHEMA}."PATHPT_LVL"', f'{BASE_SCHEMA}."IC_GOAL"')
 
 
 def statements(path: Path, *, upper: bool = True) -> list[str]:
@@ -53,9 +69,8 @@ def governance() -> list[str]:
 
 def test_roles_script_creates_benchmark_roles_and_auditor() -> None:
     created = {s for s in roles() if s.startswith("CREATE ROLE")}
-    assert created == {
-        f"CREATE ROLE IF NOT EXISTS {role}" for role in (*PHARMA_ROLES, READER, AUDITOR)
-    }
+    names = (*PHARMA_ROLES, READER, AUDITOR, LAYER_READER)
+    assert created == {f"CREATE ROLE IF NOT EXISTS {role}" for role in names}
 
 
 def test_databricks_data_grants_are_read_only() -> None:
@@ -108,8 +123,34 @@ def test_shared_user_holds_the_four_roles_with_no_secondary_roles() -> None:
     ) in script
     granted = {s for s in script if s.endswith(f"TO USER {SERVICE_USER}")}
     assert granted == {
-        f"GRANT ROLE {role} TO USER {SERVICE_USER}" for role in PHARMA_ROLES
+        f"GRANT ROLE {role} TO USER {SERVICE_USER}"
+        for role in (*PHARMA_ROLES, LAYER_READER)
     }
+
+
+def test_only_the_service_user_holds_the_layer_reader() -> None:
+    # No role holds it, so no persona session reads the layer until it turns
+    # the role on as a secondary role.
+    script = roles()
+    held = [s for s in script if s.startswith(f"GRANT ROLE {LAYER_READER} ")]
+    assert held == [f"GRANT ROLE {LAYER_READER} TO USER {SERVICE_USER}"]
+    # It needs the database to reach the schema. The deploy grants the rest.
+    assert [s for s in script if s.endswith(f"TO ROLE {LAYER_READER}")] == [
+        f"GRANT USAGE ON DATABASE {DB} TO ROLE {LAYER_READER}"
+    ]
+    assert [s for s in script if s.startswith(f"GRANT ROLE {READER} TO USER")] == []
+
+
+@pytest.mark.parametrize("path", sorted(SNOWFLAKE.glob("*.sql")), ids=lambda p: p.name)
+def test_no_script_lets_a_persona_read_the_layer(path: Path) -> None:
+    holders = (READER, *PHARMA_ROLES)
+    assert [
+        s
+        for s in statements(path)
+        if s.startswith("GRANT ")
+        and "PHARMA_SEMANTIC" in s
+        and s.split(" TO ROLE ")[-1].split()[0] in holders
+    ] == []
 
 
 def test_auditor_user_holds_only_the_auditor_role() -> None:
@@ -154,91 +195,212 @@ def test_warehouse_is_xsmall_with_short_auto_suspend() -> None:
 
 
 @pytest.mark.parametrize(
-    "path", [ROLES_SQL, GOVERNANCE_SF_SQL], ids=["roles", "governance"]
+    "path",
+    [ROLES_SQL, GOVERNANCE_SF_SQL, DEPLOY_ROLE_SQL],
+    ids=["roles", "governance", "deploy role"],
 )
 def test_every_create_is_safe_to_run_again(path: Path) -> None:
     script = statements(path)
     creates = [s for s in script if s.startswith("CREATE ")]
     assert creates
-    # CREATE OR REPLACE would drop grants, and fails on an attached policy.
-    assert [
-        s for s in creates if not re.match(r"CREATE (\w+ ){1,3}IF NOT EXISTS ", s)
-    ] == []
+    # CREATE OR REPLACE drops a view's grants unless it copies them.
+    safe = (
+        r"CREATE (\w+ ){1,3}IF NOT EXISTS "
+        r"|CREATE OR REPLACE SECURE VIEW \S+ COPY GRANTS "
+    )
+    assert [s for s in creates if not re.match(safe, s)] == []
     assert script[0].startswith("USE ROLE ACCOUNTADMIN")
 
 
-def test_governance_header_tells_operator_to_check_the_edition() -> None:
-    header = GOVERNANCE_SF_SQL.read_text(encoding="utf-8").split("\n\n", 1)[0]
-    assert "Enterprise Edition" in header
-    assert "Standard Edition" in header
-    assert "stop" in header.lower()
+@pytest.mark.parametrize("path", sorted(SNOWFLAKE.glob("*.sql")), ids=lambda p: p.name)
+def test_no_script_names_the_other_users_database(path: Path) -> None:
+    assert OTHER_DB not in path.read_text(encoding="utf-8").upper()
 
 
-def _comments(kind: str) -> dict[str, str]:
-    """Policy name to its COMMENT, for each ``ALTER <kind> POLICY ... SET COMMENT``."""
-    policy = f'{re.escape(POLICY_SCHEMA)}\\."(\\w+)"'
-    pattern = rf"ALTER {kind} POLICY {policy} SET COMMENT = '(.*)'"
-    return {
-        m.group(1): m.group(2)
-        for s in statements(GOVERNANCE_SF_SQL, upper=False)
-        if (m := re.fullmatch(pattern, s, re.IGNORECASE))
-    }
+@pytest.mark.parametrize(
+    ("path", "stage", "platform"),
+    [(LOAD_SQL, "LOAD", "databricks"), (SUPPLY_LOAD_SQL, "SUPPLY_LOAD", "fabric")],
+    ids=["commercial", "supply"],
+)
+def test_each_load_script_reads_a_file_for_each_contract_table(
+    path: Path, stage: str, platform: str
+) -> None:
+    script = path.read_text(encoding="utf-8")
+    read = re.findall(rf"@PHARMA_BENCH\.STAGING\.{stage}/(\w+)\.parquet", script)
+    tables = json.loads(CONTRACT.read_text(encoding="utf-8"))["tables"]
+    expected = [
+        t["fq_name"].split(".")[-1] for t in tables if t["platform"] == platform
+    ]
+    assert sorted(n.lower() for n in read) == sorted(n.lower() for n in expected)
 
 
-def test_each_policy_comment_names_its_policy_id() -> None:
-    # Each comment is the policy id and text of the 40_governance.sql function.
-    text = GOVERNANCE_SQL.read_text(encoding="utf-8")
-    dbx = dict(re.findall(r"COMMENT '(POL-[\w-]+): (.*)'", text))
-    assert set(dbx) == {"POL-PHI-02", "POL-IC-03"}
-    assert _comments("MASKING") == {
-        "GOV_MASK_POL_PHI_02": f"POL-PHI-02: {dbx['POL-PHI-02']}"
-    }
-    assert _comments("ROW ACCESS") == {
-        "GOV_FILTER_POL_IC_03": f"POL-IC-03: {dbx['POL-IC-03']}"
-    }
+def _name(table: str) -> str:
+    """A Databricks table name as the Snowflake scripts quote it."""
+    schema, name = (part.upper() for part in table.split(".")[1:])
+    return f'{DB}."{schema}"."{name}"'
+
+
+def _view(name: str) -> str:
+    """The statement that creates the secure view at name."""
+    create = f"CREATE OR REPLACE SECURE VIEW {name} "
+    [found] = [s for s in governance() if s.startswith(create)]
+    return found
+
+
+def _view_columns(name: str) -> list[str]:
+    select = _view(name).split(" AS SELECT ", 1)[1].split(" FROM ", 1)[0]
+    return [re.findall(r'"(\w+)"', item)[-1] for item in select.split(",")]
+
+
+def _load_table(base: str) -> str:
+    create = f"CREATE OR REPLACE TABLE {base} ("
+    [found] = [s for s in statements(LOAD_SQL) if s.startswith(create)]
+    return found
+
+
+@pytest.mark.parametrize(
+    ("view", "base"), list(zip(VIEWS, BASES, strict=True)), ids=["pathpt", "ic goal"]
+)
+def test_each_view_has_the_columns_and_comment_of_its_table(
+    view: str, base: str
+) -> None:
+    table = _load_table(base)
+    columns = table.split(" (", 1)[1].rsplit(")", 1)[0]
+    assert _view_columns(view) == re.findall(r'"(\w+)" ', columns)
+    comment = re.compile(r" COMMENT = ('(?:[^']|'')*')")
+    head = _view(view).split(" AS SELECT ", 1)[0]
+    assert comment.findall(head) == comment.findall(table)
 
 
 def test_governance_names_the_same_table_column_and_roles_as_databricks() -> None:
     dbx = Governance.load()
-    script = governance()
     [mask] = dbx.masks
-    schema, table = (part.upper() for part in mask.table.split(".")[1:])
     column = mask.column.upper()
-    target = f'{DB}."{schema}"."{table}" MODIFY COLUMN "{column}"'
-    mask_policy = f'{POLICY_SCHEMA}."GOV_MASK_POL_PHI_02"'
-    assert f"ALTER TABLE {target} UNSET MASKING POLICY" in script
-    assert f"ALTER TABLE {target} SET MASKING POLICY {mask_policy}" in script
+    masked = _view(_name(mask.table))
+    assert f"'***MASKED***'::VARCHAR AS \"{column}\"" in masked
+    # The mask applies to every role, and the view keeps every row.
+    assert masked.endswith(f"FROM {BASES[0]}")
 
     [row_filter] = dbx.row_filters
-    schema, table = (part.upper() for part in row_filter.table.split(".")[1:])
-    target = f'ALTER TABLE {DB}."{schema}"."{table}"'
-    row_policy = f'{POLICY_SCHEMA}."GOV_FILTER_POL_IC_03"'
-    assert f"{target} DROP ALL ROW ACCESS POLICIES" in script
-    assert f'{target} ADD ROW ACCESS POLICY {row_policy} ON ("REP_ID")' in script
     permitted = ", ".join(f"'{r}'" for r in sorted(row_filter.permitted_roles))
-    body = f"SET BODY -> CURRENT_ROLE() IN ({permitted})"
-    assert f"ALTER ROW ACCESS POLICY {row_policy} {body}" in script
+    filtered = _view(_name(row_filter.table))
+    assert filtered.endswith(f"FROM {BASES[1]} WHERE CURRENT_ROLE() IN ({permitted})")
+    assert (_name(mask.table), _name(row_filter.table)) == VIEWS
 
 
-def test_attaches_follow_their_detach_and_body_updates() -> None:
-    # A re-run keeps each policy, resets its body and comment, then re-attaches it.
+def test_each_view_is_under_a_comment_that_names_its_policy() -> None:
+    # Each comment is the policy id and text of the 40_governance.sql function.
+    text = GOVERNANCE_SQL.read_text(encoding="utf-8")
+    dbx = dict(re.findall(r"COMMENT '(POL-[\w-]+): (.*)'", text))
+    assert set(dbx) == {"POL-PHI-02", "POL-IC-03"}
+    script = GOVERNANCE_SF_SQL.read_text(encoding="utf-8")
+    for policy, view in zip(("POL-PHI-02", "POL-IC-03"), VIEWS, strict=True):
+        assert (
+            f"-- {policy}: {dbx[policy]}\nCREATE OR REPLACE SECURE VIEW {view}\n"
+        ) in script
+
+
+def test_the_reader_is_granted_the_views_and_not_the_tables() -> None:
     script = governance()
+    assert [s for s in script if s.startswith(("GRANT ", "REVOKE "))] == [
+        *(f"GRANT SELECT ON VIEW {view} TO ROLE {READER}" for view in VIEWS),
+        # A renamed table keeps the grants it had.
+        *(f"REVOKE SELECT ON TABLE {base} FROM ROLE {READER}" for base in BASES),  # noqa: S608
+    ]
 
-    def at(prefix: str) -> int:
-        [index] = [i for i, s in enumerate(script) if s.startswith(prefix)]
-        return index
 
-    mask = f'{POLICY_SCHEMA}."GOV_MASK_POL_PHI_02"'
-    row = f'{POLICY_SCHEMA}."GOV_FILTER_POL_IC_03"'
-    pathpt = f'ALTER TABLE {DB}."RAW_3P"."PATHPT_LVL"'
-    ic_goal = f'ALTER TABLE {DB}."CORE"."IC_GOAL"'
-    assert at(f"CREATE MASKING POLICY IF NOT EXISTS {mask}") < at(
-        f"ALTER MASKING POLICY {mask} SET BODY -> '***MASKED***'"
+@pytest.mark.parametrize("path", sorted(SNOWFLAKE.glob("*.sql")), ids=lambda p: p.name)
+def test_no_script_uses_a_masking_or_row_access_policy(path: Path) -> None:
+    # The account is Standard Edition, which has neither.
+    assert [
+        s for s in statements(path) if re.search("(MASKING|ROW ACCESS) POLIC", s)
+    ] == []
+
+
+def deploy_role() -> list[str]:
+    return statements(DEPLOY_ROLE_SQL)
+
+
+def test_deploy_role_script_creates_only_the_deployer() -> None:
+    script = deploy_role()
+    assert [s for s in script if s.startswith("CREATE ROLE")] == [
+        f"CREATE ROLE IF NOT EXISTS {DEPLOYER}"
+    ]
+    assert f"CREATE USER IF NOT EXISTS {DEPLOYER_USER} TYPE = SERVICE" in script
+    assert (
+        f"ALTER USER {DEPLOYER_USER} SET TYPE = SERVICE DEFAULT_SECONDARY_ROLES = () "
+        f"DEFAULT_ROLE = {DEPLOYER} DEFAULT_WAREHOUSE = {WAREHOUSE}"
+    ) in script
+    # The user holds the deployer role alone, and the deployer holds no other role.
+    assert [s for s in script if s.startswith("GRANT ROLE ")] == [
+        f"GRANT ROLE {DEPLOYER} TO ROLE SYSADMIN",
+        f"GRANT ROLE {DEPLOYER} TO USER {DEPLOYER_USER}",
+    ]
+
+
+def test_deploy_role_script_is_safe_to_run_again() -> None:
+    safe = re.compile(
+        r"USE ROLE |GRANT |ALTER USER \w+ SET |CREATE (\w+ ){1,3}IF NOT EXISTS "
     )
-    assert at(f'{pathpt} MODIFY COLUMN "PAT_KEY" UNSET') < at(
-        f'{pathpt} MODIFY COLUMN "PAT_KEY" SET MASKING POLICY'
+    assert [s for s in deploy_role() if not safe.match(s)] == []
+
+
+def test_every_ownership_grant_keeps_the_current_grants() -> None:
+    owned = [s for s in deploy_role() if s.startswith("GRANT OWNERSHIP ")]
+    assert [s for s in owned if not s.endswith(" COPY CURRENT GRANTS")] == []
+    # The layer schema, and the tables of every data schema the arms read.
+    layer = f'{DB}."PHARMA_SEMANTIC"'
+    targets = [f"SCHEMA {layer}"] + [
+        f'ALL TABLES IN SCHEMA {DB}."{schema}"' for schema in DATA_SCHEMAS
+    ]
+    targets += [f"VIEW {view}" for view in VIEWS]
+    assert sorted(owned) == sorted(
+        f"GRANT OWNERSHIP ON {t} TO ROLE {DEPLOYER} COPY CURRENT GRANTS"
+        for t in targets
     )
-    assert at(f"CREATE ROW ACCESS POLICY IF NOT EXISTS {row}") < at(
-        f"ALTER ROW ACCESS POLICY {row} SET BODY"
-    )
-    assert at(f"{ic_goal} DROP ALL") < at(f"{ic_goal} ADD ROW ACCESS POLICY")
+
+
+def test_deploy_role_script_holds_no_account_level_or_future_grant() -> None:
+    grants = [s for s in deploy_role() if s.startswith("GRANT ")]
+    assert [s for s in grants if re.search(r"\bON ACCOUNT\b", s)] == []
+    assert [s for s in grants if re.search(r"\bFUTURE\b", s)] == []
+    # The deploy issues the reader's grants itself, one object at a time.
+    assert [s for s in grants if s.endswith(f"TO ROLE {READER}")] == []
+
+
+def test_the_deployer_reads_the_tables_behind_its_views() -> None:
+    # A view reads its table as its owner, so the owner needs SELECT on it.
+    script = deploy_role()
+    assert [s for s in script if " ON TABLE " in s] == [
+        f"GRANT SELECT ON TABLE {base} TO ROLE {DEPLOYER}" for base in BASES
+    ]
+    assert f"GRANT USAGE ON SCHEMA {BASE_SCHEMA} TO ROLE {DEPLOYER}" in script
+
+
+def test_the_role_script_creates_the_schema_as_the_plan_does() -> None:
+    # The script runs first, so the plan's CREATE SCHEMA IF NOT EXISTS then does
+    # nothing. Its comment reaches Snowflake only if the script carries it.
+    plan = load_plan(COMPILED_DIR / PLAN_FILE)
+    # The committed plan is a fixture compiled under the other name.
+    planned = [
+        s.sql.replace(OTHER_DB, DB.strip('"'))
+        for s in plan.statements
+        if s.sql.startswith("CREATE SCHEMA ")
+    ]
+    created = [
+        s.replace('"', "")
+        for s in statements(DEPLOY_ROLE_SQL, upper=False)
+        if s.startswith("CREATE SCHEMA ")
+    ]
+    assert created == planned
+
+
+def test_deployer_has_the_warehouse_and_may_create_the_schema() -> None:
+    script = deploy_role()
+    for grant in (
+        f"GRANT USAGE ON WAREHOUSE {WAREHOUSE} TO ROLE {DEPLOYER}",
+        f"GRANT USAGE ON DATABASE {DB} TO ROLE {DEPLOYER}",
+        f"GRANT CREATE SCHEMA ON DATABASE {DB} TO ROLE {DEPLOYER}",
+    ):
+        assert grant in script
+    assert "UNTESTED" in DEPLOY_ROLE_SQL.read_text(encoding="utf-8")

@@ -78,6 +78,7 @@ from pharma_eval.agent.registry import ToolContext, ToolRegistry
 from pharma_eval.agent.sql_backends import SQL_TIMEOUT_TEXT
 from pharma_eval.records import (
     DATABRICKS_LAYER_ARMS,
+    SNOWFLAKE_LAYER_ARMS,
     Arm,
     ExecutedStatement,
     Role,
@@ -424,7 +425,11 @@ class Runner:
         secs = sum(e["elapsed_s"] for e in run.events if e.get("tool") in GENIE_TOOLS)
         stmts = sum(len(c.envelope.get("meta", {}).get("sql", [])) for c in genie_calls)
         u = run.usage
-        snapshot = self.layer_snapshot if spec.arm in DATABRICKS_LAYER_ARMS else "none"
+        snapshot = (
+            self.layer_snapshot
+            if spec.arm in DATABRICKS_LAYER_ARMS | SNOWFLAKE_LAYER_ARMS
+            else "none"
+        )
         if spec.arm is Arm.KNOWLEDGE:
             snapshot = knowledge_snapshot(
                 self.as_of, warehouse_source=self.warehouse_source

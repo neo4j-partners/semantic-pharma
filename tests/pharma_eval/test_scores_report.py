@@ -623,6 +623,16 @@ SPEC_T += "facts | spec fact count | fact count |\n|---|---|---|---|\n| S01 | sh
 SPEC_T += f"rank | 2 | 3 |\n\n{report.SPEC.format(2, 42, 4.8)}\n"
 
 
+def test_table_22_lists_arm_s_when_the_run_set_has_it() -> None:
+    rows = _rows(DN | {"S": [[1]] * 40})
+    for row in rows:
+        if row["agent"] == "S":
+            row |= {"layer_calls": "3", "first_data_turn": "2"}
+    report_text = build_report(rows, TAGS, LINES, title="t")
+    table = report_text.split("### Table 22")[1].split("### Table 23")[0]
+    assert "| N | 0.000 | -1.000 | 1.000 |\n| S | 3.000 | 1.000 | 0.000 |\n" in table
+
+
 def _sim() -> str:
     rows = _rows({"W": [[1]] * 40, "D": _halves([1], [0]), "N": _halves([0, 0], [0])})
     for row in rows:

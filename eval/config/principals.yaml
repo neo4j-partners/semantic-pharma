@@ -21,6 +21,9 @@
 #
 # auditor: the user that reads Snowflake query history for the audit. It is no
 #       benchmark role, so it is not under principals.
+# deployer: the user that pharma-sf deploy signs in as to build the Snowflake
+#       layer. It owns the data tables, so no arm or run path may load it. It is no
+#       benchmark role either.
 principals:
   FIELD_SALES:
     name: pharma-sp-field-sales
@@ -45,3 +48,6 @@ principals:
 auditor:
   name: pharma-sf-auditor
   snowflake: {user: PHARMA_SF_AUDITOR_USER, private_key_path: PHARMA_SF_AUDITOR_PRIVATE_KEY_PATH, role: PHARMA_AUDITOR}
+deployer:
+  name: pharma-sf-deployer
+  snowflake: {user: PHARMA_SF_DEPLOYER_USER, private_key_path: PHARMA_SF_DEPLOYER_PRIVATE_KEY_PATH, role: PHARMA_DEPLOYER}

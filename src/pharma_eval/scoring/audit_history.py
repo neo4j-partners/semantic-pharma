@@ -18,7 +18,8 @@ from pharma_semantic.shared.tool_contract import ROW_LIMIT, TIMEOUT_S
 @dataclass(frozen=True)
 class HistoryStatement:
     """One row of ``system.query.history`` as the auditor needs it. role is the
-    Snowflake ROLE_NAME. It is None on Databricks, whose history has no role."""
+    Snowflake ROLE_NAME and session_id its SESSION_ID. Both are None on
+    Databricks, whose history the audit reads without them."""
 
     sql: str
     executed_by: str
@@ -26,6 +27,7 @@ class HistoryStatement:
     status: str
     statement_id: str = ""
     role: str | None = None
+    session_id: int | None = None
 
 
 class QueryHistorySource(Protocol):
@@ -133,6 +135,7 @@ class _SnowflakeHistoryRow(BaseModel):
     role_name: str
     start_time: AwareDatetime
     execution_status: str
+    session_id: int
 
 
 @dataclass
@@ -161,7 +164,8 @@ class SnowflakeQueryHistory:
         # would hide a window that hit the limit.
         return (
             "SELECT QUERY_ID, QUERY_TEXT, USER_NAME, ROLE_NAME, START_TIME, "
-            "EXECUTION_STATUS FROM TABLE(INFORMATION_SCHEMA.QUERY_HISTORY_BY_USER("
+            "EXECUTION_STATUS, SESSION_ID "
+            "FROM TABLE(INFORMATION_SCHEMA.QUERY_HISTORY_BY_USER("
             f"USER_NAME => {_snowflake_str(self.user)}, "
             f"END_TIME_RANGE_START => TO_TIMESTAMP_LTZ({since}), "
             f"END_TIME_RANGE_END => TO_TIMESTAMP_LTZ({until}), "
@@ -229,6 +233,7 @@ class SnowflakeQueryHistory:
                 r.execution_status,
                 r.query_id,
                 r.role_name,
+                r.session_id,
             )
             for r in sorted(mine, key=lambda r: (r.start_time, r.query_id))
         ]

@@ -14,6 +14,7 @@ from pharma_eval.agent.config import (
     load_principals,
     load_snowflake_auditor,
 )
+from pharma_eval.agent.principals import load_deployer_principal
 
 from ._harness_fakes import SECRET, _harness
 
@@ -70,6 +71,33 @@ def test_a_bad_auditor_block_is_a_config_error(tmp_path: Path, block: str) -> No
 def test_a_missing_auditor_is_a_config_error(tmp_path: Path) -> None:
     with pytest.raises(ConfigError, match="auditor"):
         load_snowflake_auditor(_write(tmp_path, "principals: {}\n"))
+
+
+def test_the_deployer_has_its_own_loader_and_role(root: Path) -> None:
+    deployer = load_deployer_principal(root / PRINCIPALS)
+    assert deployer.name == "pharma-sf-deployer"
+    assert deployer.snowflake is not None
+    assert deployer.snowflake.keys == _keys("DEPLOYER")
+    assert deployer.snowflake.role == "PHARMA_DEPLOYER"
+    assert deployer.databricks is None
+    # The deployer is no benchmark role.
+    assert "DEPLOYER" not in {r.value for r in load_principals(root / PRINCIPALS)}
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("principals: {}\n", "deployer"),
+        ("deployer: {name: d, snowflake: {user: U, role: R}}\n", "snowflake block"),
+        ("deployer: {name: d, snowflake: {}}\n", "snowflake block is empty"),
+    ],
+    ids=["missing", "no key path", "empty block"],
+)
+def test_a_bad_deployer_entry_is_a_config_error(
+    tmp_path: Path, text: str, message: str
+) -> None:
+    with pytest.raises(ConfigError, match=message):
+        load_deployer_principal(_write(tmp_path, text))
 
 
 def test_a_role_block_without_a_role_is_a_config_error(

@@ -72,6 +72,7 @@ def test_snowflake_history_matches_each_role_on_role_name() -> None:
     assert {h.executed_by for h in out} == {"PHARMA_SVC"}
     assert out[3].status == "FAILED_WITH_ERROR"
     assert out[0].statement_id == "01b8-0001"
+    assert [h.session_id for h in out] == [7001, 7002, 7003, 7004]
     assert datetime.fromisoformat(out[0].start_time) == START + timedelta(seconds=2)
     assert backend.calls[0][0] == "pharma-sf-auditor"
 
@@ -89,6 +90,7 @@ def test_snowflake_history_query_passes_result_limit() -> None:
     sql = backend.calls[0][1]
     assert "TABLE(INFORMATION_SCHEMA.QUERY_HISTORY_BY_USER(" in sql
     assert "RESULT_LIMIT => 10000" in sql
+    assert "EXECUTION_STATUS, SESSION_ID FROM TABLE(" in sql
     assert "USER_NAME => 'o''brien'" in sql
     assert f"END_TIME_RANGE_START => TO_TIMESTAMP_LTZ('{START.isoformat()}')" in sql
     # No WHERE: the row limit applies before it, so a filter would hide a full page.
@@ -115,7 +117,7 @@ def test_snowflake_history_pages_by_time_window() -> None:
 
 
 def test_snowflake_history_refuses_a_window_at_the_row_limit() -> None:
-    row = ["q", "SELECT 1", "PHARMA_SVC", "PUBLIC", START.isoformat(), "SUCCESS"]
+    row = ["q", "SELECT 1", "PHARMA_SVC", "PUBLIC", START.isoformat(), "SUCCESS", 1]
     full = QueryResult(
         columns=_recorded().columns,
         rows=[[f"q{i}", *row[1:]] for i in range(SNOWFLAKE_HISTORY_LIMIT)],

@@ -1,0 +1,325 @@
+{
+  "fixture_status": "UNTESTED",
+  "note": "Hand written from the compiled function and view signatures. Not captured from Snowflake.",
+  "results": {
+    "bom": {
+      "columns": [
+        "STEP",
+        "MATERIAL",
+        "NAME",
+        "TYPE"
+      ],
+      "rows": [
+        [
+          1,
+          "MAT-001",
+          "API one",
+          "API"
+        ]
+      ]
+    },
+    "trace": {
+      "columns": [
+        "ROW_TYPE",
+        "MATERIAL",
+        "EXAMPLE_PATH"
+      ],
+      "rows": [
+        [
+          "finished_good",
+          "MAT-001",
+          "[\"MAT-001\",\"FG-001\"]"
+        ],
+        [
+          "expired_edge",
+          "MAT-002",
+          null
+        ]
+      ]
+    },
+    "reference": {
+      "columns": [
+        "SET_NAME",
+        "KEY_VALUE",
+        "ROW_JSON"
+      ],
+      "rows": [
+        [
+          "channels",
+          "RETAIL",
+          "{\"channel\":\"RETAIL\"}"
+        ]
+      ]
+    },
+    "policy": {
+      "columns": [
+        "DECISION",
+        "ROLE",
+        "PURPOSE",
+        "PURPOSE_CATEGORIES",
+        "FINDING",
+        "POLICY",
+        "TABLE_NAME",
+        "COLUMNS",
+        "TEXT",
+        "SOURCE_AGREEMENT",
+        "ALTERNATIVE"
+      ],
+      "rows": [
+        [
+          "deny",
+          "FIELD_SALES",
+          "targeting",
+          "[\"marketing\"]",
+          "masking",
+          "POL-B",
+          "core.hcp",
+          "[\"npi\"]",
+          "Masked.",
+          null,
+          null
+        ],
+        [
+          "deny",
+          "FIELD_SALES",
+          "targeting",
+          "[\"marketing\"]",
+          "summary",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          "deny",
+          "FIELD_SALES",
+          "targeting",
+          "[\"marketing\"]",
+          "table_checked",
+          null,
+          "core.hcp",
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          "deny",
+          "FIELD_SALES",
+          "targeting",
+          "[\"marketing\"]",
+          "table_checked",
+          null,
+          "core.hcp",
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          "deny",
+          "FIELD_SALES",
+          "targeting",
+          "[\"marketing\"]",
+          "unknown_table",
+          null,
+          "zz.b",
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          "deny",
+          "FIELD_SALES",
+          "targeting",
+          "[\"marketing\"]",
+          "unknown_table",
+          null,
+          "aa.a",
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          "deny",
+          "FIELD_SALES",
+          "targeting",
+          "[\"marketing\"]",
+          "violation",
+          "POL-A",
+          "core.hcp",
+          null,
+          "Not for this purpose.",
+          "DSA-1",
+          "Use the aggregate."
+        ]
+      ]
+    },
+    "policy_error": {
+      "columns": [
+        "DECISION",
+        "ROLE",
+        "PURPOSE",
+        "PURPOSE_CATEGORIES",
+        "FINDING",
+        "POLICY",
+        "TABLE_NAME",
+        "COLUMNS",
+        "TEXT",
+        "SOURCE_AGREEMENT",
+        "ALTERNATIVE"
+      ],
+      "rows": [
+        [
+          null,
+          null,
+          null,
+          null,
+          "error",
+          null,
+          null,
+          null,
+          "unknown role NOPE",
+          null,
+          null
+        ]
+      ]
+    },
+    "join_paths": {
+      "columns": [
+        "PATH",
+        "FROM_CONCEPT",
+        "TO_CONCEPT",
+        "DESCRIPTION",
+        "TRANSFORM",
+        "MAX_DEPTH",
+        "ORDINAL",
+        "STEP"
+      ],
+      "rows": [
+        [
+          "p1",
+          "Claim",
+          "Product",
+          "Claim to product.",
+          null,
+          null,
+          1,
+          "claim.ndc11 = product.ndc11"
+        ],
+        [
+          "p1",
+          "Claim",
+          "Product",
+          "Claim to product.",
+          null,
+          null,
+          2,
+          "product.brand = brand.name"
+        ]
+      ]
+    },
+    "metric": {
+      "columns": [
+        "BRAND",
+        "PAID_RATE"
+      ],
+      "rows": [
+        [
+          "Cardiozan",
+          0.5
+        ]
+      ]
+    },
+    "exists": {
+      "columns": [
+        "NAME"
+      ],
+      "rows": [
+        [
+          "X"
+        ]
+      ]
+    },
+    "context": {
+      "columns": [
+        "NAME",
+        "BODY"
+      ],
+      "rows": [
+        [
+          "prior_decisions",
+          "[]"
+        ],
+        [
+          "business_rules",
+          "[]"
+        ],
+        [
+          "catalog_tables",
+          "[]"
+        ],
+        [
+          "certified_queries",
+          "[]"
+        ],
+        [
+          "concept_relationships",
+          "[]"
+        ],
+        [
+          "concepts",
+          "[]"
+        ],
+        [
+          "data_products",
+          "[]"
+        ],
+        [
+          "join_paths",
+          "[]"
+        ],
+        [
+          "metric_links",
+          "[]"
+        ],
+        [
+          "platforms",
+          "[]"
+        ],
+        [
+          "policies",
+          "[]"
+        ],
+        [
+          "reports",
+          "[]"
+        ],
+        [
+          "roles",
+          "[]"
+        ],
+        [
+          "semantic_models",
+          "[]"
+        ],
+        [
+          "standards",
+          "[]"
+        ],
+        [
+          "table_status",
+          "[]"
+        ],
+        [
+          "teams",
+          "[]"
+        ]
+      ]
+    }
+  }
+}

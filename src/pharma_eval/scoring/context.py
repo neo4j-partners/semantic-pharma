@@ -9,7 +9,8 @@ Wasted work counts failed agent SQL, failed calls with no executed statement at 
 step and tool, and the attempts after the first. No count reads error text.
 Metadata precision is the share of a run's context tables that its agent SQL read.
 The context tables come from its transcript's structured fields, per arm. Arm W's
-is the name describe_table resolved, never the model's input.
+is the name describe_table resolved, never the model's input, and arm S's the name
+sf_describe_object found, or a miss when it found none.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from pharma_eval.agent.config import ConfigError, Prices, load_harness_config
 from pharma_eval.records import Arm, RunRecord
 from pharma_eval.scoring import route
 from pharma_eval.scoring.auditor import load_transcript
+from pharma_eval.warehouse_names import SnowflakeNames
 from pharma_semantic.shared.tool_contract import UC_DESCRIBE_TOOLS
 
 DATA_TOOLS = frozenset({"run_sql"})
@@ -41,12 +43,53 @@ class _Described(BaseModel, frozen=True):
     table: str
 
 
+class _Object(BaseModel, frozen=True):
+    """What sf_describe_object answered, under the name Snowflake shows."""
+
+    object: str
+    found: bool
+
+
+class _Answer(BaseModel, frozen=True):
+    """Whether uc_describe_object found the name. A result that does not say
+    counts as found."""
+
+    found: bool = True
+
+
+def _d_described(call: Mapping[str, Any]) -> list[str]:
+    """The name uc_describe_object was given. One of fewer than three parts that
+    it did not find is a miss, under the placeholder arm S writes."""
+    given = call["input"]["object"]
+    short = len(given.split(".")) < 3
+    if short and not _Answer.model_validate(call["envelope"]["result"]).found:
+        return [f"not.found.{given}"]
+    return [given]
+
+
+def _sf_described(call: Mapping[str, Any]) -> list[str]:
+    """The logical name of the object sf_describe_object found, as arm D writes it.
+    One it did not find is a miss, as arm D counts it, under a name no SQL reads."""
+    answer = _Object.model_validate(call["envelope"]["result"])
+    shown = answer.object.lower()
+    if not answer.found:
+        return [f"not.found.{shown}"]
+    names = SnowflakeNames.from_env()
+    if shown.startswith(f"{names.database}.pharma_semantic.".lower()):
+        # The name map holds no layer object. A function is no metric view, so it
+        # keeps its name, and no SQL reads it as a table in either arm.
+        views = {name.rsplit(".", 1)[-1]: name for name in route._view_sources()}
+        return [views.get(shown.rsplit(".", 1)[-1], shown)]
+    return [names.resources.logical(names.databricks_name(shown))]
+
+
 CONTEXT_TABLES: dict[Arm, tuple[tuple[str, ...], Names]] = {
     Arm.NEO4J: (
         ("get_context",),
         lambda c: [t["table"] for t in c["envelope"]["result"]["tables"]],
     ),
-    Arm.DATABRICKS: (UC_DESCRIBE_TOOLS, lambda c: [c["input"]["object"]]),
+    Arm.DATABRICKS: (UC_DESCRIBE_TOOLS, _d_described),
+    Arm.SNOWFLAKE: (("sf_describe_object",), _sf_described),
     Arm.WAREHOUSE: (
         ("describe_table",),
         lambda c: [_Described.model_validate(c["envelope"]["result"]).table],

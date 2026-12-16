@@ -20,11 +20,16 @@ on a Snowflake record, whose tables all sit in one database, "certified only",
 A Snowflake statement's table names go back through the SF-007 name map to their
 logical Databricks names before any of this, so it scores as the same statement in
 Databricks names. The map is built from the environment for each such statement.
+
+The compiled Snowflake layer counts as the Databricks layer does. A read of one of
+its semantic views, or of the view's ``_rows`` view, is a read of the sources listed
+for the metric view of the same name. A call to its function named after a certified
+file is a use of that file.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -48,6 +53,9 @@ CERTIFIED_DIR = REPO_KNOWLEDGE_DIR.parent / "certified"
 VIEW_SOURCES = REPO_DIR / DEFAULT_CONFIG / "metric_view_sources.yaml"
 CATALOGS = {Platform.DATABRICKS: DEFAULT_NAMES.data_catalog}
 CATALOGS[Platform.FABRIC] = DEFAULT_NAMES.foreign_catalog
+# The tool name prefix of each layer arm, and the layer tools that only describe.
+LAYER_PREFIXES = {Arm.DATABRICKS: "uc_", Arm.SNOWFLAKE: "sf_"}
+DESCRIBE_TOOLS = frozenset({*UC_DESCRIBE_TOOLS, "sf_describe_object"})
 _Read = tuple[list[frozenset[str]], frozenset[str]]
 
 
@@ -101,7 +109,22 @@ def _view_sources() -> dict[str, frozenset[str]]:
         raise ConfigError(f"{VIEW_SOURCES} not valid: {exc}") from None
 
 
-def _tables(tree: exp.Expr, platform: Platform) -> frozenset[str]:
+def _snowflake_views(database: str) -> dict[str, frozenset[str]]:
+    """Each compiled semantic view and its rows view, with the sources of the
+    Databricks metric view of the same name."""
+    layer = f"{database}.pharma_semantic.".casefold()
+    return {
+        f"{layer}{name.rsplit('.', 1)[-1]}{end}": tables
+        for name, tables in _view_sources().items()
+        for end in ("", "_rows")
+    }
+
+
+def _tables(
+    tree: exp.Expr,
+    platform: Platform,
+    views: Mapping[str, frozenset[str]] | None = None,
+) -> frozenset[str]:
     """Qualified names of the tables a tree names, a metric view as its source
     tables; CTE names have no schema and a table function call is not a table."""
     names = (
@@ -109,7 +132,8 @@ def _tables(tree: exp.Expr, platform: Platform) -> frozenset[str]:
         for t in tree.find_all(exp.Table)
         if t.db and not isinstance(t.this, exp.Anonymous)
     )
-    return frozenset().union(*(_view_sources().get(n, {n}) for n in names))
+    sources = _view_sources() if views is None else views
+    return frozenset().union(*(sources.get(n, {n}) for n in names))
 
 
 @cache
@@ -136,7 +160,11 @@ def _same(pattern: object, node: object) -> bool:
     return pattern == node
 
 
-def _calls(tree: exp.Expr) -> set[str]:
+def _calls(tree: exp.Expr, anywhere: bool = False) -> set[str]:
+    """The names of the table functions the statement calls. anywhere takes every
+    function, since Snowflake wraps a table function in TABLE(...)."""
+    if anywhere:
+        return {f.name.casefold() for f in tree.find_all(exp.Anonymous)}
     tables = tree.find_all(exp.Table)
     return {t.this.name.casefold() for t in tables if isinstance(t.this, exp.Anonymous)}
 
@@ -158,8 +186,10 @@ def _reads(statement: ExecutedStatement) -> Iterator[_Read]:
     """For each part that is not a lookup: the tables of the certified files it
     uses, and the other tables it reads."""
     platform, trees = statement.platform, _statements(statement.sql)
-    if platform is Platform.SNOWFLAKE:
+    views, snowflake = None, platform is Platform.SNOWFLAKE
+    if snowflake:
         names = SnowflakeNames.from_env()
+        views = _view_sources() | _snowflake_views(names.database)
         platform, trees = (
             Platform.DATABRICKS,
             [databricks_tables(t, names) for t in trees],
@@ -167,8 +197,9 @@ def _reads(statement: ExecutedStatement) -> Iterator[_Read]:
     for tree in (t for t in trees if not _uses(t)[0]):
         norm = tree.transform(_fold_id)
         same = [c.tables for c in _certified() if _same(c.tree, norm)]
-        used = same or [c.tables for c in _certified() if c.name in _calls(tree)]
-        yield used, frozenset() if same else _tables(tree, platform)
+        called = _calls(tree, anywhere=snowflake)
+        used = same or [c.tables for c in _certified() if c.name in called]
+        yield used, frozenset() if same else _tables(tree, platform, views)
 
 
 def _data(statements: Sequence[ExecutedStatement]) -> list[ExecutedStatement]:
@@ -195,14 +226,15 @@ def layer_use(
 ) -> tuple[int, int | None]:
     """The run's layer tool calls, and the model turn of its first data call, None
     with no data call. Arm N's layer calls are its get_context calls and certified
-    query uses. Arm D's are its genie_ask and uc_ tool calls, and each of them but
-    P2 (under either of its names) is a data call too. Arm W has none. A run_sql
+    query uses. Arm D's are its genie_ask and uc_ tool calls, and arm S's its sf_
+    tool calls. Each of them but the describe tool (P2, under any of its names) is
+    a data call too. Arm W has none. A run_sql
     call is a data call when it sent a data statement. A statement turn of 0 is
     unknown."""
     turns = [s.turn for s in _data(statements) if s.tool == "run_sql" and s.turn]
-    if arm is Arm.DATABRICKS:
-        layer = [u for u in uses if u.tool == "genie_ask" or u.tool.startswith("uc_")]
-        turns += [u.turn for u in layer if u.tool not in UC_DESCRIBE_TOOLS]
+    if prefix := LAYER_PREFIXES.get(arm):
+        layer = [u for u in uses if u.tool == "genie_ask" or u.tool.startswith(prefix)]
+        turns += [u.turn for u in layer if u.tool not in DESCRIBE_TOOLS]
         return len(layer), min(turns, default=None)
     if arm is Arm.WAREHOUSE:
         return 0, min(turns, default=None)

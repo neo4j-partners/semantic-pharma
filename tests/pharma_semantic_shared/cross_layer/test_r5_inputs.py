@@ -151,7 +151,7 @@ def test_p5_p6_rows_are_equal_over_duckdb(
 
 
 PROBE = """
-import json, sys
+import json, os, sys
 opened = []
 sys.addaudithook(lambda e, a: opened.append(str(a[0])) if e == "open" else None)
 from pathlib import Path
@@ -165,8 +165,9 @@ arms = load_arms_config(Path("eval/config/arms.yaml"))
 base = BaseTools(dry_run_catalog(), FakeSqlBackend(Platform.DATABRICKS))
 for registry in _registries(arms, list(arms), base, lambda i, c: None).values():
     json.dumps(registry.definitions())
-for arm in arms.values():
-    system_prompt(arm.prompt)
+os.environ["SNOWFLAKE_DATABASE"] = "NEO4J_FIELD_SEMANTIC_PHARMA"
+for arm in arms.values():  # min picks Databricks where an arm lists both
+    system_prompt(arm.prompt, warehouse_source=min(arm.platforms))
 files = [getattr(m, "__file__", None) or "" for m in list(sys.modules.values())]
 print(json.dumps({"opened": opened, "modules": files}))
 """

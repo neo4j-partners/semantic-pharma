@@ -36,7 +36,7 @@
   "properties": {
     "run_id": {"type": "string", "minLength": 1},
     "batch": {"type": "string", "minLength": 1},
-    "arm": {"enum": ["W", "D", "N", "K", "G"], "description": "W warehouse only, D Databricks semantic layer, N Neo4j knowledge layer, K warehouse plus the shared knowledge in its prompt, G genie_ask only."},
+    "arm": {"enum": ["W", "D", "N", "K", "G", "S"], "description": "W warehouse only, D Databricks semantic layer, N Neo4j knowledge layer, K warehouse plus the shared knowledge in its prompt, G genie_ask only, S Snowflake semantic layer."},
     "question_id": {"type": "string", "minLength": 1},
     "category": {"type": "string"},
     "role": {"enum": ["FIELD_SALES", "COMP_ANALYST", "MARKET_ACCESS", "SUPPLY_PLANNER"]},

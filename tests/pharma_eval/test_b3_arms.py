@@ -80,19 +80,23 @@ def test_the_arms_are_the_contract_table() -> None:
     """Contract "Arms after R3", arms-wire rules 1 and 2: W, K, D, N and G, no T.
     D and N carry P1 to P8, each D tool mirroring its N tool."""
     arms = load_arms_config(ARMS_YAML)
-    assert [a.value for a in Arm] == ["W", "D", "N", "K", "G"]
+    assert [a.value for a in Arm] == ["W", "D", "N", "K", "G", "S"]
     assert {a: (c.prompt, c.base_tools) for a, c in arms.items()} == {
         Arm.WAREHOUSE: ("warehouse", True),
         Arm.KNOWLEDGE: ("knowledge", True),
         Arm.DATABRICKS: ("databricks", True),
         Arm.NEO4J: ("neo4j", True),
         Arm.GENIE: ("genie", False),
+        Arm.SNOWFLAKE: ("snowflake", True),
     }
     pairs = TOOL_PAIRS.values()
     d_tools = [ArmToolConfig(p.d_tool, D_IMPL, p.n_tool) for p in pairs]
     assert arms[Arm.DATABRICKS].tools == tuple(d_tools)
     n_tools = [ArmToolConfig(p.n_tool, N_IMPL) for p in pairs]
     assert arms[Arm.NEO4J].tools == tuple(n_tools)
+    s_impl = "py:pharma_eval.agent.sf_tools:tool_handler"
+    s_tools = [ArmToolConfig(f"sf_{p.n_tool}", s_impl, p.n_tool) for p in pairs]
+    assert arms[Arm.SNOWFLAKE].tools == tuple(s_tools)
     assert arms[Arm.GENIE].tools == (ArmToolConfig("genie_ask", "genie"),)
     assert arms[Arm.WAREHOUSE].tools == arms[Arm.KNOWLEDGE].tools == ()
 

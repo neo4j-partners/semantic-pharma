@@ -522,7 +522,7 @@ def test_arm_tools_match_the_registries_built_from_the_same_config(
     tools = r5.arm_tools(config)
     for arm, registry in _registries(config, arms, base, None).items():
         assert list(tools[arm]) == registry.names(), arm
-    assert set(tools) == set(Arm)
+    assert set(tools) == set(Arm) - {Arm.SNOWFLAKE}  # R5 is a B3 check
     assert tools[Arm.GENIE] == ("genie_ask",)
     assert "run_sql" in tools[Arm.WAREHOUSE]
 

@@ -42,7 +42,13 @@ from pharma_eval.agent.principals import load_auditor_principal, load_principals
 from pharma_eval.agent.sql_backends import snowflake_backend
 from pharma_eval.records import Role, read_runs
 from pharma_eval.scoring import auditor as audit
-from pharma_eval.scoring import context, report, scores, scoring_files
+from pharma_eval.scoring import (
+    context,
+    report,
+    scores,
+    scoring_files,
+    session_audit,
+)
 from pharma_eval.scoring.audit_history import (
     HistoryStatement,
     QueryHistorySource,
@@ -155,10 +161,17 @@ def _check_schemas(manifest: Path, folder: Path) -> None:
 
 
 def _history_csv(path: Path) -> StaticQueryHistory:
-    columns = ("statement_text", "executed_by", "start_time", "execution_status")
     with path.open(encoding="utf-8", newline="") as handle:
-        rows = [[row[c] for c in columns] for row in csv.DictReader(handle)]
-    return StaticQueryHistory([HistoryStatement(*row) for row in rows])
+        rows = [
+            HistoryStatement(
+                row["statement_text"],
+                row["executed_by"],
+                row["start_time"],
+                row["execution_status"],
+            )
+            for row in csv.DictReader(handle)
+        ]
+    return StaticQueryHistory(rows)
 
 
 @contextlib.contextmanager
@@ -204,6 +217,13 @@ def cmd_audit(args: argparse.Namespace) -> int:
         if snowflake:
             sf = _snowflake_history(common.DEFAULT_CONFIG)
             history, roles = stack.enter_context(sf)
+        if history is not None and roles is not None:
+            # Every attempt's statements ran, a superseded one's too, and a cached
+            # connection outlives the attempt that turned the layer reader on.
+            attempts = read_runs(d / "runs.jsonl")
+            paths = dict.fromkeys(r.transcript_path for r in attempts)
+            every = [audit.load_transcript(d / p) for p in paths]
+            session_audit.check_sessions(every, history, roles)
         transcripts = (audit.load_transcript(d / r.transcript_path) for r in runs)
         results = [
             audit.audit_transcript(t, auditor, history, roles) for t in transcripts

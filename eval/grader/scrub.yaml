@@ -28,6 +28,14 @@ tools:
   - uc_get_reference
   - uc_check_policy
   - uc_get_context
+  - sf_get_context
+  - sf_describe_object
+  - sf_query_metric
+  - sf_join_path
+  - sf_trace_supply_exposure
+  - sf_shortest_bom_path
+  - sf_get_reference
+  - sf_check_policy
 terms:
   - Neo4j knowledge layer
   - knowledge layer

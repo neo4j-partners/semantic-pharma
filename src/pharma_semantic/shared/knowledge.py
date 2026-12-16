@@ -8,7 +8,7 @@ manifest. ``validate.py`` does that.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -90,9 +90,13 @@ def _check_ids(kind: str, entries: Iterable[Concept | DataProduct]) -> None:
         seen[entry.id] = entry.name
 
 
-def _read_yaml(path: Path) -> dict[str, Any]:
+def _read_yaml(path: Path, fills: Mapping[str, str] | None = None) -> dict[str, Any]:
+    """One knowledge file, with the catalog names and each ``fills`` key replaced."""
     try:
-        data = yaml.safe_load(DEFAULT_NAMES.render(path.read_text(encoding="utf-8")))
+        text = DEFAULT_NAMES.render(path.read_text(encoding="utf-8"))
+        for placeholder, value in (fills or {}).items():
+            text = text.replace(placeholder, value)
+        data = yaml.safe_load(text)
     except FileNotFoundError as exc:
         raise KnowledgeError(f"missing knowledge file {path}") from exc
     except yaml.YAMLError as exc:

@@ -11,6 +11,9 @@ DEFAULT_KNOWLEDGE_DIR = Path("semantic/shared/knowledge")
 REPO_KNOWLEDGE_DIR = Path(__file__).resolve().parents[3] / DEFAULT_KNOWLEDGE_DIR
 """The repository's knowledge, for code that runs without a ``--knowledge`` option."""
 
+DATABASE_PLACEHOLDER = "${SNOWFLAKE_DATABASE}"
+"""Stands for the database name in the native Snowflake files."""
+
 POLICY_EFFECTS = frozenset({"deny", "allow_only", "mask"})
 TABLE_STATUSES = frozenset({"deprecated", "sandbox"})
 RATIFIED = "ratified"

@@ -1,0 +1,245 @@
+# Native Snowflake domain ontology [snowflake.md step 6.1]: the concepts of
+# semantic/shared/knowledge/domain.yaml, mapped to Snowflake tables and columns.
+
+
+standards:
+  FHIR: {name: "HL7 FHIR R5", uri: "https://hl7.org/fhir/R5/"}
+  IDMP: {name: "ISO IDMP (ISO 11615/11616)", uri: "https://www.iso.org/standard/70941.html"}
+  NDC: {name: "FDA National Drug Code Directory", uri: "https://www.fda.gov/drugs/drug-approvals-and-databases/national-drug-code-directory"}
+  NCPDP: {name: "NCPDP Telecommunication Standard (reject codes, field 511-FB)", uri: "https://www.ncpdp.org/"}
+  ATC: {name: "WHO ATC classification", uri: "https://www.whocc.no/atc_ddd_index/"}
+  GS1: {name: "GS1 identification keys (GTIN, GLN) and EDI", uri: "https://www.gs1.org/standards"}
+  ISA95: {name: "ISA-95 / IEC 62264 manufacturing operations", uri: "https://www.isa.org/standards-and-publications/isa-standards/isa-95-standard"}
+
+concepts:
+  # ---------------------------------------------------------------- Product
+  - id: medicinal-product
+    name: MedicinalProduct
+    area: Product
+    definition: "A branded or generic medicine at brand + molecule level, independent of pack (e.g. Lacrivia, cyclosporine)."
+    synonyms: [brand, drug, medicine, molecule, Lacrivia, Oculon, Cyclosporine OS, cyclosporine, Cyclomist, Glaucex, Hydrova, Pressura, Tearsol, latanoprost]
+    aligned_with: [[FHIR, MedicinalProductDefinition], [IDMP, "ISO 11615 Medicinal Product"]]
+    maps_to: [["${SNOWFLAKE_DATABASE}.CORE.PRODUCT", [BRAND_NM, MOLECULE, CO_FLG]]]
+  - id: packaged-product
+    name: PackagedProduct
+    area: Product
+    definition: "A specific saleable pack of a medicinal product, identified by an NDC. The commercial tables store the 11-digit NDC without dashes; the SUPPLY schema stores the dashed 5-4-2 form."
+    synonyms: [pack, NDC, NDC11, SKU]
+    aligned_with: [[FHIR, PackagedProductDefinition], [IDMP, "ISO 11615 Packaged Medicinal Product"], [NDC, "NDC package code"]]
+    maps_to: [["${SNOWFLAKE_DATABASE}.CORE.PRODUCT", [PROD_NDC11, PACK_DESC]], ["${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL_NDC_XREF", [NDC]]]
+  - id: therapeutic-market
+    name: TherapeuticMarket
+    area: Product
+    definition: "A competitive market definition (DRY_EYE, GLAUCOMA) listing which packs compete. The denominator for market share. Maintained in a business-driver file."
+    synonyms: [market, market share, market definition, dry eye, glaucoma]
+    aligned_with: [[ATC, "S01 Ophthalmologicals (closest standard grouping)"]]
+    maps_to: [["${SNOWFLAKE_DATABASE}.BIZ.MKT_DEF_DRIVER", [MKT_DEF, PROD_NDC11]]]
+  # ---------------------------------------------------------------- Care and demand
+  - id: prescriber
+    name: Prescriber
+    area: Care and demand
+    definition: "An eye-care professional who writes prescriptions (optometrist or ophthalmologist), with a prescribing decile. Ratified segments: high-decile = decile 8-10; a dry-eye prescriber is anyone with any DRY_EYE market TRx in the available data (all 52 weeks, not only recent weeks)."
+    synonyms: [HCP, doctor, physician, optometrist, ophthalmologist, decile]
+    aligned_with: [[FHIR, Practitioner], [FHIR, "PractitionerRole (npi identifier)"]]
+    maps_to: [["${SNOWFLAKE_DATABASE}.CORE.PRESCRIBER", [PRSCRBR_ME, NPI, DECILE, SPCLTY]]]
+  - id: account
+    name: Account
+    area: Care and demand
+    definition: "A customer organization (health system / IDN, hospital or clinic) in a parent-child hierarchy. Customers are exposed through the prescribers affiliated with them."
+    synonyms: [customer, health system, IDN, hospital, clinic]
+    aligned_with: [[FHIR, "Organization (partOf hierarchy)"]]
+    maps_to: [["${SNOWFLAKE_DATABASE}.CORE.ACCOUNT", [ACCOUNT_ID, PARENT_ACCOUNT_ID, ACCT_TYP]]]
+  - id: prescription
+    name: Prescription
+    area: Care and demand
+    definition: "Dispensed prescriptions, counted as TRx (total) and NRx (new-to-brand). The unit of demand and market share."
+    synonyms: [TRx, NRx, script]
+    aligned_with: [[FHIR, "MedicationRequest / MedicationDispense"]]
+    maps_to: [["${SNOWFLAKE_DATABASE}.RAW_3P.RXT_WKLY", [TRX_QTY, NRX_QTY, WK_END_DT]]]
+  - id: patient
+    name: Patient
+    area: Care and demand
+    definition: "A (tokenized) patient. Patient-level data is RESTRICTED by data-use agreement."
+    aligned_with: [[FHIR, Patient]]
+    maps_to: [["${SNOWFLAKE_DATABASE}.RAW_3P.PATHPT_LVL", [PAT_KEY]]]
+  # ---------------------------------------------------------------- Market access
+  - id: payer
+    name: Payer
+    area: Market access
+    definition: "An organization that pays for prescriptions (insurer, government program), owning one or more plans."
+    synonyms: [insurer, PBM]
+    aligned_with: [[FHIR, "Organization (type = payer)"]]
+    maps_to: [["${SNOWFLAKE_DATABASE}.CORE.PAYER_SPINE", [PAYER_ID, PAYER_NM, PBM_NM]]]
+  - id: plan
+    name: Plan
+    area: Market access
+    definition: "A specific benefit plan offered by a payer in one channel, e.g. 'Northstar Health – Commercial'."
+    synonyms: [benefit plan, health plan]
+    aligned_with: [[FHIR, InsurancePlan]]
+    maps_to: [["${SNOWFLAKE_DATABASE}.CORE.PAYER_SPINE", [PLAN_ID, PLAN_NM]]]
+  - id: channel
+    name: Channel
+    area: Market access
+    definition: "Payer channel / line of business: Commercial, Medicare Part D, Medicaid FFS, Managed Medicaid, Health Exchange, Cash."
+    synonyms: [line of business, Medicare, Medicaid, cash]
+    aligned_with: [[FHIR, "Coverage.type"]]
+    maps_to: [["${SNOWFLAKE_DATABASE}.REF.CHNL", [CHNL_CD, CHNL_NM]]]
+  - id: formulary
+    name: Formulary
+    area: Market access
+    definition: "A plan's coverage rules for a pack: tier, prior-authorization and step-therapy requirements."
+    synonyms: [coverage, formulary tier, prior authorization, step therapy]
+    aligned_with: [[FHIR, "InsurancePlan / Da Vinci US Drug Formulary FormularyItem"]]
+    maps_to: [["${SNOWFLAKE_DATABASE}.RAW_3P.FMLY_MAP", [CVG_TIER, PA_REQ_FLG, STEP_REQ_FLG]]]
+  - id: claim
+    name: Claim
+    area: Market access
+    definition: "A pharmacy claim line and its adjudication outcome: paid, rejected or reversed."
+    synonyms: [paid rate, adjudication]
+    aligned_with: [[FHIR, Claim], [NCPDP, "B1 billing transaction"]]
+    maps_to: [["${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ", [CLM_ID, ADJ_STAT, CLM_DT]]]
+  - id: claim-rejection
+    name: ClaimRejection
+    area: Market access
+    definition: "Why a claim was rejected, as a reject code rolled up to one of 7 reject groups (e.g. PRIOR_AUTH)."
+    synonyms: [reject, reject code, reject group, denial]
+    aligned_with: [[NCPDP, "Reject Code (511-FB)"]]
+    maps_to: [["${SNOWFLAKE_DATABASE}.REF.REJ_CODE", [REJ_RSN_CD, REJ_GRP]], ["${SNOWFLAKE_DATABASE}.RAW_3P.CLMLNS_ADJ", [REJ_RSN_CD, SUBST_NDC11, ABNDN_FLG]]]
+  # ---------------------------------------------------------------- Field force
+  - id: territory
+    name: Territory
+    area: Field force
+    definition: "A sales territory; prescribers are aligned to exactly one."
+    maps_to: [["${SNOWFLAKE_DATABASE}.CORE.TERRITORY", [TERR_ID]]]
+  - id: district
+    name: District
+    area: Field force
+    definition: "A group of territories managed together, e.g. D-03."
+    maps_to: [["${SNOWFLAKE_DATABASE}.CORE.TERRITORY", [DISTRICT_ID]]]
+  - id: sales-rep
+    name: SalesRep
+    area: Field force
+    definition: "A field sales representative on one of three teams: TEAL (dry-eye depth), CORAL (breadth), INDIGO (glaucoma)."
+    synonyms: [rep, representative, sales rep, field force]
+    maps_to: [["${SNOWFLAKE_DATABASE}.CORE.REP_ROSTER", [REP_ID, TEAM]]]
+  - id: call
+    name: Call
+    area: Field force
+    definition: "A rep interaction with a prescriber, from any team."
+    synonyms: [visit, call activity]
+    maps_to: [["${SNOWFLAKE_DATABASE}.CORE.CALL_ACT", [CALL_ID, CALL_DT, REP_ID, PRSCRBR_ME]]]
+  - id: call-plan
+    name: CallPlan
+    area: Field force
+    definition: "The quarterly target list: planned calls per rep and prescriber (DEPTH or BREADTH targeting)."
+    synonyms: [target list, targeting]
+    maps_to: [["${SNOWFLAKE_DATABASE}.CORE.CALL_PLAN", [PLAN_CALLS, TARGET_TYP]]]
+  - id: incentive-goal
+    name: IncentiveGoal
+    area: Field force
+    definition: "A rep's quarterly TRx goal for a brand, used for incentive compensation (IC)."
+    synonyms: [IC, incentive, incentive compensation, bonus, quota, goal, attainment]
+    maps_to: [["${SNOWFLAKE_DATABASE}.CORE.IC_GOAL", [TRX_GOAL, FQTR]]]
+  # ---------------------------------------------------------------- Supply
+  - id: supplier
+    name: Supplier
+    area: Supply
+    definition: "A company that supplies materials. Tier 1 ships to our plants; tier 2 ships to a tier-1 supplier."
+    synonyms: [vendor]
+    id_prefixes: [S]
+    aligned_with: [[GS1, "GLN (party)"]]
+    maps_to: [["${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER", [SUPPLIER_ID, TIER]], ["${SNOWFLAKE_DATABASE}.SUPPLY.SUPPLIER_MATERIAL", [SUPPLIER_ID, QUALIFIED_FLG]]]
+  - id: material
+    name: Material
+    area: Supply
+    definition: "Anything in the bill of materials: raw material, component, semi-finished bulk or finished good."
+    synonyms: [raw material, component, ingredient, API, finished good]
+    id_prefixes: [RM, INT, CMP, SEMI, FILL, FG, KIT]
+    aligned_with: [[GS1, "GTIN (trade item)"], [ISA95, "Material Definition"]]
+    maps_to: [["${SNOWFLAKE_DATABASE}.SUPPLY.MATERIAL", [MATERIAL_ID, MATERIAL_TYP]]]
+  - id: bill-of-materials
+    name: BillOfMaterials
+    area: Supply
+    definition: "Parent-child consumption edges between materials, up to 9 levels deep, with effective dates (expired edges kept separately)."
+    synonyms: [BOM]
+    aligned_with: [[ISA95, "Bill of Material"]]
+    maps_to: [["${SNOWFLAKE_DATABASE}.SUPPLY.BOM", [PARENT_MATERIAL_ID, CHILD_MATERIAL_ID]]]
+  - id: plant
+    name: Plant
+    area: Supply
+    definition: "A manufacturing site that makes semi-finished and finished materials."
+    synonyms: [site, manufacturing site]
+    id_prefixes: [PL]
+    aligned_with: [[GS1, "GLN (location)"], [ISA95, Site]]
+    maps_to: [["${SNOWFLAKE_DATABASE}.SUPPLY.PLANT", [PLANT_ID]]]
+  - id: distribution-center
+    name: DistributionCenter
+    area: Supply
+    definition: "A warehouse that stocks finished goods and ships to wholesalers."
+    synonyms: [DC]
+    id_prefixes: [DC]
+    aligned_with: [[GS1, "GLN (location)"]]
+    maps_to: [["${SNOWFLAKE_DATABASE}.SUPPLY.DC", [DC_ID]]]
+  - id: wholesaler
+    name: Wholesaler
+    area: Supply
+    definition: "A trade customer that buys finished goods from our DCs."
+    synonyms: [trade customer, distributor]
+    id_prefixes: [W]
+    aligned_with: [[GS1, "GLN (party)"]]
+    maps_to: [["${SNOWFLAKE_DATABASE}.SUPPLY.WHSLR", [WHSLR_ID]]]
+  - id: purchase-order
+    name: PurchaseOrder
+    area: Supply
+    definition: "An order to a supplier with promised and actual ship dates."
+    synonyms: [PO, ship date, open order]
+    aligned_with: [[GS1, "EDI ORDERS"]]
+    maps_to: [["${SNOWFLAKE_DATABASE}.SUPPLY.PURCH_ORD", [PO_ID, PROMISED_SHIP_DT, ACTUAL_SHIP_DT, STATUS]]]
+  - id: shipment
+    name: Shipment
+    area: Supply
+    definition: "Finished goods shipped from a DC to a wholesaler."
+    aligned_with: [[GS1, "EDI DESADV (despatch advice)"]]
+    maps_to: [["${SNOWFLAKE_DATABASE}.SUPPLY.WHSLR_SHIP", [SHIP_ID, UNITS, SHIP_DT]]]
+  - id: inventory-snapshot
+    name: InventorySnapshot
+    area: Supply
+    definition: "Weekly on-hand units of a finished good at a DC, with its safety-stock level."
+    synonyms: [inventory, on hand, stock, safety stock, run out, stockout]
+    aligned_with: [[ISA95, "Material Lot / inventory"]]
+    maps_to: [["${SNOWFLAKE_DATABASE}.SUPPLY.DC_INV", [ON_HAND_UNITS, SAFETY_STOCK_UNITS, SNAPSHOT_DT]]]
+
+relationships:  # [from, TYPE, to]
+  - [PackagedProduct, PACKAGES, MedicinalProduct]
+  - [MedicinalProduct, IN_MARKET, TherapeuticMarket]
+  - [Prescription, FOR, PackagedProduct]
+  - [Prescription, WRITTEN_BY, Prescriber]
+  - [Prescription, COVERED_BY, Plan]
+  - [Patient, FILLS, Prescription]
+  - [Claim, FOR, PackagedProduct]
+  - [Claim, UNDER, Plan]
+  - [Claim, MAY_HAVE, ClaimRejection]
+  - [Plan, OFFERED_BY, Payer]
+  - [Plan, IN_CHANNEL, Channel]
+  - [Plan, HAS_FORMULARY, Formulary]
+  - [Formulary, COVERS, PackagedProduct]
+  - [Prescriber, AFFILIATED_WITH, Account]
+  - [Account, PART_OF, Account]
+  - [Prescriber, IN_TERRITORY, Territory]
+  - [Territory, IN_DISTRICT, District]
+  - [SalesRep, COVERS, Territory]
+  - [Call, BY, SalesRep]
+  - [Call, "ON", Prescriber]
+  - [CallPlan, TARGETS, Prescriber]
+  - [IncentiveGoal, FOR, SalesRep]
+  - [Supplier, SUPPLIES, Material]
+  - [Material, COMPONENT_OF, Material]
+  - [BillOfMaterials, LINKS, Material]
+  - [Material, IS_PACKAGED_AS, PackagedProduct]
+  - [Plant, MAKES, Material]
+  - [PurchaseOrder, TO, Supplier]
+  - [PurchaseOrder, FOR, Material]
+  - [DistributionCenter, STOCKS, Material]
+  - [InventorySnapshot, OF, Material]
+  - [Shipment, FROM, DistributionCenter]
+  - [Shipment, TO, Wholesaler]

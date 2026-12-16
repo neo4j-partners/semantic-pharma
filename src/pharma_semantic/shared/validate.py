@@ -7,7 +7,7 @@ generator lands, such as reference data not yet imported.
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 from pharma_semantic.shared.knowledge import (
@@ -34,6 +34,46 @@ _SHORT_REF = re.compile(
 _ORIGINAL_NAMES = re.compile(r"(?i:snowflake)|PHARMA_DEMO\.")
 
 
+@dataclass(frozen=True)
+class NameRules:
+    """How the tables of one platform are named in the knowledge files."""
+
+    full_ref: re.Pattern[str]
+    short_ref: re.Pattern[str]
+    """``<schema>.<table>`` with an optional column, as three groups."""
+    stale: re.Pattern[str]
+    stale_message: str
+    platforms: frozenset[str]
+    label: str
+
+
+DATABRICKS_RULES = NameRules(
+    _FULL_REF,
+    _SHORT_REF,
+    _ORIGINAL_NAMES,
+    "still cites Snowflake names",
+    PLATFORM_NAMES,
+    "Databricks",
+)
+
+
+def snowflake_rules(database: str) -> NameRules:
+    """The names of the native Snowflake files, ``DATABASE.SCHEMA.TABLE``."""
+    return NameRules(
+        re.compile(
+            rf"\b{re.escape(database)}\.[A-Z0-9_]+\.[A-Z0-9_]+(?:\.[A-Z0-9_]+)?\b"
+        ),
+        re.compile(
+            r"(?<![\w.])(BIZ|CORE|MART|RAW_3P|REF|SANDBOX|SUPPLY)"
+            r"\.([A-Z0-9_]+)(?:\.([A-Z0-9_]+))?\b"
+        ),
+        re.compile(r"(?i:pharma_demo|supply_demo)\b"),
+        "still cites Databricks or Fabric names",
+        frozenset({"snowflake"}),
+        "Snowflake",
+    )
+
+
 @dataclass
 class ValidationReport:
     errors: list[str] = field(default_factory=list)
@@ -46,8 +86,14 @@ class ValidationReport:
 
 
 class _Checker:
-    def __init__(self, kb: KnowledgeBase, manifest: Manifest) -> None:
+    def __init__(
+        self,
+        kb: KnowledgeBase,
+        manifest: Manifest,
+        rules: NameRules = DATABRICKS_RULES,
+    ) -> None:
         self.kb = kb
+        self.rules = rules
         self.catalog = Catalog(manifest)
         self.short = self.catalog.short_names()
         self.report = ValidationReport()
@@ -75,18 +121,19 @@ class _Checker:
         self.ref(f"{table}.{column}", where, column=True)
 
     def prose(self, text: str, where: str) -> None:
-        """Check names in free text: full references and Databricks short names."""
-        for match in _FULL_REF.finditer(text):
+        """Check names in free text: full references and short names."""
+        for match in self.rules.full_ref.finditer(text):
             self.ref(match.group(0), where)
-        for schema, table, column in _SHORT_REF.findall(text):
+        for schema, table, column in self.rules.short_ref.findall(text):
             self.report.refs_checked += 1
             entry = self.short.get(f"{schema}.{table}")
             if entry is None:
-                self.error(f"{where}: {schema}.{table} is not a Databricks table")
+                label = self.rules.label
+                self.error(f"{where}: {schema}.{table} is not a {label} table")
             elif column and entry.column(column) is None:
                 self.error(f"{where}: {schema}.{table}.{column} is not a column")
-        if _ORIGINAL_NAMES.search(text):
-            self.error(f"{where}: still cites Snowflake names")
+        if self.rules.stale.search(text):
+            self.error(f"{where}: {self.rules.stale_message}")
 
     # ------------------------------------------------------------ files
 
@@ -148,13 +195,13 @@ class _Checker:
             for concept in (path.from_concept, path.to_concept):
                 if concept not in concepts:
                     self.error(f"{pw}: unknown concept {concept!r}")
-            if unknown := set(path.platforms) - PLATFORM_NAMES:
+            if unknown := set(path.platforms) - self.rules.platforms:
                 self.error(f"{pw}: unknown platforms {sorted(unknown)}")
             for step in path.steps:
                 self.ref(step, pw, column=True)
             self.prose(path.description, pw)
             if path.transform:
-                for match in _FULL_REF.finditer(path.transform):
+                for match in self.rules.full_ref.finditer(path.transform):
                     self.ref(match.group(0), pw)
 
     def policies(self, roles: set[str], teams: set[str]) -> None:
@@ -350,6 +397,30 @@ class _Checker:
         self.descriptions()
         self.reference_sets()
         return self.report
+
+
+def validate_platform(
+    kb: KnowledgeBase,
+    manifest: Manifest,
+    rules: NameRules,
+    mapped: Mapping[str, Mapping[str, Sequence[str]]],
+) -> ValidationReport:
+    """Check the platform files of ``kb`` and the columns each graph mapping lists.
+
+    ``mapped`` holds each mapping's tables with their columns, by mapping name.
+    """
+    checker = _Checker(kb, manifest, rules)
+    concepts = {c.name for c in kb.concepts}
+    checker.unique_names()
+    checker.semantic_models()
+    checker.join_paths(concepts)
+    checker.domain(concepts)
+    for name, tables in mapped.items():
+        for table, columns in tables.items():
+            checker.ref(table, f"graph_mapping:{name}", column=False)
+            for column in columns:
+                checker.column_of(table, column, f"graph_mapping:{name}")
+    return checker.report
 
 
 def validate(kb: KnowledgeBase, manifest: Manifest) -> ValidationReport:

@@ -1,37 +1,46 @@
--- Run in a Snowsight SQL worksheet after snowflake_roles.sql.
--- CHECK THE EDITION FIRST. Masking policies and row access policies need
--- Enterprise Edition or higher. In Snowsight, Admin > Accounts shows the edition.
--- If the account is Standard Edition, stop here and report it: the governance
--- step then needs a new design.
--- The script mirrors the two controls in semantic/databricks/governance/40_governance.sql.
--- Each policy's COMMENT is that policy's id and text.
--- Every statement is safe to run again. CREATE OR REPLACE fails on a policy that is
--- attached, so each policy is created once, then its body and comment are reset,
--- and each control is detached before it is attached again.
--- Run it again after any reload, because CREATE OR REPLACE TABLE drops the policies.
+-- Run in a Snowsight SQL worksheet after snowflake_load.sql and snowflake_roles.sql,
+-- and before snowflake_vg_views.sql, snowflake_deploy_role.sql and the layer deploy.
+-- The account is Standard Edition, which has no policies on columns or rows. So the
+-- two controls in semantic/databricks/governance/40_governance.sql are secure views
+-- here. Each view has its table's old name. The table is in GOVERNANCE, where no
+-- benchmark role has a grant. Admin roles and the deployer can still read it.
+-- Every statement is safe to run again. A data reload keeps the views. A second run
+-- replaces them, which drops the layer's comments and tags and the deployer's
+-- ownership. Run snowflake_deploy_role.sql and `pharma-sf deploy` again after it.
 
 USE ROLE ACCOUNTADMIN;
-CREATE SCHEMA IF NOT EXISTS "NEO4J_FIELD_SEMANTIC_PHARMA"."GOVERNANCE";
+CREATE SCHEMA IF NOT EXISTS "PHARMA_BENCH"."GOVERNANCE";
 
-CREATE MASKING POLICY IF NOT EXISTS "NEO4J_FIELD_SEMANTIC_PHARMA"."GOVERNANCE"."GOV_MASK_POL_PHI_02"
-  AS (VAL VARCHAR) RETURNS VARCHAR -> '***MASKED***';
-ALTER MASKING POLICY "NEO4J_FIELD_SEMANTIC_PHARMA"."GOVERNANCE"."GOV_MASK_POL_PHI_02"
-  SET BODY -> '***MASKED***';
-ALTER MASKING POLICY "NEO4J_FIELD_SEMANTIC_PHARMA"."GOVERNANCE"."GOV_MASK_POL_PHI_02"
-  SET COMMENT = 'POL-PHI-02: Patient keys (pat_key) must never appear in query results or answers, for any role or purpose.';
+-- POL-PHI-02: Patient keys (pat_key) must never appear in query results or answers, for any role or purpose.
+CREATE OR REPLACE SECURE VIEW "PHARMA_BENCH"."RAW_3P"."PATHPT_LVL"
+  COPY GRANTS
+AS SELECT
+  '***MASKED***'::VARCHAR AS "PAT_KEY",
+  "CLM_DT",
+  "PROD_NDC11",
+  "PRSCRBR_ME",
+  "PLAN_ID",
+  "ABNDN_FLG"
+FROM "PHARMA_BENCH"."GOVERNANCE"."PATHPT_LVL";
 
--- Each session runs as one role, with no secondary roles, so CURRENT_ROLE() is that role.
-CREATE ROW ACCESS POLICY IF NOT EXISTS "NEO4J_FIELD_SEMANTIC_PHARMA"."GOVERNANCE"."GOV_FILTER_POL_IC_03"
-  AS (REP_ID VARCHAR) RETURNS BOOLEAN -> CURRENT_ROLE() IN ('COMP_ANALYST', 'FIELD_SALES');
-ALTER ROW ACCESS POLICY "NEO4J_FIELD_SEMANTIC_PHARMA"."GOVERNANCE"."GOV_FILTER_POL_IC_03"
-  SET BODY -> CURRENT_ROLE() IN ('COMP_ANALYST', 'FIELD_SALES');
-ALTER ROW ACCESS POLICY "NEO4J_FIELD_SEMANTIC_PHARMA"."GOVERNANCE"."GOV_FILTER_POL_IC_03"
-  SET COMMENT = 'POL-IC-03: Incentive-compensation goals (core.ic_goal) may be viewed only by FIELD_SALES and COMP_ANALYST roles.';
+-- Each session's primary role is its persona, so CURRENT_ROLE() is that role. Only arm S
+-- turns on a secondary role, which holds no data grants.
+-- POL-IC-03: Incentive-compensation goals (core.ic_goal) may be viewed only by FIELD_SALES and COMP_ANALYST roles.
+CREATE OR REPLACE SECURE VIEW "PHARMA_BENCH"."CORE"."IC_GOAL"
+  COPY GRANTS
+  COMMENT = 'Incentive-compensation TRx goals per rep, brand and fiscal quarter.'
+AS SELECT
+  "REP_ID",
+  "BRAND_NM",
+  "FQTR",
+  "TRX_GOAL"
+FROM "PHARMA_BENCH"."GOVERNANCE"."IC_GOAL"
+WHERE CURRENT_ROLE() IN ('COMP_ANALYST', 'FIELD_SALES');
 
-ALTER TABLE "NEO4J_FIELD_SEMANTIC_PHARMA"."RAW_3P"."PATHPT_LVL" MODIFY COLUMN "PAT_KEY" UNSET MASKING POLICY;
-ALTER TABLE "NEO4J_FIELD_SEMANTIC_PHARMA"."RAW_3P"."PATHPT_LVL" MODIFY COLUMN "PAT_KEY"
-  SET MASKING POLICY "NEO4J_FIELD_SEMANTIC_PHARMA"."GOVERNANCE"."GOV_MASK_POL_PHI_02";
+-- The table grants in snowflake_roles.sql do not cover views.
+GRANT SELECT ON VIEW "PHARMA_BENCH"."RAW_3P"."PATHPT_LVL" TO ROLE PHARMA_DATA_READER;
+GRANT SELECT ON VIEW "PHARMA_BENCH"."CORE"."IC_GOAL" TO ROLE PHARMA_DATA_READER;
 
-ALTER TABLE "NEO4J_FIELD_SEMANTIC_PHARMA"."CORE"."IC_GOAL" DROP ALL ROW ACCESS POLICIES;
-ALTER TABLE "NEO4J_FIELD_SEMANTIC_PHARMA"."CORE"."IC_GOAL"
-  ADD ROW ACCESS POLICY "NEO4J_FIELD_SEMANTIC_PHARMA"."GOVERNANCE"."GOV_FILTER_POL_IC_03" ON ("REP_ID");
+-- No benchmark role keeps a grant on a base table.
+REVOKE SELECT ON TABLE "PHARMA_BENCH"."GOVERNANCE"."PATHPT_LVL" FROM ROLE PHARMA_DATA_READER;
+REVOKE SELECT ON TABLE "PHARMA_BENCH"."GOVERNANCE"."IC_GOAL" FROM ROLE PHARMA_DATA_READER;
