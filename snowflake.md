@@ -2,11 +2,11 @@
 
 ## Status
 
-Status as of 2026-12-16. Round 1 is built and on `main`. Round 2 is built and on `next`, merged by PR #71 as commit 1591519c. PR #70, the plan, merged with it. Round 2 is not on `main` yet, and no Round 2 step has run on live Snowflake. Round 3 has not started. Snowflake access is back. The account that `SNOWFLAKE_ACCOUNT` names in `.env` is Standard Edition, which has no masking or row access policies. Step 9.0a replaces them with secure views, and it merges before any setup script runs.
+Status as of 2026-12-16. Round 1 is built and on `main`. Round 2 is built and on `next`, merged by PR #71 as commit 1591519c. PR #70, the plan, merged with it. Round 2 is not on `main` yet. Its setup, deploy and preflight ran on live Snowflake on 2026-12-16. Round 3 has not started. Snowflake access is back. The account that `SNOWFLAKE_ACCOUNT` names in `.env` is Standard Edition, which has no masking or row access policies. Step 9.0a replaces them with secure views, and it merges before any setup script runs.
 
 | Round | Scope | Done | Remaining | Size left | Time left |
 |---|---|---|---|---|---|
-| 1 | W and K on Snowflake, data loaded by hand | SF-001 to SF-014: setting, backend, query history, catalog, guard, scoring, audit, preflight and the SQL scripts. Offline gate, step 5.3. Step 0.1, checked by row count | Operator steps 0.5 and 0.6. Live step 5.4 moved to step 9.1. Step 5.5 was skipped | S, operator steps only | About 1 hour of operator time |
+| 1 | W and K on Snowflake, data loaded by hand | SF-001 to SF-014: setting, backend, query history, catalog, guard, scoring, audit, preflight and the SQL scripts. Offline gate, step 5.3 | Operator steps 0.1, 0.5 and 0.6. Live step 5.4 moved to step 9.1. Step 5.5 was skipped | S, operator steps only | About 1 hour of operator time |
 | 2 | Snowflake semantic layer and arm S | SF-031, SF-015 to SF-019 and SF-024: fixtures, native knowledge, catalog command, layer compiler, deployer, arm S, table fingerprints and layer checks. A separate layer reader role, and two fixes for the preflight and the arm D report | Step 9.0a, the deploy role setup, step 6.0 and live steps 9.1 to 9.4 | M, about 300 lines | 0.5 day of agent time, 1 operator day |
 | 3 | Arm N on Snowflake, first four-arm pilot | Nothing | Phases 10 and 11: the audit fix, mapping-only graph, five arm N tools, pair tests, the pilot and its report | L, about 840 lines plus 80 of notes. Round 2 ran well over its estimate | 1.25 to 1.75 working days of agent time, 0.5 operator day, paid |
 | 4 | Retire the mapping, federate Fabric | Nothing | Phases 12 to 14: retire the name map, federate the supply tables, final live check and pilot | L, about 600 lines | 1.5 working days of agent time, 1.25 operator days, paid |
@@ -54,7 +54,7 @@ Model calls keep going through the Databricks AI Gateway on both warehouses. The
 - **Certified query:** A certified query is a fixed, reviewed SQL file, such as `semantic/shared/certified/shortest_bom_path.sql`. Arm S compiles it into a SQL function. The Snowflake graph does not store it.
 - **Semantic mapping:** The mapping says what each business term means and which tables and columns hold it. It also says how tables join and which rules apply. It contains no SQL statement.
 - **Metric spec:** A metric spec is the stored SQL source for one business metric. Arm N's `query_metric` tool builds its SQL from it.
-- **Name map:** The name map turns a Databricks table name into its Snowflake name. For example, `pharma_demo.core.product` becomes `NEO4J_FIELD_SEMANTIC_PHARMA.CORE.PRODUCT`. Round 1 uses it. New work does not, and Phase 12 removes it.
+- **Name map:** The name map turns a Databricks table name into its Snowflake name. For example, `pharma_demo.core.product` becomes `PHARMA_BENCH.CORE.PRODUCT`. Committed files write the database as `NEO4J_FIELD_SEMANTIC_PHARMA`, and readers swap in `SNOWFLAKE_DATABASE` at load. Round 1 uses it. New work does not, and Phase 12 removes it.
 - **Native:** Native work names objects the way Snowflake shows them and writes SQL in the Snowflake dialect. It starts from the live Snowflake database, not from a Databricks name or query.
 - **Snowflake semantic layer:** The layer is a set of Snowflake objects that carry business meaning: semantic views for the metrics, SQL functions for the shared tools, comments, tags and governance controls. It is the Snowflake equivalent of the Databricks layer for arm D.
 - **Semantic view:** A semantic view is a Snowflake object that defines a metric once, with its measures and dimensions. It plays the role of a Databricks metric view.
@@ -71,7 +71,7 @@ Model calls keep going through the Databricks AI Gateway on both warehouses. The
 - **Snowflake data before Fabric:** The layer and both arms work on Snowflake data alone until Phase 13 federates the supply tables from Fabric.
 - **Graph holds mapping, not SQL:** The Neo4j graph for Snowflake stores no SQL text and no rows. The model writes the SQL from the mapping. A test fails the build if a graph property comes from a SQL field.
 - **Same questions and answers:** Both warehouses use the same question set and the same golden answers. The scoring rules stay the same. Step 3.6 changes scoring code only so it can read Snowflake SQL.
-- **Manual data load:** The operator loads Snowflake with `infra/snowflake/snowflake_load.sql` and `infra/snowflake/snowflake_supply_load.sql`. The harness checks row counts against the data manifest before a paid run and stops if they differ.
+- **Data load:** `scripts/snowflake_setup.py prepare` loads Snowflake from the files under `data/`. It runs `infra/snowflake/snowflake_load.sql` and `infra/snowflake/snowflake_supply_load.sql`. The harness checks row counts against the data manifest before a paid run and stops if they differ.
 - **Read-only access:** The agent connects to Snowflake as one read-only role per benchmark role. The read-only SQL guard checks every statement in the Snowflake dialect before it runs.
 - **Arms declare platforms:** Each arm in `eval/config/arms.yaml` lists the warehouses it supports. A Snowflake run refuses an arm that does not list `snowflake`.
 - **Clear records:** Every run record stores its warehouse source. The report never mixes Snowflake and Databricks results in one number.
@@ -130,7 +130,7 @@ The nine steps below are the Round 1 approach, and they are built. Steps 4 to 6 
 1. **Add the setting:** Read `WAREHOUSE_SOURCE` once at start-up into a typed value. Add `SNOWFLAKE` to the `Platform` enum in `src/pharma_semantic/shared/tool_contract.py`.
 2. **Add the backend:** Write `snowflake_backend()` next to `databricks_backend()`. It reuses the existing `DbApiBackend` class, because the Snowflake driver follows the same DB-API standard. Each role signs in with its own key pair from `.env`.
 3. **Classify errors:** Teach `src/pharma_eval/agent/infra.py` the Snowflake driver's network and server errors. This keeps one rule for what ends a run.
-4. **Map names:** Build one name map from Databricks names to Snowflake names. The Snowflake tables sit in one database, `NEO4J_FIELD_SEMANTIC_PHARMA`. The supply tables sit in its `SUPPLY` schema as a loaded copy, so the first phases need no federation to Fabric. Phase 13 adds federation later.
+4. **Map names:** Build one name map from Databricks names to Snowflake names. The Snowflake tables sit in one database, `PHARMA_BENCH`. The supply tables sit in its `SUPPLY` schema as a loaded copy, so the first phases need no federation to Fabric. Phase 13 adds federation later.
 5. **Freeze a Snowflake catalog:** Build the Snowflake table catalog from the Databricks one through the name map, so the comments stay the same. `list_tables` and `describe_table` read the catalog that matches the run's warehouse. The preflight checks it against the live database.
 6. **Translate arm N's SQL:** Use `sqlglot`, which the project already uses, to turn each metric spec from Databricks SQL into Snowflake SQL. Write the two recursive certified queries by hand, because they use Databricks-only functions such as `POSEXPLODE` and `MIN_BY` over a `STRUCT`. Check every result against the DuckDB golden answers.
 7. **Filter arms:** Add a `platforms:` list to each arm in `arms.yaml`. The harness drops or refuses arms that do not support the chosen warehouse.
@@ -173,9 +173,9 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **How to build it:** An agent writes the scripts in task SF-003. The settings names are already in `.env.sample`. The operator runs the scripts by hand.
 - **Account edition:** The account is Standard Edition, checked on 2026-12-16. It refuses `SHOW ROW ACCESS POLICIES` and `SHOW MATERIALIZED VIEWS` as unsupported features. Step 9.0a replaces the two Enterprise policies with secure views.
 
-**Step 0.1: Load the data.** Owner: operator. Size: about 30 minutes. Status: done. On 2026-12-16 the row counts of all 29 commercial and 14 supply tables matched `data/manifest.json`. Values are not compared until step 9.1.
-- **Work:** The operator runs `snowflake_load.sql` and `snowflake_supply_load.sql` in Snowsight. The operator uploads the parquet files between their steps.
-- **Done when:** Every table's row count in STEP 3 matches `data/manifest.json`. The VG views are left out of the comparison, because they have no row count.
+**Step 0.1: Load the data.** Owner: operator. Size: about 30 minutes. Status: done on 2026-12-16 by `scripts/snowflake_setup.py prepare`, as part of step 0.5. All 43 tables loaded into `PHARMA_BENCH`. The tables in `NEO4J_FIELD_SEMANTIC_PHARMA` belong to another user, so that database is neither read nor changed.
+- **Work:** `scripts/snowflake_setup.py prepare` creates `PHARMA_BENCH`, uploads the 43 parquet files to its two stages and runs `snowflake_load.sql` and `snowflake_supply_load.sql`. It stops if `PHARMA_BENCH` exists and it did not make it.
+- **Done when:** The preflight in the same run accepts every table's row count and fingerprint.
 
 **Step 0.2: Write the roles script.** Owner: agent, task SF-003. Size: about 60 lines of SQL. Status: done.
 - **Work:** The agent writes `infra/snowflake/snowflake_roles.sql`. It creates the four roles FIELD_SALES, COMP_ANALYST, MARKET_ACCESS and SUPPLY_PLANNER. It also creates `PHARMA_LAYER_READER` for arm S, granted only to the service user.
@@ -193,11 +193,12 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Work:** The maintainer adds the new names to `.env.sample` by hand, because sandwright tasks cannot edit `.env` files. They are `WAREHOUSE_SOURCE`, `SNOWFLAKE_ACCOUNT`, `SNOWFLAKE_WAREHOUSE`, `SNOWFLAKE_DATABASE`, and `PHARMA_SF_<ROLE>_USER` and `PHARMA_SF_<ROLE>_PRIVATE_KEY_PATH` for FIELD_SALES, COMP_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER and AUDITOR. With one shared user, the four role entries hold the same user and key path.
 - **Done when:** Each name has a one-line comment, and no value is filled in.
 
-**Step 0.5: Run the setup and make the keys.** Owner: operator. Size: about 30 minutes. Status: not started, waits for step 9.0a.
-- **Work:** The operator makes a key pair for each service user and for the auditor. The operator sets each public key on its user and runs the roles and governance scripts. The roles script runs before any layer deploy, or the deploy fails. The operator then fills in `.env`.
+**Step 0.5: Run the setup and make the keys.** Owner: operator. Size: about 30 minutes. Status: done on 2026-12-16. The preflight accepted 43 row counts, 43 fingerprints, the mask, the row filter and the closed base tables. The semantic layer is not deployed yet, so the preflight did not check it.
+- **Work:** The operator runs `uv run scripts/snowflake_setup.py prepare`. It loads the data, runs the roles, governance and deploy role scripts, makes a key pair for each service user, sets each public key and fills in `.env`. It then runs the preflight, freezes the native catalog and compiles the layer. The operator reviews the deploy plan and runs the `deploy` stage.
+- **Account-wide objects:** The warehouse `PHARMA_BENCH_WH`, the eight `PHARMA_*` and persona roles and the three service users are shared by the whole account. A separate database does not isolate them.
 - **Done when:** Each role and the auditor can sign in with their key from the command line.
 
-**Step 0.6: Check access by hand.** Owner: operator. Size: about 15 minutes. Status: not started, waits for step 0.5.
+**Step 0.6: Check access by hand.** Owner: operator. Size: about 15 minutes. Status: not started.
 - **Work:** The operator signs in as each role and runs five checks.
 - **Done when:** `PAT_KEY` shows as masked for every role. MARKET_ACCESS and SUPPLY_PLANNER see no `IC_GOAL` rows. FIELD_SALES and COMP_ANALYST see all of them. No role can read the two base tables in `GOVERNANCE`. No role can create or change a table.
 
@@ -352,7 +353,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Work:** The operator runs `uv run pytest`, `uv run ruff check`, `uv run ruff format --check` and `uv run mypy` once on the Round 1 tip.
 - **Done when:** All four pass.
 
-**Step 5.4: Run the preflight live.** Owner: operator. Size: about 10 minutes. Status: not started. Step 9.1 runs it with the new layer checks.
+**Step 5.4: Run the preflight live.** Owner: operator. Size: about 10 minutes. Status: done on 2026-12-16 as part of step 9.1.
 - **Work:** The operator runs the preflight with `WAREHOUSE_SOURCE=snowflake`.
 - **Done when:** Every role passes every check.
 
@@ -493,19 +494,19 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Work:** A row count cannot catch changed values. A new module, `src/pharma_eval/fingerprints.py`, writes `data/fingerprints.json` from the parquet files with DuckDB, with the manifest hash. For each table it holds the sum of each numeric column, the minimum and maximum of each date column and the distinct count of each key column. A key column is every `STRING`, `INT` and `BIGINT` column. The masked `PAT_KEY` is skipped, and so are the `VG` views. Snowflake runs one query per table as `FIELD_SALES`. The manifest stays unchanged, so its hash and the Databricks pins do not move. The preflight computes the same figures on Snowflake and compares them, with a tolerance for decimal sums. It covers all 29 commercial tables and the 14 supply tables. A missing, malformed, partial or other-manifest file is exit 2.
 - **Done when:** A recorded fixture passes. One changed value in a fake table stops the preflight with exit 2, and the message names the table and the column.
 
-**Step 9.0a: Replace the policies with secure views.** Owner: agent, task SF-034. Size: M, about 300 lines, not counting compiled files. Status: built on 2026-12-16 and not yet committed. The offline checks cover it, and nothing has run on Snowflake. It merges before step 0.5.
+**Step 9.0a: Replace the policies with secure views.** Owner: agent, task SF-034. Size: M, about 300 lines, not counting compiled files. Status: built on 2026-12-16 in commit 68169a63. The offline checks cover it, and nothing has run on Snowflake. It merges before step 0.5.
 - **Why:** The account is Standard Edition, which has no masking or row access policies. Snowflake's edition table does not list secure views as an Enterprise feature, and the first run of the script confirms it. The views keep the old table names, so prompts, the catalog, the guard, scoring and the audit need no name change.
-- **Base tables:** `PATHPT_LVL` and `IC_GOAL` move to the `GOVERNANCE` schema. No benchmark role gets a grant there. Admin roles and the deployer can still read them, which a masking policy would have prevented. `snowflake_load.sql` loads them there, so a reload keeps the views. The data is already loaded, so the operator moves the two tables once with `ALTER TABLE ... RENAME TO`.
+- **Base tables:** `PATHPT_LVL` and `IC_GOAL` move to the `GOVERNANCE` schema. No benchmark role gets a grant there. Admin roles and the deployer can still read them, which a masking policy would have prevented. `snowflake_load.sql` loads them there, so a reload keeps the views. `PHARMA_BENCH` is a fresh load, so no table is moved.
 - **Views:** `snowflake_governance.sql` creates secure views at `RAW_3P.PATHPT_LVL` and `CORE.IC_GOAL`, with the same columns, types and comments. The first shows `***MASKED***` for `PAT_KEY` to every role. The second returns rows only when `CURRENT_ROLE()` is `FIELD_SALES` or `COMP_ANALYST`. Each view's comment stays the table's comment, because the catalog reads it. The script names each policy id in a SQL comment above its view.
-- **Grants:** The governance script grants `SELECT` on the two views to `PHARMA_DATA_READER`, because the table grants in `snowflake_roles.sql` do not cover views. It revokes any grant that the renamed tables carried over. It uses `COPY GRANTS`, so a second run keeps the view grants.
+- **Grants:** The governance script grants `SELECT` on the two views to `PHARMA_DATA_READER`, because the table grants in `snowflake_roles.sql` do not cover views. It revokes any grant on the two base tables. It uses `COPY GRANTS`, so a second run keeps the view grants.
 - **Deploy role:** `snowflake_deploy_role.sql` gives `PHARMA_DEPLOYER` ownership of the two views and `SELECT` on the two base tables. It drops the two `APPLY ... POLICY` grants.
-- **Catalog:** A view has no row count in `INFORMATION_SCHEMA`, so `pharma-sf catalog` takes the count from the table behind it.
-- **Run order:** The operator moves the two tables, then runs the governance script before `snowflake_vg_views.sql`, the deploy role script and the layer deploy. A later run of the governance script drops the layer's comments and tags on the two views. The operator then runs the deploy role script and `pharma-sf deploy` again.
+- **Catalog:** A view has no row count in `INFORMATION_SCHEMA`, so `pharma-sf catalog` counts the rows through the view.
+- **Run order:** The load runs first, then the roles, governance and deploy role scripts, then the layer deploy. The setup script does not run `snowflake_vg_views.sql`. A later run of the governance script drops the layer's comments and tags on the two views. The operator then runs the deploy role script and `pharma-sf deploy` again.
 - **Layer:** The compiler writes `COMMENT ON VIEW` and `ALTER VIEW` for the two names. The deploy no longer attaches policies. The arm S hash still covers the governance script.
 - **Preflight:** The mask and row checks do not change. A new check confirms that each role is refused both base tables.
 - **Done when:** A test checks that the script names the same roles, tables and column as `40_governance.sql`. The script is safe to run again. No compiled statement names a masking or row access policy. A fake role that can read a base table stops the preflight with exit 2.
 
-**Step 9.1: Deploy and run the preflight.** Owner: operator. Size: S, about 1 hour. Status: not started.
+**Step 9.1: Deploy and run the preflight.** Owner: operator. Size: S, about 1 hour. Status: done on 2026-12-16. The deploy succeeded. The first preflight failed on two faults in the check itself. It passed a bare `NULL` to two functions, and it did not accept the "unknown function" code 2143 as a refusal. Both are fixed, and the preflight passed without a new deploy.
 - **Before it:** The operator runs `infra/snowflake/snowflake_deploy_role.sql` and sets the two deployer names in `.env`.
 - **Work:** The operator runs `python -m pharma_eval.fingerprints` once for each data build, or the preflight exits 2. The operator runs `pharma-sf catalog` and keeps the frozen file, before the layer is ever deployed. The deploy writes comments on data tables, so a later freeze would serve the layer's comments to arms W and K. Then the operator compiles the layer with `--out runs-local/snowflake-layer`, so the committed fixture copy stays as it is. The deploy and the preflight get the same directory with `--plan-dir`, and arm S reads it by default. The operator reviews the deploy plan, deploys the layer and runs `pharma-eval snowflake-preflight --plan-dir runs-local/snowflake-layer`. Without it the layer is not checked. A deploy that fails or loses its connection is run again before anything else, because the layer can be left half built. This step also covers Round 1 step 5.4. The preflight checks that the layer's semantic views are listed and that each function runs as each role. For all four personas it checks that a plain session is refused the layer and an arm S session reads it. The run also compares the table fingerprints from step 9.0.
 - **Done when:** Every role passes every check. No layer function reads a masked or filtered column, so step 9.3 checks the row filter through a semantic view.
@@ -701,7 +702,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 | SF-030 | 16.4 | about 300 lines | Phase 14 | Snowflake runbook. |
 
 - **Done and on `next`:** SF-031, SF-015 to SF-019 and SF-024.
-- **Not started:** SF-020 to SF-023, SF-025 to SF-030, SF-032 and SF-033. SF-034, which is step 9.0a, is built and not yet committed.
+- **Not started:** SF-020 to SF-023, SF-025 to SF-030, SF-032 and SF-033. SF-034, which is step 9.0a, is built.
 
 ## Size and time estimates
 
@@ -1059,6 +1060,7 @@ These are the bottlenecks found in the plan. The Status column says what the use
 - **Round 2 published, 2026-12-12:** The user applied the maintainer patches with a script and merged PR #71 and PR #70 into `next`.
 - **Round 3 process, 2026-12-12:** The user asked for the Round 2 process, its improvements and a builder guide in this plan. The changes are in "How Round 2 went", and the user can strike any of them.
 - **Standard Edition, 2026-12-16:** The user has no access to the Enterprise account, so the work stays on the account that `SNOWFLAKE_ACCOUNT` names in `.env`, which is Standard Edition. Step 9.0a replaces the masking and row access policies with secure views. This replaces the policy part of the "Layer access" decision. The user approved the secure view design on 2026-12-16.
+- **Own database, 2026-12-16:** `NEO4J_FIELD_SEMANTIC_PHARMA` is another user's database. The user asked for a new one, so the data loads into `PHARMA_BENCH`. Nothing changes or reads the other database. The committed files keep the old name as a placeholder that readers swap. The committed compiled layer is compiled for that name, so only a plan compiled for `PHARMA_BENCH` is deployed.
 
 ## Open questions for the user
 

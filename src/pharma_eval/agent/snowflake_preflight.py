@@ -87,11 +87,12 @@ READER = Role.FIELD_SALES
 TIMEOUT_S = 120
 MAX_COLUMNS = 10_000
 # Arguments for each layer function, chosen so that a working one returns a row.
-# A test ties the names to the compiled plan.
+# Snowflake does not match a bare NULL to an optional VARCHAR argument. A test ties
+# the names to the compiled plan.
 LAYER_CALLS = {
     "SHORTEST_BOM_PATH": "'RM-221', 'FG-1001'",
-    "TRACE_SUPPLY_EXPOSURE": "'S-104', NULL",
-    "GET_REFERENCE": "'lead_times', NULL",
+    "TRACE_SUPPLY_EXPOSURE": "'S-104', NULL::VARCHAR",
+    "GET_REFERENCE": "'lead_times', NULL::VARCHAR",
     "CHECK_POLICY": (
         "ARRAY_CONSTRUCT('{database}.CORE.PRODUCT'), '{role}', 'preflight check'"
     ),
@@ -104,8 +105,11 @@ MAX_FUNCTION_ROWS = 100  # CHECK_POLICY's error row is its only row
 # names to the compiled plan.
 PROBE_VIEW, PROBE_METRIC, PROBE_FUNCTION = "PAID_RATE", "paid_rate", "JOIN_PATHS"
 # Snowflake's "does not exist or not authorized" and "insufficient privileges".
-# UNTESTED: a live refusal with another code fails the check and prints it.
+# A live refusal with another code fails the check and prints it.
 NOT_AUTHORIZED = frozenset({2003, 3001})
+# A session that may not use a function is told the function is unknown. This
+# cannot hide a missing function, because the arm S session runs it.
+UNKNOWN_FUNCTION = 2143
 
 
 @dataclass(frozen=True)
@@ -419,10 +423,13 @@ def _plain_problems(
         problems.append(f"{role.value}: a plain session has secondary roles {active!r}")
     for name, sql in _probes(schema).items():
         where = f"{role.value}: {schema}.{name}"
+        refusals = NOT_AUTHORIZED
+        if name == PROBE_FUNCTION:
+            refusals |= {UNKNOWN_FUNCTION}
         try:
             backend.execute(sql, principal, 1, TIMEOUT_S)
         except SqlExecutionError as exc:
-            if getattr(exc.__cause__, "errno", None) not in NOT_AUTHORIZED:
+            if getattr(exc.__cause__, "errno", None) not in refusals:
                 problems.append(f"{where}: refused for another reason: {exc}")
             continue
         problems.append(f"{where}: a session with no secondary roles reads it")
