@@ -2,12 +2,12 @@
 
 ## Status
 
-Status as of 2026-12-16. Round 1 is built and on `main`. Round 2 is built and on `next`, merged by PR #71 as commit 1591519c. PR #70, the plan, merged with it. Round 2 is not on `main` yet. The account that `SNOWFLAKE_ACCOUNT` names in `.env` is Standard Edition, which has no masking or row access policies. Step 9.0a replaced them with secure views. That change, the setup script and the tool check are committed on the local branch `integ/flk`, which is not pushed. The data load, deploy, preflight and arm S tool run passed on live Snowflake on 2026-12-16. Round 3 has not started.
+Status as of 2026-12-16. Rounds 1 and 2 are built and on `main`. The account that `SNOWFLAKE_ACCOUNT` names in `.env` is Standard Edition, which has no masking or row access policies. Step 9.0a replaced them with secure views. The setup script and the tool check are on `main` too. The data load, deploy, preflight and arm S tool run passed on live Snowflake on 2026-12-16. Round 3 has not started.
 
 | Round | Scope | Done | Remaining | Size left | Time left |
 |---|---|---|---|---|---|
 | 1 | W and K on Snowflake | SF-001 to SF-014 and the offline gate. The data load and keys, steps 0.1 and 0.5 | Step 0.6, access check by hand. Step 5.5 was skipped | S, operator steps only | About 15 minutes of operator time |
-| 2 | Snowflake semantic layer and arm S | SF-031, SF-015 to SF-019, SF-024 and SF-034. Live steps 9.1 and 9.2 | Steps 9.3 and 9.4, the rest of step 6.0, and the merge of `integ/flk` into `next` | S to M, a script for step 9.3 | About 1 hour of agent time, 2 operator hours |
+| 2 | Snowflake semantic layer and arm S | SF-031, SF-015 to SF-019, SF-024 and SF-034. Live steps 9.1 and 9.2 | Steps 9.3 and 9.4, and the rest of step 6.0 | S to M, a script for step 9.3 | About 1 hour of agent time, 2 operator hours |
 | 3 | Arm N on Snowflake, first four-arm pilot | Nothing | [docs/plans/snowflake-round-three.md](docs/plans/snowflake-round-three.md) tracks it | XL, about 1,450 lines. Phases 10 and 11, plus SF-035, SF-036 and SF-037 | 1 to 1.25 working days of agent time, 0.5 operator day, paid |
 | 4 | Retire the mapping, federate Fabric | Nothing | Phases 12 to 14: retire the name map, federate the supply tables, final live check and pilot | L, about 600 lines | 1.5 working days of agent time, 1.25 operator days, paid |
 | 5 | Databricks graph and the docs | Nothing | Phases 15 and 16: mapping-only Databricks graph, tool contract, two architecture pages, other docs, Snowflake runbook | XL, about 1,610 lines, mostly prose | 2.5 to 3.5 working days of agent time, 0.25 operator day, paid |
@@ -494,7 +494,7 @@ Sizes use changed lines, including tests. The project rule caps one change at ab
 - **Work:** A row count cannot catch changed values. A new module, `src/pharma_eval/fingerprints.py`, writes `data/fingerprints.json` from the parquet files with DuckDB, with the manifest hash. For each table it holds the sum of each numeric column, the minimum and maximum of each date column and the distinct count of each key column. A key column is every `STRING`, `INT` and `BIGINT` column. The masked `PAT_KEY` is skipped, and so are the `VG` views. Snowflake runs one query per table as `FIELD_SALES`. The manifest stays unchanged, so its hash and the Databricks pins do not move. The preflight computes the same figures on Snowflake and compares them, with a tolerance for decimal sums. It covers all 29 commercial tables and the 14 supply tables. A missing, malformed, partial or other-manifest file is exit 2.
 - **Done when:** A recorded fixture passes. One changed value in a fake table stops the preflight with exit 2, and the message names the table and the column.
 
-**Step 9.0a: Replace the policies with secure views.** Owner: agent, task SF-034. Size: M, about 300 lines, not counting compiled files. Status: done on 2026-12-16 in commit 68169a63. The live deploy and preflight in step 9.1 passed with the secure views. The commit is on `integ/flk` and is not yet on `next`.
+**Step 9.0a: Replace the policies with secure views.** Owner: agent, task SF-034. Size: M, about 300 lines, not counting compiled files. Status: done on 2026-12-16 in commit ccce6511. The live deploy and preflight in step 9.1 passed with the secure views.
 - **Why:** The account is Standard Edition, which has no masking or row access policies. Snowflake's edition table does not list secure views as an Enterprise feature, and the first run of the script confirms it. The views keep the old table names, so prompts, the catalog, the guard, scoring and the audit need no name change.
 - **Base tables:** `PATHPT_LVL` and `IC_GOAL` move to the `GOVERNANCE` schema. No benchmark role gets a grant there. Admin roles and the deployer can still read them, which a masking policy would have prevented. `snowflake_load.sql` loads them there, so a reload keeps the views. `PHARMA_BENCH` is a fresh load, so no table is moved.
 - **Views:** `snowflake_governance.sql` creates secure views at `RAW_3P.PATHPT_LVL` and `CORE.IC_GOAL`, with the same columns, types and comments. The first shows `***MASKED***` for `PAT_KEY` to every role. The second returns rows only when `CURRENT_ROLE()` is `FIELD_SALES` or `COMP_ANALYST`. Each view's comment stays the table's comment, because the catalog reads it. The script names each policy id in a SQL comment above its view.
@@ -915,7 +915,7 @@ The integrator does these.
 - **Owner:** The plan gives Round 3 to seq. The user confirms who builds it.
 - **Contract patch:** The integrator writes the `contracts/tools.md` patch for step 10.2, and the user applies it.
 - **Readers of arm N's tools:** The integrator searches scoring, reports and audit for code that assumes arm N has eight tools or runs only on Databricks. Each place goes into a brief.
-- **Base:** Every builder branches from an integration tip that holds commit ebb2ccb4 from `integ/flk`, which includes the secure views.
+- **Base:** Every builder branches from an integration tip that holds commit 53895498, which includes the secure views.
 
 ### Rules for every builder
 

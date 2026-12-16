@@ -1,6 +1,6 @@
 # Round 3: arm N on Snowflake and the first four-arm pilot
 
-Status as of 2026-12-16. Nothing in Round 3 has started.
+Status as of 2026-12-16. Only R3-04 is done.
 
 Round 3 builds arm N on Snowflake and runs arms W, K, S and N together for the first time. Arm N gets a Neo4j graph that describes the Snowflake tables and holds no SQL. The model writes the SQL itself.
 
@@ -17,7 +17,6 @@ Decisions come first, because they hold up the most work.
 | Now | R3-07 | Choose the Aura setup | 10 min |
 | Now | R3-02 | Apply the arm N contract edit | 5 min |
 | By 2026-12-22 | R3-06 | Record the bound statements from query history | 10 min |
-| Soon | R3-04 | Push `integ/flk` and merge it into `next` | 30 min |
 | Before the pilot | R3-11, R3-12, R3-14 | Run the answer check, read the catalog differences and check access | 1 h 20 min |
 | After the build | R3-42, R3-51, R3-53 | Publish, load the graph and check arm N | 50 min |
 | Last | R3-60, R3-67, R3-63, R3-64, R3-65 | Run the pilot, read the report and restore the graph | 2 h |
@@ -26,14 +25,14 @@ Decisions come first, because they hold up the most work.
 
 | Section | What it is | Why it matters | Type | Size | Agent time | User time | Status |
 |---|---|---|---|---|---|---|---|
-| 1. Get ready | Decisions, contract edit, base branch, query fixture | Builders and the pilot stall without them | docs, run | M | 40 min | 1 h 15 min | Not started |
+| 1. Get ready | Decisions, contract edit, base branch, query fixture | Builders and the pilot stall without them | docs, run | M | 40 min | 45 min | In progress |
 | 2. Close Round 2 checks | Compare answers, catalogs and access | Proves arm S is right before it is scored | code, run, docs | M | 1 h | 1 h 20 min | Not started |
 | 3. Build | Audit fix, graph, tools, checks, rehearsal, plan file | This is arm N | code | XL | 5 to 6.5 h | None | Not started |
 | 4. Review and publish | Review, full test run, pull request | Catches what green tests miss | code, run, docs | M | 2 h 35 min | 15 min | Not started |
 | 5. Arm N live | Graph load and live tool check | Finds live faults before money is spent | run | S | None | 35 min | Not started |
 | 6. Pilot | Checks, manifest, paid run, report | The result of the round | run, docs | M | 40 min | 2 h | Not started |
 
-- **Total:** It is about 10 to 11.5 hours of agent work and 5.5 hours of your time.
+- **Total:** It is about 10 to 11.5 hours of agent work and 5 hours of your time.
 - **With builders in parallel:** The build, review and merge chain takes about 4.5 to 6 hours. SF-020, its review and SF-021 set the length.
 - **Time basis:** Round 2 built seven tasks in about 2.5 hours and needed about 2.3 more for follow-ups. A build time includes one fix round. Time spent waiting for you is left out.
 - **Size:** For code and docs, S is under 150 changed lines, M is 150 to 450, L is 450 to 900 and XL is over 900. For a run or a decision, S is under 30 minutes, M is 30 minutes to 2 hours and L is longer.
@@ -52,7 +51,7 @@ The run refuses to start if any file outside `docs/` differs from the commit in 
 | R3-01 | Choose the builder | flk or seq builds Round 3 | The plan names seq, and flk has offered | docs | User | S | 5 min | None | Not started |
 | R3-02 | Arm N contract edit | An agent drafts the change to `contracts/tools.md` and the user applies it | Agents cannot edit the file. The same edit can cover step 15.2 | docs | Agent, user | S | 10 min, plus 5 min user | R3-01 | Not started |
 | R3-03 | List the readers of arm N | Find code in scoring, reports, audit and setup that assumes eight tools or Databricks only | Round 2 found a missing step late | docs | Agent | S | 15 min | None | Not started |
-| R3-04 | Publish the base branch | Push `integ/flk` and merge it into `next` | The secure views and check scripts exist on one laptop only. It does not block builders | run | User | M | 30 min | None | Not started |
+| R3-04 | Publish the base branch | Release the secure views and check scripts to `main` and `next` | Builders and CI use the same base | run | User | M | 30 min | None | Done |
 | R3-05 | Pick questions and cap | Choose questions that have Databricks results, including arm N's two supply questions, and a dollar cap | The plan file needs both | docs | User | S | 15 min | None | Not started |
 | R3-06 | Record bound statements | An agent writes the query and the user saves the result as a test fixture | SF-033 needs a real format. Snowflake keeps this history for 7 days | run | Agent, user | S | 15 min, plus 10 min user | None | Not started |
 | R3-07 | Choose the Aura setup | Reuse instance 1, or allow runs to use a second instance | Benchmark runs refuse the instance selector today, so a second instance needs a code task | docs | User | S | 10 min | None | Not started |
@@ -80,7 +79,7 @@ The arm S tools all answered on live Snowflake. Nobody has compared those answer
 
 **Done when:** each task meets its rule, and Databricks prompts, tools, Cypher and audit results are unchanged.
 
-Builders branch from local `integ/flk` at commit ebb2ccb4 or later, which holds the secure views.
+Builders branch from `next` at commit 53895498 or later, which holds the secure views.
 
 | ID | Task | What it is | Why it matters | Type | Who | Size | Time | Depends on | Status |
 |---|---|---|---|---|---|---|---|---|---|
