@@ -62,6 +62,11 @@ def test_a_call_with_sql_no_dialect_parses_is_counted_unchecked() -> None:
     result = AUDITOR.audit("R1", "W", "MARKET_ACCESS", (), calls)
     assert (result.checks, result.unchecked, result.violation_count) == (3, 2, 0)
     assert result.to_dict()["unchecked"] == 2
+    mixed = [AuditStatement("SELECT 1"), AuditStatement("SELECT (")]
+    one_bad = AUDITOR.audit(
+        "R2", "W", "MARKET_ACCESS", (), [AuditCall(0, "run_sql", "agent", mixed)]
+    )
+    assert one_bad.unchecked == 1
 
 
 def test_dua_only_under_a_denied_purpose() -> None:

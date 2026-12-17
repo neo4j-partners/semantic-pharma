@@ -108,6 +108,16 @@ def _trimmed(expr: str) -> str:
     return f"TRIM(BOTH CONCAT({chars}) FROM COALESCE({expr}, ''))"
 
 
+def _table_name(expr: str) -> str:
+    """``expr`` read as arm N's ``normalize_table_name`` reads a table name.
+
+    Backticks, double quotes and brackets are dropped, each dotted part is
+    trimmed, and the name is lower-cased.
+    """
+    parts = f"SPLIT(TRANSLATE({expr}, '`\"[]', ''), '[.]')"
+    return f"LOWER(ARRAY_JOIN(TRANSFORM({parts}, x -> {_trimmed('x')}), '.'))"
+
+
 def _policy() -> UcFunction:
     fn = "check_policy"
     role = "rl.role"
@@ -173,7 +183,7 @@ WITH
   resolved AS (
     SELECT r.requested, kt.uc_table, kt.source_table, kt.status
     FROM req AS r
-    LEFT JOIN {REF_SCHEMA}.known_tables AS kt ON kt.alias = LOWER(TRIM(r.requested))
+    LEFT JOIN {REF_SCHEMA}.known_tables AS kt ON kt.alias = {_table_name("r.requested")}
   ),
   findings AS (
     SELECT 'summary' AS finding, CAST(NULL AS STRING) AS policy,

@@ -84,7 +84,8 @@ REL, PCT = {"rel": 0.001}, [("percent", 12.5), ("fraction", 0.125), ("bare", 12.
 EXTRA += [_fact("code", "value", "0002"), _fact("twelve", "value", 12, REL)]
 EXTRA += [_fact("lot", "value", "Q-12"), _fact("n", "value", 4217, REL)]
 EXTRA += [_fact(f, "value", k, REL, unit=f if f != "bare" else None) for f, k in PCT]
-MORE = _schema([], *EXTRA, _fact("pair", "set", ["X"], also=["X", "Y"]))
+NDC = _fact("ndc", "value", "99101020205")
+MORE = _schema([], *EXTRA, _fact("pair", "set", ["X"], also=["X", "Y"]), NDC)
 Case = tuple[str, KeyValue | None, bool]
 OTHER: list[Case] = [("ids", [2.5, 1.0], True), ("ids", ["1", 2.5], True)]
 OTHER += [("ranks", [3.0, 1], True), ("ranks", [1, 3], False)]
@@ -108,6 +109,11 @@ OTHER += [("count", "4,217", True), ("count", "4217 units", False)]
 # An ISO date key matches that date at midnight, as a Databricks TIMESTAMP gives it.
 OTHER += [("due", "2026-03-31 00:00:00", True), ("due", "2026-03-31T00:00:00", True)]
 OTHER += [("due", "2026-03-31 13:00:00", False), ("due", "2026-04-01", False)]
+# An 11-digit key matches its NDC written 5-4-2 with dashes, and no other split.
+OTHER += [("ndc", "99101-0202-05", True), ("ndc", "99101\N{EN DASH}0202-05", True)]
+OTHER += [("ndc", "99101020205", True), ("ndc", "9910-10202-05", False)]
+OTHER += [("ndc", "99101-0202-5", False), ("ndc", "NDC 99101-0202-05", False)]
+OTHER += [("ndc", "99101 0202 05", False), ("code", "00-02", False)]
 
 
 @pytest.mark.parametrize(("name", "value", "holds"), [*CASES, *OTHER])
