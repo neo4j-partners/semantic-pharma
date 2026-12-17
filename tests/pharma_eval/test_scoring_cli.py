@@ -12,6 +12,7 @@ import pytest
 import yaml
 
 from pharma_eval.agent.config import ConfigError, LLMRoute, Prices, load_harness_config
+from pharma_eval.agent.cost import Usage
 from pharma_eval.agent.fakes import FAKE_USAGE
 from pharma_eval.agent.llm import AnthropicMessagesClient
 from pharma_eval.agent.manifest import holdout_sha256
@@ -163,6 +164,38 @@ def test_extract_writes_one_row_per_run(  # noqa: PLR0913, PLR0917
         new = DONE_ROW | {"run_id": "B1_W_Q1_r1", "values": {"units": 4217}}
         new |= {"usage": asdict(FAKE_USAGE), "model": "claude-opus-5-5"}
         assert written["B1_W_Q1_r1"] == new
+
+
+@pytest.mark.parametrize(("max_calls", "code", "calls"), [(1, EXIT_OK, 1), (0, 2, 0)])
+def test_extract_redoes_a_run_with_an_unread_fact(  # noqa: PLR0913, PLR0917
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    max_calls: int,
+    code: int,
+    calls: int,
+) -> None:
+    """The new row replaces the unread one and carries both extractions' calls and
+    usage. Over --max-calls it stops before the call."""
+    monkeypatch.chdir(root)
+    llm = _LLM([GOOD])
+    monkeypatch.setattr(score_cli, "_messages_client", lambda harness: llm)
+    append_run(tmp_path / "runs.jsonl", RUNS["done"])
+    unread = DONE_ROW | {"values": {"units": None}, "failed": ["units"]}
+    write_jsonl(tmp_path / "extract.jsonl", [unread])
+    schemas = str(_schema_files(tmp_path / "h/schemas", ["Q1"]))
+    args = ["extract", "--results-dir", str(tmp_path), *_hashed(schemas)]
+    args += ["--max-calls", str(max_calls), "--config-dir", str(root / "eval/config")]
+    args += ["--plan", str(_plan(tmp_path / "plan.yaml"))]
+    assert (score_main(args), len(llm.requests)) == (code, calls)
+    row = read_jsonl(tmp_path / "extract.jsonl")[str(DONE_ROW["run_id"])]
+    if not calls:
+        assert row == unread
+        return
+    both = Usage(**asdict(FAKE_USAGE))
+    both.add(FAKE_USAGE)
+    assert (row["values"], row["failed"]) == ({"units": 4217}, [])
+    assert (row["calls"], row["usage"]) == (2, asdict(both))
 
 
 def _plan(path: Path, name: str = "B1", cap_usd: float = 25) -> Path:

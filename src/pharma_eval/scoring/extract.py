@@ -14,7 +14,8 @@ given is None for a value or ranked list, False for a boolean and [] for a set.
 An infra error is retried twice, then the run stays unscored. A failed quote, or a
 reply that does not fit the schema, runs the whole extraction once more. After that
 a failed quote leaves its fact not given, and a reply that still does not fit
-leaves every fact not given. Either way the fact names are reported as failed.
+leaves every fact not given. Either way the fact names are reported as failed. The
+scores step marks such a run unread, not wrong, and the extract step redoes it.
 """
 
 from __future__ import annotations

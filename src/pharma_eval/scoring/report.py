@@ -945,8 +945,9 @@ def go_rules(plan: Plan, d: Path, config: HarnessConfig) -> tuple[list[str], lis
 
     G1: no infra stop over the attempts since the last resume, in run order. G2: every
     planned run has a finished record. G3: every run that needs extraction has its
-    extract row. G4, p0 only: the mean cost a run, with the priced extraction usage, is
-    at most $0.37. G6: every attempt records the manifest's hash."""
+    extract row, and no row names a failed fact. G4, p0 only: the mean cost a run,
+    with the priced extraction usage, is at most $0.37. G6: every attempt records the
+    manifest's hash."""
     records, finished = read_runs(path := d / "runs.jsonl"), finished_ids(path)
     extracts = scores.read_extracts(d / "extract.jsonl")
     priced = {i: cost_usd(e.usage, config.prices) for i, e in extracts.items()}
@@ -965,6 +966,7 @@ def go_rules(plan: Plan, d: Path, config: HarnessConfig) -> tuple[list[str], lis
         unfinished = [s.run_id for s in planned if s.run_id not in finished]
         need = [r.run_id for r in runs if scores.needs_extract(r)]
         bare = [i for i in need if i not in extracts]
+        unread = [i for i in need if i in extracts and extracts[i].failed]
         other = [r.run_id for r in tried if r.manifest_hash != manifest]
         start, infra = 0, Counter[str]()  # only a resume reruns an exhausted run
         for i, r in enumerate(tried):
@@ -973,7 +975,9 @@ def go_rules(plan: Plan, d: Path, config: HarnessConfig) -> tuple[list[str], lis
             infra[r.run_id] += r.infra_error is not None
         why = {"G1": infra_stop(len(planned), tried[start:], attempts, n) or ""}
         why["G2"] = f"runs {unfinished} have no finished record" if unfinished else ""
-        why["G3"] = f"runs {bare} have no row in extract.jsonl" if bare else ""
+        g3 = [f"runs {bare} have no row in extract.jsonl"] if bare else []
+        g3 += [f"runs {unread} have unread facts"] if unread else []
+        why["G3"] = "; ".join(g3)
         if phase.name == P0:
             mean = sum(r.cost_usd + priced.get(r.run_id, 0) for r in runs) / len(runs)
             why["G4"] = f"${mean:.4f} a run, over ${P0_MAX}" if mean > P0_MAX else ""
