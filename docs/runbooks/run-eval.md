@@ -96,6 +96,13 @@ uv run pharma-eval gateway-check --dry-run
 uv run pharma-eval gateway-check
 ```
 
+The script `scripts/dev/harness_checks.py` runs `pharma-infra env check`, `pharma-eval dry-run` and `gateway-check --dry-run` in order. It stops at the first step that fails, prints one line per step and writes each step's output to a mode 600 log in `dev-harness-checks/` under `SCRATCH`. It makes no paid call unless you pass `--paid`, which adds the real `gateway-check` at the end.
+
+```bash
+uv run python scripts/dev/harness_checks.py
+uv run python scripts/dev/harness_checks.py --paid
+```
+
 The check exits 0 and prints the model, the stop reason, the reply, the usage and the cost. It exits 2 with `config error:` when the profile cannot sign in. It exits 2 with `model request refused:` when the gateway refuses the request. It exits 3 with `model call failed with an infra error:` when the gateway or the network still fails after the client's retries. Run it again later in that case.
 
 ### 4. Pick the plan
