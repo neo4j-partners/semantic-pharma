@@ -7,7 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from pharma_infra.core.context import Completed
+from pharma_infra.core.context import Completed, Context
+from pharma_infra.neo4j import aura, aura_ids
+from pharma_settings.neo4j_instance import Neo4jInstance
 
 PASSWORD = "initial-pw-7f3a9c"
 INSTANCE = "a1b2c3d4"
@@ -61,3 +63,15 @@ def _calls(shell, *prefix: str) -> list[list[str]]:  # type: ignore[no-untyped-d
 
 def _after(command: list[str], flag: str) -> str:
     return command[command.index(flag) + 1]
+
+
+def run_scored(ctx: Context, action: str) -> int:
+    """The single-instance behavior: act on the scored instance only."""
+    return aura.run(ctx, action, Neo4jInstance.SCORED)
+
+
+@pytest.fixture(autouse=True)
+def no_db_id_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """create and resume record db ids, which needs a live database. These
+    tests cover the neo4j-cli calls only."""
+    monkeypatch.setattr(aura_ids, "record_ids", lambda ctx, instances: 0)
