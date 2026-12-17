@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -105,6 +105,40 @@ def _ok(request: httpx2.Request) -> httpx2.Response:
     return httpx2.Response(
         200, headers={"content-type": "text/event-stream"}, content=_sse()
     )
+
+
+class _CutStream(httpx2.SyncByteStream):
+    """The first event of a reply, then a transport error."""
+
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    def __iter__(self) -> Iterator[bytes]:
+        yield _sse().split(b"\n\n")[0] + b"\n\n"
+        raise self.error
+
+
+def _cut_stream(error: Exception) -> Handler:
+    """A 200 reply whose stream fails after its first event."""
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        stream = _CutStream(error)
+        headers = {"content-type": "text/event-stream"}
+        return httpx2.Response(200, headers=headers, stream=stream)
+
+    return handler
+
+
+def _error_event(kind: str) -> Handler:
+    """A 200 reply whose stream carries one error event of the given type."""
+    body = {"type": "error", "error": {"type": kind, "message": "x"}}
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        content = f"event: error\ndata: {json.dumps(body)}\n\n".encode()
+        headers = {"content-type": "text/event-stream"}
+        return httpx2.Response(200, headers=headers, content=content)
+
+    return handler
 
 
 def _status(code: int, message: str = "no") -> Handler:

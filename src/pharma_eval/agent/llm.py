@@ -13,8 +13,8 @@ request whatever shell starts it.
 Errors split two ways:
 
 - LLMError: a 429, a 5xx, a timeout or a dropped connection that is still there
-  after the SDK's own retries. The runner records it as an infra error and tries
-  the run again.
+  after the SDK's own retries, or a stream that fails after it started. The
+  runner records it as an infra error and tries the run again.
 - LLMRequestError: any other 4xx, or a Databricks sign-in that fails for a reason
   other than the network. Every later call would fail the same way, so the batch
   stops.
@@ -52,6 +52,13 @@ REQUEST_TAGS_HEADER = "Databricks-Ai-Gateway-Request-Tags"
 RETRIED_CLIENT_STATUSES = frozenset({408, 409, 429})
 CLIENT_ERROR = range(400, 500)
 PAYLOAD_TOO_LARGE = 413
+# An error event inside a stream arrives on a 200 reply, so the SDK's status is 200.
+# The event's own type names the status the API documents for it.
+STREAM_ERROR_STATUS = {
+    "rate_limit_error": 429,
+    "overloaded_error": 529,
+    "api_error": 500,
+}
 # The statuses that can mean the input is over the model's context window. Only
 # the Messages API's text tells that apart from another bad request.
 CONTEXT_TOO_LONG_STATUSES = frozenset({400, PAYLOAD_TOO_LARGE})
@@ -189,6 +196,15 @@ def _auth_failure(exc: BaseException) -> GatewayAuthError | None:
             return current
         current = current.__cause__
     return None
+
+
+def _stream_event_status(body: object) -> int | None:
+    """The HTTP status of a stream error event's type, or None for any other type."""
+    if not isinstance(body, Mapping) or not isinstance(
+        error := body.get("error"), Mapping
+    ):
+        return None
+    return STREAM_ERROR_STATUS.get(str(error.get("type")))
 
 
 class AnthropicMessagesClient:
@@ -343,7 +359,9 @@ class AnthropicMessagesClient:
                 message = stream.get_final_message()
         except anthropic.APIStatusError as exc:
             raise self._status_error(exc) from exc
-        except anthropic.APIError as exc:
+        except (anthropic.APIError, httpx2.TransportError) as exc:
+            # The SDK wraps a failure of the request. One that comes while it reads
+            # the stream reaches here as the transport's own error.
             raise self._transport_error(exc) from exc
         self._warn_missing_cache_usage(message.usage)
         return LLMResponse(
@@ -358,6 +376,8 @@ class AnthropicMessagesClient:
 
     def _status_error(self, exc: Any) -> Exception:
         status = exc.status_code
+        if status == httpx2.codes.OK:
+            status = _stream_event_status(exc.body)
         text = f"{type(exc).__name__}: {exc}"
         if status in CONTEXT_TOO_LONG_STATUSES and PROMPT_TOO_LONG in text.lower():
             return LLMContextTooLongError(text)
