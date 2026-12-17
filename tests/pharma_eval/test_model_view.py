@@ -6,7 +6,7 @@ keeps ``to_dict()`` [neo-layer-9 rule 22 R3, rule 31, seq C1 to C3]."""
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
@@ -15,11 +15,16 @@ from typing import Any
 import pytest
 from neo4j.exceptions import Neo4jError
 
-from pharma_eval.agent import arm_adapters, cli, loop, sf_tools
+from pharma_eval.agent import arm_adapters, cli, governance_check, loop, sf_tools
 from pharma_eval.agent.arm_tools import STUB_ERROR
 from pharma_eval.agent.base_tools import BaseTools
 from pharma_eval.agent.cli import _registries
-from pharma_eval.agent.config import HarnessConfig, Principal, load_arms_config
+from pharma_eval.agent.config import (
+    ConfigError,
+    HarnessConfig,
+    Principal,
+    load_arms_config,
+)
 from pharma_eval.agent.fakes import FakeGenieClient, FakeSqlBackend, dry_run_catalog
 from pharma_eval.agent.genie import GenieAdapter
 from pharma_eval.agent.plan import Plan
@@ -237,6 +242,76 @@ def test_open_runner_records_the_graph_hash_for_arm_n_only(
         assert runner.graph_snapshot == recorded
         assert runner.layer_snapshot == "none"
     assert exported == ([live] if Arm.NEO4J in arms else [])
+
+
+@pytest.fixture(autouse=True)
+def governance_guard(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Path | int]]:
+    """The reload guard on fakes. Each entry is a load of the deployed governance,
+    with its path, or a check, with the number of principals it read as."""
+    calls: list[tuple[str, Path | int]] = []
+
+    def load(path: Path) -> governance_check.Governance:
+        calls.append(("load", path))
+        return governance_check.Governance(masks=(), row_filters=())
+
+    def check(
+        backend: object, principals: Iterable[Principal], expected: object
+    ) -> None:
+        calls.append(("check", len(list(principals))))
+
+    monkeypatch.setattr(governance_check, "load_deployed_governance", load)
+    monkeypatch.setattr(governance_check, "check_governance", check)
+    return calls
+
+
+def _open_stubs(monkeypatch: pytest.MonkeyPatch) -> None:
+    stubs: dict[str, Any] = {
+        "require_environment": lambda *a: None,
+        "require_env": lambda name: "space",
+        "check_manifest": lambda *a, **k: "hash",
+        "resolve_application_ids": lambda p, roles: p,
+        "databricks_backend": lambda endpoint: FakeSqlBackend(Platform.DATABRICKS),
+        "model_client": lambda *a, **k: None,
+        "neo4j_settings": lambda: None,
+    }
+    for name, stub in stubs.items():
+        monkeypatch.setattr(cli, name, stub)
+    monkeypatch.setattr(HarnessConfig, "databricks_endpoint", lambda self: None)
+
+
+def test_open_runner_checks_governance_when_the_run_has_no_arm_d(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    governance_guard: list[tuple[str, Path | int]],
+) -> None:
+    """A table reload drops masks and row filters for every arm that reads the
+    warehouse, so arm W's run reads the deployed governance and checks it as
+    every role."""
+    _open_stubs(monkeypatch)
+    plan = Plan.model_construct(manifest=tmp_path, holdout_dir=tmp_path)
+    with cli.open_runner(plan, [Arm.WAREHOUSE], [], ""):
+        pass
+    assert governance_guard == [
+        ("load", Path(HarnessConfig().governance_sql)),
+        ("check", len(Role)),
+    ]
+
+
+def test_open_runner_stops_when_governance_is_gone_on_a_warehouse_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _open_stubs(monkeypatch)
+
+    def gone(path: Path) -> governance_check.Governance:
+        raise ConfigError("the deployed governance is missing")
+
+    monkeypatch.setattr(governance_check, "load_deployed_governance", gone)
+    plan = Plan.model_construct(manifest=tmp_path, holdout_dir=tmp_path)
+    with (
+        pytest.raises(ConfigError, match="deployed governance is missing"),
+        cli.open_runner(plan, [Arm.WAREHOUSE], [], ""),
+    ):
+        pass
 
 
 def test_the_model_sees_shown_and_the_log_keeps_both(backend: FakeSqlBackend) -> None:

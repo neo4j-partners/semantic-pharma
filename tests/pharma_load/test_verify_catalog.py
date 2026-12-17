@@ -19,6 +19,7 @@ from pharma_load.verify import (
     run_verify,
     show_tables_sql,
 )
+from pharma_load.verify_catalog import GovernanceReadError
 
 from .test_load_verify import failed, load_all, verify_all
 
@@ -186,23 +187,16 @@ def test_masked_column_only_that_column_skipped(platforms: LocalPlatforms) -> No
     assert skipped(report) == {mask_skip}
 
 
-def test_governance_lookup_fails_skips_nothing(
-    platforms: LocalPlatforms, caplog: pytest.LogCaptureFixture
-) -> None:
+def test_a_failed_governance_read_raises(platforms: LocalPlatforms) -> None:
+    """A lookup that fails, for a missing permission or an engine without the
+    views, stops the verify. An empty governance would read as nothing governed."""
     manifest = load_manifest(platforms.manifest_path)
     load_all(platforms, manifest)
     _govern_and_tamper(platforms)
-    with caplog.at_level(logging.WARNING, logger=VERIFY_LOGGER):
-        report = verify_all(platforms, manifest)
-    assert report.skipped() == []
-    assert failed(report) == {
-        ("databricks", FILL_RATE, "row_count"),
-        ("databricks", FILL_RATE, "fingerprint"),
-        ("databricks", PRODUCT, "fingerprint"),
-    }
-    warnings = [r for r in caplog.records if r.name == VERIFY_LOGGER]
-    assert len(warnings) == 1
-    assert "could not read row filters and column masks" in warnings[0].getMessage()
+    platforms.governance = None
+    with pytest.raises(GovernanceReadError, match="pharma_demo") as raised:
+        verify_all(platforms, manifest)
+    assert isinstance(raised.value.__cause__, EngineError)
 
 
 def test_governance_not_read_for_fabric(

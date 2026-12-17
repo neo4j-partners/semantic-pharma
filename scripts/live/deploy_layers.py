@@ -31,7 +31,9 @@ slow, with no compare, and a query that raises marks it fail.
 Each question prints `<id> pass|fail|slow, skipped <n>`. The results JSON and
 the log in the scratch live-keycheck/ folder hold ids, statuses, platforms and
 seconds only, never SQL, a key, a value or question text. The last line is the
-results path. It exits 0 when no question fails, slow ones included, else 1.
+results path. It exits 0 when it checked at least one question and none failed,
+slow ones included. It exits 1 when one fails, when the sealed folder is missing
+and when every question was dropped or none exists.
 """
 
 import argparse
@@ -208,10 +210,14 @@ def check_file(
 
 
 def key_check(ctx: Context) -> int:
-    """Check every sealed question live, and 1 when one fails."""
+    """Check every sealed question live. It returns 1 when one fails, when the
+    sealed folder is missing and when no question was checked."""
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     log_path = OUT_DIR / f"live_keycheck_{stamp}.log"
+    if not SEALED.is_dir():
+        log(log_path, f"no sealed question folder at {SEALED}")
+        return 1
     outcomes = []
     ctx.default_env("FABRIC_LAKEHOUSE_NAME", DEFAULT_LAKEHOUSE)
     with databricks_sql(ctx.env) as dbx, fabric_sql(ctx.env) as fab:
@@ -227,6 +233,9 @@ def key_check(ctx: Context) -> int:
     results = OUT_DIR / f"live_keycheck_{stamp}.json"
     rows = [{"id": o.id, "status": o.status, "seconds": o.seconds} for o in outcomes]
     results.write_text(json.dumps(rows, indent=2) + "\n")
+    if not outcomes:
+        log(log_path, "no question was checked")
+        return 1
     log(log_path, str(results))
     return int(any(o.status == "fail" for o in outcomes))
 

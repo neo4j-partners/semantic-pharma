@@ -227,9 +227,10 @@ def run_needs(
     """Every service the run setup connects to, with the roles it signs in as.
 
     Each arm runs every question, so its tools sign in as every question's role.
-    The setup also connects at start-up: arm D's governance guard reads Unity Catalog
-    as every principal, and arm N reads its catalog from Neo4j. The setup requires the
-    AI Gateway settings on either llm.route. The gateway signs in as no role.
+    The setup also connects at start-up: the governance guard reads Unity Catalog as
+    every principal on every Databricks run, and arm N reads its catalog from Neo4j.
+    The setup requires the AI Gateway settings on either llm.route. The gateway
+    signs in as no role.
     On a Snowflake run the base tools sign in to Snowflake instead of the
     Databricks SQL warehouse.
     """
@@ -238,10 +239,13 @@ def run_needs(
     for arm in arms:
         for service in arm_services(arms_cfg[arm]):
             needs[service] |= question_roles
-        if arm in DATABRICKS_LAYER_ARMS:
-            needs[Service.DATABRICKS_SQL] |= frozenset(Role)
-        elif arm in NEO4J_ARMS:
+        if arm in NEO4J_ARMS:
             needs[Service.NEO4J] |= question_roles
+        if (
+            arm in DATABRICKS_LAYER_ARMS
+            or warehouse_source is WarehouseSource.DATABRICKS
+        ):
+            needs[Service.DATABRICKS_SQL] |= frozenset(Role)
     if warehouse_source is WarehouseSource.SNOWFLAKE and (
         sql_roles := needs.pop(Service.DATABRICKS_SQL, None)
     ):
@@ -336,9 +340,12 @@ def open_runner(
             ).handler
         llm = model_client(harness, max_tokens=harness.max_tokens)
         governance = Path(harness.governance_sql)
-        if not DATABRICKS_LAYER_ARMS.isdisjoint(arms):
+        if warehouse_source is WarehouseSource.DATABRICKS:
+            # A table reload drops masks and row filters for every arm, so the
+            # guard does not depend on which arms the run has.
             expected = governance_check.load_deployed_governance(governance)
             governance_check.check_governance(dbx, principals.values(), expected)
+        if not DATABRICKS_LAYER_ARMS.isdisjoint(arms):
             configure_arm_d(dbx)
         layer_snapshot = read_layer_snapshot(arms, governance)
         semantic: SqlBackend | None = None

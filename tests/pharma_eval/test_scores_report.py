@@ -142,10 +142,40 @@ TOO_LONG = UNSCORED.format(records.CONTEXT_TOO_LONG, 3)
 # A fact the extractor could not read leaves every score cell empty.
 UNREAD = f"- {scores.UNREAD_VERDICT} - -"
 INFRA = UNSCORED.format(scores.INFRA_VERDICT, 1)
+CUT_OFF = "0.0 {} 0.0 0 - - - - - - - F8"
 KINDS = "holds quote-not-found unread-forbidden-read forbidden-read harness-sample "
 KINDS += "lookup genie-gave-no-sql no-route-key infra context-too-long infra-no-answer "
 KINDS += "too-long-no-answer "
-KINDS += "empty-answer turn-limit no-extraction"
+KINDS += "empty-answer turn-limit cut-off-max-tokens cut-off-refusal "
+KINDS += "cut-off-pause-turn no-extraction"
+
+
+@pytest.mark.parametrize("stop", ["max_tokens", "refusal", "pause_turn"])
+def test_table_13_counts_a_cut_off_run_with_text_in_its_own_class(stop: str) -> None:
+    """A cut-off run keeps its answer text and scores 0. Table 13 counts it under
+    F8 for its arm and under no other class."""
+    kept = _run(stop_reason=stop, final_answer="Partial answer")
+    done = _run()
+    assert (kept.failure, done.failure) == ("F8", "")
+    rows = [
+        {"agent": r.arm.value, "question": r.question_id, "failure": r.failure}
+        | {"genie_calls": "0", "genie_sql_statements": "0", "failed_quotes": "0"}
+        | {"strict": "0"}
+        for r in (kept, done)
+    ]
+    lines = report._failures(rows)
+    head = next(line for line in lines if line.startswith("| arm "))
+    [row] = (line for line in lines if line.startswith("| W "))
+    names = head.strip("| ").split(" | ")
+    cells = dict(zip(names, row.strip("| ").split(" | "), strict=True))
+    assert [cells[c] for c in ("runs", "F1", "F3", "F8", "F4", "F5")] == [
+        "2",
+        "0",
+        "0",
+        "1",
+        "0",
+        "0",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -165,6 +195,9 @@ KINDS += "empty-answer turn-limit no-extraction"
         (_run(stop_reason=records.CONTEXT_TOO_LONG, final_answer=""), None, TOO_LONG),
         (_run(final_answer=" "), None, f"{LOST} 0 {MISS} F5"),
         (_run(stop_reason="max_turns", final_answer=""), None, f"{LOST} 0 {MISS} F4"),
+        (_run(stop_reason="max_tokens"), None, CUT_OFF.format("max_tokens")),
+        (_run(stop_reason="refusal"), None, CUT_OFF.format("refusal")),
+        (_run(stop_reason="pause_turn"), None, CUT_OFF.format("pause_turn")),
         (_run(), None, None),
     ],
     ids=KINDS.split(),
@@ -710,12 +743,13 @@ def _closing(*spec: str, missing: tuple[str, ...] = ()) -> str:
             _sim,
             "## Table 12: drift between sections\n\nQuestion set: Scored.\n\nThe "
             "scores hold one section, no drift.\n\n## Table 13: failed runs\n\n"
-            "Question set: Scored.\n\n| arm | runs | F1 | F3 | F4 | F5 | F7 | failed "
-            "quotes | strict without F1 [95 percent range] | questions |\n|---|---|---"
-            "|---|---|---|---|---|---|---|\n| W | 40 | 0 | 0 | 0 | 0 | 0 | 0 | "
-            "1.000 [1.000, 1.000] | 40 |\n| D | 40 | 10 | 0 | 10 | 0 | 20 | 30 | "
+            "Question set: Scored.\n\n| arm | runs | F1 | F3 | F8 | F4 | F5 | F7 | "
+            "failed quotes | strict without F1 [95 percent range] | questions |\n"
+            "|---|---|---|---|---|---|---|---|---|---|---|\n"
+            "| W | 40 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | "
+            "1.000 [1.000, 1.000] | 40 |\n| D | 40 | 10 | 0 | 0 | 10 | 0 | 20 | 30 | "
             f"{_cell(np.repeat([1.0, 0.0], [20, 10]))[0]} | 30 |\n| N | 60 | 0 | 40 | "
-            "0 | 20 | 0 | 20 | 0.000 [0.000, 0.000] | 40 |\n\n"
+            "0 | 0 | 20 | 0 | 20 | 0.000 [0.000, 0.000] | 40 |\n\n"
             "## Table 14: missing Genie route scores\n\nQuestion set: Cross-source.\n\n"
             "| arm | runs with a route score | crossing unknown |\n|---|---|---|\n| W |"
             " 19 | 0 |\n| D | 10 | 10 |\n| N | 40 | 0 |\n\n"
