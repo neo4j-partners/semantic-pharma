@@ -27,7 +27,7 @@ metrics:
       JOIN brand_market AS bm ON d.mkt_def = bm.mkt_def
       LEFT JOIN ${PHARMA_DBX_DATA_CATALOG}.core.product AS p ON x.prod_ndc11 = p.prod_ndc11
       LEFT JOIN ${PHARMA_DBX_DATA_CATALOG}.core.prescriber AS pr ON x.prscrbr_me = pr.prscrbr_me
-    measure: "SUM(CASE WHEN brand_nm = share_brand THEN trx_qty ELSE 0 END) / NULLIF(SUM(trx_qty), 0)"
+    measure: "CASE WHEN COUNT(DISTINCT share_brand) = 1 THEN SUM(CASE WHEN brand_nm = share_brand THEN trx_qty ELSE 0 END) / NULLIF(SUM(trx_qty), 0) END"
     dimensions:
       - {name: brand, expr: share_brand, display_name: Brand, synonyms: [share brand, product], comment: "The brand whose share is measured. Always group or filter by brand."}
       - {name: market, expr: mkt_def, display_name: Market, synonyms: [market definition, category]}
@@ -41,6 +41,7 @@ metrics:
     notes:
       - "The knowledge expression uses :brand and names the market join in a SQL comment. The view fans each row out to the brands of its market and measures share per brand."
       - "Market rows join on eff_from to eff_to holding the week."
+      - "The measure is NULL unless the rows hold one brand, since without a brand it gives one over the brand count."
   paid_rate:
     display_name: Paid rate
     synonyms: [approval rate, paid claim rate, pull-through]
@@ -161,10 +162,12 @@ metrics:
       - {name: district, expr: district_id, display_name: District}
       - {name: brand, expr: goal_brand, display_name: Goal brand, synonyms: [brand]}
       - {name: fiscal_quarter, expr: fqtr, display_name: Fiscal quarter, synonyms: [quarter]}
+    measure: "CASE WHEN COUNT(DISTINCT rep_id) = 1 AND COUNT(DISTINCT goal_brand) = 1 AND COUNT(DISTINCT fqtr) = 1 THEN SUM(trx_qty) / (MAX(trx_goal) * COUNT(DISTINCT wk_end_dt) / 13) END"
     usage: "Group by rep, goal brand and fiscal quarter. Elapsed weeks are the weeks with data in the quarter."
     notes:
       - "TEAL and CORAL reps match prescribers on terr_id. INDIGO reps match every territory in their district."
       - "The fiscal quarter is assumed to equal the calendar quarter of wk_end_dt."
+      - "The measure is the knowledge expression for one rep, goal brand and fiscal quarter, and NULL for any wider group, where it would divide all sales by one goal."
   call_plan_adherence:
     display_name: Call plan adherence
     synonyms: [plan adherence, call attainment, reach vs plan]
@@ -239,10 +242,12 @@ metrics:
       - {name: material_id, expr: material_id, display_name: Material ID, synonyms: [SKU]}
       - {name: material, expr: material_desc, display_name: Material}
       - {name: material_type, expr: material_typ, display_name: Material type}
+    measure: "CASE WHEN COUNT(DISTINCT dc_id) = 1 AND COUNT(DISTINCT material_id) = 1 THEN MAX(on_hand_units) / (SUM(units) / 28.0) END"
     usage: "Group by DC and material. On hand is the latest snapshot. Demand is wholesaler shipments in the 28 days to ${AS_OF}."
     notes:
       - "The latest snapshot and the 28-day shipment window come from a UNION ALL source, so the knowledge expression applies unchanged."
       - "The 28-day window ends at the manifest as-of date ${AS_OF}, not today."
+      - "The measure is the knowledge expression for one DC and material, and NULL for any wider group, where it would divide the largest stock level by all demand."
   qualified_supplier_count:
     display_name: Qualified supplier count
     synonyms: [qualified sources, number of qualified suppliers]

@@ -55,7 +55,7 @@ fields:
   - quarter
 measures:
 - name: ic_attainment
-  expr: SUM(trx_qty) / (MAX(trx_goal) * COUNT(DISTINCT wk_end_dt) / 13)
+  expr: CASE WHEN COUNT(DISTINCT rep_id) = 1 AND COUNT(DISTINCT goal_brand) = 1 AND COUNT(DISTINCT fqtr) = 1 THEN SUM(trx_qty) / (MAX(trx_goal) * COUNT(DISTINCT wk_end_dt) / 13) END
   comment: 'Paced IC attainment QTD: rep territory TRx for the goal brand since quarter start / (quarterly trx_goal x elapsed weeks / 13). Ratified by Finance.'
   display_name: IC attainment (paced, QTD)
   format:

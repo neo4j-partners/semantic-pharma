@@ -35,7 +35,7 @@ from pharma_semantic.shared.native import (
 AS_OF = "2026-09-30"
 # The Databricks K text before this task, so the neutral files and the serving
 # code cannot change it unnoticed.
-DATABRICKS_K_SHA256 = "094cf1696ee8557c24d11c14059d469b0df16dc04bf1e236fa65722f63420f89"
+DATABRICKS_K_SHA256 = "51ef865f64d6adcb603378b22e1c368ad4ee785757bc54f3fabf71567f1524bf"
 METRICS = {
     "trx_share_by_market",
     "paid_rate",

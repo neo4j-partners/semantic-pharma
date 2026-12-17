@@ -28,6 +28,6 @@ DIMENSIONS (
   metric_rows.material_type AS material_typ WITH SYNONYMS = ('Material type') COMMENT = 'Material type'
 )
 METRICS (
-  metric_rows.days_of_supply AS MAX(ON_HAND_UNITS) / (SUM(UNITS) / 28.0) WITH SYNONYMS = ('Days of supply', 'DOS', 'days on hand', 'inventory cover', 'weeks of supply') COMMENT = 'Latest on-hand units / average daily units shipped from that DC over the last 28 days. Ratified by Supply Planning. Group by DC and material. On hand is the latest snapshot. Demand is wholesaler shipments in the 28 days to 2026-09-30.'
+  metric_rows.days_of_supply AS CASE WHEN COUNT(DISTINCT dc_id) = 1 AND COUNT(DISTINCT material_id) = 1 THEN MAX(on_hand_units) / (SUM(units) / 28.0) END WITH SYNONYMS = ('Days of supply', 'DOS', 'days on hand', 'inventory cover', 'weeks of supply') COMMENT = 'Latest on-hand units / average daily units shipped from that DC over the last 28 days. Ratified by Supply Planning. Group by DC and material. On hand is the latest snapshot. Demand is wholesaler shipments in the 28 days to 2026-09-30.'
 )
 COMMENT = 'Latest on-hand units / average daily units shipped from that DC over the last 28 days. Ratified by Supply Planning. Group by DC and material. On hand is the latest snapshot. Demand is wholesaler shipments in the 28 days to 2026-09-30.';

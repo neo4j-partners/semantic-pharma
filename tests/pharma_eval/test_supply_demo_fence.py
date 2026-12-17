@@ -65,9 +65,10 @@ def test_every_arm_reads_supply_demo_and_the_auditor_flags_none(
 # file pharma-neo build reads outside data/, which test_n_layer_inputs.py checks
 # (seq M1): the knowledge YAML, with the metric specs, and the imported reference
 # sets as well. The build skips reference/index.json, but it stays:
-# import_reference writes it with the sets.
-ARM_D_LAYER = "sha256:bd3d92bd5a4b7f34764532e5f9e8dd0721cb568f9c0aec3b42ee63a7c2cb7c09"
-ARM_N_LAYER = "e58b96705bcf3925980688ed06fe96ff238577686a1303d35c5cc33b4b86ae1f"
+# import_reference writes it with the sets. H-07 moved ARM_D_LAYER, ARM_N_LAYER
+# and RUNTIME_LAYER: the metric specs give NULL above a metric's grain.
+ARM_D_LAYER = "sha256:0f98df6ecff903f775ed2adb5a17922f2c5eab1434a0c8a65752b67448dd1f65"
+ARM_N_LAYER = "f3d77d428f819a23411fb3d0f49838aa89cbc9ed405d5b5c937e239718925b8b"
 ARM_N_INPUTS = (
     "semantic/neo4j/*.cypher",
     "semantic/shared/certified/*.sql",
@@ -124,7 +125,7 @@ RUNTIME_INPUTS = {
 # aba9a2b2... is the pre-Snowflake B3 value in docs/b3/preregistration-3.md:170.
 # B3 is cancelled. SF-004 moved the pin for the Snowflake sign-in names in
 # principals.yaml, and SF-018 moved it for the deployer entry there.
-RUNTIME_LAYER = "1efd8a7162ed9ed4f5e29d00c52feabb6fffef6c1bdd46d220796c233ff30eae"
+RUNTIME_LAYER = "2eb4ff4aef1aa61abff45551ba5156f20c5488738b11a60066e89378d1df1406"
 
 
 def runtime_files(root: Path, globs: tuple[str, ...]) -> list[str]:

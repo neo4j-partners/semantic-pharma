@@ -1,7 +1,7 @@
 # Databricks layer compile report
 
 As of 2026-09-30. Manifest hash `f16d05ec6b29248d2c61adb1e9263f78e4f7bace1b955014a2d17872cfe4064d`.
-Layer snapshot `sha256:bd3d92bd5a4b7f34764532e5f9e8dd0721cb568f9c0aec3b42ee63a7c2cb7c09`.
+Layer snapshot `sha256:0f98df6ecff903f775ed2adb5a17922f2c5eab1434a0c8a65752b67448dd1f65`.
 
 ## Counts
 
@@ -103,10 +103,10 @@ Layer snapshot `sha256:bd3d92bd5a4b7f34764532e5f9e8dd0721cb568f9c0aec3b42ee63a7c
 ## Metric view notes
 
 - call_plan_adherence: Planned and actual calls come from a UNION ALL source, so the knowledge expression applies unchanged. Calls map to the calendar quarter of call_dt.
-- days_of_supply: The latest snapshot and the 28-day shipment window come from a UNION ALL source, so the knowledge expression applies unchanged. The 28-day window ends at the manifest as-of date 2026-09-30, not today.
-- ic_attainment: TEAL and CORAL reps match prescribers on terr_id. INDIGO reps match every territory in their district. The fiscal quarter is assumed to equal the calendar quarter of wk_end_dt.
+- days_of_supply: The latest snapshot and the 28-day shipment window come from a UNION ALL source, so the knowledge expression applies unchanged. The 28-day window ends at the manifest as-of date 2026-09-30, not today. The measure is the knowledge expression for one DC and material, and NULL for any wider group, where it would divide the largest stock level by all demand.
+- ic_attainment: TEAL and CORAL reps match prescribers on terr_id. INDIGO reps match every territory in their district. The fiscal quarter is assumed to equal the calendar quarter of wk_end_dt. The measure is the knowledge expression for one rep, goal brand and fiscal quarter, and NULL for any wider group, where it would divide all sales by one goal.
 - rejection_rate_by_group: The knowledge expression uses :group. The view fans each claim out to every rejection group and divides the denominator by the number of groups in scope.
-- trx_share_by_market: The knowledge expression uses :brand and names the market join in a SQL comment. The view fans each row out to the brands of its market and measures share per brand. Market rows join on eff_from to eff_to holding the week.
+- trx_share_by_market: The knowledge expression uses :brand and names the market join in a SQL comment. The view fans each row out to the brands of its market and measures share per brand. Market rows join on eff_from to eff_to holding the week. The measure is NULL unless the rows hold one brand, since without a brand it gives one over the brand count.
 
 ## Authored in code, not in the shared knowledge
 

@@ -40,7 +40,7 @@ fields:
   display_name: Material type
 measures:
 - name: days_of_supply
-  expr: MAX(ON_HAND_UNITS) / (SUM(UNITS) / 28.0)
+  expr: CASE WHEN COUNT(DISTINCT dc_id) = 1 AND COUNT(DISTINCT material_id) = 1 THEN MAX(on_hand_units) / (SUM(units) / 28.0) END
   comment: Latest on-hand units / average daily units shipped from that DC over the last 28 days.
   display_name: Days of supply
   format:

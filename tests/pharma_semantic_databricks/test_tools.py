@@ -59,14 +59,15 @@ B2_ARM_PINS = {
 # 3bf39611b45025ee8a818cc89a20227c5d597879016be2aa3d700d6317dc5437) and N
 # (d72e1a71c02cbd5bf8f6461d2547c4b35db70b51f487db271ed9fad33744131f,
 # cfc173b3bbbd9e78bec51e384e44ea31467f0f96204a7820ff66edf90fd125a7).
-# B3's arms, taken at b3 ba63b9bf per docs/b3/briefs/arm-pins.md.
+# B3's arms, taken at b3 ba63b9bf per docs/b3/briefs/arm-pins.md. H-07 moved K's
+# prompt pin (was a4f3e06f...): its K text holds the metric specs.
 B3_ARM_PINS = {
     Arm.WAREHOUSE: (
         "2bd16ce315b7831784a05ef1b9115cfdf5fda5faad6b3adb9fe9921c8684ab61",
         "13e0c9806492431478c648d0a468c2e581e800376ea6ad609786ac394291cf5c",
     ),
     Arm.KNOWLEDGE: (
-        "a4f3e06fdc76ed17e4358c137b02978c1b8a91253727bee7813aaace46fde879",
+        "f56eae609df69b5c5cd0bd34e7189123141f487137167f19dabf4b86495fe04b",
         "649759f15a446eb55a64a5545a6c552d25d303001d09cc263d6e32d43b1e22bf",
     ),
     Arm.DATABRICKS: (

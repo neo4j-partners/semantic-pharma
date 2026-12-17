@@ -36,6 +36,6 @@ DIMENSIONS (
   metric_rows.fiscal_quarter AS fqtr WITH SYNONYMS = ('Fiscal quarter', 'quarter') COMMENT = 'Fiscal quarter'
 )
 METRICS (
-  metric_rows.ic_attainment AS SUM(TRX_QTY) / (MAX(TRX_GOAL) * COUNT(DISTINCT WK_END_DT) / 13) WITH SYNONYMS = ('IC attainment (paced, QTD)', 'attainment', 'goal attainment', 'quota attainment', 'IC attainment', 'percent to goal') COMMENT = 'Paced IC attainment QTD: rep territory TRx for the goal brand since quarter start / (quarterly TRX_GOAL x elapsed weeks / 13). Ratified by Finance. Ratified by Finance. Group by rep, goal brand and fiscal quarter. Elapsed weeks are the weeks with data in the quarter.'
+  metric_rows.ic_attainment AS CASE WHEN COUNT(DISTINCT rep_id) = 1 AND COUNT(DISTINCT goal_brand) = 1 AND COUNT(DISTINCT fqtr) = 1 THEN SUM(trx_qty) / (MAX(trx_goal) * COUNT(DISTINCT wk_end_dt) / 13) END WITH SYNONYMS = ('IC attainment (paced, QTD)', 'attainment', 'goal attainment', 'quota attainment', 'IC attainment', 'percent to goal') COMMENT = 'Paced IC attainment QTD: rep territory TRx for the goal brand since quarter start / (quarterly TRX_GOAL x elapsed weeks / 13). Ratified by Finance. Ratified by Finance. Group by rep, goal brand and fiscal quarter. Elapsed weeks are the weeks with data in the quarter.'
 )
 COMMENT = 'Paced IC attainment QTD: rep territory TRx for the goal brand since quarter start / (quarterly TRX_GOAL x elapsed weeks / 13). Ratified by Finance. Ratified by Finance. Group by rep, goal brand and fiscal quarter. Elapsed weeks are the weeks with data in the quarter.';

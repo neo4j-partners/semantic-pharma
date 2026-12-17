@@ -54,7 +54,7 @@ fields:
   - terr
 measures:
 - name: trx_share_by_market
-  expr: SUM(CASE WHEN brand_nm = share_brand THEN trx_qty ELSE 0 END) / NULLIF(SUM(trx_qty), 0)
+  expr: CASE WHEN COUNT(DISTINCT share_brand) = 1 THEN SUM(CASE WHEN brand_nm = share_brand THEN trx_qty ELSE 0 END) / NULLIF(SUM(trx_qty), 0) END
   comment: 'Brand TRx share within its therapeutic market: brand TRx / TRx of all packs in the brand''s market definition (biz.mkt_def_driver). Ratified by Commercial Analytics. Never divide by all products.'
   display_name: TRx share of market
   format:
