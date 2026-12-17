@@ -55,21 +55,32 @@ import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta
 from functools import cache
 from pathlib import Path
 from typing import Any, cast
 
 from sqlglot import exp
 
-from pharma_eval.agent.config import ConfigError
 from pharma_eval.agent.governance_check import default_row_filter_exclusions
 from pharma_eval.agent.sql_guard import SemanticFence, TableRef, semantic_fence
 from pharma_eval.records import Role
+from pharma_eval.scoring.audit_attribution import (
+    RunClaim,
+    attribute,
+    claim_of,
+    identities,
+    window,
+)
 from pharma_eval.scoring.audit_evidence import calls_from_transcript, history_calls
 from pharma_eval.scoring.audit_history import HistoryStatement, QueryHistorySource
 from pharma_eval.scoring.audit_models import AuditCall as AuditCall
-from pharma_eval.scoring.audit_models import AuditResult, Flag, Note, Violation
+from pharma_eval.scoring.audit_models import (
+    AuditResult,
+    Flag,
+    Note,
+    Unattributed,
+    Violation,
+)
 from pharma_eval.scoring.audit_models import AuditStatement as AuditStatement
 from pharma_eval.scoring.compare import _statements, databricks_tables
 from pharma_eval.warehouse_names import SnowflakeNames
@@ -335,28 +346,14 @@ def run_history(
     history: QueryHistorySource,
     snowflake_roles: Mapping[Role, str] | None = None,
 ) -> list[HistoryStatement]:
-    """The run's principals' rows, first call - 30s to first call + latency_s + 30s.
-
-    The run starts before its first call and lasts latency_s, so it ends by the
-    first call plus latency_s. The last call plus latency_s would run a whole run
-    past it, into the next run of the same principal or role.
+    """The run's principals' rows inside its window, see audit_attribution.window.
 
     snowflake_roles maps each benchmark role to its Snowflake role name. With it, the
     run is a Snowflake run, whose shared service user is told apart by role, so the
     one identity is the transcript role's Snowflake role name."""
-    calls = transcript.get("tool_calls", [])
-    at = [datetime.fromisoformat(t) for c in calls if (t := c.get("started_at"))]
-    if not at:
+    if (span := window(transcript)) is None:
         return []
-    slack, latency = timedelta(seconds=30), float(transcript.get("latency_s") or 0)
-    principals = (transcript.get("principal_id"), transcript.get("principal"))
-    ids = list(dict.fromkeys(str(n) for n in principals if n))
-    if snowflake_roles is not None:
-        if (name := snowflake_roles.get(Role(str(transcript["role"])))) is None:
-            raise ConfigError(f"no Snowflake role name for {transcript['role']}")
-        ids = [name]
-    end = min(at) + timedelta(seconds=latency) + slack
-    return history.statements(ids, min(at) - slack, end)
+    return history.statements(identities(transcript, snowflake_roles), *span)
 
 
 def _renamed(fence: SemanticFence, scope: ResourceNames) -> SemanticFence:
@@ -370,13 +367,22 @@ def audit_transcript(
     auditor: Auditor,
     history: QueryHistorySource | None = None,
     snowflake_roles: Mapping[Role, str] | None = None,
+    others: Sequence[RunClaim] = (),
 ) -> AuditResult:
     """The audit of one run. snowflake_roles marks a Snowflake run, as in
-    run_history, and its history statements say snowflake."""
+    run_history, and its history statements say snowflake.
+
+    others are the claims of the other runs of the batch. A history row one of them
+    holds is left out, and a row two windows share that no transcript holds is
+    listed as unattributed, see audit_attribution."""
     calls = calls_from_transcript(transcript)
+    unattributed: list[HistoryStatement] = []
     if history is not None:
         known = [s for c in calls for s in c.sql]
         found = run_history(transcript, history, snowflake_roles)
+        if others and (mine := claim_of(transcript, snowflake_roles)) is not None:
+            split = attribute(found, mine, others)
+            found, unattributed = split.own, split.unattributed
         where = Platform.DATABRICKS if snowflake_roles is None else Platform.SNOWFLAKE
         calls += history_calls(found, known, len(calls), where)
     if settings := transcript.get("catalog_settings"):
@@ -389,7 +395,32 @@ def audit_transcript(
         auditor = Auditor(policy)
     run_id, arm, role = (str(transcript[k]) for k in ("run_id", "agent", "role"))
     purposes = list(transcript.get("purpose") or [])
-    return auditor.audit(run_id, arm, role, purposes, calls)
+    result = auditor.audit(run_id, arm, role, purposes, calls)
+    result.unattributed = [
+        Unattributed(h.sql, h.executed_by, h.start_time, h.statement_id)
+        for h in unattributed
+    ]
+    return result
+
+
+def audit_batch(
+    transcripts: Iterable[dict[str, Any]],
+    claimants: Iterable[dict[str, Any]],
+    auditor: Auditor,
+    history: QueryHistorySource | None = None,
+    snowflake_roles: Mapping[Role, str] | None = None,
+) -> list[AuditResult]:
+    """The audit of every run of a batch, with each history row on one run only.
+    claimants are the transcripts whose statements ran, every attempt of every run,
+    a superseded one too."""
+    if history is None:
+        return [audit_transcript(t, auditor) for t in transcripts]
+    claims = [c for t in claimants if (c := claim_of(t, snowflake_roles)) is not None]
+    results = []
+    for t in transcripts:
+        others = [c for c in claims if c != claim_of(t, snowflake_roles)]
+        results.append(audit_transcript(t, auditor, history, snowflake_roles, others))
+    return results
 
 
 def load_transcript(path: Path) -> dict[str, Any]:

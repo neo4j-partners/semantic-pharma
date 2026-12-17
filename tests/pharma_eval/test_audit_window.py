@@ -47,7 +47,10 @@ def test_the_window_ends_with_the_run_plus_slack() -> None:
     assert [h.start_time for h in found] == [rows[0].start_time, rows[1].start_time]
 
 
-def test_the_window_starts_a_slack_before_the_first_call() -> None:
+def test_the_fetch_window_starts_a_slack_before_the_first_call() -> None:
+    """The run starts before its first call, so the fetch reaches back a slack. A row
+    of the run before that falls in the reach is left out by the batch attribution,
+    see test_audit_attribution, not by a narrower window."""
     rows = [_row(-SLACK - 1), _row(-SLACK), _row(1)]
     found = run_history(_run(), StaticQueryHistory(rows))
     assert [h.start_time for h in found] == [rows[1].start_time, rows[2].start_time]

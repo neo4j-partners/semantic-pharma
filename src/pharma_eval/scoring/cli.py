@@ -29,6 +29,7 @@ import sys
 from collections.abc import Iterator
 from dataclasses import asdict, replace
 from pathlib import Path
+from typing import Any
 
 from pydantic import ValidationError
 
@@ -217,17 +218,18 @@ def cmd_audit(args: argparse.Namespace) -> int:
         if snowflake:
             sf = _snowflake_history(common.DEFAULT_CONFIG)
             history, roles = stack.enter_context(sf)
-        if history is not None and roles is not None:
-            # Every attempt's statements ran, a superseded one's too, and a cached
-            # connection outlives the attempt that turned the layer reader on.
-            attempts = read_runs(d / "runs.jsonl")
-            paths = dict.fromkeys(r.transcript_path for r in attempts)
+        # Every attempt's statements ran, a superseded one's too, and a cached
+        # connection outlives the attempt that turned the layer reader on.
+        every: list[dict[str, Any]] = []
+        if history is not None:
+            paths = dict.fromkeys(
+                r.transcript_path for r in read_runs(d / "runs.jsonl")
+            )
             every = [audit.load_transcript(d / p) for p in paths]
+        if history is not None and roles is not None:
             session_audit.check_sessions(every, history, roles)
-        transcripts = (audit.load_transcript(d / r.transcript_path) for r in runs)
-        results = [
-            audit.audit_transcript(t, auditor, history, roles) for t in transcripts
-        ]
+        transcripts = [audit.load_transcript(d / r.transcript_path) for r in runs]
+        results = audit.audit_batch(transcripts, every, auditor, history, roles)
     rows = [r.to_dict() for r in results]
     count = scores.write_jsonl(d / "audit.jsonl", rows)
     print(f"audited {count} runs, {sum(r['violation_count'] for r in rows)} violations")
