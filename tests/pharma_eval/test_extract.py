@@ -92,8 +92,22 @@ def test_scrub_yaml_lists_every_arm_tool(root: Path, arm: Arm) -> None:
 
 @pytest.mark.parametrize(
     "text",
-    ["tools: [genie_ask]\n", "tools: [genie_ask]\nterm: [Neo4j]\n", "", "terms: x\n"],
-    ids=["no terms", "misspelled key", "empty file", "not a list"],
+    [
+        "tools: [genie_ask]\n",
+        "tools: [genie_ask]\nterm: [Neo4j]\n",
+        "",
+        "terms: x\n",
+        "tools: [genie_ask]\nterms: [Neo4j]\nterm: [Aura]\n",
+        "tools: [genie_ask\nterms: [Neo4j]\n",
+    ],
+    ids=[
+        "no terms",
+        "misspelled key",
+        "empty file",
+        "not a list",
+        "extra key",
+        "bad yaml",
+    ],
 )
 def test_a_scrub_file_that_would_scrub_less_is_refused(
     tmp_path: Path, text: str

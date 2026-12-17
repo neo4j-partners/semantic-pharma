@@ -65,7 +65,7 @@ class ScrubFile(BaseModel):
     def read(cls, path: Path, text: str) -> ScrubFile:
         try:
             return cls.model_validate(yaml.safe_load(text))
-        except ValidationError as error:
+        except (yaml.YAMLError, ValidationError) as error:
             raise ConfigError(f"{path}: {error}") from error
 
 
