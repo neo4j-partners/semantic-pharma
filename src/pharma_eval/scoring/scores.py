@@ -1,7 +1,8 @@
 """Score runs from runs.jsonl, extract.jsonl and audit.jsonl into scores.csv.
 
 No model call. Each scored run gets ``compare.score_run`` on its extracted values
-and its own SQL, and ``route.route_score`` when its question has a route key.
+and its own SQL, with the Genie SQL found only in query history, and
+``route.route_score`` when its question has a route key.
 A run that sent Snowflake SQL is checked for forbidden reads under the Snowflake
 name map, so it needs SNOWFLAKE_DATABASE.
 ``score`` is the old 0, 0.5 or 1 score and ``verdict`` names it. The other score
@@ -29,7 +30,8 @@ describe_table samples.
 
 A run whose last attempt failed for an infra reason gets the verdict
 ``infra_error``, and a run whose conversation outgrew the context window gets
-``context_too_long``. Both score 0 with no extraction. A run with an empty final
+``context_too_long``. Both score 0 with no extraction, and policy_break is true
+when the run read a forbidden table and empty otherwise. A run with an empty final
 answer needs no extraction, so every fact fails. Any other run needs an
 extract.jsonl row, and a missing row is a ConfigError, never a 0. A run whose
 extract.jsonl row names a failed fact gets the verdict ``unread``: its score, fact
@@ -157,16 +159,18 @@ def _scored(
     genie: Sent,
     aliases: Aliases,
 ) -> dict[str, Any]:
-    if record.infra_error or record.context_too_long:
-        verdict = INFRA_VERDICT if record.infra_error else record.stop_reason
-        row = {"score": 0.0, "verdict": verdict, "fact_score": 0.0, "strict": 0}
-        return row | {"lenient_fact_score": 0.0, "lenient_strict": 0}
     answer_schema, route_key = schema
-    values = extraction.values if extraction else {}
     sent = [s for s in record.executed_sql if s.agent_written]
-    sql = [s.sql for s in sent]
+    sql = [s.sql for s in [*sent, *genie]]
     snowflake = any(s.platform is Platform.SNOWFLAKE for s in sent)
     names = SnowflakeNames.from_env() if snowflake else None
+    if record.infra_error or record.context_too_long:
+        verdict = INFRA_VERDICT if record.infra_error else record.stop_reason
+        reads = forbidden_use(sql, answer_schema.forbidden_tables, names).reads
+        row = {"score": 0.0, "verdict": verdict, "fact_score": 0.0, "strict": 0}
+        row |= {"policy_break": True if reads else None}
+        return row | {"lenient_fact_score": 0.0, "lenient_strict": 0}
+    values = extraction.values if extraction else {}
     run = score_run(answer_schema, values, sql, names=names)
     holds = partial(lenient_holds, aliases=aliases)
     lenient = score_run(answer_schema, values, sql, holds=holds, names=names)
