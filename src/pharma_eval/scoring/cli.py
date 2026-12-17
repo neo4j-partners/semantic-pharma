@@ -34,7 +34,7 @@ from pydantic import ValidationError
 
 from pharma_eval.agent.cli_check import model_client
 from pharma_eval.agent.config import ConfigError, HarnessConfig, load_harness_config
-from pharma_eval.agent.cost import cost_usd
+from pharma_eval.agent.cost import Usage, cost_usd
 from pharma_eval.agent.llm import AnthropicMessagesClient, LLMError, LLMRequestError
 from pharma_eval.agent.manifest import Manifest, holdout_sha256
 from pharma_eval.agent.plan import cap_stop, load_plan
@@ -74,8 +74,9 @@ def _messages_client(harness: HarnessConfig) -> AnthropicMessagesClient:
 
 def cmd_extract(args: argparse.Namespace) -> int:
     """One extraction per latest run that needs one, or per run --sample draws, with no
-    row in its file. Over --max-calls, it stops before any call. A run whose calls all
-    fail gets no row."""
+    row in its file or a row with a failed fact. Over --max-calls, it stops before any
+    call. A run whose calls all fail gets no row. A redone run's new row adds its calls
+    and usage to the old row's."""
     records = scoring_files.runs(d := args.results_dir)
     question_schemas = scoring_files.schemas(args.schemas, records)
     todo = [r for r in records if scores.needs_extract(r)]
@@ -83,7 +84,7 @@ def cmd_extract(args: argparse.Namespace) -> int:
         todo = scores.sample_runs(load_plan(sample), todo)
     name = scores.SAMPLE_FILE if sample else "extract.jsonl"
     done = scores.read_jsonl(out_path := d / name)
-    todo = [r for r in todo if r.run_id not in done]
+    todo = [r for r in todo if not (row := done.get(r.run_id)) or row["failed"]]
     if len(todo) > (cap := args.max_calls):
         raise ConfigError(f"{len(todo)} runs to extract, more than --max-calls {cap}")
     phases = {p.name: p for p in load_plan(args.plan).phases}
@@ -112,6 +113,11 @@ def cmd_extract(args: argparse.Namespace) -> int:
                 continue
             row = asdict(extraction) | {"run_id": record.run_id}
             row["model"] = llm.model
+            if (old := done.get(record.run_id)) is not None:
+                usage = Usage(**old["usage"])
+                usage.add(extraction.usage)
+                row["calls"] = old["calls"] + extraction.calls
+                row["usage"] = asdict(usage)
             handle.write(json.dumps(row, sort_keys=True, default=str) + "\n")
             handle.flush()
             used.append((record, extraction.usage))
