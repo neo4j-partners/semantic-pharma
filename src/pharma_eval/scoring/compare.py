@@ -8,7 +8,9 @@ that starts with thousand, million or billion reads no number. Any other fact is
 ``exact``: NFKC text, dashes as "-", trimmed and case-folded, a set in any order. A
 number, alone or in a list, compares by value: 1 matches 1.0. A number key member
 matches a text that is that number with grouping commas: 4217 matches "4,217". An
-ISO date key member matches a text read as that date at midnight. Not given fails.
+ISO date key member matches a text read as that date at midnight. An 11-digit key
+member matches a text that is its NDC written 5-4-2 with dashes: 99101020205
+matches "99101-0202-05". Not given fails.
 
 sqlglot parses each statement as Databricks SQL, else as T-SQL, else as Snowflake
 SQL. ``parse_sql`` raises for SQL that parses as none of them, and ``_statements``
@@ -44,6 +46,7 @@ NUMBER = re.compile(r"([-+]?(?:\d+(?:\.\d+)?|\.\d+))\s*(%?)(\D*)")
 GROUPING = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
 PERCENT: dict[str, float] = {"percent": 1.0, "fraction": 0.01}
 SCALES = ("thousand", "million", "billion")
+NDC_PARTS = (5, 4, 2)
 
 
 @dataclass(frozen=True)
@@ -95,11 +98,20 @@ def _text(value: KeyValue) -> list[str | float]:
     return [_member(item) for item in (value if isinstance(value, list) else [value])]
 
 
+def _ndc(key: str, given: str) -> bool:
+    """Whether ``given`` is the 11-digit ``key`` written 5-4-2 with dashes."""
+    parts = given.split("-")
+    split = tuple(len(part) for part in parts)
+    return key.isdigit() and split == NDC_PARTS and "".join(parts) == key
+
+
 def _same(key: str | float, given: str | float) -> bool:
-    """Whether a given member is a key member, a number key read from the text and an
-    ISO date key matched at midnight."""
+    """Whether a given member is a key member, a number key read from the text, an
+    ISO date key matched at midnight and an 11-digit key written as an NDC."""
     if key == given or not isinstance(given, str):
         return key == given
+    if isinstance(key, str) and _ndc(key, given):
+        return True
     with suppress(ValueError):
         if isinstance(key, float):
             return float(GROUPING.sub("", given)) == key
