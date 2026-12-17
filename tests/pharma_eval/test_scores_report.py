@@ -977,11 +977,16 @@ def test_a_run_set_without_arm_d_says_the_hypothesis_tests_are_left_out() -> Non
     text = _round_3()
     assert report.NO_HYPOTHESES.format("W, N, K, S") in text
     left_out = ("## Table 2:", "## Table 3:", "D - N effort", "D against N", "H1,")
-    for heading in (*left_out, "H2,", "Table 24"):
+    for heading in (*left_out, "H2,"):
         assert heading not in text
-    assert "### Table 22: layer use" in text
+    assert "### Table 24: items a platform cannot express" in text
+    assert report.NO_O4 in text
+    layer = _section(text, "Layer use")
+    assert "| N |" in layer
+    assert "| S |" in layer
+    assert "| K |" not in layer  # arm K has no layer to use
     assert report.NO_KNOWLEDGE_ARM not in text  # arm K is in the run set
-    assert "No arm D" not in text  # Table 23 needs arm D runs
+    assert "with genie_ask" not in text  # Table 23 needs arm D runs
 
 
 def test_every_per_arm_table_lists_the_arms_of_the_run_set() -> None:
