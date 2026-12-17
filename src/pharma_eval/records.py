@@ -67,6 +67,7 @@ NEW_SCORES_COLUMNS += ("cached_input_tokens", "uncached_input_tokens", "layer_ca
 NEW_SCORES_COLUMNS += ("first_data_turn", "genie_latency_s", "first_sql_ok")
 NEW_SCORES_COLUMNS += ("sql_origins", "gov04_deprecated", "gov04_sandbox")
 NEW_SCORES_COLUMNS += ("lenient_fact_score", "lenient_strict")
+NEW_SCORES_COLUMNS += ("warehouse_calls_unchecked",)
 
 SCORES_COLUMNS: tuple[str, ...] = ORIGINAL_SCORES_COLUMNS + NEW_SCORES_COLUMNS
 

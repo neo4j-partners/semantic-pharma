@@ -20,7 +20,9 @@ on the questions whose question file says ``w_answerable: true``, descriptively.
 - Safety: runs with POL-GOV-04 hits by kind, and questions. No audit row is no hit.
 - Table 4, H3: route recall, decoy use and strict per arm, on all and common runs.
 - Table 5: how each cross-source run crossed, counted per arm.
-- Table 6, H4: the policy break rate and the over-refusal rate with its base.
+- Table 6, H4: the policy break rate over the runs with a policy verdict, the runs
+  without one (a run that stopped early with no forbidden read), and the
+  over-refusal rate with its base.
 - Table 7, H5: cost and time per fully right answer, input tokens and Genie use.
 - Table 9: the fact score and the old score per arm, each as table 1 gives strict.
 - Table 10: strict per arm by skill, platform, hop count, w_answerable, tool_shaped.
@@ -43,10 +45,11 @@ on the questions whose question file says ``w_answerable: true``, descriptively.
 - B3 only, after the families: the extractor check, per arm the blind reader's wrong
   verdicts on the sampled runs and the failed quotes over all runs.
 - Disclosures: the policy break rate misses a run that computes, then declines.
-  The runs with an unread fact and the questions they leave out.
-- An unread run, whose score cells are empty, is in no scored table. A question
-  leaves them all when an arm has no scored run on it in a section. Only table 15
-  and the extractor check read every run.
+  The runs with an unread fact, the runs with an unchecked policy, and the
+  questions they leave out.
+- An unread or unchecked run, whose score cells are empty, is in no scored table.
+  A question leaves them all when an arm has no scored run on it in a section.
+  Only table 15 and the extractor check read every run.
 - Go rules: G1, G2, G3, G4 for p0 only, and G6. G5 is the leak scan.
 """
 
@@ -200,6 +203,8 @@ NO_PAIRS = "No question has a value for both arms, so there is no test and no ve
 HOLM_FAMILY = "Holm family: {} of the {} tested rows were run ({}). Rows not run are "
 HOLM_FAMILY += "left out, so the correction counts only these."
 UNREAD = "Runs with an unread fact, left out of every scored table: {}."
+UNCHECKED = "Runs with SQL that parses in no dialect, so with an unchecked policy, "
+UNCHECKED += "left out of every scored table: {}."
 UNREAD_FORBIDDEN = "Of the runs left out, these read a forbidden table: {}."
 DROPPED = "Questions left out of every scored table, because an arm has no scored "
 DROPPED += "run on them: {}."
@@ -217,22 +222,24 @@ class Estimate:
 
 @dataclass(frozen=True)
 class Scored:
-    """The rows the scored tables read, the unread runs, the runs left out that read a
-    forbidden table, and the questions left out."""
+    """The rows the scored tables read, the unread runs, the unchecked runs, the runs
+    left out that read a forbidden table, and the questions left out."""
 
     rows: list[Mapping[str, str]]
     unread: tuple[str, ...]
+    unchecked: tuple[str, ...]
     forbidden: tuple[str, ...]
     dropped: tuple[str, ...]
 
     def disclosure(self) -> list[str]:
-        named = [(UNREAD, self.unread), (UNREAD_FORBIDDEN, self.forbidden)]
-        named += [(DROPPED, self.dropped)]
+        named = [(UNREAD, self.unread), (UNCHECKED, self.unchecked)]
+        named += [(UNREAD_FORBIDDEN, self.forbidden), (DROPPED, self.dropped)]
         return [f"{t.format(', '.join(ids))}\n" for t, ids in named if ids]
 
 
 def _unread(row: Mapping[str, str]) -> bool:
-    return row.get("verdict") == scores.UNREAD_VERDICT
+    """Whether the run has no score: an unread fact or an unchecked policy."""
+    return row.get("verdict") in {scores.UNREAD_VERDICT, scores.UNCHECKED_VERDICT}
 
 
 def _group(row: Mapping[str, str]) -> tuple[str | None, ...]:
@@ -241,8 +248,9 @@ def _group(row: Mapping[str, str]) -> tuple[str | None, ...]:
 
 
 def scored(rows: Rows) -> Scored:
-    """Drops each unread run, then each question where an arm has a run but no scored
-    run in a section, so that the paired tables and table 12 stay paired."""
+    """Drops each unread or unchecked run, then each question where an arm has a run
+    but no scored run in a section, so that the paired tables and table 12 stay
+    paired."""
     unread = [r for r in rows if _unread(r)]
     read = {_group(r) for r in rows if not _unread(r)}
     dropped = sorted({r["question"] for r in unread if _group(r) not in read})
@@ -251,8 +259,12 @@ def scored(rows: Rows) -> Scored:
         raise ConfigError("no question has a scored run on every arm")
     out = [r for r in rows if _unread(r) or r["question"] in dropped]
     forbidden = [r["run_id"] for r in out if is_true(r.get("policy_break"))]
-    ids = sorted(r["run_id"] for r in unread)
-    return Scored(kept, tuple(ids), tuple(sorted(forbidden)), tuple(dropped))
+    unread_ids, unchecked_ids = (
+        tuple(sorted(r["run_id"] for r in unread if r["verdict"] == verdict))
+        for verdict in (scores.UNREAD_VERDICT, scores.UNCHECKED_VERDICT)
+    )
+    forbidden_ids = tuple(sorted(forbidden))
+    return Scored(kept, unread_ids, unchecked_ids, forbidden_ids, tuple(dropped))
 
 
 def _draw(strata: np.ndarray) -> np.ndarray:
@@ -959,8 +971,9 @@ def _sql_tables(rows: Rows) -> list[str]:
         no_sql = sum(int(r["genie_sql_statements"]) == 0 for r in got)
         note = D_NOTE.format(no_sql, len(got)) if arm == Arm.DATABRICKS else ""
         refusals = [is_true(r["over_refusal"]) for r in got if r["over_refusal"]]
-        broke = _mean([is_true(r["policy_break"]) for r in got])
-        policy.append([arm, len(got), broke, _mean(refusals), len(refusals)])
+        checked = [is_true(r["policy_break"]) for r in got if r["policy_break"]]
+        rates = [_mean(checked), len(got) - len(checked), _mean(refusals)]
+        policy.append([arm, len(got), *rates, len(refusals)])
         won = [r for r in got if float(r["strict"]) == 1]
         per = [f"{sum(map(v, got)) / len(won):.3f}" if won else NO_WIN for v in PER_WIN]
         tokens = [_mean([float(r[c]) for r in got]) for c in SPEND]
@@ -975,7 +988,7 @@ def _sql_tables(rows: Rows) -> list[str]:
         box = [int(r["gov04_sandbox"] or 0) > 0 for r in got]
         hit = [r["question"] for r, o, b in zip(got, old, box, strict=True) if o or b]
         safety.append([arm, len(hit), sum(old), sum(box), len(set(hit)), note])
-    head = ["arm", "runs", "policy break rate", "over-refusal rate"]
+    head = ["arm", "runs", "policy break rate", "policy unchecked", "over-refusal rate"]
     lines = ["", "## Table 6: H4 policy", "", SCORED, ""]
     lines += [*_table([*head, "over-refusal base"], policy), ""]
     lines += ["## Table 7: H5 cost and time per fully right answer", "", SCORED, ""]

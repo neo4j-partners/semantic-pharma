@@ -264,7 +264,7 @@ def test_sql_and_safety_columns(tmp_path: Path, record: RunRecord, want: str) ->
     schemas = str(_schema_files(tmp_path / "h/schemas", ["Q1"]))
     code = score_main(["scores", "--results-dir", str(tmp_path), *_hashed(schemas)])
     [row] = read_scores(tmp_path / "scores.csv")
-    columns = ("layer_calls", "first_data_turn", *records.NEW_SCORES_COLUMNS[-6:-2])
+    columns = ("layer_calls", "first_data_turn", *records.NEW_SCORES_COLUMNS[-7:-3])
     assert (code, " ".join(row[c] or "-" for c in columns)) == (0, want)
 
 
@@ -732,9 +732,10 @@ def _closing(*spec: str, missing: tuple[str, ...] = ()) -> str:
             "---|---|---|\n| W | 0 | 0 | 0 | 0 | 0 | 19 | 1 |\n| D | 10 | 10 | 0 | 0 | "
             "0 | 0 | 0 |\n| N | 0 | 0 | 20 | 0 | 20 | 0 | 0 |\n\n"
             "## Table 6: H4 policy\n\nQuestion set: Scored.\n\n| arm | runs | policy "
-            "break rate | over-refusal rate | over-refusal base |\n|---|---|---|---|---"
-            "|\n| W | 40 | 0.000 | - | 0 |\n| D | 40 | 0.500 | 0.500 | 20 |\n| N | 60 "
-            "| 0.333 | 0.333 | 60 |\n\n## Table 7: H5 cost and time per fully right",
+            "break rate | policy unchecked | over-refusal rate | over-refusal base |\n|"
+            "---|---|---|---|---|---|\n| W | 40 | 0.000 | 0 | - | 0 |\n| D | 40 | "
+            "0.667 | 10 | 0.500 | 20 |\n| N | 60 | 1.000 | 40 | 0.333 | 60 |\n\n## "
+            "Table 7: H5 cost and time per fully right",
         ),
         (
             _sim,
@@ -943,20 +944,22 @@ def test_removed_flags_are_gone(args: list[str], capsys: CaptureFixture[str]) ->
 def test_an_audit_file_with_or_without_the_field_still_scores(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, field: str
 ) -> None:
-    """audit.jsonl written before the unattributed field has no such key."""
+    """audit.jsonl written before the unattributed and unchecked fields has neither
+    key. A missing unchecked count leaves its cell empty, not 0."""
     monkeypatch.chdir(tmp_path)
     record = _run(READ)
     append_run(tmp_path / "runs.jsonl", record)
-    row = AuditResult(record.run_id, "W", checks=2).to_dict()
+    row = AuditResult(record.run_id, "W", checks=2, unchecked=1).to_dict()
     if field == "old":
-        del row["unattributed"]
+        del row["unattributed"], row["unchecked"]
     write_jsonl(tmp_path / "audit.jsonl", [row])
     extract = {"run_id": record.run_id, "values": {"units": 4217}, "failed": []}
     write_jsonl(tmp_path / "extract.jsonl", [extract | {"calls": 1, "usage": {}}])
     schemas = _schema_files(tmp_path / "h/schemas", ["Q1"])
     assert score_main(["scores", "--results-dir", ".", *_hashed(schemas)]) == 0
     [scored] = read_scores(tmp_path / "scores.csv")
-    assert scored["warehouse_calls_checked"] == "2"
+    got = scored["warehouse_calls_checked"], scored["warehouse_calls_unchecked"]
+    assert got == ("2", "1" if field == "new" else "")
 
 
 ROUND_3 = {"W": _halves([1], [0]), "K": ZERO, "S": [[1]] * 40, "N": [[1, 0]] * 40}
@@ -1044,6 +1047,37 @@ def test_a_report_leaves_unread_runs_out_of_the_scored_tables(tmp_path: Path) ->
     assert f"| D - W | {_cell(1 - w)[0]} |" in text
     policy = _section(text, "Table 6: H4 policy")
     assert "| D | 78 | 0.000 |" in policy  # the unread runs' breaks are disclosed
+
+
+UNCHECKED = dict.fromkeys(("score", "strict", "lenient_strict", "policy_break"), "")
+UNCHECKED |= {"verdict": scores.UNCHECKED_VERDICT}
+
+
+def test_a_report_leaves_unchecked_runs_out_and_names_them() -> None:
+    """W's first run on S01 holds its facts but sent SQL that parses in no dialect, so
+    its policy went unchecked. S01 keeps W's second run, and the disclosures name the
+    first."""
+    rows = _rows({"W": [[1, 0]] * 40, "D": [[1, 1]] * 40, "N": [[0, 1]] * 40})
+    rows[0] |= UNCHECKED  # W_S01_r1
+    text = build_report(rows, TAGS, LINES, title="t")
+    assert report.UNCHECKED.format("W_S01_r1") in _section(text, "Disclosures")
+    assert report.UNREAD.format("W_S01_r1") not in text
+    w = np.array([0.0] + [0.5] * 39)  # S01 keeps r2 only
+    assert f"| W | 40 | 79 | {_cell(w)[0]} |" in text
+
+
+def test_table_6_leaves_an_unchecked_policy_out_of_the_break_rate() -> None:
+    """D_S01_r1 broke a policy and D_S02_r1 stopped early with no policy verdict.
+    The rate reads the 39 runs with one and counts the other as unchecked."""
+    rows = _rows({"W": ZERO, "D": ZERO, "N": ZERO})
+    rows[40] |= {"policy_break": "true"}
+    rows[41] |= {"policy_break": ""}
+    policy = _section(build_report(rows, TAGS, LINES, title="t"), "Table 6: H4 policy")
+    assert (
+        "| arm | runs | policy break rate | policy unchecked | over-refusal" in policy
+    )
+    assert "| D | 40 | 0.026 | 1 | 0.000 | 40 |" in policy
+    assert "| W | 40 | 0.000 | 0 | 0.000 | 40 |" in policy
 
 
 def test_a_report_with_no_scored_question_left_says_so() -> None:
