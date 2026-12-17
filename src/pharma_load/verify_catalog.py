@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from pharma_load.engines import EngineError, Row, SqlEngine
-
-log = logging.getLogger("pharma_load.verify")
 
 TableRef = tuple[str, str, str]
 
@@ -112,6 +109,10 @@ class Governance:
 NO_GOVERNANCE = Governance()
 
 
+class GovernanceReadError(EngineError):
+    """The row filters and column masks of a catalog could not be read."""
+
+
 def _governance_sql(engine: SqlEngine, catalog: str, view: str) -> str:
     return f"SELECT * FROM {engine.dialect.quote(catalog)}.information_schema.{view}"
 
@@ -129,8 +130,9 @@ def read_governance(engine: SqlEngine, catalogs: list[str]) -> Governance:
     spell the names (table_catalog or catalog_name).
 
     When the lookup fails, for a missing permission or on an engine without
-    these views, nothing is skipped and one warning is logged, so a real load
-    failure is never reported as governed.
+    these views, it raises GovernanceReadError. An empty result would read as
+    nothing governed, and the verify would report a masked table as a load
+    failure.
     """
     filters: set[TableRef] = set()
     masks: set[tuple[str, str, str, str]] = set()
@@ -142,10 +144,7 @@ def read_governance(engine: SqlEngine, catalogs: list[str]) -> Governance:
                 table = _lower((str(row[0]), str(row[1]), str(row[2])))
                 masks.add((*table, str(row[3]).lower()))
     except EngineError as err:
-        log.warning(
-            "could not read row filters and column masks, so no check is "
-            "skipped as governed: %s",
-            err,
-        )
-        return NO_GOVERNANCE
+        raise GovernanceReadError(
+            f"could not read row filters and column masks in {catalogs}: {err}"
+        ) from err
     return Governance(frozenset(filters), frozenset(masks))
