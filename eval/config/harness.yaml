@@ -15,6 +15,9 @@ prices:
   output: 20.0
   cache_read: 0.20
   cache_write: 5.0
+# The AI Gateway billed Opus tokens at 1.651 times these list prices in B2. The
+# spend caps count cost_usd times this number. Records keep the list price.
+billed_multiplier: 1.651
 # Platform endpoints come from environment variables. Names only, never values.
 # DATABRICKS_HOST may be a bare host or an https URL. The warehouse path is read from
 # http_path_env, or built as /sql/1.0/warehouses/<id> from warehouse_id_env.

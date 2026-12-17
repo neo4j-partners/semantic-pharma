@@ -122,8 +122,9 @@ RUNTIME_INPUTS = {
 }
 # aba9a2b2... is the pre-Snowflake B3 value in docs/b3/preregistration-3.md:170.
 # B3 is cancelled. SF-004 moved the pin for the Snowflake sign-in names in
-# principals.yaml, and SF-018 moved it for the deployer entry there.
-RUNTIME_LAYER = "4c0dcf78540da56de286e26541ce211f2705ee6a9f8ee25ec706f8d6facab427"
+# principals.yaml, and SF-018 moved it for the deployer entry there. The billed
+# multiplier in eval/config/harness.yaml moved it again.
+RUNTIME_LAYER = "f873a0759960a5e93385ae9129b354ab67bdc965b105498457960eb643296a12"
 
 
 def runtime_files(root: Path, globs: tuple[str, ...]) -> list[str]:

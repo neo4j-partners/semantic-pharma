@@ -85,8 +85,10 @@ def _fake_setup(  # noqa: PLR0913, PLR0917
     letters: str,
     old: str,
     retries: int = 0,
+    billed: float = 1.0,
 ) -> Path:
-    """Earlier records of section a: o for $1, f one infra attempt."""
+    """Earlier records of section a: o for $1 at list price, f one infra attempt.
+    The harness bills billed times the list price."""
     runs = tmp_path / "results/P0/runs.jsonl"
     for n, letter in enumerate(old, start=1):
         record = _record(f"P0_W_Q{n}_r1", infra="InfraError" if letter == "f" else None)
@@ -94,7 +96,9 @@ def _fake_setup(  # noqa: PLR0913, PLR0917
     dollar = Prices(input=0, output=5000, cache_read=0, cache_write=0)
     runner = Runner(
         results_dir=tmp_path / "results",
-        harness=HarnessConfig(prices=dollar, infra_retries=retries),
+        harness=HarnessConfig(
+            prices=dollar, infra_retries=retries, billed_multiplier=billed
+        ),
         arm_prompts={Arm.WAREHOUSE: "warehouse"},
         registries={Arm.WAREHOUSE: ToolRegistry()},
         principals=load_principals(root / "eval/config/principals.yaml"),
@@ -152,6 +156,21 @@ def test_a_phase_stops_at_its_cap_and_its_infra_limit(
     out, err = capsys.readouterr()
     assert stop in err.splitlines()[-1]
     assert len(read_runs(runs)) - len(earlier) == len(out.splitlines()) == new
+
+
+def test_a_phase_cap_counts_the_billed_spend(
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Runs of $1 list price billed at 1.5 times reach the $3 cap on the second."""
+    runs = _fake_setup(root, tmp_path, monkeypatch, "ooo", "", billed=1.5)
+    plan = _plan(tmp_path, phases=[PHASE | P0 | {"cap_usd": 3}])
+    assert bench.main(["run", "--plan", str(plan)]) == bench.EXIT_CAP
+    out, err = capsys.readouterr()
+    assert "cap stop: phase P0 spent $3.00" in err.splitlines()[-1]
+    assert len(read_runs(runs)) == len(out.splitlines()) == 2
 
 
 @pytest.mark.parametrize(

@@ -91,7 +91,7 @@ def _run_phase(
             raise PhaseStopError(f"{plans.LOAD_STOP}{why}; {go}", EXIT_INFRA)
         mine = records[old:] if resume else records
         cap, spent = (reserve, mine) if resume else (phase, records)
-        if line := plans.cap_stop(cap, spent, place):
+        if line := plans.cap_stop(cap, spent, place, root.harness.billed_multiplier):
             raise PhaseStopError(line, EXIT_CAP)
         if line := plans.infra_stop(len(section), mine, attempts, place):
             raise PhaseStopError(line, EXIT_INFRA)

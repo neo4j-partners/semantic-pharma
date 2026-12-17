@@ -143,9 +143,15 @@ def test_extract_writes_one_row_per_run(  # noqa: PLR0913, PLR0917
     rows: list[str],
     calls: int,
 ) -> None:
-    """An E1 run gets no row, so a rerun extracts only that run."""
+    """An E1 run gets no row, so a rerun extracts only that run. The caps here are
+    list prices, so the harness bills at 1.0 times them."""
     monkeypatch.chdir(root)
     llm = _LLM(list(steps))
+    monkeypatch.setattr(
+        score_cli,
+        "load_harness_config",
+        lambda path: replace(load_harness_config(path), billed_multiplier=1.0),
+    )
     monkeypatch.setattr(score_cli, "_messages_client", lambda harness: llm)
     for kind in kinds:
         append_run(tmp_path / "runs.jsonl", RUNS[kind])
@@ -164,6 +170,27 @@ def test_extract_writes_one_row_per_run(  # noqa: PLR0913, PLR0917
         new = DONE_ROW | {"run_id": "B1_W_Q1_r1", "values": {"units": 4217}}
         new |= {"usage": asdict(FAKE_USAGE), "model": "claude-opus-5-5"}
         assert written["B1_W_Q1_r1"] == new
+
+
+def test_extract_counts_the_billed_spend_against_the_cap(
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The cap of the case that finishes at list price stops the run, since the
+    shipped harness bills at 1.651 times the list price."""
+    monkeypatch.chdir(root)
+    llm = _LLM([GOOD, GOOD])
+    monkeypatch.setattr(score_cli, "_messages_client", lambda harness: llm)
+    for kind in ("e1", "new"):
+        append_run(tmp_path / "runs.jsonl", RUNS[kind])
+    schemas = str(_schema_files(tmp_path / "h/schemas", ["Q1"]))
+    args = ["extract", "--results-dir", str(tmp_path), *_hashed(schemas)]
+    args += ["--max-calls", "2", "--config-dir", str(root / "eval/config")]
+    args += ["--plan", str(_plan(tmp_path / "plan.yaml", cap_usd=0.21))]
+    assert score_main(args) == EXIT_CAP
+    assert capsys.readouterr().err.count("cap stop: phase B1 ") == 1
 
 
 @pytest.mark.parametrize(("max_calls", "code", "calls"), [(1, EXIT_OK, 1), (0, 2, 0)])
@@ -287,12 +314,15 @@ def test_check_sheet_shows_each_sampled_answer_blind(
     assert not [r.run_id for r in TOOLED for line in lines if hidden(r) in line]
 
 
-def test_the_sonnet_harness_differs_only_in_model_and_prices(root: Path) -> None:
+def test_the_sonnet_harness_differs_only_in_model_prices_and_billing(
+    root: Path,
+) -> None:
     sonnet = load_harness_config(root / "eval/config/sonnet/harness.yaml")
     opus = load_harness_config(root / "eval/config/harness.yaml")
     assert (sonnet.model, sonnet.llm.endpoint) == ("claude-sonnet-5-5", SONNET)
     assert sonnet.prices == Prices(2.0, 10.0, 0.1, 2.5)  # input, output, cache r/w
-    assert replace(sonnet, model=opus.model, llm=opus.llm, prices=opus.prices) == opus
+    same = replace(sonnet, model=opus.model, llm=opus.llm, prices=opus.prices)
+    assert replace(same, billed_multiplier=opus.billed_multiplier) == opus
 
 
 @pytest.mark.parametrize(
