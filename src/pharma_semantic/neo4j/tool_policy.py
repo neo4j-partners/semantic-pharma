@@ -15,6 +15,7 @@ from pharma_semantic.shared.knowledge import (
     purpose_context_patterns,
     purpose_keywords,
 )
+from pharma_semantic.shared.tool_contract import INPUT_WHITESPACE
 
 ANY_PURPOSE = "any"
 
@@ -23,9 +24,13 @@ TABLE_QUOTING = re.compile(r"[`\"\[\]]")
 
 
 def normalize_table_name(name: str) -> str:
-    """A requested table name without quoting or whitespace, in lower case."""
+    """A requested table name without quoting or whitespace, in lower case.
+
+    Each dotted part loses ``INPUT_WHITESPACE`` only, as both SQL arms trim it.
+    """
     unquoted = TABLE_QUOTING.sub("", name)
-    return ".".join(part.strip() for part in unquoted.split(".")).lower()
+    parts = (part.strip(INPUT_WHITESPACE) for part in unquoted.split("."))
+    return ".".join(parts).lower()
 
 
 @cache

@@ -9,8 +9,9 @@ that starts with thousand, million or billion reads no number. Any other fact is
 number, alone or in a list, compares by value: 1 matches 1.0. A number key member
 matches a text that is that number with grouping commas: 4217 matches "4,217". An
 ISO date key member matches a text read as that date at midnight. An 11-digit key
-member matches a text that is its NDC written 5-4-2 with dashes: 99101020205
-matches "99101-0202-05". Not given fails.
+member matches a text that is its NDC written with dashes as 5-4-2, 4-4-2, 5-3-2 or
+5-4-1, the short part read with its leading zero: 99101020205 matches "99101-0202-05",
+"99101-202-05" and "99101-0202-5". Not given fails.
 
 sqlglot parses each statement as Databricks SQL, else as T-SQL, else as Snowflake
 SQL. ``parse_sql`` raises for SQL that parses as none of them, and ``_statements``
@@ -47,6 +48,7 @@ GROUPING = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
 PERCENT: dict[str, float] = {"percent": 1.0, "fraction": 0.01}
 SCALES = ("thousand", "million", "billion")
 NDC_PARTS = (5, 4, 2)
+NDC_LAYOUTS = frozenset({(5, 4, 2), (4, 4, 2), (5, 3, 2), (5, 4, 1)})
 
 
 @dataclass(frozen=True)
@@ -99,10 +101,14 @@ def _text(value: KeyValue) -> list[str | float]:
 
 
 def _ndc(key: str, given: str) -> bool:
-    """Whether ``given`` is the 11-digit ``key`` written 5-4-2 with dashes."""
+    """Whether ``given`` is the 11-digit ``key`` written with dashes in a standard
+    layout, its short part padded with the leading zero the 11-digit form adds."""
     parts = given.split("-")
     split = tuple(len(part) for part in parts)
-    return key.isdigit() and split == NDC_PARTS and "".join(parts) == key
+    padded = "".join(
+        part.zfill(size) for part, size in zip(parts, NDC_PARTS, strict=False)
+    )
+    return key.isdigit() and split in NDC_LAYOUTS and padded == key
 
 
 def _same(key: str | float, given: str | float) -> bool:

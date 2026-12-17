@@ -3,7 +3,7 @@
 import importlib.util
 import json
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -77,43 +77,55 @@ SELECTIONS = [
 
 ONLY = ["--key-check-only"]
 BENCH = ("wh-bench", "wh-bench")
+# A deploy checks the data version after the guard. The key check writes nothing,
+# so --key-check-only skips that check.
+CHECKED = ["guard", "data", "settings", "sign in"]
+
+
+def _check(calls: list[str], step: str, refused: str) -> Callable[[], None]:
+    """A guard check that records ``step`` and refuses when ``refused`` names it."""
+
+    def run() -> None:
+        calls.append(step)
+        if refused == step:
+            sys.exit("live script refused")
+
+    return run
 
 
 @pytest.mark.parametrize(
     ("main_argv", "refused", "warehouses", "deploy_codes", "steps"),
     [
-        ([], True, BENCH, PASS, ["guard"]),
-        ([], False, (SHARED_WAREHOUSE_ID, "wh-bench"), PASS, ["guard", "settings"]),
-        ([], False, ("wh-bench", SHARED_WAREHOUSE_ID), PASS, DONE),
-        ([], False, BENCH, [2], [*DONE, "deploy"]),
-        ([], False, BENCH, [0, 0, 2], [*DONE, *["deploy"] * 3]),
-        ([], False, BENCH, PASS, [*DONE, *["deploy"] * 4, "key check"]),
-        (ONLY, True, BENCH, PASS, ["guard"]),
-        (ONLY, False, (SHARED_WAREHOUSE_ID, "wh-bench"), PASS, ["guard", "settings"]),
-        (ONLY, False, ("wh-bench", SHARED_WAREHOUSE_ID), PASS, DONE),
-        (ONLY, False, BENCH, PASS, [*DONE, "key check"]),
-        (["--deploy-only"], False, BENCH, PASS, []),
+        ([], "guard", BENCH, PASS, ["guard"]),
+        ([], "data", BENCH, PASS, ["guard", "data"]),
+        ([], "", (SHARED_WAREHOUSE_ID, "wh-bench"), PASS, CHECKED[:3]),
+        ([], "", ("wh-bench", SHARED_WAREHOUSE_ID), PASS, CHECKED),
+        ([], "", BENCH, [2], [*CHECKED, "deploy"]),
+        ([], "", BENCH, [0, 0, 2], [*CHECKED, *["deploy"] * 3]),
+        ([], "", BENCH, PASS, [*CHECKED, *["deploy"] * 4, "key check"]),
+        (ONLY, "guard", BENCH, PASS, ["guard"]),
+        (ONLY, "data", BENCH, PASS, [*DONE, "key check"]),
+        (ONLY, "", (SHARED_WAREHOUSE_ID, "wh-bench"), PASS, ["guard", "settings"]),
+        (ONLY, "", ("wh-bench", SHARED_WAREHOUSE_ID), PASS, DONE),
+        (ONLY, "", BENCH, PASS, [*DONE, "key check"]),
+        (["--deploy-only"], "", BENCH, PASS, []),
     ],
 )
 def test_guard_refusals_and_a_failed_deploy_stop_before_the_key_check(  # noqa: PLR0913, PLR0917
     monkeypatch: pytest.MonkeyPatch,
     script: ModuleType,
     main_argv: list[str],
-    refused: bool,
+    refused: str,
     warehouses: tuple[str, str],
     deploy_codes: list[int],
     steps: list[str],
 ) -> None:
-    """``main_argv`` is the argv main gets. ``warehouses`` is the configured warehouse
-    and the Genie space's warehouse. ``deploy_codes`` holds each deploy call's
-    exit code, in order."""
+    """``main_argv`` is the argv main gets. ``refused`` names the guard check that
+    refuses, if any. ``warehouses`` is the configured warehouse and the Genie
+    space's warehouse. ``deploy_codes`` holds each deploy call's exit code, in
+    order."""
     calls: list[str] = []
     argv: list[list[str]] = []
-
-    def ready() -> None:
-        calls.append("guard")
-        if refused:
-            sys.exit("live script refused")
 
     def sign_in(env: object) -> SimpleNamespace:
         calls.append("sign in")
@@ -133,7 +145,8 @@ def test_guard_refusals_and_a_failed_deploy_stop_before_the_key_check(  # noqa: 
         calls.append("key check")
         return 0
 
-    monkeypatch.setattr(script.guard, "require_ready", ready)
+    monkeypatch.setattr(script.guard, "require_ready", _check(calls, "guard", refused))
+    monkeypatch.setattr(script.guard, "require_data", _check(calls, "data", refused))
     monkeypatch.setattr(script.Context, "create", create)
     monkeypatch.setattr(script.cli, "main", deploy)
     monkeypatch.setattr(script, "key_check", key_check)

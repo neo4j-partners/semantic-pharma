@@ -46,7 +46,7 @@ Every command reads the root `.env` when it starts. A variable set in the shell 
 - **Tool data path:** The five arm N tools read only the graph. Each tool result has `meta.platform` set to `null` and an empty `meta.sql`.
 - **Warehouse access:** Arm N reaches the warehouses only through the base tools `list_tables`, `describe_table` and `run_sql`, which every arm gets. The harness replaces each table comment in arm N's `list_tables` and `describe_table` with the graph's description.
 - **Safe reruns:** Every load statement uses `MERGE` on a key. Running `build` twice gives the same graph.
-- **Pruning:** Each build deletes the nodes of every managed label that the new plan no longer holds. Nodes with other labels stay.
+- **Every build starts from empty:** After the `db.info()` id check, each build deletes every node and relationship in the target database, whatever its label, then loads the plan. Nothing from an earlier build stays.
 
 ## Create and load the graph
 
@@ -131,49 +131,9 @@ The dry run prints the expected count per label and relationship. It also lists 
 uv run pharma-neo build --dry-run
 ```
 
-### 10. Build the graph
+### 10. Record the instance ids
 
-The build applies `semantic/neo4j/schema.cypher` first. The schema step drops the old constraint names before it creates the current ones. A swap of constraint names or a change of an id needs a rebuild from an empty database. The build then runs the statements from `semantic/neo4j/load.cypher` in batches of 1,000 rows. Last, it prunes the nodes the plan no longer holds, and it prints the number of statements it ran.
-
-**Cost:** The build writes to the live instance. It costs nothing extra.
-
-```bash
-uv run pharma-neo build
-```
-
-### 11. Run the graph checks
-
-The checks compare every label and relationship count with the plan. They also compare the supply and reference nodes with the row counts of their source tables. The command prints `N of N count checks pass` and exits 0 when all pass.
-
-**Cost:** The checks only read the instance.
-
-```bash
-uv run pharma-neo check
-```
-
-### 12. Call one tool
-
-The stdio server reads one JSON request per line and prints one JSON result per line. A result with `"error": null` means the tool works. The tools are `get_context`, `get_reference`, `check_policy`, `join_path` and `describe_object`.
-
-**Cost:** The call only reads the instance.
-
-```bash
-echo '{"tool": "get_reference", "input": {"set_name": "channels"}}' | uv run pharma-neo serve
-```
-
-### 13. Write the snapshot
-
-The command writes `semantic/neo4j/snapshot/layer.cypher` and prints `<sha256>  <path>`. The same graph always gives the same hash. Git ignores the snapshot folder.
-
-**Cost:** The snapshot only reads the instance.
-
-```bash
-uv run pharma-neo snapshot
-```
-
-### 14. Record the instance ids
-
-`pharma-neo reset` wipes an instance only when its `db.info()` id equals the id you pass. This step writes each instance's id to its own file under `SCRATCH`, at mode 600, and prints no id. Instance 2's id goes to `aura-2.dbid`, and instance 1's id goes to `aura-1.dbid`. The block stops and removes both files when the two ids match, because then both selectors reach the same database. Run it again whenever `.env` changes a Neo4j login.
+`pharma-neo build` and `pharma-neo reset` wipe an instance only when its `db.info()` id equals the id you pass. This step writes each instance's id to its own file under `SCRATCH`, at mode 600, and prints no id. Instance 2's id goes to `aura-2.dbid`, and instance 1's id goes to `aura-1.dbid`. The block stops and removes both files when the two ids match, because then both selectors reach the same database. Run it again whenever `.env` changes a Neo4j login.
 
 **Cost:** The block runs one read-only query on each instance.
 
@@ -201,6 +161,49 @@ else
 fi
 ```
 
+### 11. Build the graph
+
+The build reads the `db.info()` id first and refuses before any write unless it equals the id in `aura-1.dbid` from step 10. It then deletes every node and relationship, so a swap of constraint names or a change of an id loads cleanly and no old data stays. The build applies `semantic/neo4j/schema.cypher` next. The schema step drops the old constraint names before it creates the current ones. The build then runs the statements from `semantic/neo4j/load.cypher` in batches of 1,000 rows. Last, it prunes the nodes the plan no longer holds, and it prints the number of statements it ran.
+
+**Cost:** The build writes to the live instance. It costs nothing extra.
+
+```bash
+: "${SCRATCH:?set SCRATCH to your scratch folder}"
+uv run pharma-neo build --expect-db-id "$(cat "$SCRATCH/aura-1.dbid")"
+```
+
+The build prints `build: instance unset, database id ...` first. The output names the database id, so keep it out of shared logs.
+
+### 12. Run the graph checks
+
+The checks compare every label and relationship count with the plan. They also compare the supply and reference nodes with the row counts of their source tables. The command prints `N of N count checks pass` and exits 0 when all pass.
+
+**Cost:** The checks only read the instance.
+
+```bash
+uv run pharma-neo check
+```
+
+### 13. Call one tool
+
+The stdio server reads one JSON request per line and prints one JSON result per line. A result with `"error": null` means the tool works. The tools are `get_context`, `get_reference`, `check_policy`, `join_path` and `describe_object`.
+
+**Cost:** The call only reads the instance.
+
+```bash
+echo '{"tool": "get_reference", "input": {"set_name": "channels"}}' | uv run pharma-neo serve
+```
+
+### 14. Write the snapshot
+
+The command writes `semantic/neo4j/snapshot/layer.cypher` and prints `<sha256>  <path>`. The same graph always gives the same hash. Git ignores the snapshot folder.
+
+**Cost:** The snapshot only reads the instance.
+
+```bash
+uv run pharma-neo snapshot
+```
+
 ## Two instances
 
 - **Instance 1:** Instance 1 is in `NEO4J_*`. It holds the scored, frozen arm N layer. Only the arm N reset in [run-eval.md](run-eval.md) writes to it. That reset wipes the graph and builds it from the frozen run commit. One session owns each reset window.
@@ -211,13 +214,13 @@ fi
 
 ## Rebuild on instance 2
 
-A dev rebuild runs against instance 2. The `MERGE` statements update existing nodes, and the prune step removes nodes that left the sources. Re-run step 8 first when `data/` changed. Skip it when only the knowledge YAML changed. The snapshot goes to `SCRATCH`, so the scored snapshot file stays as it is.
+A dev rebuild runs against instance 2. The build refuses unless `db.info()` returns the id in `aura-2.dbid`, then deletes every node and relationship and loads the graph again. Re-run step 8 first when `data/` changed. Skip it when only the knowledge YAML changed. The snapshot goes to `SCRATCH`, so the scored snapshot file stays as it is.
 
 **Cost:** The rebuild writes to instance 2. It costs nothing extra.
 
 ```bash
 : "${SCRATCH:?set SCRATCH to your scratch folder}"
-PHARMA_NEO4J_INSTANCE=dev uv run pharma-neo build
+PHARMA_NEO4J_INSTANCE=dev uv run pharma-neo build --expect-db-id "$(cat "$SCRATCH/aura-2.dbid")"
 PHARMA_NEO4J_INSTANCE=dev uv run pharma-neo check
 PHARMA_NEO4J_INSTANCE=dev uv run pharma-neo snapshot --out "$SCRATCH/dev-layer.cypher"
 ```
@@ -266,7 +269,7 @@ Nothing stops the Aura cost, because neither instance is paused or deleted. List
 - **Counts:** `pharma-neo check` prints `N of N count checks pass` and exits 0 on each instance.
 - **Tools:** A `pharma-neo serve` request returns a result with `"error": null`.
 - **Snapshot:** Two snapshots of the same graph print the same hash.
-- **Ids:** Step 14 printed `recorded aura-1.dbid and aura-2.dbid`.
+- **Ids:** Step 10 printed `recorded aura-1.dbid and aura-2.dbid`.
 
 ```bash
 uv run pharma-neo check
@@ -281,7 +284,7 @@ uv run pharma-neo snapshot
 | `pharma-neo: missing environment variables: NEO4J_PASSWORD` | `.env` has no `NEO4J_PASSWORD`, or the shell sets it to an empty value. With `dev`, the `TWO_NEO4J_*` names are the ones missing. | Set the name in `.env`. For instance 1, `uv run pharma-infra neo4j aura create` writes it. Run `uv run pharma-infra env check` to list the names the shell overrides. |
 | `pharma-neo: set PHARMA_NEO4J_INSTANCE in the shell, not in the settings file` | `.env` sets the selector. | Remove `PHARMA_NEO4J_INSTANCE` from `.env`. Set it on the command line. |
 | `reset needs PHARMA_NEO4J_INSTANCE=scored or dev` | The selector is unset. | Put `PHARMA_NEO4J_INSTANCE=scored` or `PHARMA_NEO4J_INSTANCE=dev` before the command. |
-| `database id '...' is not --expect-db-id '...'` | The selector reaches another database than the id file names, or the id file is stale. Nothing was wiped. | Check the `NEO4J_*` and `TWO_NEO4J_*` values. Run step 14 again only when you are sure the login is right. |
+| `database id '...' is not --expect-db-id '...'` | The selector reaches another database than the id file names, or the id file is stale. Nothing was wiped. | Check the `NEO4J_*` and `TWO_NEO4J_*` values. Run step 10 again only when you are sure the login is right. |
 | `reset refuses a localhost URI` | The selected login points at a local Neo4j. | Point the selected login at the Aura instance. |
 | `a dev reset needs --out outside semantic/neo4j/snapshot/` | A dev reset would overwrite the scored snapshot. | Pass `--out "$SCRATCH/dev-layer.cypher"`. |
 | `imported reference sets missing: ...` | The reference import has not run. | Run `uv run pharma-knowledge import-reference`. |
@@ -290,9 +293,11 @@ uv run pharma-neo snapshot
 | `Confirmation needed and stdin is not a terminal` | `pharma-infra` needs a `yes` answer and has no terminal. | Run the command again with `--yes`. |
 | `create` fails and asks for `AURA_REGION` | The Professional tier needs a region. | Set `AURA_REGION` in `.env`, for example `eastus`. |
 | `create` prints `already exists with id ...` | An instance with the same name exists. The command saves `AURA_INSTANCE_ID` to `.env` first. When the `neo4j-cli aura instance get` lookup fails, it warns, exits 1 and leaves `NEO4J_URI` unchanged. Otherwise it writes `NEO4J_URI` from the lookup when `.env` has none, and it keeps a different `NEO4J_URI` with a warning. It never writes the password. | Set `NEO4J_PASSWORD` from where the first create saved it: the `.env` it wrote, or a `.aura-create-*.json` file. Without the password, reset it in the Aura console. |
+| `create` prints `... Aura instances are named ...` | Two or more instances have the name in `AURA_INSTANCE_NAME`. The command makes nothing and writes nothing. | Delete the extra instance in the Aura console, or set another `AURA_INSTANCE_NAME`. |
+| `create` prints `AURA_INSTANCE_ID is ...` | `.env` records an instance id, and the named instance is missing or has another id. The command makes no second instance and writes nothing. | Check the recorded instance with `pharma-infra neo4j aura show`. Correct `AURA_INSTANCE_ID` or `AURA_INSTANCE_NAME`, or empty `AURA_INSTANCE_ID` to make a new instance. |
 | `aura smoke` fails | The instance paused itself, or the Bolt profile that `AURA_DBMS_CREDENTIAL` names is missing. | Resume the instance in the Aura console. Run `neo4j-cli credential dbms list` to see the stored profiles. `create` stores the profile. |
 | `pharma-neo` exits 2 with a connection error | The instance paused itself, or the URI is wrong. | Resume the instance in the Aura console, and check the URI in `.env`. On instance 1, run the arm N reset again before the next scored phase. |
-| `check` prints `MISMATCH` lines | The graph and the current plan differ. A build may have stopped midway, or `data/` changed after the build. | Run `uv run pharma-neo build` again, then `uv run pharma-neo check`. On instance 1, use the arm N reset in [run-eval.md](run-eval.md) instead. |
+| `check` prints `MISMATCH` lines | The graph and the current plan differ. A build may have stopped midway, or `data/` changed after the build. | Run the build in step 11 again, then `uv run pharma-neo check`. On instance 1, use the arm N reset in [run-eval.md](run-eval.md) instead. |
 | A syntax error near `CYPHER 25` | The Neo4j server is older than Cypher 25 support. | Use Aura or a current Neo4j image. See [local-dev.md](local-dev.md) for the Docker test. |
 | The eval run cannot connect arm N | The harness reads `NEO4J_URI`, `NEO4J_USERNAME` and `NEO4J_PASSWORD` from `.env`, and a value set in the shell wins. | Check the `NEO4J_*` values in `.env`. Run `uv run pharma-infra env check` to list the names the shell overrides. |
 

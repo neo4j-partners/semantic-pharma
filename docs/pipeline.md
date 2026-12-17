@@ -111,13 +111,13 @@ Arm N builds on Neo4j Aura.
 
 ```bash
 uv run pharma-neo build --dry-run
-uv run pharma-neo build
+uv run pharma-neo build --expect-db-id "$(cat "$SCRATCH/aura-1.dbid")"
 uv run pharma-neo check
 uv run pharma-neo snapshot
 ```
 
 - **Settings:** The Neo4j build needs `NEO4J_URI`, `NEO4J_USERNAME` and `NEO4J_PASSWORD`. It also reads `NEO4J_DATABASE` when that is set.
-- **Build:** `build` loads the graph from the data, the manifest, the knowledge source and the imported reference sets. It fails at once when the reference sets are missing.
+- **Build:** `build` refuses unless `db.info()` returns the `--expect-db-id` value, which [neo4j-aura.md](runbooks/neo4j-aura.md) records. It then empties the graph and loads it from the data, the manifest, the knowledge source and the imported reference sets. It fails at once when the reference sets are missing.
 - **Cypher files:** `pharma-neo render` writes `semantic/neo4j/schema.cypher` and `load.cypher`. The build runs the same statements.
 - **Check:** `check` compares the graph's node and relationship counts with the plan and the sources.
 - **Snapshot:** `snapshot` writes `semantic/neo4j/snapshot/layer.cypher` and prints its sha256.

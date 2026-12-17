@@ -251,7 +251,7 @@ WITH
   resolved AS (
     SELECT r.requested, kt.uc_table, kt.source_table, kt.status
     FROM req AS r
-    LEFT JOIN NEO4J_FIELD_SEMANTIC_PHARMA.PHARMA_SEMANTIC.KNOWN_TABLES AS kt ON kt.alias = LOWER(TRIM(r.requested))
+    LEFT JOIN NEO4J_FIELD_SEMANTIC_PHARMA.PHARMA_SEMANTIC.KNOWN_TABLES AS kt ON kt.alias = LOWER(TRIM(REGEXP_REPLACE(TRANSLATE(r.requested, '`"[]', ''), '[ 	\n]*[.][ 	\n]*', '.'), ' 	\n'))
   ),
   findings AS (
     SELECT 'summary' AS finding, NULL AS policy, NULL AS table_name,

@@ -10,6 +10,7 @@ import httpx2
 import pytest
 import requests
 
+from pharma_eval.agent.infra import is_rate_limit
 from pharma_eval.agent.llm import (
     AI_GATEWAY_PATH,
     REQUEST_TAGS_HEADER,
@@ -29,6 +30,8 @@ from ._gateway_fakes import (
     FakeConfig,
     _ask,
     _client,
+    _cut_stream,
+    _error_event,
     _ok,
     _sse,
     _status,
@@ -179,6 +182,34 @@ def test_a_lost_connection_is_infra() -> None:
 
     with pytest.raises(LLMError):
         _ask(_client(drop))
+
+
+@pytest.mark.parametrize(
+    "error",
+    [httpx2.ReadTimeout("read timed out"), httpx2.RemoteProtocolError("peer closed")],
+)
+def test_a_stream_that_fails_midway_is_infra(error: Exception) -> None:
+    with pytest.raises(LLMError) as exc:
+        _ask(_client(_cut_stream(error)))
+    assert exc.value.__cause__ is error and exc.value.status is None
+
+
+@pytest.mark.parametrize(
+    ("kind", "status"),
+    [
+        ("rate_limit_error", 429),
+        ("overloaded_error", 529),
+        ("api_error", 500),
+        ("a_type_not_in_the_api_docs", None),
+    ],
+)
+def test_a_stream_error_event_carries_the_status_its_type_names(
+    kind: str, status: int | None
+) -> None:
+    with pytest.raises(LLMError) as exc:
+        _ask(_client(_error_event(kind)))
+    assert exc.value.status == status
+    assert is_rate_limit(exc.value) is (status == 429)
 
 
 def test_missing_cache_usage_is_logged_once(caplog: pytest.LogCaptureFixture) -> None:
