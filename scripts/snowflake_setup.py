@@ -3,11 +3,12 @@
     uv run scripts/snowflake_setup.py prepare
     uv run scripts/snowflake_setup.py deploy
 
-``prepare`` needs the generated files under data/ and a ``snow`` connection with
-ACCOUNTADMIN. It creates the database PHARMA_BENCH, uploads the files and loads
-them, runs the roles, governance and deploy role scripts, makes one key pair per
-service user, fills .env, checks access with the preflight, freezes the native
-catalog and compiles the layer. It stops there so that the deploy plan can be
+``prepare`` needs the generated files under data/, of the version that
+contracts/tables.json pins, and a ``snow`` connection with ACCOUNTADMIN. It
+creates the database PHARMA_BENCH, uploads the files and loads them, runs the
+roles, governance and deploy role scripts, makes one key pair per service user,
+fills .env, checks access with the preflight, freezes the native catalog and
+compiles the layer. It stops there so that the deploy plan can be
 reviewed. ``deploy`` runs the reviewed plan and the preflight with the layer
 checks.
 
@@ -49,7 +50,7 @@ from pharma_eval.agent.sf_plan import (
     SNAPSHOT_FILE,
 )
 from pharma_eval.sf.catalog import NATIVE_CATALOG
-from pharma_eval.warehouse_names import COMMITTED_DATABASE
+from pharma_eval.warehouse_names import COMMITTED_DATABASE, TABLES_CONTRACT
 from pharma_infra.core.context import REPO_DIR, Context, InfraConfigError, InfraError
 from pharma_load.content_hash import file_problem
 from pharma_load.manifest import ManifestError, load_manifest
@@ -78,6 +79,7 @@ ACCOUNT_ROLES = (
     "PHARMA_DEPLOYER",
 )
 MANIFEST = REPO_DIR / "data" / "manifest.json"
+PIN = TABLES_CONTRACT
 ADMIN_ROLE = "ACCOUNTADMIN"
 # Not under ~/.snowflake: once that folder exists, snow reads its config there.
 KEY_DIR = Path.home() / ".pharma" / "snowflake-keys"
@@ -130,6 +132,13 @@ class Setup:
     plan_dir: Path = PLAN_DIR
     manifest: Path = MANIFEST
     sql_dir: Path = SQL_DIR
+    pin: Path = PIN
+
+
+class _Pin(BaseModel):
+    """The field of contracts/tables.json that names the data version."""
+
+    manifest_hash: str
 
 
 class _Connection(BaseModel):
@@ -252,6 +261,24 @@ def data_folders(manifest_path: Path) -> dict[Platform, list[Path]]:
         )
         for load in LOADS
     }
+
+
+def check_pin(manifest_path: Path, pin_path: Path) -> None:
+    """Stop unless the manifest is the data version the committed pin names, so
+    data generated with another seed or code is never uploaded."""
+    try:
+        manifest = load_manifest(manifest_path)
+    except ManifestError as exc:
+        raise InfraConfigError(f"{exc}. Generate the data first.") from exc
+    try:
+        pin = _Pin.model_validate_json(pin_path.read_bytes())
+    except (OSError, ValidationError) as exc:
+        raise InfraConfigError(f"{pin_path} cannot be read") from exc
+    if pin.manifest_hash != manifest.manifest_hash:
+        raise InfraConfigError(
+            f"{pin_path} pins another manifest_hash than {manifest_path}. "
+            "Generate the data the pin names first."
+        )
 
 
 def check_database(ctx: Context) -> None:
@@ -405,6 +432,7 @@ def prepare(setup: Setup) -> None:
     scripts = (*(load.script for load in LOADS), *SCRIPTS)
     check_names([setup.sql_dir / name for name in scripts])
     folders = data_folders(setup.manifest)
+    check_pin(setup.manifest, setup.pin)
     account = check_connection(ctx)
     check_database(ctx)
     values = settings(account, setup.key_dir)
@@ -483,7 +511,7 @@ def main(
         # The commands name eval/config and data/ from the repository root.
         with contextlib.chdir(REPO_DIR):
             key_dir = args.key_dir.expanduser().resolve()
-            STAGES[args.stage](Setup(ctx, key_dir, manifest=MANIFEST))
+            STAGES[args.stage](Setup(ctx, key_dir, manifest=MANIFEST, pin=PIN))
     except (InfraConfigError, EnvFileError) as exc:
         print(f"config error: {exc}", file=sys.stderr)  # noqa: T201
         return 2

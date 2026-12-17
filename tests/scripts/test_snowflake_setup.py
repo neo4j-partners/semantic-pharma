@@ -164,6 +164,10 @@ class Case:
         return self.root / "sql"
 
     @property
+    def pin(self) -> Path:
+        return self.root / "tables.json"
+
+    @property
     def bin_dir(self) -> Path:
         return self.root / "bin"
 
@@ -190,6 +194,7 @@ class Case:
             self.plan_dir,
             self.manifest,
             self.sql_dir,
+            self.pin,
         )
 
     def prepare(self) -> None:
@@ -199,10 +204,16 @@ class Case:
         setup.deploy(self.run())
 
 
+def _write_pin(path: Path, manifest_hash: str) -> None:
+    """The one field of contracts/tables.json the setup reads, as it is written."""
+    path.write_text(json.dumps({"contract": "tables", "manifest_hash": manifest_hash}))
+
+
 @pytest.fixture
 def case(tmp_path: Path) -> Case:
     case = Case(tmp_path)
     _write_data(case.manifest.parent)
+    _write_pin(case.pin, "0" * 64)
     # The script looks for these programs on PATH. FakeShell runs neither.
     case.bin_dir.mkdir()
     for program in ("snow", "openssl"):
@@ -293,6 +304,51 @@ def test_a_database_the_script_made_is_used_again(case: Case) -> None:
     case.prepare()
 
     assert "snowflake_deploy_role.sql" in case.shell.text
+
+
+def test_data_of_another_version_than_the_pin_stops_before_any_change(
+    case: Case,
+) -> None:
+    """The data files agree with their manifest, but the manifest is not the
+    version contracts/tables.json pins, so nothing is uploaded."""
+    _write_pin(case.pin, "1" * 64)
+
+    with pytest.raises(InfraConfigError, match="pins another manifest_hash"):
+        case.prepare()
+
+    assert case.shell.commands == []
+
+
+@pytest.mark.parametrize("text", [None, "not json", '{"tables": []}'])
+def test_an_unreadable_pin_stops_before_any_change(
+    case: Case, text: str | None
+) -> None:
+    """``text`` is the pin file's content. None means there is no pin file."""
+    case.pin.unlink()
+    if text is not None:
+        case.pin.write_text(text)
+
+    with pytest.raises(InfraConfigError, match=r"tables\.json cannot be read"):
+        case.prepare()
+
+    assert case.shell.commands == []
+
+
+def test_a_pin_of_another_version_exits_two_with_no_command(
+    case: Case, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(setup, "MANIFEST", case.manifest)
+    monkeypatch.setattr(setup, "PIN", case.pin)
+    _write_pin(case.pin, "1" * 64)
+
+    code = setup.main(
+        ["prepare", "--yes", "--key-dir", str(case.key_dir)],
+        make_context=lambda **_: case.context(),
+    )
+
+    assert code == 2
+    assert "pins another manifest_hash" in capsys.readouterr().err
+    assert case.shell.commands == []
 
 
 def test_a_script_that_names_the_other_database_stops(case: Case) -> None:
@@ -578,6 +634,7 @@ def test_a_dry_run_runs_and_writes_nothing(
     case.dry_run = True
     case.assume_yes = False
     monkeypatch.setattr(setup, "MANIFEST", case.manifest)
+    monkeypatch.setattr(setup, "PIN", case.pin)
 
     code = setup.main(
         [stage, "--dry-run", "--key-dir", str(case.key_dir)],
@@ -597,6 +654,7 @@ def test_a_failing_program_stops_with_exit_one(
     case: Case, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(setup, "MANIFEST", case.manifest)
+    monkeypatch.setattr(setup, "PIN", case.pin)
     case.shell.failing = "snow connection test"
 
     code = setup.main(
