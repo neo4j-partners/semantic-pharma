@@ -273,9 +273,59 @@ def test_create_professional_passes_the_size(make_ctx, cloud, env, asker) -> Non
     settings = {**env, "AURA_TIER": "professional", "AURA_REGION": "eastus"}
     run_scored(make_ctx(settings, assume_yes=False), "create")
     create = _calls(cloud, *CREATE)[0]
-    assert create[-6:] == ["--cloud-provider", "azure", "--region", "eastus",
-                           "--memory", "1GB"]  # fmt: skip
+    assert create[-7:] == ["--cloud-provider", "azure", "--region", "eastus",
+                           "--memory", "4GB", "--vector-optimized"]  # fmt: skip
     assert "$65 per GB per month" in asker.prompts[0]
+
+
+def test_create_defaults_to_professional_4gb(make_ctx, cloud, env) -> None:  # type: ignore[no-untyped-def]
+    settings = {k: v for k, v in env.items() if k != "AURA_TIER"}
+    aura.run(make_ctx({**settings, "AURA_REGION": "us-west-2"}), "create")
+    create = _calls(cloud, *CREATE)[0]
+    assert _after(create, "--type") == "professional"
+    assert _after(create, "--memory") == "4GB"
+
+
+def test_create_free_is_not_vector_optimized(make_ctx, cloud, env) -> None:  # type: ignore[no-untyped-def]
+    aura.run(make_ctx(env), "create")
+    assert "--vector-optimized" not in _calls(cloud, *CREATE)[0]
+    assert not _calls(cloud, *GET)
+
+
+def test_create_checks_that_vector_is_enabled(make_ctx, cloud, env) -> None:  # type: ignore[no-untyped-def]
+    settings = {**env, "AURA_TIER": "professional", "AURA_REGION": "eastus"}
+    aura.run(make_ctx(settings), "create")
+    get = _calls(cloud, *GET)[0]
+    assert get[4] == INSTANCE
+
+
+def test_create_stops_when_vector_is_not_enabled(  # type: ignore[no-untyped-def]
+    make_ctx, cloud, env, tmp_path
+) -> None:
+    cloud.responses[GET] = _ok({"data": {"id": INSTANCE, "vector_optimized": False}})
+    settings = {**env, "AURA_TIER": "professional", "AURA_REGION": "eastus"}
+    with pytest.raises(InfraError, match="vector"):
+        aura.run(make_ctx(settings), "create")
+    # The login was saved before the check, so the password is not lost.
+    assert read_env_file(tmp_path / ".env")["NEO4J_PASSWORD"] == PASSWORD
+
+
+def test_create_reuse_warns_when_vector_is_off(  # type: ignore[no-untyped-def]
+    make_ctx, shell, env, capsys
+) -> None:
+    shell.responses[LIST] = _ok({"data": [{"id": INSTANCE, "name": "semantic-pharma"}]})
+    shell.responses[GET] = _ok(
+        {
+            "data": {
+                "id": INSTANCE,
+                "connection_url": AURA_URI,
+                "vector_optimized": False,
+            }
+        }
+    )
+    settings = {**env, "AURA_TIER": "professional", "AURA_REGION": "eastus"}
+    assert run_scored(make_ctx(settings), "create") == 0
+    assert "vector" in capsys.readouterr().err
 
 
 def test_create_passes_the_client_credential(make_ctx, cloud, env) -> None:  # type: ignore[no-untyped-def]

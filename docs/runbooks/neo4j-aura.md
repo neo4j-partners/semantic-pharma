@@ -85,11 +85,11 @@ Every command reads the root `.env` when it starts. A variable set in the shell 
 | Variable | Used for |
 |---|---|
 | `AURA_ORGANIZATION_ID`, `AURA_PROJECT_ID` | The Aura organization and project. `create` requires both. The other actions pass them when they are set. Otherwise `neo4j-cli` uses its `aura workspace use` default. |
-| `AURA_TIER` | `free` or `professional`. The default is `free`. |
+| `AURA_TIER` | `free` or `professional`. The default is `professional`, created vector-optimized. `create` stops if a new instance does not report the vector-optimized configuration. |
 | `AURA_INSTANCE_NAME` | The name of instance 1. The default is `semantic-pharma`. |
 | `AURA_CLOUD_PROVIDER` | The cloud for Professional. The default is `azure`. |
 | `AURA_REGION` | The region for Professional, for example `eastus`. Professional requires it. |
-| `AURA_MEMORY` | The Professional memory size. The default is `1GB`. |
+| `AURA_MEMORY` | The Professional memory size. The default is `4GB`. |
 | `AURA_CLIENT_CREDENTIAL` | A stored `aura-client` credential. Leave it empty to use the default credential. |
 | `AURA_DBMS_CREDENTIAL` | The stored Bolt profile of instance 1 that `aura smoke` uses. The default is `semantic-pharma-aura`. |
 | `AURA_INSTANCE_ID` | The id of instance 1. `create` writes it. `show`, `pause`, `resume` and `delete` need it. `delete` empties it. |
@@ -127,7 +127,7 @@ neo4j-cli credential aura-client add --name semantic-pharma --env "$AURA_CREDS_F
 
 ### 2. Fill the Aura settings
 
-Set `AURA_ORGANIZATION_ID` and `AURA_PROJECT_ID` in `.env`. Set `AURA_TIER=professional` and `AURA_REGION` for a pilot or a full run. `env check` lists the `.env.sample` names that `.env` lacks, and it prints no value.
+Set `AURA_ORGANIZATION_ID` and `AURA_PROJECT_ID` in `.env`. Set `AURA_REGION` for the default Professional tier (`AURA_TIER=free` selects Free). `env check` lists the `.env.sample` names that `.env` lacks, and it prints no value.
 
 ```bash
 uv run pharma-infra env check
@@ -255,7 +255,7 @@ uv run pharma-neo snapshot
 - **Instance 1:** Instance 1 is in `NEO4J_*`. It holds the scored, frozen arm N layer. Only the arm N reset in [run-eval.md](run-eval.md) writes to it. That reset wipes the graph and builds it from the frozen run commit. One session owns each reset window.
 - **Instance 2:** Instance 2 is in `TWO_NEO4J_*`. It takes every dev, integration and test write. Set `PHARMA_NEO4J_INSTANCE=dev` in the shell to reach it. Never set `dev` for scored work.
 - **Docker tests:** The Docker tests keep their own throwaway container. They use neither instance.
-- **Tier:** The tier of both instances is unknown. When `AURA_TIER` is empty, the tier defaults to Free, and a Free instance can pause itself when idle.
+- **Tier:** The tier of both instances is unknown. When `AURA_TIER` is empty, the tier defaults to Professional. A Free instance can pause itself when idle.
 - **Paused instance:** A paused instance fails `pharma-neo check`. Run `uv run pharma-infra neo4j aura resume`. On instance 1, run the arm N reset again before the next scored phase.
 
 ## Rebuild on instance 2
@@ -269,6 +269,12 @@ A dev rebuild runs against instance 2. The build refuses unless `db.info()` retu
 PHARMA_NEO4J_INSTANCE=dev uv run pharma-neo build --expect-db-id "$(cat "$SCRATCH/aura-2.dbid")"
 PHARMA_NEO4J_INSTANCE=dev uv run pharma-neo check
 PHARMA_NEO4J_INSTANCE=dev uv run pharma-neo snapshot --out "$SCRATCH/dev-layer.cypher"
+```
+
+The script `scripts/dev/rebuild_dev_graph.py` runs these three commands in order. It reads the id from `aura-2.dbid`, sets `PHARMA_NEO4J_INSTANCE=dev` for the three commands only, and stops at the first one that fails. It prints one line per step and no id. The output of each step goes to a mode 600 log in `dev-rebuild/` under `SCRATCH`.
+
+```bash
+uv run python scripts/dev/rebuild_dev_graph.py
 ```
 
 ### Start instance 2 from an empty graph

@@ -387,6 +387,13 @@ uv run pharma-infra databricks grants
 uv run pharma-dbx snapshot --dir data/semantic/databricks
 ```
 
+The script `scripts/live/redeploy_arm_d.py` runs steps 17 to 19 in one run. Without `--live` it compiles, validates and prints the dry run, then stops. With `--live` it goes on with build, metadata, domains, genie, grants and the snapshot, and stops at the first step that fails. It runs the guard checks of `deploy_layers.py --databricks-only` first, so it needs the live env file. The validate step uses warehouse minutes, so a plain run is not offline.
+
+```bash
+uv run python scripts/live/redeploy_arm_d.py
+uv run python scripts/live/redeploy_arm_d.py --live
+```
+
 ### 20. Stop the bill
 
 Suspend keeps the workspace, the Lakehouse, the tables and the settings. The warehouse stops by itself after 5 idle minutes, and `stop` ends the bill at once. [teardown.md](teardown.md) has the daily stop checklist and the full teardown.

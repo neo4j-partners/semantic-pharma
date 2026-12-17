@@ -46,7 +46,11 @@ def env(make_ctx, tmp_path: Path) -> dict[str, str]:  # type: ignore[no-untyped-
     stub = tmp_path / "bin" / "neo4j-cli"
     stub.write_text("#!/bin/sh\nexit 0\n")
     stub.chmod(0o755)
-    return {"AURA_ORGANIZATION_ID": "org", "AURA_PROJECT_ID": "proj"}
+    return {
+        "AURA_ORGANIZATION_ID": "org",
+        "AURA_PROJECT_ID": "proj",
+        "AURA_TIER": "free",
+    }
 
 
 @pytest.fixture
@@ -54,6 +58,9 @@ def cloud(shell):  # type: ignore[no-untyped-def]
     """No instance yet. create returns the new login."""
     shell.responses[LIST] = _ok({"data": []})
     shell.responses[CREATE] = _created()
+    shell.responses[GET] = _ok(
+        {"data": {"id": INSTANCE, "connection_url": AURA_URI, "vector_optimized": True}}
+    )
     return shell
 
 

@@ -5,8 +5,8 @@ instance ``semantic-pharma`` and the dev instance ``semantic-pharma-dev``.
 ``--only`` picks one. A failure in one instance never stops the other. The run
 reports each outcome at the end and exits nonzero when either failed.
 
-Open 6 decides the tier. The recommendation is Free for development and the
-smallest Professional instance for the pilot and full runs.
+Open 6 decides the tier. The default is a vector-optimized Professional
+instance at 4GB. Free is still available with AURA_TIER=free.
 
 Credentials never enter the repo. neo4j-cli stores them as a dbms credential in
 its own config, and ``create`` writes the login to the root ``.env`` (mode 600).
@@ -46,7 +46,10 @@ CREATE_PLACEHOLDER = (
     '{"data":{"id":"<instance-id>","connection_url":"<neo4j+s://...>",'
     '"username":"neo4j","password":"<secret>"}}'
 )
-GET_PLACEHOLDER = '{"data":{"id":"<instance-id>","connection_url":"<neo4j+s://...>"}}'
+GET_PLACEHOLDER = (
+    '{"data":{"id":"<instance-id>","connection_url":"<neo4j+s://...>",'
+    '"vector_optimized":true}}'
+)
 SMOKE_PLACEHOLDER = '{"rows":[{"ok":1}]}'
 # Scope flags and their settings. Only create requires them. The other actions
 # pass each one when it is set, else neo4j-cli uses its aura workspace default.
@@ -108,11 +111,12 @@ actions:
 Needs: AURA_ORGANIZATION_ID AURA_PROJECT_ID (create; show, pause, resume and
        delete pass them when set, else neo4j-cli uses its aura workspace
        default)
-       AURA_TIER (free or professional, default free)
+       AURA_TIER (free or professional, default professional)
        AURA_INSTANCE_NAME (default semantic-pharma) and TWO_AURA_INSTANCE_NAME
        (default semantic-pharma-dev)
        AURA_CLOUD_PROVIDER (default azure), AURA_REGION and AURA_MEMORY
-       (default 1GB), professional only
+       (default 4GB), professional only. A professional instance is created
+       vector-optimized, and create stops if it is not.
        AURA_CLIENT_CREDENTIAL (optional name of a stored neo4j-cli aura-client
        credential)
        AURA_INSTANCE_ID and TWO_AURA_INSTANCE_ID (show, pause, resume, delete;
@@ -121,8 +125,8 @@ Needs: AURA_ORGANIZATION_ID AURA_PROJECT_ID (create; show, pause, resume and
        TWO_AURA_DBMS_CREDENTIAL (default semantic-pharma-dev-aura), the neo4j-cli
        dbms credential names
 Cost: Free is $0 and pauses when idle. Professional is roughly $65 per GB per
-month while running for each instance. Check current Aura pricing for paused
-instances.
+month while running for each instance (about $260 a month at the default
+4GB). Check current Aura pricing for paused instances.
 """
 
 # One lock for the settings file and for stdout, so two instances working in
@@ -166,6 +170,12 @@ def _field(payload: Any, name: str) -> str:
         if isinstance(source, dict) and source.get(name) not in (None, False, ""):
             return str(source[name])
     return ""
+
+
+def _vector_optimized(info: Any) -> bool:
+    """True when ``instance get`` reports the vector-optimized configuration."""
+    data = _data(info)
+    return isinstance(data, dict) and data.get("vector_optimized") is True
 
 
 def _file_values(ctx: Context) -> dict[str, str]:
@@ -256,6 +266,11 @@ def _reuse(
             f"{instance_id}. {uri_key} is unchanged."
         )
         raise
+    if ctx.get("AURA_TIER") != "free" and not _vector_optimized(info):
+        ctx.warn(
+            f"Aura instance {instance_id} is not vector-optimized. Create a new "
+            "instance, or enable the vector-optimized configuration in the console."
+        )
     uri = _field(info, "connection_url")
     stored_uri = _file_values(ctx).get(uri_key, "")
     if not uri:
@@ -365,6 +380,28 @@ def _make(ctx: Context, scope: list[str], inst: AuraInstance, size: list[str]) -
     _save(ctx, values)
     for key in (inst.id_key, inst.key("NEO4J_URI"), inst.key("NEO4J_USERNAME")):
         _say(f"{key}={values[key]}")
+    if tier != "free":
+        _check_vector(ctx, scope, values[inst.id_key])
+
+
+def _check_vector(ctx: Context, scope: list[str], instance_id: str) -> None:
+    """Stop unless the new instance reports the vector-optimized configuration.
+
+    Runs after the login is saved, so a failed check never loses the password.
+    """
+    out = ctx.capture(
+        GET_PLACEHOLDER,
+        ["neo4j-cli", "aura", "instance", "get", instance_id, *scope,
+         "--format", "json"],
+    )  # fmt: skip
+    info = _parse(out, "neo4j-cli aura instance get did not print JSON")
+    if not _vector_optimized(info):
+        raise InfraError(
+            f"Aura instance {instance_id} was created but is not vector-optimized. "
+            "Its login is saved in .env. Enable the vector-optimized configuration "
+            "in the Aura console, or delete it and create it again"
+        )
+    ctx.log(f"Aura instance {instance_id} is vector-optimized.")
 
 
 def _parallel(
@@ -457,13 +494,14 @@ def _create_confirms(ctx: Context, new: Sequence[AuraInstance]) -> list[str]:
             "--cloud-provider", ctx.get("AURA_CLOUD_PROVIDER"),
             "--region", ctx.get("AURA_REGION"),
             "--memory", memory,
+            "--vector-optimized",
         ]  # fmt: skip
         cost = (
-            f"Aura {tier} at {memory} bills roughly $65 per GB per month while "
-            "running, for each instance."
+            f"Aura {tier} at {memory}, vector-optimized, bills roughly $65 per GB "
+            "per month while running, for each instance."
             if len(new) > 1
-            else f"Aura {tier} at {memory} bills roughly $65 per GB per month while "
-            "running."
+            else f"Aura {tier} at {memory}, vector-optimized, bills roughly $65 per "
+            "GB per month while running."
         )
     stored_values = _file_values(ctx)
     for inst in new:
@@ -671,7 +709,7 @@ def run(ctx: Context, action: str, only: Neo4jInstance | None = None) -> int:
     Aura instances. Both instances unless ``only`` names one.
 
     Free is $0 and pauses when idle. Professional is roughly $65 per GB per month
-    while running.
+    while running, and is created vector-optimized.
     """
     action = ALIASES.get(action, action)
     instances = select(only)
@@ -680,9 +718,9 @@ def run(ctx: Context, action: str, only: Neo4jInstance | None = None) -> int:
     ctx.require_cmd("neo4j-cli")
     if action == "create":
         ctx.require_env("AURA_ORGANIZATION_ID", "AURA_PROJECT_ID")
-    ctx.default_env("AURA_TIER", "free")
+    ctx.default_env("AURA_TIER", "professional")
     ctx.default_env("AURA_CLOUD_PROVIDER", "azure")
-    ctx.default_env("AURA_MEMORY", "1GB")
+    ctx.default_env("AURA_MEMORY", "4GB")
     for inst in BOTH:
         ctx.default_env(inst.key("AURA_INSTANCE_NAME"), inst.default_name)
         ctx.default_env(inst.key("AURA_DBMS_CREDENTIAL"), inst.default_credential)
