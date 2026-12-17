@@ -11,9 +11,13 @@ from pathlib import Path
 from typing import Any
 
 from pharma_semantic.databricks import deploy, genie_check, genie_export, validate
-from pharma_semantic.databricks.compile import build_plan, compile_all
+from pharma_semantic.databricks.compile import build_layer, compile_all
 from pharma_semantic.databricks.context import load_context
-from pharma_semantic.databricks.snapshot import snapshot_dir
+from pharma_semantic.databricks.snapshot import (
+    DEPLOY_RECORD,
+    DeployRecord,
+    snapshot_dir,
+)
 from pharma_semantic.shared.cli_common import (
     DEFAULT_DEV_QUESTIONS,
     EXIT_CONFIG,
@@ -40,11 +44,13 @@ def _compiled_out() -> Path:
     return COMMITTED_OUT
 
 
-def _target_plan(args: argparse.Namespace) -> dict[str, Any]:
-    """The ``--plan`` file, or the plan built in memory from the compile inputs."""
+def _target_plan(args: argparse.Namespace) -> tuple[dict[str, Any], str | None]:
+    """The ``--plan`` file, or the plan built in memory from the compile inputs.
+    With the plan comes its layer snapshot when it was built in memory."""
     if args.plan is None:
         ctx = load_context(args.manifest, args.knowledge, args.data)
-        return build_plan(ctx, args.dev_questions)
+        built = build_layer(ctx, args.dev_questions)
+        return built.plan, built.layer_snapshot
     plan = deploy.load_plan(args.plan, knowledge=args.knowledge)
     expected = ResourceNames.from_env().compiled_settings()
     actual = plan.get("resource_names", DEFAULT_NAMES.compiled_settings())
@@ -53,7 +59,22 @@ def _target_plan(args: argparse.Namespace) -> dict[str, Any]:
             f"{args.plan}: resource settings differ from the active environment. "
             "Compile for this environment before deploying or validating."
         )
-    return plan
+    return plan, None
+
+
+def _plan_layer(plan: Path) -> str | None:
+    """The layer a plan file applies: the snapshot of its compiled folder, when it
+    is that folder's deploy_plan.json and snapshot.json is beside it. Else None,
+    because the deploy cannot say which layer it applies."""
+    out = plan.parent
+    if plan.name != "deploy_plan.json" or not (out / "snapshot.json").is_file():
+        return None
+    try:
+        layer: str = snapshot_dir(out)["layer_snapshot"]
+    except ConfigError as exc:
+        print(f"pharma-dbx: no deploy record: {exc}", file=sys.stderr)
+        return None
+    return layer
 
 
 def _deployment_vars(items: list[str]) -> dict[str, str]:
@@ -187,10 +208,23 @@ def _selection(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _live_deploy(
-    args: argparse.Namespace, plan: dict[str, Any], variables: dict[str, str]
+    args: argparse.Namespace,
+    plan: dict[str, Any],
+    layer: str | None,
+    variables: dict[str, str],
 ) -> int:
-    """Check the variables, then run the steps against the workspace."""
+    """Check the variables, then run the steps against the workspace.
+
+    The deploy record beside the plan names the layer the last whole deploy
+    applied, and arm D's run checks it. A record of another layer is dropped
+    before any step runs. Only a whole deploy of a known layer writes one."""
     selection = _selection(args)
+    folder = DEFAULT_OUT if args.plan is None else args.plan.parent
+    if args.plan is not None:
+        layer = _plan_layer(args.plan)
+    record, text = folder / DEPLOY_RECORD, None
+    if layer is not None:
+        text = DeployRecord(layer_snapshot=layer).model_dump_json() + "\n"
     steps = deploy.select_steps(plan, **selection)
     deploy.check_live(steps, variables)
     workspace = deploy.workspace_client(args.profile)
@@ -211,6 +245,8 @@ def _live_deploy(
         f"steps={len(steps)}",
         flush=True,
     )
+    if record.is_file() and record.read_text(encoding="utf-8") != text:
+        record.unlink()
     count = deploy.run(
         plan,
         client,
@@ -219,6 +255,10 @@ def _live_deploy(
         knowledge=args.knowledge,
         **selection,
     )
+    whole = all(selection[key] is None for key in ("only", "section", "step"))
+    if whole and text is not None:
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_text(text, encoding="utf-8")
     if client.genie_space_id:
         print(f"Genie space {client.genie_action}: {client.genie_space_id}")
         print(
@@ -230,7 +270,7 @@ def _live_deploy(
 
 def _validate(args: argparse.Namespace) -> int:
     """Create the plan's functions and metric views in a scratch schema."""
-    plan = _target_plan(args)
+    plan, _ = _target_plan(args)
     variables = _deployment_vars(args.var)
     schema = validate.scratch_schema(validate.plan_catalog(plan))
     found = validate.targets(plan, schema, args.governance, variables)
@@ -277,7 +317,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"wrote {args.out}")
                 print(f"layer snapshot {report['snapshot']}")
             case "deploy":
-                plan = _target_plan(args)
+                plan, layer = _target_plan(args)
                 variables = _deployment_vars(args.var)
                 if args.dry_run:
                     count = deploy.run(
@@ -288,7 +328,7 @@ def main(argv: list[str] | None = None) -> int:
                         **_selection(args),
                     )
                 else:
-                    count = _live_deploy(args, plan, variables)
+                    count = _live_deploy(args, plan, layer, variables)
                 print(f"# {count} steps", file=sys.stderr)
             case "validate":
                 return _validate(args)
