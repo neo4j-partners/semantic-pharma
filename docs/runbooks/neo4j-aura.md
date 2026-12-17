@@ -46,7 +46,7 @@ Every command reads the root `.env` when it starts. A variable set in the shell 
 - **Tool data path:** The five arm N tools read only the graph. Each tool result has `meta.platform` set to `null` and an empty `meta.sql`.
 - **Warehouse access:** Arm N reaches the warehouses only through the base tools `list_tables`, `describe_table` and `run_sql`, which every arm gets. The harness replaces each table comment in arm N's `list_tables` and `describe_table` with the graph's description.
 - **Safe reruns:** Every load statement uses `MERGE` on a key. Running `build` twice gives the same graph.
-- **Pruning:** Each build deletes the nodes of every managed label that the new plan no longer holds. Nodes with other labels stay.
+- **Every build starts from empty:** After the `db.info()` id check, each build deletes every node and relationship in the target database, whatever its label, then loads the plan. Nothing from an earlier build stays.
 
 ## Create and load the graph
 
