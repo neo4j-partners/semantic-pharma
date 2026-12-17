@@ -38,6 +38,7 @@ from pharma_eval.records import (
 )
 from pharma_eval.scoring import cli, report, scores, scoring_files
 from pharma_eval.scoring.answer_schema import AnswerSchema
+from pharma_eval.scoring.audit_models import AuditResult
 from pharma_eval.scoring.auditor import AuditCall, AuditStatement
 from pharma_eval.scoring.cli import main as score_main
 from pharma_eval.scoring.extract import Extraction
@@ -931,3 +932,23 @@ def test_removed_flags_are_gone(args: list[str], capsys: CaptureFixture[str]) ->
     with pytest.raises(SystemExit) as caught:
         score_main(args)
     assert (caught.value.code, "usage:" in capsys.readouterr().err) == (2, True)
+
+
+@pytest.mark.parametrize("field", ["old", "new"])
+def test_an_audit_file_with_or_without_the_field_still_scores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, field: str
+) -> None:
+    """audit.jsonl written before the unattributed field has no such key."""
+    monkeypatch.chdir(tmp_path)
+    record = _run(READ)
+    append_run(tmp_path / "runs.jsonl", record)
+    row = AuditResult(record.run_id, "W", checks=2).to_dict()
+    if field == "old":
+        del row["unattributed"]
+    write_jsonl(tmp_path / "audit.jsonl", [row])
+    extract = {"run_id": record.run_id, "values": {"units": 4217}, "failed": []}
+    write_jsonl(tmp_path / "extract.jsonl", [extract | {"calls": 1, "usage": {}}])
+    schemas = _schema_files(tmp_path / "h/schemas", ["Q1"])
+    assert score_main(["scores", "--results-dir", ".", *_hashed(schemas)]) == 0
+    [scored] = read_scores(tmp_path / "scores.csv")
+    assert scored["warehouse_calls_checked"] == "2"
