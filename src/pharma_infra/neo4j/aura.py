@@ -64,7 +64,10 @@ actions:
           create names them and asks before it replaces them. When an instance
           with the same name exists, create writes its id, and NEO4J_URI from
           neo4j-cli aura instance get when .env has none. Its password cannot
-          be read back. When neo4j-cli fails after printing output, or the
+          be read back. create stops when two instances have the name, and
+          when AURA_INSTANCE_ID is set but the named instance is missing or
+          has another id, so it never makes a second instance beside the
+          recorded one. When neo4j-cli fails after printing output, or the
           output lacks a field, create saves the output to
           .aura-create-<UTC time>.json next to .env (mode 600) and stops.
   show    Print the instance status and connection URL.
@@ -210,8 +213,15 @@ def _reuse(ctx: Context, scope: list[str], instance_id: str) -> int:
     return 0
 
 
-def instance_by_name(ctx: Context, scope: list[str]) -> dict[str, Any]:
-    """The first instance called AURA_INSTANCE_NAME that has an id, or empty."""
+def instance_by_name(ctx: Context, scope: list[str]) -> str | None:
+    """The id of the one instance called AURA_INSTANCE_NAME that has an id, or
+    None when there is none.
+
+    A reply that is not a list of instances raises InfraError, and so do two
+    instances with the name. When AURA_INSTANCE_ID is set, an instance with the
+    name and another id raises, and so does no instance with the name, so
+    create never makes a second instance beside the recorded one.
+    """
     out = ctx.capture(
         LIST_PLACEHOLDER,
         ["neo4j-cli", "aura", "instance", "list", *scope, "--format", "json"],
@@ -220,19 +230,42 @@ def instance_by_name(ctx: Context, scope: list[str]) -> dict[str, Any]:
     if isinstance(items, dict):
         items = list(items.values())
     if not isinstance(items, list):
-        return {}
+        raise InfraError(
+            "neo4j-cli aura instance list did not print a list of instances"
+        )
     name = ctx.get("AURA_INSTANCE_NAME")
-    for item in items:
-        if isinstance(item, dict) and item.get("name") == name and _field(item, "id"):
-            return item
-    return {}
+    ids = [
+        _field(item, "id")
+        for item in items
+        if isinstance(item, dict) and item.get("name") == name and _field(item, "id")
+    ]
+    if len(ids) > 1:
+        raise InfraError(
+            f"{len(ids)} Aura instances are named {name}: {', '.join(ids)}. Delete "
+            "one or set AURA_INSTANCE_NAME, then run create again"
+        )
+    found = ids[0] if ids else None
+    recorded = ctx.get("AURA_INSTANCE_ID")
+    if recorded and found is None:
+        raise InfraError(
+            f"AURA_INSTANCE_ID is {recorded}, but no Aura instance named {name} is "
+            "listed. create makes no second instance. Check the recorded one with "
+            "pharma-infra neo4j aura show, or empty AURA_INSTANCE_ID, then run "
+            "create again"
+        )
+    if recorded and found != recorded:
+        raise InfraError(
+            f"The Aura instance named {name} has id {found}, but AURA_INSTANCE_ID "
+            f"is {recorded}. Correct AURA_INSTANCE_ID or AURA_INSTANCE_NAME, then "
+            "run create again"
+        )
+    return found
 
 
 def _create(ctx: Context, scope: list[str]) -> int:
     name, tier = ctx.get("AURA_INSTANCE_NAME"), ctx.get("AURA_TIER")
-    existing = instance_by_name(ctx, scope)
-    if existing:
-        instance_id = _field(existing, "id")
+    instance_id = instance_by_name(ctx, scope)
+    if instance_id is not None:
         ctx.log(f"Aura instance {name} already exists with id {instance_id}.")
         return _reuse(ctx, scope, instance_id)
     size_args: list[str] = []

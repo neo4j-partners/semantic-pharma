@@ -156,6 +156,80 @@ def test_create_reuse_skips_an_instance_without_an_id(make_ctx, shell, env) -> N
     assert _calls(shell, *CREATE)
 
 
+NAMED = {"name": "semantic-pharma", "id": INSTANCE}
+
+
+@pytest.mark.parametrize(
+    "reply", [{"data": "semantic-pharma"}, "semantic-pharma", 3, {"data": True}]
+)
+def test_create_stops_when_the_list_is_not_a_list(make_ctx, shell, env, reply) -> None:  # type: ignore[no-untyped-def]
+    """A list reply that is not a list of instances is not read as no instances."""
+    shell.responses[LIST] = _ok(reply)
+    shell.responses[CREATE] = _created()
+    with pytest.raises(InfraError, match="did not print a list of instances"):
+        aura.run(make_ctx(env), "create")
+    assert not _calls(shell, *CREATE)
+
+
+def test_create_stops_on_two_instances_with_the_name(  # type: ignore[no-untyped-def]
+    make_ctx, shell, env, tmp_path
+) -> None:
+    twin = {"name": "semantic-pharma", "id": "e5f6a7b8"}
+    shell.responses[LIST] = _ok({"data": [NAMED, {"name": "other", "id": "x"}, twin]})
+    with pytest.raises(InfraError) as caught:
+        aura.run(make_ctx(env), "create")
+    assert str(caught.value) == (
+        "2 Aura instances are named semantic-pharma: a1b2c3d4, e5f6a7b8. "
+        "Delete one or set AURA_INSTANCE_NAME, then run create again"
+    )
+    assert not (_calls(shell, *CREATE) or _calls(shell, *GET))
+    assert not (tmp_path / ".env").exists()
+
+
+def test_create_reuses_the_recorded_instance(make_ctx, shell, env, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    shell.responses[LIST] = _ok({"data": [NAMED]})
+    shell.responses[GET] = _ok({"data": {"id": INSTANCE, "connection_url": AURA_URI}})
+    assert aura.run(make_ctx({**env, "AURA_INSTANCE_ID": INSTANCE}), "create") == 0
+    assert not _calls(shell, *CREATE)
+    assert read_env_file(tmp_path / ".env")["AURA_INSTANCE_ID"] == INSTANCE
+
+
+def test_create_stops_when_the_name_has_another_id(  # type: ignore[no-untyped-def]
+    make_ctx, shell, env, tmp_path
+) -> None:
+    shell.responses[LIST] = _ok({"data": [NAMED]})
+    with pytest.raises(InfraError) as caught:
+        aura.run(make_ctx({**env, "AURA_INSTANCE_ID": "e5f6a7b8"}), "create")
+    assert str(caught.value) == (
+        "The Aura instance named semantic-pharma has id a1b2c3d4, but "
+        "AURA_INSTANCE_ID is e5f6a7b8. Correct AURA_INSTANCE_ID or "
+        "AURA_INSTANCE_NAME, then run create again"
+    )
+    assert not (_calls(shell, *CREATE) or _calls(shell, *GET))
+    assert not (tmp_path / ".env").exists()
+
+
+@pytest.mark.parametrize(
+    "listed",
+    [[], [{"name": "renamed", "id": INSTANCE}], [{"name": "semantic-pharma"}]],
+)
+def test_create_makes_no_second_instance_when_one_is_recorded(  # type: ignore[no-untyped-def]
+    make_ctx, shell, env, tmp_path, listed
+) -> None:
+    shell.responses[LIST] = _ok({"data": listed})
+    shell.responses[CREATE] = _created()
+    with pytest.raises(InfraError) as caught:
+        aura.run(make_ctx({**env, "AURA_INSTANCE_ID": INSTANCE}), "create")
+    assert str(caught.value) == (
+        "AURA_INSTANCE_ID is a1b2c3d4, but no Aura instance named semantic-pharma "
+        "is listed. create makes no second instance. Check the recorded one with "
+        "pharma-infra neo4j aura show, or empty AURA_INSTANCE_ID, then run create "
+        "again"
+    )
+    assert not _calls(shell, *CREATE)
+    assert not (tmp_path / ".env").exists()
+
+
 def test_create_asks_before_replacing_local_settings(  # type: ignore[no-untyped-def]
     make_ctx, cloud, env, asker, tmp_path
 ) -> None:

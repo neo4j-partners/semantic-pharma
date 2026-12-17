@@ -1,11 +1,12 @@
 """Approved live action: reload both warehouses.
 
-The script calls guard.require_ready() first and loads nothing when the guard
-refuses or the Fabric driver's libssl is not OpenSSL 3. It then loads the
-settings and refuses the shared warehouse 1ad956697a680c71 before any write.
-It runs ``pharma-load databricks``, then ``pharma-load fabric``, then
-``pharma-load verify`` for both platforms, each
-with the repo's data/manifest.json and that command's other defaults. A step
+The script calls guard.require_ready() and then guard.require_data(), and loads
+nothing when either refuses or the Fabric driver's libssl is not OpenSSL 3. So a
+reload only loads data/ when it is the version contracts/tables.json pins. It
+then loads the settings and refuses the shared warehouse 1ad956697a680c71
+before any write. It runs ``pharma-load databricks``, then ``pharma-load
+fabric``, then ``pharma-load verify`` for both platforms, each with the repo's
+data/manifest.json and that command's other defaults. A step
 that exits nonzero stops the script with exit 1 before the next step.
 
 It prints one line per step and last the verify result.
@@ -28,6 +29,7 @@ COMMANDS = ("databricks", "fabric", "verify")
 
 def main() -> None:
     guard.require_ready()
+    guard.require_data()
     require_openssl3()
     print("guard passed")
     load_settings("reload_warehouses")
