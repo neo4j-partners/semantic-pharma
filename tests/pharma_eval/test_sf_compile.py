@@ -223,6 +223,8 @@ POLICY_TABLE_NAMES = (
     "[dbo].[SUPPLIER]",
     "raw_3p . pathpt_lvl",
     "raw_3p\t.\r\npathpt_lvl\n",
+    "supply_demo . dbo . bom",
+    "\traw_3p.pathpt_lvl\r",
     "\u00a0raw_3p.pathpt_lvl",
     "raw_3p.pathpt_lvl\u2003",
     "raw_3p.\u3000pathpt_lvl",
