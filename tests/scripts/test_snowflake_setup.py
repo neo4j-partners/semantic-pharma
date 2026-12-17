@@ -25,9 +25,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
 
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
 from pharma_infra.core.context import Completed, Context, InfraConfigError, InfraError
+from pharma_load.content_hash import table_content_hash
 from pharma_settings import ENV_FILE_VAR, read_env_file
 
 _SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "snowflake_setup.py"
@@ -65,7 +68,8 @@ def _write_data(root: Path) -> None:
     tables = []
     for platform, namespace, name, folder in TABLES:
         (root / folder).mkdir(parents=True, exist_ok=True)
-        (root / folder / f"{name}.parquet").write_bytes(b"rows")
+        data = pa.table({"id": ["a"]})
+        pq.write_table(data, root / folder / f"{name}.parquet")
         tables.append(
             {
                 "platform": platform,
@@ -73,6 +77,7 @@ def _write_data(root: Path) -> None:
                 "name": name,
                 "path": f"{folder}/{name}.parquet",
                 "row_count": 1,
+                "content_hash": table_content_hash([("id", "STRING")], data),
                 "columns": [{"name": "id", "type": "STRING"}],
             }
         )
@@ -317,6 +322,29 @@ def test_a_missing_data_file_stops_before_any_change(case: Case) -> None:
     (case.manifest.parent / "fabric" / "dbo" / "MATERIAL.parquet").unlink()
 
     with pytest.raises(InfraConfigError, match=r"MATERIAL\.parquet"):
+        case.prepare()
+
+    assert case.shell.commands == []
+
+
+def test_an_edited_data_file_stops_before_any_change(case: Case) -> None:
+    path = case.manifest.parent / "fabric" / "dbo" / "MATERIAL.parquet"
+    pq.write_table(pa.table({"id": ["edited"]}), path)
+
+    with pytest.raises(InfraConfigError, match=r"MATERIAL: content hash"):
+        case.prepare()
+
+    assert case.shell.commands == []
+
+
+def test_a_manifest_without_a_content_hash_stops_before_any_change(
+    case: Case,
+) -> None:
+    document = json.loads(case.manifest.read_text())
+    del document["tables"][0]["content_hash"]
+    case.manifest.write_text(json.dumps(document))
+
+    with pytest.raises(InfraConfigError, match="the manifest has no content hash"):
         case.prepare()
 
     assert case.shell.commands == []

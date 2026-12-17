@@ -51,6 +51,7 @@ from pharma_eval.agent.sf_plan import (
 from pharma_eval.sf.catalog import NATIVE_CATALOG
 from pharma_eval.warehouse_names import COMMITTED_DATABASE
 from pharma_infra.core.context import REPO_DIR, Context, InfraConfigError, InfraError
+from pharma_load.content_hash import file_problem
 from pharma_load.manifest import ManifestError, load_manifest
 from pharma_semantic.shared.tool_contract import Platform
 from pharma_settings import EnvFileError, read_env_file
@@ -218,7 +219,8 @@ def check_names(paths: Sequence[Path]) -> None:
 
 def data_folders(manifest_path: Path) -> dict[Platform, list[Path]]:
     """The folders that hold each platform's files. Every file is checked before
-    anything changes, since a copy of a missing file loads no rows."""
+    anything changes, since a copy of a missing file loads no rows and a copy of
+    an edited file loads rows the manifest does not describe."""
     try:
         manifest = load_manifest(manifest_path)
     except ManifestError as exc:
@@ -227,6 +229,22 @@ def data_folders(manifest_path: Path) -> dict[Platform, list[Path]]:
     if missing:
         raise InfraConfigError(
             f"{manifest.root} lacks {', '.join(missing)}. Generate the data first."
+        )
+    problems = [
+        problem
+        for table in manifest.tables
+        if (
+            problem := file_problem(
+                table.qualified_name,
+                table.path,
+                table.content_hash,
+                [(column.name, str(column.type)) for column in table.columns],
+            )
+        )
+    ]
+    if problems:
+        raise InfraConfigError(
+            "the data files do not match the manifest:\n" + "\n".join(problems)
         )
     return {
         load.platform: sorted(
