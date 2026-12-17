@@ -304,6 +304,15 @@ def _writes(served: GraphReplay) -> list[tuple[str, str]]:
     ]
 
 
+def _far() -> str:
+    return (datetime.now(UTC).date() + timedelta(days=200)).isoformat()
+
+
+def _dated(*roles: Ids) -> dict[str, str]:
+    """An expiry date far from today for each role."""
+    return {r.expires_key: _far() for r in roles}
+
+
 def _seed(tmp_path: Path, *roles: Ids, **extra: str) -> None:
     values = {TENANT_KEY: TENANT, **extra}
     for r in roles:
@@ -367,7 +376,7 @@ def test_create_again_keeps_the_stored_secrets_and_roles(
     run: Run, served: GraphReplay, fabric: FabricReplay, tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:  # fmt: skip
-    _seed(tmp_path, *ROLES)
+    _seed(tmp_path, *ROLES, **_dated(*ROLES))
     before = read_env_file(tmp_path / ".env")
     served.unused += [*_start(), *_known_group()]
     for r in ROLES:
@@ -394,8 +403,7 @@ def _renewal(
 
     The other roles' secrets expire far away. Only ``stale`` may get a new secret.
     """
-    far = (datetime.now(UTC).date() + timedelta(days=200)).isoformat()
-    _seed(tmp_path, *ROLES, **{r.expires_key: far for r in ROLES})
+    _seed(tmp_path, *ROLES, **_dated(*ROLES))
     update_env({stale.expires_key: expires}, tmp_path / ".env")
     served.unused += [*_start(), *_known_group()]
     for r in ROLES:
@@ -409,7 +417,7 @@ def _renewal(
     assert run("create") == 0
 
 
-@pytest.mark.parametrize("gone", [-3, 0, "soon"])
+@pytest.mark.parametrize("gone", [-3, 0, "soon", "never"])
 @pytest.mark.usefixtures("assigned")
 def test_create_replaces_an_expired_secret(
     run: Run, served: GraphReplay, tmp_path: Path, gone: int | str
@@ -439,16 +447,96 @@ def test_create_keeps_a_secret_that_has_not_expired(
     run: Run, served: GraphReplay, tmp_path: Path
 ) -> None:
     tomorrow = (datetime.now(UTC).date() + timedelta(days=1)).isoformat()
-    far = (datetime.now(UTC).date() + timedelta(days=200)).isoformat()
-    _seed(tmp_path, *ROLES, **{r.expires_key: far for r in ROLES})
+    _seed(tmp_path, *ROLES, **_dated(*ROLES))
     update_env({ROLES[1].expires_key: tomorrow}, tmp_path / ".env")
     before = read_env_file(tmp_path / ".env")
     served.unused += [*_start(), *_known_group()]
     for r in ROLES:
         served.unused += [*_known_app(r), _member(r, member=True)]
-    run("create")
+    assert run("create") == 0
     assert _writes(served) == []
     assert read_env_file(tmp_path / ".env") == before
+
+
+def _undated(
+    run: Run, served: GraphReplay, tmp_path: Path, days: list[int], *, renews: bool
+) -> Ids:
+    """Run create when the first role's stored secret has no expiry date.
+
+    Entra lists one credential for each of ``days`` from today. The other roles
+    have far dates. A new secret is served only when ``renews`` is true.
+    """
+    first = ROLES[0]
+    today = datetime.now(UTC).date()
+    _seed(tmp_path, *ROLES, **_dated(*ROLES[1:]))
+    served.unused += [*_start(), *_known_group()]
+    for r in ROLES:
+        served.unused += [*_known_app(r), _member(r, member=True)]
+    listed = f"{GRAPH}/applications(appId='{first.app}')?$select=passwordCredentials"
+    credentials: list[JsonValue] = [
+        {"displayName": "pharma-infra", "hint": "fak", "secretText": None,
+         "endDateTime": f"{today + timedelta(days=d)}T00:00:00Z",
+         "keyId": _id(i, "00f1"), "startDateTime": "2026-11-24T00:00:00Z"}
+        for i, d in enumerate(days)
+    ]  # fmt: skip
+    served.unused.append(
+        _fx("application_passwords", "GET", listed, passwordCredentials=credentials)
+    )
+    if renews:
+        lookup = f"{GRAPH}/applications(appId='{first.app}')?$select=id"
+        add = f"{GRAPH}/applications/{first.obj}/addPassword"
+        served.unused += [
+            _fx("application_object_id", "GET", lookup, id=first.obj),
+            _fx("add_password", "POST", add, secretText="renewed-secret"),
+        ]
+    assert run("create") == 0
+    return first
+
+
+@pytest.mark.usefixtures("assigned")
+def test_create_replaces_an_undated_secret_when_entra_lists_none_live(
+    run: Run, served: GraphReplay, tmp_path: Path
+) -> None:
+    first = _undated(run, served, tmp_path, [-10, 0], renews=True)
+    assert [w for w in _writes(served) if w[1].endswith("/addPassword")] == [
+        ("POST", f"/applications/{first.obj}/addPassword")
+    ]
+    stored = read_env_file(tmp_path / ".env")
+    assert stored[first.keys[1]] == "renewed-secret"
+    end = datetime.now(UTC).date() + timedelta(days=30)
+    assert stored[first.expires_key] == end.isoformat()
+
+
+@pytest.mark.usefixtures("assigned")
+def test_create_fills_the_date_of_an_undated_secret_from_entra(
+    run: Run, served: GraphReplay, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    first = _undated(run, served, tmp_path, [-10, 40], renews=False)
+    assert _writes(served) == []
+    stored = read_env_file(tmp_path / ".env")
+    assert stored[first.keys[1]] == first.secret
+    assert (
+        stored[first.expires_key]
+        == (datetime.now(UTC).date() + timedelta(days=40)).isoformat()
+    )
+    assert "live secrets" not in capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("assigned")
+def test_create_writes_the_earliest_live_date_and_warns(
+    run: Run, served: GraphReplay, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    first = _undated(run, served, tmp_path, [90, 25, 60], renews=False)
+    assert _writes(served) == []
+    stored = read_env_file(tmp_path / ".env")
+    assert (
+        stored[first.expires_key]
+        == (datetime.now(UTC).date() + timedelta(days=25)).isoformat()
+    )
+    err = capsys.readouterr().err
+    assert f"{first.name} has 3 live secrets" in err
+    assert first.expires_key in err
+    assert first.secret not in err
 
 
 def test_create_raises_on_a_missing_workspace_before_any_entra_call(
@@ -505,7 +593,7 @@ def test_create_adds_a_new_sp_to_the_group_without_checking(
 def test_create_checks_membership_for_an_existing_sp(
     run: Run, served: GraphReplay, tmp_path: Path
 ) -> None:
-    _seed(tmp_path, *ROLES)
+    _seed(tmp_path, *ROLES, **_dated(*ROLES))
     served.unused += [*_start(), *_known_group()]
     added = _no_content("POST", f"/groups/{GROUP}/members/$ref")
     for r in ROLES:

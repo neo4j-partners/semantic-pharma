@@ -45,8 +45,9 @@ actions:
           pharma-fabric-sps and gives each one Viewer on the workspace. Creates a
           client secret for a role that has none in .env, or whose secret in .env
           has expired, and writes the tenant id, client ids, secrets and secret
-          expiry dates to .env (mode 600). A secret with no recorded expiry date
-          is kept.
+          expiry dates to .env (mode 600). A secret with no recorded date is kept
+          when Entra lists a secret for the app that ends after today. Create then
+          records the earliest such date.
   show    Print each app, its service principal, its secret expiry dates and the
           workspace roles. Never prints a secret.
   delete  Remove the workspace roles, delete the apps and the group, and empty
@@ -122,23 +123,62 @@ def _secret_days(ctx: Context) -> int:
     return int(raw)
 
 
-def _secret_is_live(ctx: Context, p: RolePrincipal, app_id: str, today: date) -> bool:
-    """Whether .env holds a secret for ``app_id`` that has not expired.
+def _keeps_secret(
+    ctx: Context,
+    entra: Entra,
+    p: RolePrincipal,
+    app_id: str,
+    values: dict[str, str],
+) -> bool:
+    """Whether .env holds a secret for ``app_id`` that create keeps.
 
-    A secret with no recorded expiry is live, because it was stored before the
-    date was written. A malformed date, or one that is today or past, is not.
+    A date that is today or past, or malformed, means the secret is dead. With no
+    date, Entra decides. See ``_undated_secret_lives``.
     """
     stored = ctx.env
     if stored.get(p.keys.client_id) != app_id or not stored.get(p.keys.client_secret):
         return False
+    today = datetime.now(UTC).date()
     raw = stored.get(p.keys.secret_expires, "")
     if not raw:
-        return True
+        return _undated_secret_lives(ctx, entra, p, app_id, values)
     try:
         return date.fromisoformat(raw) > today
     except ValueError:
         ctx.warn(f"{p.keys.secret_expires} is not a YYYY-MM-DD date. Replacing it.")
         return False
+
+
+def _undated_secret_lives(
+    ctx: Context,
+    entra: Entra,
+    p: RolePrincipal,
+    app_id: str,
+    values: dict[str, str],
+) -> bool:
+    """Whether the app has a secret that ends after ``today``, for a kept secret.
+
+    No such secret means the one in .env is dead. Otherwise the earliest live end
+    date goes to ``values`` so env check warns early, never late. Entra cannot say
+    which secret is in .env. If .env holds an old expired secret while a newer
+    live one exists, create keeps it.
+    """
+    today = datetime.now(UTC).date()
+    expiries = entra.password_expiries(app_id)
+    if expiries is None:
+        raise InfraError(f"Entra app {p.name} ({app_id}) has no readable secrets.")
+    ends = [e.astimezone(UTC).date() for e in expiries]
+    live = sorted(d for d in ends if d > today)
+    if not live:
+        ctx.log(f"{p.name} has no live secret in Entra. Replacing the one in .env.")
+        return False
+    if len(live) > 1:
+        ctx.warn(
+            f"{p.name} has {len(live)} live secrets, and Entra cannot say which one "
+            f"is in .env. Writing the earliest expiry to {p.keys.secret_expires}."
+        )
+    values[p.keys.secret_expires] = live[0].isoformat()
+    return True
 
 
 def _service_principal(entra: Entra, app_id: str, slot: str) -> tuple[str, bool]:
@@ -194,7 +234,7 @@ def _create_all(ctx: Context, principals: list[RolePrincipal]) -> None:
         # lag on checkMemberGroups for a new object, so add it without checking.
         if created or not entra.is_member(sp_id, group):
             entra.add_group_member(group, sp_id)
-        if _secret_is_live(ctx, p, app_id, today):
+        if _keeps_secret(ctx, entra, p, app_id, values):
             ctx.log(f"{ctx.env_file} already holds a secret for {p.name}. Keeping it.")
             continue
         # The secret goes to .env only. Entra never logs it.

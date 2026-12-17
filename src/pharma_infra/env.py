@@ -66,8 +66,9 @@ principals create to fill it.
 
 The same rules apply to each role's Fabric secret, read from
 PHARMA_FABRIC_<ROLE>_CLIENT_SECRET and PHARMA_FABRIC_<ROLE>_SECRET_EXPIRES.
-pharma-infra fabric principals create writes the date. An empty date means the
-secret was stored before the date was recorded. Empty the secret and run create.
+pharma-infra fabric principals create writes the date, and fills an empty one from
+Entra. Create replaces an expired Fabric secret by itself. A Fabric date of
+"never" fails, because an Entra secret always has an end date.
 """
 
 
@@ -216,12 +217,17 @@ def _days(count: int) -> str:
 
 @dataclass(frozen=True)
 class _Secret:
-    """One stored secret, the key of its expiry date and the command that renews it."""
+    """One stored secret, the key of its expiry date and the command that renews it.
+
+    ``replaces_expired`` is true when the command swaps out an expired secret by
+    itself. ``never_ok`` is true when the platform can issue a secret with no end.
+    """
 
     secret_key: str
     expires_key: str
     command: str
-    empty: str
+    replaces_expired: bool
+    never_ok: bool
 
 
 def _stored_secrets() -> list[_Secret]:
@@ -233,7 +239,8 @@ def _stored_secrets() -> list[_Secret]:
                 role.dbx_client_secret_key,
                 role.dbx_secret_expires_key,
                 "pharma-infra databricks principals create",
-                "Run pharma-infra databricks principals create to fill it.",
+                replaces_expired=False,
+                never_ok=True,
             )
         )
         if role.fabric:
@@ -242,8 +249,8 @@ def _stored_secrets() -> list[_Secret]:
                     role.fabric.client_secret,
                     role.fabric.secret_expires,
                     "pharma-infra fabric principals create",
-                    f"Empty {role.fabric.client_secret} in .env and run "
-                    "pharma-infra fabric principals create to record the expiry.",
+                    replaces_expired=True,
+                    never_ok=False,
                 )
             )
     return found
@@ -258,14 +265,15 @@ def _check_expiry(ctx: Context, values: dict[str, str], today: date) -> int:
         key = secret.expires_key
         raw = values.get(key, "")
         if not raw:
-            ctx.result("INFO", f"{key} is empty. {secret.empty}")
+            ctx.result("INFO", f"{key} is empty. Run {secret.command} to fill it.")
             continue
-        if raw == "never":
+        if raw == "never" and secret.never_ok:
             ctx.result("INFO", f"{key}: the secret never expires.")
             continue
         expires = _iso_date(raw)
         if expires is None:
-            ctx.result("FAIL", f"{key} is not a date in YYYY-MM-DD form or never.")
+            form = "YYYY-MM-DD form or never" if secret.never_ok else "YYYY-MM-DD form"
+            ctx.result("FAIL", f"{key} is not a date in {form}.")
             failures += 1
             continue
         days = (expires - today).days
@@ -273,12 +281,16 @@ def _check_expiry(ctx: Context, values: dict[str, str], today: date) -> int:
             f"Empty {secret.secret_key} in .env and run {secret.command} "
             "for a new secret."
         )
+        replace = f"Run {secret.command} for a new secret."
+        fail_renew = replace if secret.replaces_expired else renew
         if days < 0:
-            ctx.result("FAIL", f"{key}: the secret expired {_days(-days)} ago. {renew}")
+            ctx.result(
+                "FAIL", f"{key}: the secret expired {_days(-days)} ago. {fail_renew}"
+            )
             failures += 1
         elif days == 0:
             # The UTC expiry time may already have passed today.
-            ctx.result("FAIL", f"{key}: the secret expires today. {renew}")
+            ctx.result("FAIL", f"{key}: the secret expires today. {fail_renew}")
             failures += 1
         elif days <= EXPIRY_WARN_DAYS:
             ctx.result("WARN", f"{key}: the secret expires in {_days(days)}. {renew}")

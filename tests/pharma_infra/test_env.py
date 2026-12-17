@@ -243,7 +243,19 @@ def test_check_warns_before_a_fabric_secret_expires(  # type: ignore[no-untyped-
 def test_check_fails_an_expired_fabric_secret(make_ctx, tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
     assert _check_fabric_expiry(make_ctx, tmp_path, "2027-02-05") == 1
     out = capsys.readouterr().out
-    assert f"RESULT FAIL: {FABRIC_EXPIRES}: the secret expired 3 days ago." in out
+    assert (
+        f"RESULT FAIL: {FABRIC_EXPIRES}: the secret expired 3 days ago. Run "
+        "pharma-infra fabric principals create for a new secret." in out
+    )
+
+
+def test_check_fails_a_fabric_secret_that_never_expires(  # type: ignore[no-untyped-def]
+    make_ctx, tmp_path, capsys
+) -> None:
+    """An Entra secret always has an end date, and create would replace this one."""
+    assert _check_fabric_expiry(make_ctx, tmp_path, "never") == 1
+    out = capsys.readouterr().out
+    assert f"RESULT FAIL: {FABRIC_EXPIRES} is not a date in YYYY-MM-DD form." in out
 
 
 def test_check_fails_a_malformed_fabric_expiry(make_ctx, tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
@@ -256,8 +268,8 @@ def test_check_lists_an_empty_fabric_expiry(make_ctx, tmp_path, capsys) -> None:
     assert _check_fabric_expiry(make_ctx, tmp_path, "") == 0
     out = capsys.readouterr().out
     assert (
-        f"RESULT INFO: {FABRIC_EXPIRES} is empty. Empty {FABRIC_SECRET} in .env and "
-        "run pharma-infra fabric principals create to record the expiry." in out
+        f"RESULT INFO: {FABRIC_EXPIRES} is empty. Run pharma-infra fabric "
+        "principals create to fill it." in out
     )
 
 
