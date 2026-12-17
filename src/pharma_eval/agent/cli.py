@@ -101,6 +101,8 @@ from pharma_eval.records import (
 from pharma_eval.snowflake_catalog import SNOWFLAKE_CATALOG
 from pharma_eval.warehouse_names import SnowflakeNames
 from pharma_semantic.databricks.snapshot import DEPLOY_RECORD, DeployRecord
+from pharma_semantic.neo4j.graph import Graph
+from pharma_semantic.neo4j.snapshot import export as export_graph
 from pharma_semantic.neo4j.tool_warehouse import Warehouse
 from pharma_semantic.shared.cli_common import (
     DEFAULT_CONFIG,
@@ -266,13 +268,15 @@ def _wire_neo(
     arms: list[Arm],
     as_of: str,
     backend: SqlBackend,
-    graph: Callable[[date | None, Warehouse], AbstractContextManager[object]],
-) -> None:
+    graph: Callable[[date | None, Warehouse], AbstractContextManager[Graph]],
+) -> Graph | None:
     """Arm N's graph, with a warehouse on the run's SQL backend, for the live run
-    and the dry run alike [dry-run-n rule 1, arms-wire rule 12]."""
-    if not NEO4J_ARMS.isdisjoint(arms):
-        as_of_date = date.fromisoformat(as_of) if as_of else None
-        stack.enter_context(graph(as_of_date, neo_warehouse(backend)))
+    and the dry run alike [dry-run-n rule 1, arms-wire rule 12]. It returns the
+    graph, or None when the run has no arm N."""
+    if NEO4J_ARMS.isdisjoint(arms):
+        return None
+    as_of_date = date.fromisoformat(as_of) if as_of else None
+    return stack.enter_context(graph(as_of_date, neo_warehouse(backend)))
 
 
 @contextmanager
@@ -350,8 +354,13 @@ def open_runner(
             configure_arm_s(semantic, names)
         catalog = TableCatalog.load(catalog_path)
         base = BaseTools(catalog, dbx, harness.describe_sample_rows)
-        _wire_neo(
+        live_graph = _wire_neo(
             stack, arms, as_of, dbx, lambda d, w: neo_graph(neo4j_settings(), d, w)
+        )
+        graph_snapshot = (
+            "none"
+            if live_graph is None
+            else f"sha256:{export_graph(live_graph).sha256}"
         )
         yield Runner(
             results_dir=Path("eval/results"),
@@ -363,6 +372,7 @@ def open_runner(
             as_of=as_of,
             manifest_hash=manifest_hash,
             layer_snapshot=layer_snapshot,
+            graph_snapshot=graph_snapshot,
             warehouse_source=warehouse_source,
         )
 
