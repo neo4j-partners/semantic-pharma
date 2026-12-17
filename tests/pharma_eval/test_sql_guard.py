@@ -369,6 +369,11 @@ def test_variable_substitution_is_rejected(sql: str) -> None:
         "SELECT CORTEX.SUMMARIZE(note) FROM t",
         "SELECT \"AI_COMPLETE\"('model', 'hello')",
         "SELECT SNOWFLAKE.\"CORTEX\".COMPLETE('model', 'hello')",
+        # A comment between a quoted name and its call is whitespace to the engine.
+        "SELECT \"AI_COMPLETE\"/* c */('m', 'x')",
+        "SELECT `ai_query` /* c */ ('e', 'x')",
+        "SELECT SNOWFLAKE.\"CORTEX\"/**/.COMPLETE('m','x')",
+        "SELECT \"AI_COMPLETE\" -- c\n('m', 'x')",
     ],
 )
 def test_model_calls_are_rejected(sql: str) -> None:
@@ -383,6 +388,7 @@ def test_model_calls_are_rejected(sql: str) -> None:
         "SELECT ai_score, cortex_flag, vector_search_id FROM t",
         "SELECT x FROM t -- ai_query( and cortex.complete(",
         "SELECT '$' || '{v}' AS a, price$ FROM t",
+        'SELECT my_ai_score(x), retail_ai_x(1), "my_ai_score"(x) FROM t',
     ],
 )
 def test_model_and_variable_lookalikes_pass(sql: str) -> None:

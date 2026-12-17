@@ -44,6 +44,7 @@ reads the supply tables there through run_sql, joined with pharma_demo or alone.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from functools import cache
 
@@ -352,7 +353,12 @@ def check_read_only(sql: str) -> None:
         )
     # Snowflake also calls a function by its quoted name, as in "GET_DDL"(...),
     # and Databricks by a backquoted one, as in `ai_query`(...).
-    for pattern in (_BACKSLASH, _STANDARD, _SNOWFLAKE):
+    readers: tuple[tuple[re.Pattern[str], Callable[[str], str]], ...] = (
+        (_BACKSLASH, lambda text: strip_sql(text, backslash_escapes=True)),
+        (_STANDARD, lambda text: strip_sql(text, backslash_escapes=False)),
+        (_SNOWFLAKE, _strip_snowflake),
+    )
+    for pattern, strip in readers:
         for match in pattern.finditer(sql):
             if match.lastgroup != "ident":
                 continue
@@ -360,8 +366,11 @@ def check_read_only(sql: str) -> None:
                 raise ReadOnlyViolationError(
                     f"read-only: {call.group(0).upper()} is not allowed"
                 )
-            if _MODEL_CALL.match(f"{match.group(0)[1:-1]}{sql[match.end() :]}"):
-                raise ReadOnlyViolationError(_model_refusal(match.group(0)[1:-1]))
+            # The rest is read as this tokenizer reads it, so a comment between
+            # the name and its call counts as the space the engine sees.
+            name = match.group(0)[1:-1]
+            if _MODEL_CALL.match(f"{name}{strip(sql[match.end() :])}"):
+                raise ReadOnlyViolationError(_model_refusal(name))
     _check(strip_sql(sql, backslash_escapes=True))
     _check(strip_sql(sql, backslash_escapes=False))
     _check(_strip_snowflake(sql))
