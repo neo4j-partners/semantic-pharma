@@ -7,9 +7,14 @@ C3 allows a single ``SELECT`` or ``WITH ... SELECT``. ``SHOW``, ``DESCRIBE`` and
 tags to arms W and N. Forms the tokenizers cannot read as the engine does are
 rejected too. These are nested block comments, raw strings such as ``r'\\'``
 that hold a backslash, ``$$...$$`` strings, ``/*+ ... */`` hints holding quotes
-or comments, and line comments that end in a backslash. Inside a SELECT, the
+or comments, and line comments that end in a backslash. So is ``${name}``, which
+Databricks may replace before it parses the statement. Inside a SELECT, the
 Snowflake reads past the tables are rejected: stage reads such as ``FROM @stage``,
-``SYSTEM$`` functions, ``GET_DDL``, ``RESULT_SCAN`` and ``INFER_SCHEMA``.
+``SYSTEM$`` functions, ``GET_DDL``, ``RESULT_SCAN``, ``INFER_SCHEMA`` and query
+history. Every benchmark role runs as one Snowflake user, so the ``QUERY_HISTORY``
+functions and view could show one run the SQL of another, on every arm. So are
+calls that send data to a model: Databricks ``ai_`` functions and ``vector_search``,
+and Snowflake ``AI_`` and ``CORTEX`` functions, quoted names included.
 
 Arms W and N share the role principals with arm D, so their grants also reach the
 semantic layer. SemanticFence says what those arms may not touch: pharma_semantic in
@@ -30,7 +35,7 @@ table the string names, ``\\x`` escapes included, so the name checks cannot see 
 ``IDENTIFIER(...)`` is refused on every platform. It also refuses the functions that
 compile a string as SQL or read an object named by a string, ``TO_QUERY`` among them.
 The read-only check already refuses ``SYSTEM$`` functions, ``GET_DDL``,
-``RESULT_SCAN`` and ``INFER_SCHEMA``.
+``RESULT_SCAN``, ``INFER_SCHEMA`` and query history.
 
 The federated foreign catalog, ``supply_demo`` by default, is not fenced. Every arm
 reads the supply tables there through run_sql, joined with pharma_demo or alone.
@@ -39,6 +44,7 @@ reads the supply tables there through run_sql, joined with pharma_demo or alone.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from functools import cache
 
@@ -121,11 +127,19 @@ _SNOWFLAKE = re.compile(
 _REPLACEMENT = {"string": "''", "ident": "x", "comment": " "}
 _WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # Snowflake calls that read past the tables from inside a SELECT: SYSTEM$ functions,
-# GET_DDL, RESULT_SCAN and INFER_SCHEMA, which reads a stage named in a string.
+# GET_DDL, RESULT_SCAN, INFER_SCHEMA, which reads a stage named in a string, and any
+# name that starts QUERY_HISTORY, the table functions and the ACCOUNT_USAGE view.
 # Snowflake names may hold a $, so a $ before the name is part of another word.
 _SNOWFLAKE_CALL = re.compile(
-    r"(?<![A-Za-z0-9_$])(?:SYSTEM\$|(?:GET_DDL|RESULT_SCAN|INFER_SCHEMA)(?![A-Za-z0-9_$]))",
+    r"(?<![A-Za-z0-9_$])(?:SYSTEM\$|QUERY_HISTORY"
+    r"|(?:GET_DDL|RESULT_SCAN|INFER_SCHEMA)(?![A-Za-z0-9_$]))",
     re.I,
+)
+# Calls that send data to a model: Databricks AI functions such as ai_query and
+# vector_search, and Snowflake's AI_ functions and SNOWFLAKE.CORTEX functions.
+_MODEL_NAME = r"(?:AI_[A-Za-z0-9_]*|VECTOR_SEARCH|CORTEX)"
+_MODEL_CALL = re.compile(
+    rf"(?<![A-Za-z0-9_$])({_MODEL_NAME})(?:\s*\(|(?<=CORTEX)\s*\.)", re.I
 )
 
 
@@ -231,6 +245,13 @@ def _check(bare_sql: str) -> None:
         raise ReadOnlyViolationError(
             f"read-only: {call.group(0).upper()} is not allowed"
         )
+    model = _MODEL_CALL.search(bare)
+    if model:
+        raise ReadOnlyViolationError(_model_refusal(model.group(1)))
+
+
+def _model_refusal(name: str) -> str:
+    return f"read-only: {name.upper()} calls a model and is not allowed"
 
 
 def _raw_prefix(sql: str, start: int) -> bool:
@@ -324,15 +345,32 @@ def check_read_only(sql: str) -> None:
     reason = unreadable(sql)
     if reason is not None:
         raise ReadOnlyViolationError(reason)
-    # Snowflake also calls a function by its quoted name, as in "GET_DDL"(...).
-    for pattern in (_BACKSLASH, _STANDARD, _SNOWFLAKE):
+    # Databricks may replace ${name} before it parses the statement, in strings and
+    # comments too, so the guard and the auditor would read other SQL than runs.
+    if "${" in sql:
+        raise ReadOnlyViolationError(
+            "variable substitution such as ${name} is not allowed"
+        )
+    # Snowflake also calls a function by its quoted name, as in "GET_DDL"(...),
+    # and Databricks by a backquoted one, as in `ai_query`(...).
+    readers: tuple[tuple[re.Pattern[str], Callable[[str], str]], ...] = (
+        (_BACKSLASH, lambda text: strip_sql(text, backslash_escapes=True)),
+        (_STANDARD, lambda text: strip_sql(text, backslash_escapes=False)),
+        (_SNOWFLAKE, _strip_snowflake),
+    )
+    for pattern, strip in readers:
         for match in pattern.finditer(sql):
-            if match.lastgroup == "ident" and (
-                call := _SNOWFLAKE_CALL.search(match.group(0), 1)
-            ):
+            if match.lastgroup != "ident":
+                continue
+            if call := _SNOWFLAKE_CALL.search(match.group(0), 1):
                 raise ReadOnlyViolationError(
                     f"read-only: {call.group(0).upper()} is not allowed"
                 )
+            # The rest is read as this tokenizer reads it, so a comment between
+            # the name and its call counts as the space the engine sees.
+            name = match.group(0)[1:-1]
+            if _MODEL_CALL.match(f"{name}{strip(sql[match.end() :])}"):
+                raise ReadOnlyViolationError(_model_refusal(name))
     _check(strip_sql(sql, backslash_escapes=True))
     _check(strip_sql(sql, backslash_escapes=False))
     _check(_strip_snowflake(sql))

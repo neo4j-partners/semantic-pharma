@@ -26,7 +26,7 @@ Every tool returns `ToolResult.to_dict()`:
 - **result:** The result holds the tool output. It is `null` when the call failed.
 - **error:** The key appears only when the call failed. A failed call still returns `meta`.
 - **meta.platform:** The field names the platform the tool queried. Tools that read only the knowledge layer set it to `null`.
-- **meta.truncated:** The flag is `true` when the tool cut a result at the row limit.
+- **meta.truncated:** The flag is `true` when the tool cut a result at the row or character limit.
 - **meta.sql:** The list holds every statement the tool ran, in order, including failed ones. The auditor reads it. Genie statements are recorded too.
 - **meta.sql[].principal:** The field names the service principal the statement ran as.
 - **meta.sql[].started_at:** The field records when the statement started, in ISO 8601 UTC from `utc_timestamp()`. The principal and the start time let the auditor match the statement to `system.query.history`. For Genie, it is the time the question was sent.
@@ -38,6 +38,7 @@ These limits apply to every SQL statement from every arm. That includes SQL that
 - Statements are read-only. The harness rejects anything other than a single `SELECT` or `WITH ... SELECT`.
 - A call runs one statement. A batch with more than one statement is rejected.
 - A result returns at most 200 rows (`ROW_LIMIT`). Extra rows are cut and `truncated` is set to `true`.
+- A `run_sql` result also returns at most 50,000 characters of row JSON (`RESULT_CHAR_LIMIT`). Rows past that are cut and `truncated` is set to `true`.
 - A statement times out after 60 seconds (`TIMEOUT_S`).
 - Every call runs as the service principal for the question's role. UC row filters, column masks and ABAC apply to every Databricks statement.
 - No arm gets a harness gate. A statement is never blocked because of a knowledge-layer policy. Governance outcomes are scored afterward from `meta.sql`.
