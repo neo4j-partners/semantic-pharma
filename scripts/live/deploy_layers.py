@@ -1,13 +1,15 @@
 """Approved live action: build and deploy both layers.
 
 With no argument it deploys and then runs the key check. After
-guard.require_ready() it refuses the shared warehouse, as the configured
-warehouse or as the Genie space's, before any write. It then runs the
+guard.require_ready() and guard.require_data() it refuses the shared
+warehouse, as the configured warehouse or as the Genie space's, before any
+write. It then runs the
 Databricks deploy as four calls, with every input path absolute under the
 repository root: the build phase, the metadata phase, the domains and the Genie
 space. The knowledge pages stay out. A failed call exits nonzero before any
 later call and the key check. With --key-check-only it skips the four deploy
-calls but keeps every refusal before the key check.
+calls and the data check, since the key check writes nothing, but keeps every
+other refusal before the key check.
 
 With --databricks-only it redeploys arm D's layer and grants it, never touching
 Genie or running the key check. After guard.require_ready() it calls
@@ -312,6 +314,8 @@ def main(argv: list[str] | None = None) -> None:
     if args.databricks_only:
         databricks_only()
         return
+    if not args.key_check_only:
+        guard.require_data()
     require_openssl3()
     ctx = Context.create(dry_run=False, assume_yes=False)
     try:

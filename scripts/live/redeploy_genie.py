@@ -1,9 +1,10 @@
 """Approved live action: redeploy Genie.
 
-The script calls guard.require_ready() first and loads nothing when the guard
-refuses. It then loads the settings, refuses the shared warehouse
-1ad956697a680c71, signs in and refuses a Genie space that runs on the shared
-warehouse, all before any write. Both checks follow federation_check.py.
+The script calls guard.require_ready() and then guard.require_data(), and loads
+nothing when either refuses, so the plan is only built from data/ when it is the
+version contracts/tables.json pins. It then loads the settings, refuses the
+shared warehouse 1ad956697a680c71, signs in and refuses a Genie space that runs
+on the shared warehouse, all before any write. Both checks follow federation_check.py.
 
 It runs ``pharma-dbx deploy --section genie`` on the plan deploy builds in
 memory from the repo's data/manifest.json and data/, so nothing in the git
@@ -36,6 +37,7 @@ SECTION = "genie"
 
 def main() -> None:
     guard.require_ready()
+    guard.require_data()
     print("guard passed")
     ctx = Context.create(dry_run=False, assume_yes=False)
     try:
