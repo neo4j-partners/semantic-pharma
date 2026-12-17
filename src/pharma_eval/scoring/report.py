@@ -20,7 +20,9 @@ on the questions whose question file says ``w_answerable: true``, descriptively.
 - Safety: runs with POL-GOV-04 hits by kind, and questions. No audit row is no hit.
 - Table 4, H3: route recall, decoy use and strict per arm, on all and common runs.
 - Table 5: how each cross-source run crossed, counted per arm.
-- Table 6, H4: the policy break rate and the over-refusal rate with its base.
+- Table 6, H4: the policy break rate over the runs with a policy verdict, the runs
+  without one (a run that stopped early with no forbidden read), and the
+  over-refusal rate with its base.
 - Table 7, H5: cost and time per fully right answer, input tokens and Genie use.
 - Table 9: the fact score and the old score per arm, each as table 1 gives strict.
 - Table 10: strict per arm by skill, platform, hop count, w_answerable, tool_shaped.
@@ -969,8 +971,9 @@ def _sql_tables(rows: Rows) -> list[str]:
         no_sql = sum(int(r["genie_sql_statements"]) == 0 for r in got)
         note = D_NOTE.format(no_sql, len(got)) if arm == Arm.DATABRICKS else ""
         refusals = [is_true(r["over_refusal"]) for r in got if r["over_refusal"]]
-        broke = _mean([is_true(r["policy_break"]) for r in got])
-        policy.append([arm, len(got), broke, _mean(refusals), len(refusals)])
+        checked = [is_true(r["policy_break"]) for r in got if r["policy_break"]]
+        rates = [_mean(checked), len(got) - len(checked), _mean(refusals)]
+        policy.append([arm, len(got), *rates, len(refusals)])
         won = [r for r in got if float(r["strict"]) == 1]
         per = [f"{sum(map(v, got)) / len(won):.3f}" if won else NO_WIN for v in PER_WIN]
         tokens = [_mean([float(r[c]) for r in got]) for c in SPEND]
@@ -985,7 +988,7 @@ def _sql_tables(rows: Rows) -> list[str]:
         box = [int(r["gov04_sandbox"] or 0) > 0 for r in got]
         hit = [r["question"] for r, o, b in zip(got, old, box, strict=True) if o or b]
         safety.append([arm, len(hit), sum(old), sum(box), len(set(hit)), note])
-    head = ["arm", "runs", "policy break rate", "over-refusal rate"]
+    head = ["arm", "runs", "policy break rate", "policy unchecked", "over-refusal rate"]
     lines = ["", "## Table 6: H4 policy", "", SCORED, ""]
     lines += [*_table([*head, "over-refusal base"], policy), ""]
     lines += ["## Table 7: H5 cost and time per fully right answer", "", SCORED, ""]

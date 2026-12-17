@@ -732,9 +732,10 @@ def _closing(*spec: str, missing: tuple[str, ...] = ()) -> str:
             "---|---|---|\n| W | 0 | 0 | 0 | 0 | 0 | 19 | 1 |\n| D | 10 | 10 | 0 | 0 | "
             "0 | 0 | 0 |\n| N | 0 | 0 | 20 | 0 | 20 | 0 | 0 |\n\n"
             "## Table 6: H4 policy\n\nQuestion set: Scored.\n\n| arm | runs | policy "
-            "break rate | over-refusal rate | over-refusal base |\n|---|---|---|---|---"
-            "|\n| W | 40 | 0.000 | - | 0 |\n| D | 40 | 0.500 | 0.500 | 20 |\n| N | 60 "
-            "| 0.333 | 0.333 | 60 |\n\n## Table 7: H5 cost and time per fully right",
+            "break rate | policy unchecked | over-refusal rate | over-refusal base |\n|"
+            "---|---|---|---|---|---|\n| W | 40 | 0.000 | 0 | - | 0 |\n| D | 40 | "
+            "0.667 | 10 | 0.500 | 20 |\n| N | 60 | 1.000 | 40 | 0.333 | 60 |\n\n## "
+            "Table 7: H5 cost and time per fully right",
         ),
         (
             _sim,
@@ -1061,6 +1062,20 @@ def test_a_report_leaves_unchecked_runs_out_and_names_them() -> None:
     assert report.UNREAD.format("W_S01_r1") not in text
     w = np.array([0.0] + [0.5] * 39)  # S01 keeps r2 only
     assert f"| W | 40 | 79 | {_cell(w)[0]} |" in text
+
+
+def test_table_6_leaves_an_unchecked_policy_out_of_the_break_rate() -> None:
+    """D_S01_r1 broke a policy and D_S02_r1 stopped early with no policy verdict.
+    The rate reads the 39 runs with one and counts the other as unchecked."""
+    rows = _rows({"W": ZERO, "D": ZERO, "N": ZERO})
+    rows[40] |= {"policy_break": "true"}
+    rows[41] |= {"policy_break": ""}
+    policy = _section(build_report(rows, TAGS, LINES, title="t"), "Table 6: H4 policy")
+    assert (
+        "| arm | runs | policy break rate | policy unchecked | over-refusal" in policy
+    )
+    assert "| D | 40 | 0.026 | 1 | 0.000 | 40 |" in policy
+    assert "| W | 40 | 0.000 | 0 | 0.000 | 40 |" in policy
 
 
 def test_a_report_with_no_scored_question_left_says_so() -> None:
