@@ -952,3 +952,54 @@ def test_an_audit_file_with_or_without_the_field_still_scores(
     assert score_main(["scores", "--results-dir", ".", *_hashed(schemas)]) == 0
     [scored] = read_scores(tmp_path / "scores.csv")
     assert scored["warehouse_calls_checked"] == "2"
+
+
+ROUND_3 = {"W": _halves([1], [0]), "K": ZERO, "S": [[1]] * 40, "N": [[1, 0]] * 40}
+
+
+def _round_3(**edit: str) -> str:
+    return build_report([r | edit for r in _rows(ROUND_3)], TAGS, LINES, title="t")
+
+
+def test_a_run_set_without_arm_d_reports_its_own_arms() -> None:
+    """Round 3 runs W, K, S and N. Table 1 lists those four, in arm order."""
+    table_1 = _section(_round_3(), "Table 1: primary metric").strip().splitlines()
+    assert [line.split(" | ")[0] for line in table_1[2:]] == [
+        "| W",
+        "| N",
+        "| K",
+        "| S",
+    ]
+    assert all(" | 40 | " in line for line in table_1[2:])
+
+
+def test_a_run_set_without_arm_d_says_the_hypothesis_tests_are_left_out() -> None:
+    text = _round_3()
+    assert report.NO_HYPOTHESES.format("W, N, K, S") in text
+    left_out = ("## Table 2:", "## Table 3:", "D - N effort", "D against N", "H1,")
+    for heading in (*left_out, "H2,"):
+        assert heading not in text
+    assert "### Table 24: items a platform cannot express" in text
+    assert report.NO_O4 in text
+    layer = _section(text, "Layer use")
+    assert "| N |" in layer
+    assert "| S |" in layer
+    assert "| K |" not in layer  # arm K has no layer to use
+    assert report.NO_KNOWLEDGE_ARM not in text  # arm K is in the run set
+    assert "with genie_ask" not in text  # Table 23 needs arm D runs
+
+
+def test_every_per_arm_table_lists_the_arms_of_the_run_set() -> None:
+    text = _round_3()
+    headings = ("Table 6: H4 policy", "Table 9: fact score and old score")
+    headings += ("Table 13: failed runs", "Table 5: how it crossed", "SQL quality")
+    for heading in headings:
+        table = _section(text, heading)
+        assert all(f"| {a} |" in table for a in "WNKS"), heading
+        assert "| D |" not in table, heading
+
+
+def test_an_arm_in_the_run_set_needs_a_run_on_every_question() -> None:
+    short = {**ROUND_3, "K": ROUND_3["K"][:-1]}
+    with pytest.raises(ConfigError, match=r"no scored run.*'K/S40'"):
+        build_report(_rows(short), TAGS, LINES, title="t")
