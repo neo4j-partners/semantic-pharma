@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from pharma_data.golden.checks import CHECKS, change_log
+from pharma_data.golden.data_check import check_data
 from pharma_data.golden.db import Session, connect, load_knowledge
 from pharma_data.golden.holdout import (
     HOLDOUT_QUESTIONS,
@@ -21,7 +22,7 @@ from pharma_data.golden.holdout import (
 )
 from pharma_data.golden.questions import QUESTIONS, Answer, Context
 from pharma_data.spec import KNOWLEDGE_FILES, LAST_WEEK_END
-from pharma_semantic.shared.manifest import load_manifest
+from pharma_semantic.shared.manifest import Manifest, load_manifest
 
 ANSWERS_FILE = "golden_answers.json"
 CHANGES_FILE = "check_rule_changes.md"
@@ -71,9 +72,16 @@ def _write_key(
     path.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n")
 
 
+def _checked_manifest(data: Path) -> Manifest:
+    """The data's manifest, after its files are checked against it."""
+    manifest = load_manifest(data / "manifest.json")
+    check_data(data, manifest)
+    return manifest
+
+
 def build_golden(data: Path, out: Path) -> dict[str, dict[str, Any]]:
     """Compute the golden answers and write them with the check rule log."""
-    manifest = load_manifest(data / "manifest.json")
+    manifest = _checked_manifest(data)
     entries = compute_answers(data)
     _write_key(manifest.as_of, manifest.manifest_hash, entries, out / ANSWERS_FILE)
     answers = {qid: e["answer"] for qid, e in entries.items()}
@@ -88,7 +96,7 @@ def build_holdout(
 
     The key's top-level version is the version of the questions file.
     """
-    manifest = load_manifest(data / "manifest.json")
+    manifest = _checked_manifest(data)
     version = holdout_version(questions)
     con = connect(data)
     try:

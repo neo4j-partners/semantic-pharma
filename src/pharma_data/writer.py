@@ -15,6 +15,7 @@ import pyarrow.parquet as pq
 
 from pharma_data.master import Columns, Tables
 from pharma_data.spec import AS_OF, TABLES, TableSpec
+from pharma_load.content_hash import table_content_hash
 
 MANIFEST_NAME = "manifest.json"
 KNOWLEDGE_DIR = "knowledge"
@@ -34,12 +35,7 @@ def to_arrow(spec: TableSpec, columns: Columns) -> pa.Table:
 
 
 def table_hash(spec: TableSpec, table: pa.Table) -> str:
-    digest = hashlib.sha256()
-    for column in spec.columns:
-        values = table.column(column.name).cast(pa.string()).to_pylist()
-        payload = json.dumps([column.name, column.type, values], separators=(",", ":"))
-        digest.update(payload.encode())
-    return digest.hexdigest()
+    return table_content_hash([(c.name, c.type) for c in spec.columns], table)
 
 
 def knowledge_bytes(records: list[dict[str, object]]) -> bytes:
