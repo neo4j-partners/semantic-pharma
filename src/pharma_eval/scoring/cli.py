@@ -278,7 +278,7 @@ def cmd_holdout_audit(args: argparse.Namespace) -> int:
     """Check the holdout runs of a batch. Writes nothing."""
     d, holdout, late = args.results_dir, args.holdout_key, args.before_report
     inputs = AuditInputs(d, tuple(args.questions), args.key, holdout, late)
-    audited = holdout_audit(inputs, lambda records: scoring_files.keys(args, records))
+    audited = holdout_audit(inputs, lambda _records: scoring_files.keys(args))
     print(audited.format())
     return common.EXIT_OK if audited.passed else common.EXIT_FAILED
 
