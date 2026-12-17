@@ -33,6 +33,7 @@ from pharma_semantic.shared.tool_contract import (
     BASE_TOOL_SCHEMAS,
     BASE_TOOLS,
     REFERENCE_SETS,
+    RESULT_CHAR_LIMIT,
     ROW_LIMIT,
     TOOL_PAIRS,
     Platform,
@@ -77,6 +78,33 @@ def test_registry_dispatches_and_wraps_errors(ctx: ToolContext) -> None:
     assert "JSON object" in str(registry.dispatch("ok", "text", ctx).error)
     envelope = registry.dispatch("ok", {"x": "a"}, ctx).to_dict()
     assert set(envelope) == {"result", "meta"}
+
+
+def test_run_sql_cuts_rows_past_the_character_limit(ctx: ToolContext) -> None:
+    # Each row is ["xxx..."], 1,004 characters of JSON, under the row limit.
+    rows = [["x" * 1000] for _ in range(ROW_LIMIT)]
+    base = _base(responder=lambda sql: QueryResult(columns=["s"], rows=rows))
+    out = _registry(base).dispatch("run_sql", {"sql": "SELECT s"}, ctx)
+    kept = RESULT_CHAR_LIMIT // 1004
+    assert out.error is None
+    assert (out.result["row_count"], out.result["truncated"]) == (kept, True)
+    assert out.result["rows"] == rows[:kept]
+    assert (out.meta.rows_returned, out.meta.truncated) == (kept, True)
+    assert out.meta.sql[0].rows_returned == kept
+
+
+def test_run_sql_cuts_one_cell_past_the_character_limit(ctx: ToolContext) -> None:
+    rows = [["x" * RESULT_CHAR_LIMIT]]
+    base = _base(responder=lambda sql: QueryResult(columns=["s"], rows=rows))
+    out = _registry(base).dispatch("run_sql", {"sql": "SELECT s"}, ctx)
+    assert (out.result["rows"], out.result["truncated"]) == ([], True)
+
+
+def test_run_sql_keeps_a_result_at_the_character_limit(ctx: ToolContext) -> None:
+    rows = [["x" * (RESULT_CHAR_LIMIT - 4)]]
+    base = _base(responder=lambda sql: QueryResult(columns=["s"], rows=rows))
+    out = _registry(base).dispatch("run_sql", {"sql": "SELECT s"}, ctx)
+    assert (out.result["rows"], out.result["truncated"]) == (rows, False)
 
 
 def test_run_sql_enforces_read_only_and_row_limit(ctx: ToolContext) -> None:
