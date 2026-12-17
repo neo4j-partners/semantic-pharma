@@ -85,7 +85,8 @@ EXTRA += [_fact("code", "value", "0002"), _fact("twelve", "value", 12, REL)]
 EXTRA += [_fact("lot", "value", "Q-12"), _fact("n", "value", 4217, REL)]
 EXTRA += [_fact(f, "value", k, REL, unit=f if f != "bare" else None) for f, k in PCT]
 NDC = _fact("ndc", "value", "99101020205")
-MORE = _schema([], *EXTRA, _fact("pair", "set", ["X"], also=["X", "Y"]), NDC)
+LEAD = _fact("lead", "value", "04321056789")
+MORE = _schema([], *EXTRA, _fact("pair", "set", ["X"], also=["X", "Y"]), NDC, LEAD)
 Case = tuple[str, KeyValue | None, bool]
 OTHER: list[Case] = [("ids", [2.5, 1.0], True), ("ids", ["1", 2.5], True)]
 OTHER += [("ranks", [3.0, 1], True), ("ranks", [1, 3], False)]
@@ -109,11 +110,21 @@ OTHER += [("count", "4,217", True), ("count", "4217 units", False)]
 # An ISO date key matches that date at midnight, as a Databricks TIMESTAMP gives it.
 OTHER += [("due", "2026-03-31 00:00:00", True), ("due", "2026-03-31T00:00:00", True)]
 OTHER += [("due", "2026-03-31 13:00:00", False), ("due", "2026-04-01", False)]
-# An 11-digit key matches its NDC written 5-4-2 with dashes, and no other split.
+# An 11-digit key matches its NDC written 5-4-2 with dashes.
 OTHER += [("ndc", "99101-0202-05", True), ("ndc", "99101\N{EN DASH}0202-05", True)]
 OTHER += [("ndc", "99101020205", True), ("ndc", "9910-10202-05", False)]
-OTHER += [("ndc", "99101-0202-5", False), ("ndc", "NDC 99101-0202-05", False)]
+OTHER += [("ndc", "NDC 99101-0202-05", False), ("ndc", "99101-0202-005", False)]
 OTHER += [("ndc", "99101 0202 05", False), ("code", "00-02", False)]
+# A 10-digit layout 4-4-2, 5-3-2 or 5-4-1 matches the key once its short part has
+# the leading zero the 11-digit form adds.
+OTHER += [("ndc", "99101-202-05", True), ("ndc", "99101-0202-5", True)]
+OTHER += [("ndc", "9910-1020-205", False), ("ndc", "9910-1020-25", False)]
+OTHER += [("lead", "4321-0567-89", True), ("lead", "04321-0567-89", True)]
+OTHER += [("lead", "4321-567-89", False), ("lead", "4321-0567-9", False)]
+OTHER += [("ndc", "99101-120-05", False), ("ndc", "99101-0202-6", False)]
+OTHER += [("ndc", "99101-202-5", False), ("ndc", "99101-02020-5", False)]
+OTHER += [("ndc", "99101-202-05-1", False), ("ndc", "99101-202 05", False)]
+OTHER += [("ndc", "9910102025", False), ("ndc", "NDC 99101-202-05", False)]
 
 
 @pytest.mark.parametrize(("name", "value", "holds"), [*CASES, *OTHER])
