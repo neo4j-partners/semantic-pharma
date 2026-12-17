@@ -25,9 +25,9 @@ CREATE = ("neo4j-cli", "aura", "instance", "create")
 DELETE = ("neo4j-cli", "aura", "instance", "delete")
 GET = ("neo4j-cli", "aura", "instance", "get")
 
-# The reply of `neo4j-cli aura instance get <id> --format toon` for a running
-# professional instance, as an operator recorded it on 2026-12-17. This is the
-# same data in JSON. The reply has no connection_url.
+# The reply of `neo4j-cli aura instance get <id> --format json` for a running
+# professional instance, as an operator recorded it on 2026-12-17. The reply has
+# no connection_url.
 RECORDED_GET = {
     "data": {
         "cloud_provider": "aws",

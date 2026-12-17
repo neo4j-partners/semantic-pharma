@@ -57,6 +57,9 @@ SCOPE_FLAGS = (
     ("--credential", "AURA_CLIENT_CREDENTIAL"),
 )
 # The .env names create writes, and the create output field that holds each.
+# Every Aura instance answers on its id in this pattern. `instance get` does not
+# print the URI for a running instance.
+URI_PATTERN = "neo4j+s://{id}.databases.neo4j.io"
 CREATE_FIELDS = {
     "AURA_INSTANCE_ID": "id",
     "NEO4J_URI": "connection_url",
@@ -243,11 +246,17 @@ def _reuse(
             f"Aura instance {instance_id} is not vector-optimized. Create a new "
             "instance, or enable the vector-optimized configuration in the console."
         )
-    uri = info.connection_url or ""
-    stored_uri = _file_values(ctx).get(uri_key, "")
+    uri = info.connection_url
     if not uri:
-        ctx.warn("neo4j-cli aura instance get printed no connection_url.")
-    elif not stored_uri:
+        # A running instance's reply has no connection_url. Every Aura URI is
+        # the id in this pattern, so build it from the id.
+        uri = URI_PATTERN.format(id=info.id)
+        ctx.warn(
+            f"neo4j-cli aura instance get printed no connection_url. "
+            f"Built {uri_key} from the instance id."
+        )
+    stored_uri = _file_values(ctx).get(uri_key, "")
+    if not stored_uri:
         _save(ctx, {uri_key: uri})
         _say(f"{uri_key}={uri}")
     elif stored_uri != uri:

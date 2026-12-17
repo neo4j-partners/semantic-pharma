@@ -332,7 +332,8 @@ def test_create_reuse_warns_when_vector_is_off(  # type: ignore[no-untyped-def]
 def test_create_reuse_reads_the_recorded_get_reply(  # type: ignore[no-untyped-def]
     make_ctx, shell, env, capsys, tmp_path
 ) -> None:
-    """A recorded reply holds vector_optimized and no connection_url."""
+    """A recorded reply holds vector_optimized and no connection_url, so the
+    URI is built from the id."""
     shell.responses[LIST] = _ok({"data": [{"id": INSTANCE, "name": "semantic-pharma"}]})
     shell.responses[GET] = _ok(RECORDED_GET)
     settings = {**env, "AURA_TIER": "professional", "AURA_REGION": "eastus"}
@@ -340,7 +341,8 @@ def test_create_reuse_reads_the_recorded_get_reply(  # type: ignore[no-untyped-d
     err = capsys.readouterr().err
     assert "not vector-optimized" not in err
     assert "printed no connection_url" in err
-    assert "NEO4J_URI" not in read_env_file(tmp_path / ".env")
+    uri = f"neo4j+s://{RECORDED_GET['data']['id']}.databases.neo4j.io"
+    assert read_env_file(tmp_path / ".env")["NEO4J_URI"] == uri
 
 
 def test_create_stops_on_a_get_reply_of_the_wrong_shape(  # type: ignore[no-untyped-def]
