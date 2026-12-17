@@ -140,3 +140,27 @@ def test_a_failed_read_is_an_error_that_keeps_every_statement(
     assert (failed.sql, failed.rows_returned) == ("SELECT * FROM core.nope", None)
     assert failed.error == "Genie statement FAILED: TABLE_OR_VIEW_NOT_FOUND"
     assert {s.principal for s in out.meta.sql} == {ctx.principal.name}
+
+
+class FirstReadFails(SecondReadFails):
+    """Two SQL attachments: the first result raises, the second reads."""
+
+    def get_message(
+        self, space_id: str, conversation_id: str, message_id: str
+    ) -> GenieMessageState:
+        state = super().get_message(space_id, conversation_id, message_id)
+        state.queries.reverse()
+        return state
+
+
+def test_a_failed_read_before_the_last_still_reads_the_rest(
+    ctx: ToolContext,
+) -> None:
+    client = FirstReadFails()
+    adapter = GenieAdapter("space", lambda p: client, sleep=lambda s: None)
+    out = adapter.handler(GENIE_INPUT, ctx)
+    assert out.error is not None
+    failed, read = out.meta.sql
+    assert (failed.sql, failed.rows_returned) == ("SELECT * FROM core.nope", None)
+    assert failed.error == "Genie statement FAILED: TABLE_OR_VIEW_NOT_FOUND"
+    assert (read.sql, read.rows_returned, read.error) == (client.sql, 1, None)
