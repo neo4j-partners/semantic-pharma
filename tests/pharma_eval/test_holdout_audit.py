@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from pharma_eval.records import RunRecord, append_run
+from pharma_eval.records import RunRecord, append_run, read_runs
 from pharma_eval.scoring.answer_schema import AnswerSchema
 from pharma_eval.scoring.cli import main as score_main
 from pharma_eval.scoring.holdout_audit import NO_EVAL_RUNS
@@ -27,7 +27,7 @@ from pharma_eval.scoring.scores import (
     write_scores,
 )
 
-from .scores_fixtures import _record, _write_key
+from .scores_fixtures import _MANIFEST_HASH, RUN_MANIFEST_HASH, _record, _write_key
 
 EVAL_ID, HOLD_ID = "B1_W_Q1_r1", "B1_W_H1_r1"
 PUBLIC_Q = "Across all regions how many units shipped last quarter in total"
@@ -174,6 +174,17 @@ def test_a_clean_batch_passes(
     assert (NO_EVAL_RUNS in out) is not mixed
 
 
+def test_runs_shaped_like_the_runner_output_pass(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Each run records its run manifest file hash. The keys record the dataset hash.
+    args = _batch(tmp_path)
+    hashes = {r.manifest_hash for r in read_runs(tmp_path / "B1" / "runs.jsonl")}
+    assert hashes == {RUN_MANIFEST_HASH} != {_MANIFEST_HASH}
+    code, out = _run(args, capsys, monkeypatch)[:2]
+    assert (code, out.splitlines()[-1]) == (0, "PASS")
+
+
 def test_tool_output_and_agent_messages_are_not_scanned(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -231,6 +242,12 @@ def _unflagged(drop: slice) -> Setup:
     return setup
 
 
+def _other_dataset(t: Path, _: list[str]) -> None:
+    """The holdout key carries another dataset hash than the eval key."""
+    path = t / "holdout_key.json"
+    path.write_text(path.read_text().replace(_MANIFEST_HASH, "f" * 64))
+
+
 H2_KEY = {"H1": {"value": HOLD_VALUES[0]}, "H2": {"value": "other-holdout-value"}}
 IDS = "only in the holdout questions {}, only in the holdout key {}"
 BAD_INPUTS: list[tuple[Setup, str]] = [
@@ -246,6 +263,7 @@ BAD_INPUTS: list[tuple[Setup, str]] = [
     (_unflagged(slice(3, 7)), "no --questions file has holdout: true"),
     (_put("holdout.yaml", HOLDOUT_YAML + H2_YAML), IDS.format(["H2"], [])),
     (lambda t, _: _write_key(t / "holdout_key.json", H2_KEY), IDS.format([], ["H2"])),
+    (_other_dataset, "but eval key"),
 ]
 
 
