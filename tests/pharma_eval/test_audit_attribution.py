@@ -7,15 +7,25 @@ transcript holds that falls in two windows is unattributed.
 
 from __future__ import annotations
 
-from datetime import timedelta
+import csv
+import json
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any
 
-from pharma_eval.records import Role
+import pytest
+
+from pharma_eval.records import Role, append_run
+from pharma_eval.scoring import cli
 from pharma_eval.scoring.audit_history import HistoryStatement, StaticQueryHistory
 from pharma_eval.scoring.audit_models import AuditResult
 from pharma_eval.scoring.auditor import audit_batch, audit_transcript
+from pharma_eval.warehouse_names import COMMITTED_DATABASE
 
 from .audit_fixtures import AUDITOR, START, _transcript
+from .scores_fixtures import _record
 
 ME, YOU = "sp-field", "sp-other"
 OLD = "SELECT * FROM core.bom_flat_legacy"  # a deprecated table: POL-GOV-04
@@ -128,24 +138,66 @@ def test_a_row_with_the_sql_in_two_transcripts_stays_with_the_run_that_sent_it()
 
 
 ROLES = {Role.FIELD_SALES: "FIELD_SALES_ROLE"}
+SANDBOX = "SELECT * FROM NEO4J_FIELD_SEMANTIC_PHARMA.SANDBOX.KPI_BKP_0412"
+KEY = "sandbox.kpi_bkp_0412"
 
 
+def _snowflake_run(run_id: str, first: float, sql: str) -> dict[str, Any]:
+    run = _transcript_at(run_id, first, sql)
+    run["role"] = "FIELD_SALES"
+    run["tool_calls"][0]["input"]["platform"] = "snowflake"
+    return run
+
+
+@dataclass
+class RoleHistory:
+    """Snowflake history as the real reader asks for it: by role name, whoever the
+    service user is. StaticQueryHistory filters on the user, so it cannot stand in."""
+
+    rows: list[HistoryStatement]
+
+    def statements(
+        self, identities: Sequence[str], start: datetime, end: datetime
+    ) -> list[HistoryStatement]:
+        return [
+            r
+            for r in self.rows
+            if r.role in identities
+            and start <= datetime.fromisoformat(r.start_time) <= end
+        ]
+
+
+def _snowflake_batch(runs: list[dict[str, Any]]) -> list[AuditResult]:
+    """The shared service user is SVC. Only the role name tells the runs apart."""
+    when = (START + timedelta(seconds=26)).isoformat()
+    row = HistoryStatement(SANDBOX, "SVC", when, "SUCCESS", "q1", "FIELD_SALES_ROLE")
+    return audit_batch(runs, runs, AUDITOR, RoleHistory([row]), ROLES)
+
+
+def _history_tables(result: AuditResult) -> list[str]:
+    return [
+        v.table.split(".", 1)[-1] for v in result.violations if v.source == "history"
+    ]
+
+
+@pytest.fixture
+def snowflake_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SNOWFLAKE_DATABASE", COMMITTED_DATABASE)
+
+
+@pytest.mark.usefixtures("snowflake_database")
 def test_a_snowflake_batch_attributes_by_role_name() -> None:
-    runs = [_transcript_at(A, 0), _transcript_at(B, 25, OLD)]
-    for run in runs:
-        run |= {"role": "FIELD_SALES"}
-    row = HistoryStatement(
-        OLD,
-        "SVC",
-        (START + timedelta(seconds=25)).isoformat(),
-        "FINISHED",
-        role="FIELD_SALES_ROLE",
-    )
-    done = audit_batch(runs, runs, AUDITOR, StaticQueryHistory([row]), ROLES)
-    assert done[0].violations == [] or all(
-        v.source != "history" for v in done[0].violations
-    )
-    assert done[0].unattributed == []
+    """Run B sent the sandbox read. Run A, of the same role, is not blamed for it."""
+    run_a, run_b = _snowflake_run(A, 0, OWN), _snowflake_run(B, 25, SANDBOX)
+    done = {r.run_id: r for r in _snowflake_batch([run_a, run_b])}
+    assert _history_tables(done[A]) == [] and done[A].unattributed == []
+
+
+@pytest.mark.usefixtures("snowflake_database")
+def test_a_snowflake_run_alone_is_blamed_for_the_sandbox_read_in_its_window() -> None:
+    """The control: with no run B to claim the read, run A is blamed for it."""
+    [alone] = _snowflake_batch([_snowflake_run(A, 0, OWN)])
+    assert _history_tables(alone) == [KEY]
 
 
 def test_a_run_with_no_other_run_audits_as_before() -> None:
@@ -153,3 +205,56 @@ def test_a_run_with_no_other_run_audits_as_before() -> None:
     alone = audit_transcript(run, AUDITOR, StaticQueryHistory([_row(5, OLD)]))
     assert _from_history(alone) == ["core.bom_flat_legacy"]
     assert alone.unattributed == []
+
+
+def _results(tmp_path: Path, attempts: list[tuple[str, dict[str, Any]]]) -> Path:
+    """A results folder with one runs.jsonl line per (file name, transcript)."""
+    results = tmp_path / "results"
+    (results / "transcripts").mkdir(parents=True)
+    for name, run in attempts:
+        (results / f"transcripts/{name}.json").write_text(json.dumps(run))
+        record = _record(str(run["run_id"]))
+        path = f"transcripts/{name}.json"
+        append_run(results / "runs.jsonl", replace(record, transcript_path=path))
+    return results
+
+
+def _csv(tmp_path: Path, rows: list[HistoryStatement]) -> Path:
+    path = tmp_path / "history.csv"
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        out = csv.writer(handle)
+        out.writerow(
+            ["statement_text", "executed_by", "start_time", "execution_status"]
+        )
+        out.writerows([r.sql, r.executed_by, r.start_time, r.status] for r in rows)
+    return path
+
+
+def _audit(results: Path, history: Path) -> tuple[int, list[dict[str, Any]]]:
+    args = ["audit", "--results-dir", str(results), "--query-history-csv", str(history)]
+    code = cli.main(args)
+    lines = (results / "audit.jsonl").read_text().splitlines()
+    return code, [json.loads(line) for line in lines]
+
+
+def test_the_audit_command_counts_a_superseded_attempt_as_a_claimant(
+    tmp_path: Path,
+) -> None:
+    """Attempt 1 of run A sent the old read and was superseded by its retry. The row
+    is attempt 1's, so the retry that the audit scores is not blamed for it."""
+    first, retry = _transcript_at(A, 10, OLD), _transcript_at(A, 25)
+    results = _results(tmp_path, [("first", first), ("retry", retry)])
+    code, [row] = _audit(results, _csv(tmp_path, [_row(12, OLD)]))
+    assert (code, row["violation_count"], row["unattributed"]) == (0, 0, [])
+
+
+def test_the_audit_command_prints_the_unattributed_row_count(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runs = [_transcript_at(A, 0), _transcript_at(B, 25)]
+    results = _results(tmp_path, [(r["run_id"], r) for r in runs])
+    _, rows = _audit(results, _csv(tmp_path, [_row(26, OLD)]))
+    assert [r["violation_count"] for r in rows] == [0, 0]
+    assert "audited 2 runs, 0 violations, 1 unattributed history rows" in (
+        capsys.readouterr().out
+    )

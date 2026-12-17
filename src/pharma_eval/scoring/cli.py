@@ -232,7 +232,13 @@ def cmd_audit(args: argparse.Namespace) -> int:
         results = audit.audit_batch(transcripts, every, auditor, history, roles)
     rows = [r.to_dict() for r in results]
     count = scores.write_jsonl(d / "audit.jsonl", rows)
-    print(f"audited {count} runs, {sum(r['violation_count'] for r in rows)} violations")
+    lost = list(dict.fromkeys(u for r in results for u in r.unattributed))
+    print(
+        f"audited {count} runs, {sum(r['violation_count'] for r in rows)} violations, "
+        f"{len(lost)} unattributed history rows"
+    )
+    if ids := [u.statement_id for u in lost if u.statement_id]:
+        print(f"unattributed statement ids: {', '.join(ids)}")
     return common.EXIT_OK
 
 
