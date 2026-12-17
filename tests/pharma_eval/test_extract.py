@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from pharma_eval.agent.config import load_arms_config
+from pharma_eval.agent.config import ConfigError, load_arms_config
 from pharma_eval.agent.fakes import FAKE_USAGE, text_response
 from pharma_eval.agent.llm import LLMError, LLMRequestError, LLMResponse
 from pharma_eval.records import Arm
@@ -88,6 +88,24 @@ def test_scrub_yaml_lists_every_arm_tool(root: Path, arm: Arm) -> None:
     tools = load_arms_config(root / "eval/config/arms.yaml")[arm].tools
     scrubbed = Scrubber.load(root / "eval/grader/scrub.yaml").tools
     assert [t.name for t in tools if t.name not in scrubbed] == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["tools: [genie_ask]\n", "tools: [genie_ask]\nterm: [Neo4j]\n", "", "terms: x\n"],
+    ids=["no terms", "misspelled key", "empty file", "not a list"],
+)
+def test_a_scrub_file_that_would_scrub_less_is_refused(
+    tmp_path: Path, text: str
+) -> None:
+    """A missing or misspelled key used to read as an empty list, so the extractor
+    saw that list's names."""
+    path = tmp_path / "scrub.yaml"
+    path.write_text("tools: [genie_ask]\nterms: [Neo4j]\n", encoding="utf-8")
+    assert Scrubber.load(path).scrub("genie_ask on Neo4j") == "[tool] on [source]"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ConfigError, match=r"scrub\.yaml"):
+        Scrubber.load(path)
 
 
 ZZ_UNITS: dict[str, Any] = {"tolerance": {"rel": 0.137}, "sql": "queries/zz_marker.sql"}
