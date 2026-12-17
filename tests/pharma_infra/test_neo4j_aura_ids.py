@@ -25,7 +25,7 @@ def _reader(ids: Mapping[str, str | Exception]) -> aura_ids.Reader:
     """A reader that answers each instance by its label."""
 
     def read(env: Mapping[str, str], instance: AuraInstance) -> str:
-        answer = ids[instance.label]
+        answer = ids.get(instance.label, InfraError(f"{instance.label}: unreadable"))
         if isinstance(answer, Exception):
             raise answer
         return answer
@@ -273,3 +273,41 @@ def test_record_ids_for_one_instance_allows_a_different_recorded_id(
     ctx = make_ctx({"SCRATCH": str(folder)})
     aura_ids.record_ids(ctx, (DEV,), read=_reader({"dev": DEV_DB}))
     assert (folder / "aura-2.dbid").read_text().strip() == DEV_DB
+
+
+def test_record_ids_for_one_instance_refuses_when_the_other_reaches_the_same_db(
+    make_ctx: ContextFactory, tmp_path: Path
+) -> None:
+    """No file for the other instance exists. Its settings reach the same database."""
+    folder = tmp_path / "scratch"
+    ctx = make_ctx({"SCRATCH": str(folder)})
+    read = _reader({"scored": SCORED_DB, "dev": SCORED_DB})
+    with pytest.raises(InfraError, match="scored instance has the same database id"):
+        aura_ids.record_ids(ctx, (DEV,), read=read)
+    assert not (folder / "aura-2.dbid").exists()
+
+
+def test_record_ids_for_one_instance_writes_only_its_own_file_after_the_cross_read(
+    make_ctx: ContextFactory, tmp_path: Path
+) -> None:
+    folder = tmp_path / "scratch"
+    ctx = make_ctx({"SCRATCH": str(folder)})
+    read = _reader({"scored": SCORED_DB, "dev": DEV_DB})
+    aura_ids.record_ids(ctx, (DEV,), read=read)
+    assert [p.name for p in folder.iterdir()] == ["aura-2.dbid"]
+
+
+def test_an_unreadable_recorded_file_raises_infra_error(
+    make_ctx: ContextFactory, tmp_path: Path
+) -> None:
+    folder = tmp_path / "scratch"
+    folder.mkdir()
+    other = folder / "aura-1.dbid"
+    other.write_text(SCORED_DB)
+    other.chmod(0)
+    ctx = make_ctx({"SCRATCH": str(folder)})
+    try:
+        with pytest.raises(InfraError, match=r"Could not read aura-1\.dbid"):
+            aura_ids.record_ids(ctx, (DEV,), read=_reader({"dev": DEV_DB}))
+    finally:
+        other.chmod(0o600)

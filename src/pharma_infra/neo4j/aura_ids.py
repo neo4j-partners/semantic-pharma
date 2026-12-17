@@ -99,6 +99,17 @@ def _recorded_id(path: Path) -> str:
         return path.read_text(encoding="utf-8").strip()
     except FileNotFoundError:
         return ""
+    except OSError as err:
+        raise InfraError(f"Could not read {path.name} ({err.strerror})") from err
+
+
+def _reached_id(ctx: Context, other: AuraInstance, read: Reader) -> str:
+    """The id the other instance's settings reach, or empty when it cannot be
+    read. An instance that cannot be read is not the database just read."""
+    try:
+        return read(ctx.env, other)
+    except InfraError:
+        return ""
 
 
 def record_ids(
@@ -111,7 +122,9 @@ def record_ids(
     """Write each instance's database id to its file under the scratch folder.
 
     Raises InfraError, with the files of these instances removed, when a read
-    fails or when two of them reach the same database.
+    fails or when two of them reach the same database. With one instance it also
+    reads the other, when it can, and refuses an id that matches. It writes the
+    files of the selected instances only.
     """
     folder = scratch_dir(ctx.env, repo_dir)
     paths = {i: folder / i.dbid_file for i in instances}
@@ -132,8 +145,9 @@ def record_ids(
     if len(set(ids.values())) != len(ids):
         raise stop("Both selectors reach the same database")
     for other in (i for i in BOTH if i not in ids):
+        reached = _reached_id(ctx, other, read)
         kept = _recorded_id(folder / other.dbid_file)
-        if kept in ids.values():
+        if set(ids.values()) & {reached, kept}:
             raise stop(
                 f"The {other.label} instance has the same database id. "
                 "Check the selectors"

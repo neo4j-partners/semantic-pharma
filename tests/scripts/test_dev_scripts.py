@@ -284,3 +284,43 @@ def test_run_step_makes_a_private_log_folder(
     log_dir = tmp_path / "logs"
     run_steps.run_step(_python(run_steps, "ok", "pass"), log_dir)
     assert stat.S_IMODE(log_dir.stat().st_mode) == 0o700
+
+
+def test_run_step_kills_the_group_when_the_caller_is_interrupted(
+    monkeypatch: pytest.MonkeyPatch, run_steps: ModuleType, tmp_path: Path
+) -> None:
+    marker = tmp_path / "late.txt"
+    late = (
+        "import time, pathlib; time.sleep(1.5); "
+        f"pathlib.Path({str(marker)!r}).write_text('x')"
+    )
+    code = (
+        "import subprocess, sys, time; "
+        f"subprocess.Popen([sys.executable, '-c', {late!r}]); "
+        "time.sleep(30)"
+    )
+
+    def interrupted(self: object, *args: object, **kwargs: object) -> None:
+        time.sleep(0.5)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(run_steps.subprocess.Popen, "communicate", interrupted)
+    step = _python(run_steps, "parent", code, timeout=30)
+    with pytest.raises(KeyboardInterrupt):
+        run_steps.run_step(step, tmp_path / "logs")
+    time.sleep(2.5)
+    assert not marker.exists()
+
+
+def test_run_step_ignores_a_group_that_already_exited(
+    monkeypatch: pytest.MonkeyPatch, run_steps: ModuleType, tmp_path: Path
+) -> None:
+    real = os.killpg
+
+    def gone(pid: int, sig: int) -> None:
+        real(pid, sig)
+        raise ProcessLookupError
+
+    monkeypatch.setattr(os, "killpg", gone)
+    step = _python(run_steps, "sleeper", "import time; time.sleep(30)", timeout=0.3)
+    assert run_steps.run_step(step, tmp_path) == 124

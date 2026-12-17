@@ -105,8 +105,9 @@ actions:
           aura-2.dbid (dev) and aura-1.dbid (scored) under SCRATCH, mode 600.
           It prints no id. It removes both files and exits 1 when a read fails or
           both instances reach the same database. SCRATCH defaults to the
-          folder beside the main checkout. With --only it records that
-          instance only.
+          folder beside the main checkout. With --only it writes that
+          instance's file only, and refuses when the other instance reaches
+          the same database.
 
 Needs: AURA_ORGANIZATION_ID AURA_PROJECT_ID (create; show, pause, resume and
        delete pass them when set, else neo4j-cli uses its aura workspace
@@ -588,7 +589,21 @@ def _delete(
         )
     if cleared:
         _save(ctx, cleared)
-    (aura_ids.scratch_dir(ctx.env) / inst.dbid_file).unlink(missing_ok=True)
+    _remove_id_file(ctx, inst)
+
+
+def _remove_id_file(ctx: Context, inst: AuraInstance) -> None:
+    """Remove the recorded db id of a deleted instance. The instance is already
+    gone, so a scratch folder that cannot be found is logged and not raised."""
+    try:
+        path = aura_ids.scratch_dir(ctx.env) / inst.dbid_file
+    except InfraError as err:
+        ctx.log(f"{inst.label}: no id file removed: {err}")
+        return
+    if ctx.dry_run:
+        ctx.log(f"[dry-run] Would remove {path}")
+        return
+    path.unlink(missing_ok=True)
 
 
 def _without_neo4j(env: Mapping[str, str]) -> dict[str, str]:

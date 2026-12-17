@@ -566,3 +566,36 @@ def test_a_settings_file_error_in_one_instance_is_that_instances_outcome() -> No
     outcomes = {o.instance: o.error for o in aura._parallel(BOTH, work)}
     assert str(outcomes[DEV]) == "PermissionError: Permission denied"
     assert str(outcomes[SCORED]) == "EnvFileError: bad line"
+
+
+def test_delete_dry_run_keeps_the_recorded_db_id_files(
+    make_ctx: ContextFactory,
+    shell: FakeShell,
+    env: dict[str, str],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    folder = tmp_path / "scratch"
+    folder.mkdir()
+    for inst in BOTH:
+        (folder / inst.dbid_file).write_text("db-id\n")
+    ctx = make_ctx({**env, **RECORDED, "SCRATCH": str(folder)}, dry_run=True)
+    aura.run(ctx, "delete")
+    assert sorted(p.name for p in folder.iterdir()) == [
+        SCORED.dbid_file,
+        DEV.dbid_file,
+    ]
+    assert "[dry-run] Would remove" in capsys.readouterr().err
+
+
+def test_delete_succeeds_when_the_scratch_folder_cannot_be_found(
+    monkeypatch: pytest.MonkeyPatch,
+    make_ctx: ContextFactory,
+    shell: FakeShell,
+    env: dict[str, str],
+) -> None:
+    def missing(env: object, *args: object) -> Path:
+        raise InfraError("not a git checkout")
+
+    monkeypatch.setattr(aura_ids, "scratch_dir", missing)
+    assert aura.run(make_ctx({**env, **RECORDED}), "delete", Neo4jInstance.DEV) == 0

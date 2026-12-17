@@ -11,6 +11,7 @@ fails and returns that exit code, 124 for a timeout, as timeout(1) does.
 The output stays out of the line because a build prints the database id.
 """
 
+import contextlib
 import os
 import signal
 import subprocess
@@ -56,12 +57,23 @@ def run_step(step: Step, log_dir: Path) -> int:
         try:
             output, _ = proc.communicate(timeout=step.timeout)
         except subprocess.TimeoutExpired:
-            os.killpg(proc.pid, signal.SIGKILL)
+            _kill_group(proc)
             output, _ = proc.communicate()
             _write_log(log, output or b"")
             return TIMEOUT_CODE
+        except BaseException:
+            # Ctrl-C reaches this script only, so end the step's group here.
+            _kill_group(proc)
+            raise
     _write_log(log, output)
     return proc.returncode
+
+
+def _kill_group(proc: subprocess.Popen[bytes]) -> None:
+    """End the step and everything it started. A group that already exited is
+    not an error."""
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(proc.pid, signal.SIGKILL)
 
 
 def _write_log(path: Path, output: bytes) -> None:

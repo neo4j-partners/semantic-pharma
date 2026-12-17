@@ -4,10 +4,12 @@ Every test uses a fake runner. Nothing calls a live service."""
 
 import importlib.util
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Protocol
 
 import pytest
+
+from pharma_eval.sf import layer_functions
 
 _DEV = Path(__file__).resolve().parents[2] / "scripts" / "dev"
 
@@ -171,3 +173,11 @@ def test_snowflake_redeploy_refuses_a_regexp_replace_outside_the_join(
     args = ["--catalog", str(_catalog(tmp_path)), "--live"]
     assert snowflake.main(args, runner, plan_dir) == 1
     assert runner.names == ["compile"]
+
+
+def test_the_join_marker_matches_the_sql_the_compiler_emits(
+    snowflake: ModuleType,
+) -> None:
+    layer = SimpleNamespace(own=lambda name: name)
+    body = layer_functions._check_policy(layer).body  # type: ignore[arg-type]
+    assert snowflake.JOIN_MARKER in body
