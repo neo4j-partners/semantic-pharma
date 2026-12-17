@@ -355,8 +355,35 @@ def test_variable_substitution_is_rejected(sql: str) -> None:
 @pytest.mark.parametrize(
     "sql",
     [
+        # Databricks AI functions.
+        "SELECT ai_query('endpoint', 'hello') AS a",
+        "SELECT AI_SUMMARIZE(note) FROM t",
+        "SELECT ai_classify (note, ARRAY('a', 'b')) FROM t",
+        "WITH t AS (SELECT 1 AS a) SELECT ai_gen('x') FROM t",
+        "SELECT * FROM VECTOR_SEARCH(index => 'i', query_text => 'q')",
+        "SELECT `ai_query`('endpoint', 'hello') AS a",
+        # Snowflake AI and Cortex functions.
+        "SELECT AI_COMPLETE('model', 'hello')",
+        "SELECT SNOWFLAKE.CORTEX.COMPLETE('model', 'hello')",
+        "SELECT snowflake . cortex . sentiment(note) FROM t",
+        "SELECT CORTEX.SUMMARIZE(note) FROM t",
+        "SELECT \"AI_COMPLETE\"('model', 'hello')",
+        "SELECT SNOWFLAKE.\"CORTEX\".COMPLETE('model', 'hello')",
+    ],
+)
+def test_model_calls_are_rejected(sql: str) -> None:
+    with pytest.raises(ReadOnlyViolationError, match="calls a model"):
+        check_read_only(sql)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT 'ai_query(x)' AS a, 'CORTEX.COMPLETE' AS b",
+        "SELECT ai_score, cortex_flag, vector_search_id FROM t",
+        "SELECT x FROM t -- ai_query( and cortex.complete(",
         "SELECT '$' || '{v}' AS a, price$ FROM t",
     ],
 )
-def test_variable_lookalikes_pass(sql: str) -> None:
+def test_model_and_variable_lookalikes_pass(sql: str) -> None:
     check_read_only(sql)

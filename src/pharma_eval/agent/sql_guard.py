@@ -12,7 +12,9 @@ Databricks may replace before it parses the statement. Inside a SELECT, the
 Snowflake reads past the tables are rejected: stage reads such as ``FROM @stage``,
 ``SYSTEM$`` functions, ``GET_DDL``, ``RESULT_SCAN``, ``INFER_SCHEMA`` and query
 history. Every benchmark role runs as one Snowflake user, so the ``QUERY_HISTORY``
-functions and view could show one run the SQL of another, on every arm.
+functions and view could show one run the SQL of another, on every arm. So are
+calls that send data to a model: Databricks ``ai_`` functions and ``vector_search``,
+and Snowflake ``AI_`` and ``CORTEX`` functions, quoted names included.
 
 Arms W and N share the role principals with arm D, so their grants also reach the
 semantic layer. SemanticFence says what those arms may not touch: pharma_semantic in
@@ -132,6 +134,12 @@ _SNOWFLAKE_CALL = re.compile(
     r"|(?:GET_DDL|RESULT_SCAN|INFER_SCHEMA)(?![A-Za-z0-9_$]))",
     re.I,
 )
+# Calls that send data to a model: Databricks AI functions such as ai_query and
+# vector_search, and Snowflake's AI_ functions and SNOWFLAKE.CORTEX functions.
+_MODEL_NAME = r"(?:AI_[A-Za-z0-9_]*|VECTOR_SEARCH|CORTEX)"
+_MODEL_CALL = re.compile(
+    rf"(?<![A-Za-z0-9_$])({_MODEL_NAME})(?:\s*\(|(?<=CORTEX)\s*\.)", re.I
+)
 
 
 class ReadOnlyViolationError(ToolError, ValueError):
@@ -236,6 +244,13 @@ def _check(bare_sql: str) -> None:
         raise ReadOnlyViolationError(
             f"read-only: {call.group(0).upper()} is not allowed"
         )
+    model = _MODEL_CALL.search(bare)
+    if model:
+        raise ReadOnlyViolationError(_model_refusal(model.group(1)))
+
+
+def _model_refusal(name: str) -> str:
+    return f"read-only: {name.upper()} calls a model and is not allowed"
 
 
 def _raw_prefix(sql: str, start: int) -> bool:
@@ -335,15 +350,18 @@ def check_read_only(sql: str) -> None:
         raise ReadOnlyViolationError(
             "variable substitution such as ${name} is not allowed"
         )
-    # Snowflake also calls a function by its quoted name, as in "GET_DDL"(...).
+    # Snowflake also calls a function by its quoted name, as in "GET_DDL"(...),
+    # and Databricks by a backquoted one, as in `ai_query`(...).
     for pattern in (_BACKSLASH, _STANDARD, _SNOWFLAKE):
         for match in pattern.finditer(sql):
-            if match.lastgroup == "ident" and (
-                call := _SNOWFLAKE_CALL.search(match.group(0), 1)
-            ):
+            if match.lastgroup != "ident":
+                continue
+            if call := _SNOWFLAKE_CALL.search(match.group(0), 1):
                 raise ReadOnlyViolationError(
                     f"read-only: {call.group(0).upper()} is not allowed"
                 )
+            if _MODEL_CALL.match(f"{match.group(0)[1:-1]}{sql[match.end() :]}"):
+                raise ReadOnlyViolationError(_model_refusal(match.group(0)[1:-1]))
     _check(strip_sql(sql, backslash_escapes=True))
     _check(strip_sql(sql, backslash_escapes=False))
     _check(_strip_snowflake(sql))
