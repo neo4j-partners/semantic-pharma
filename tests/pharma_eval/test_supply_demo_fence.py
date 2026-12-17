@@ -67,7 +67,8 @@ def test_every_arm_reads_supply_demo_and_the_auditor_flags_none(
 # sets as well. The build skips reference/index.json, but it stays:
 # import_reference writes it with the sets. H-07 moved ARM_D_LAYER, ARM_N_LAYER
 # and RUNTIME_LAYER: the metric specs give NULL above a metric's grain.
-ARM_D_LAYER = "sha256:23fef0af1b713c9b2ed338e78581a2cd15cc31cc864ca23b05acadb042fe73a9"
+# M-11 moved ARM_D_LAYER again: check_policy reads table names the way arm N does.
+ARM_D_LAYER = "sha256:60d42e385c3e9effc370e4ff9dc5a5531cd955c208f067d41356b122cd78d2da"
 ARM_N_LAYER = "e5ad7e4d9c2ed6cd58b686391c811141aab57e80603090432b1b4a7264227ac2"
 ARM_N_INPUTS = (
     "semantic/neo4j/*.cypher",
