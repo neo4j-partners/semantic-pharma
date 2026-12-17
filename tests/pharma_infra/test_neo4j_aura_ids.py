@@ -305,9 +305,12 @@ def test_an_unreadable_recorded_file_raises_infra_error(
     other = folder / "aura-1.dbid"
     other.write_text(SCORED_DB)
     other.chmod(0)
+    old = folder / "aura-2.dbid"
+    old.write_text("stale\n")
     ctx = make_ctx({"SCRATCH": str(folder)})
     try:
         with pytest.raises(InfraError, match=r"Could not read aura-1\.dbid"):
             aura_ids.record_ids(ctx, (DEV,), read=_reader({"dev": DEV_DB}))
+        assert not old.exists()
     finally:
         other.chmod(0o600)

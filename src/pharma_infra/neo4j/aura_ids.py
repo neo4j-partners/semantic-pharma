@@ -112,6 +112,25 @@ def _reached_id(ctx: Context, other: AuraInstance, read: Reader) -> str:
         return ""
 
 
+def _refuse_the_others_database(
+    ctx: Context,
+    folder: Path,
+    taken: set[str],
+    selected: Mapping[AuraInstance, str],
+    read: Reader,
+) -> None:
+    """Raise when an instance that is not selected reaches, or has recorded, one
+    of the ids just read."""
+    for other in (i for i in BOTH if i not in selected):
+        reached = _reached_id(ctx, other, read)
+        kept = _recorded_id(folder / other.dbid_file)
+        if taken & {reached, kept}:
+            raise InfraError(
+                f"The {other.label} instance has the same database id. "
+                "Check the selectors"
+            )
+
+
 def record_ids(
     ctx: Context,
     instances: Sequence[AuraInstance],
@@ -144,14 +163,10 @@ def record_ids(
         raise stop(f"A read failed: {err}") from err
     if len(set(ids.values())) != len(ids):
         raise stop("Both selectors reach the same database")
-    for other in (i for i in BOTH if i not in ids):
-        reached = _reached_id(ctx, other, read)
-        kept = _recorded_id(folder / other.dbid_file)
-        if set(ids.values()) & {reached, kept}:
-            raise stop(
-                f"The {other.label} instance has the same database id. "
-                "Check the selectors"
-            )
+    try:
+        _refuse_the_others_database(ctx, folder, set(ids.values()), ids, read)
+    except InfraError as err:
+        raise stop(str(err)) from err
     try:
         folder.mkdir(mode=DIR_MODE, parents=True, exist_ok=True)
         for instance, path in paths.items():
