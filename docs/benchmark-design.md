@@ -34,6 +34,7 @@ No run is dropped silently. Every attempt stays in the run records, and the repo
 | F1 Infra error | A dropped connection, a platform timeout, an HTTP 5xx, a 429 still there after the client's own retries, a paused Fabric capacity, or a token refresh that could not reach the network | Yes, up to 2 more attempts with the same seed and replicate | 0 on every score, flagged `infra_failed`. Table 13 also gives the primary metric without these runs |
 | F2 Gateway refusal | The AI Gateway refuses a request with a 4xx other than a prompt too long, or Databricks sign-in fails | No. The runner stops the phase, because every later run would fail the same way | No score until a resume finishes it |
 | F3 Context too long | The conversation outgrows the model's context window | No | 0 on every score, with no extraction |
+| F8 Cut-off reply | The last model reply stopped for `max_tokens`, `refusal` or `pause_turn`, so it is not a complete answer | No | 0 on every score, with no extraction |
 | F4 Turn limit | The run reaches the turn limit | No | Scored as is |
 | F5 Empty answer | The run ends with no final answer text | No | Scored as is, so every fact fails |
 | F6 Tool error | Bad SQL, an unknown table, a permission denial, a tool input error or a statement past the 60-second limit | Not a failure. The model sees the error and goes on | Scored as is |

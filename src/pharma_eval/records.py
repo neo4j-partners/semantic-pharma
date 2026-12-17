@@ -21,8 +21,9 @@ CONTEXT_TOO_LONG = "context_too_long"
 # The stop reasons of a reply the model did not finish: it ran out of tokens, it
 # refused, or it paused. Such a run has no complete answer to score.
 CUT_OFF_STOPS = frozenset({"max_tokens", "refusal", "pause_turn"})
-# The failed-run classes: infra error, context too long, turn limit, empty answer.
-FAILURES = ("F1", "F3", "F4", "F5")
+# The failed-run classes: infra error, context too long, cut-off reply, turn limit,
+# empty answer.
+FAILURES = ("F1", "F3", "F8", "F4", "F5")
 
 
 class Arm(StrEnum):
@@ -173,7 +174,7 @@ class RunRecord:
     def failure(self) -> str:
         """The first class in FAILURES that fits the run's last attempt, or ""."""
         turns, empty = self.stop_reason == "max_turns", not self.final_answer.strip()
-        fits = (self.infra_error, self.context_too_long, turns, empty)
+        fits = (self.infra_error, self.context_too_long, self.cut_off, turns, empty)
         return next((f for f, fit in zip(FAILURES, fits, strict=True) if fit), "")
 
     def to_json(self) -> str:
