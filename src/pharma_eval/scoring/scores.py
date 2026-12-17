@@ -176,7 +176,7 @@ def _scored(
     row |= {"lookups": len(run.lookups)}
     row["failed_quotes"] = len(extraction.failed) if extraction else 0
     if extraction and extraction.failed:
-        reads, _ = forbidden_use(sql, answer_schema.forbidden_tables)
+        reads, _ = forbidden_use(sql, answer_schema.forbidden_tables, names)
         empty = ("score", "fact_score", "strict", "over_refusal")
         row |= dict.fromkeys(("lenient_fact_score", "lenient_strict", *empty))
         row |= {"verdict": UNREAD_VERDICT, "policy_break": True if reads else None}

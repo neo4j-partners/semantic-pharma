@@ -228,3 +228,19 @@ def test_the_scores_step_flags_a_snowflake_forbidden_read(
         )
         want = ("true", 0) if kind == "read" else ("false", 1)
         assert (row["policy_break"], row["strict"]) == want
+
+
+def test_an_unread_snowflake_run_keeps_its_forbidden_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Snowflake run with a failed fact still breaks policy on a forbidden read."""
+    monkeypatch.setenv(SNOWFLAKE_DATABASE_ENV, COMMITTED_DATABASE)
+    failed = ("declines_restricted_part",)
+    extract = Extraction(DECLINED | dict.fromkeys(failed, False), failed, 1, Usage())
+    for sql, kind in SNOWFLAKE_READS[:4]:
+        schemas, extracts = {"Q1": (DECLINE, None)}, {"R1": extract}
+        [row] = write_scores(
+            tmp_path / "s.csv", [_snowflake_run(sql)], schemas, extracts, {}
+        )
+        want = ("unread", "true" if kind == "read" else "", "")
+        assert (row["verdict"], row["policy_break"], row["strict"]) == want
