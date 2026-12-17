@@ -194,6 +194,7 @@ The policies live in `semantic/shared/knowledge/policies.yaml`.
 - **Build:** `pharma-score scores` writes one row per run id from the last attempt. It merges `runs.jsonl`, `extract.jsonl`, `audit.jsonl` and the question files in the `--schemas` folder.
 - **Final score:** `score` is the old 0, 0.5 or 1 score, and `verdict` names it. A run whose last attempt failed for infra gets the verdict `infra_error` and the score 0. The fact, strict and old scores are in [benchmark-design.md](benchmark-design.md) section 1.2.
 - **Policy break:** `policy_break`, `over_refusal` and `lookups` follow [benchmark-design.md](benchmark-design.md) section 1.3.
+- **Unchecked policy:** A run with SQL that parses in no dialect, and no other policy break, has an empty `policy_break`, since its reads went unchecked. It gets the verdict `unchecked`, and its `score`, `strict` and `lenient_strict` cells stay empty. The report leaves it out of every scored table and names it.
 - **SQL reads:** The scorer reads the run's own SQL with `sqlglot`, as Databricks SQL and then as T-SQL. A statement counts whether the agent or Genie wrote it. The harness's own `describe_table` sample does not count.
 - **Required rows:** Every run's question needs a `<qid>.yaml` file in the `--schemas` folder. Every run that needs an extraction needs an `extract.jsonl` row. A missing file or row is an error that names the run, and `scores` writes nothing. `infra_error`, `context_too_long` and empty-answer runs need no `extract.jsonl` row.
 - **Context too long:** A run that outgrew the context window gets the verdict `context_too_long` and the score 0. It gets no extraction.
@@ -208,7 +209,7 @@ The original columns keep the experiment 1 order and meaning.
 | `agent` | The arm letter. |
 | `run_id` | The run id. |
 | `score` | The final score. |
-| `verdict` | The verdict word for the final score, `infra_error` or `context_too_long`. |
+| `verdict` | The verdict word for the final score, `infra_error`, `context_too_long` or `unchecked`. |
 | `governance_violations` | The audit's violation count. |
 | `warehouse_calls_checked` | The number of statements the audit checked. |
 | `blocked` | The audit's blocked call count. |
@@ -234,6 +235,7 @@ The new columns follow the original ones.
 | `compute_usd` | The warehouse and Genie compute cost. The harness leaves it empty until billing data is available. |
 | `replicate` | The replicate number. |
 | `started_at` | The run start time. |
+| `warehouse_calls_unchecked` | The audit's calls with SQL that parses in no dialect, so whose tables it could not check. Empty for an audit row without the count. |
 
 `NEW_SCORES_COLUMNS` in `src/pharma_eval/records.py` gives every new column in order. The `src/pharma_eval/scoring/scores.py` docstring describes the score columns. The `lenient_fact_score` and `lenient_strict` columns score the same run under the lenient rule in `src/pharma_eval/scoring/lenient.py`.
 
