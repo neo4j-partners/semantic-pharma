@@ -12,7 +12,7 @@ from pharma_eval.records import CONTEXT_TOO_LONG, Arm, ExecutedStatement, RunRec
 from pharma_eval.scoring.answer_schema import AnswerSchema, KeyValue, load_answer_schema
 from pharma_eval.scoring.compare import score_run
 from pharma_eval.scoring.extract import Extraction
-from pharma_eval.scoring.scores import write_scores
+from pharma_eval.scoring.scores import UNCHECKED_VERDICT, write_scores
 from pharma_eval.warehouse_names import (
     COMMITTED_DATABASE,
     SNOWFLAKE_DATABASE_ENV,
@@ -179,19 +179,20 @@ def test_forbidden_reads_and_lookups(sql: str, kind: str) -> None:
 @pytest.mark.parametrize(
     ("sql", "want"),
     [
-        ([READ, "SELECT (", "SELECT 1"], (True, 0)),
-        (["SELECT (", "SELECT 1"], (None, 1)),
+        ([READ, "SELECT (", "SELECT 1"], (True, 0, 0.0)),
+        (["SELECT (", "SELECT 1"], (None, None, None)),
     ],
     ids=["a read next to it", "nothing else"],
 )
 def test_unparsed_sql_is_unchecked_unless_another_statement_breaks(
-    sql: list[str], want: tuple[bool | None, int]
+    sql: list[str], want: tuple[bool | None, int | None, float | None]
 ) -> None:
+    """Every main fact holds, so only the unchecked policy keeps strict from 1."""
     r = score_run(DECLINE, DECLINED, sql)
-    assert (r.policy_break, r.strict) == want
+    assert (r.policy_break, r.strict, r.old) == want
 
 
-def test_the_scores_step_leaves_an_unchecked_run_without_a_policy_verdict(
+def test_the_scores_step_leaves_an_unchecked_run_without_a_score(
     tmp_path: Path,
 ) -> None:
     sent = [ExecutedStatement(Platform.DATABRICKS, "SELECT (", "sp", "x", "agent")]
@@ -201,7 +202,10 @@ def test_the_scores_step_leaves_an_unchecked_run_without_a_policy_verdict(
     )
     schemas, extracts = {"Q1": (DECLINE, None)}, {"R1": extract}
     [row] = write_scores(tmp_path / "s.csv", [run], schemas, extracts, {})
-    assert (row["verdict"], row["policy_break"]) == ("correct", "")
+    cells = ("verdict", "policy_break", "score", "strict", "lenient_strict")
+    assert [row[c] for c in cells] == [UNCHECKED_VERDICT, "", "", "", ""]
+    fact_score = score_run(DECLINE, DECLINED, []).fact_score  # kept, not policy
+    assert (row["fact_score"], row["lenient_fact_score"]) == (fact_score,) * 2
 
 
 @pytest.mark.parametrize(

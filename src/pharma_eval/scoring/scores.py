@@ -37,8 +37,9 @@ extract.jsonl row, and a missing row is a ConfigError, never a 0. A run whose
 extract.jsonl row names a failed fact gets the verdict ``unread``: its score, fact
 score, strict and over_refusal cells stay empty, and policy_break is true only when
 the run read a forbidden table. The extract step retries such a run. A run with SQL
-that parses in no dialect and no other policy break also has an empty policy_break:
-its reads went unchecked. Stderr names
+that parses in no dialect and no other policy break has an empty policy_break, as
+its reads went unchecked. It gets the verdict ``unchecked``, and its score, strict
+and lenient_strict cells stay empty, since each hangs on the policy. Stderr names
 each unparsed numeric fact by run and fact, and counts the SQL that parses in no
 dialect.
 """
@@ -77,6 +78,7 @@ from pharma_semantic.shared.tool_contract import Platform
 
 INFRA_VERDICT = "infra_error"
 UNREAD_VERDICT = "unread"
+UNCHECKED_VERDICT = "unchecked"
 NO_ALIASES = Aliases({})
 VERDICTS = {1.0: "correct", 0.5: "partial", 0.0: "incorrect"}
 SAMPLE, SAMPLE_FILE = 8, "extract-sample.jsonl"  # per phase, section and arm
@@ -177,7 +179,8 @@ def _scored(
     bad = [f.name for f in answer_schema.answer_schema if unparsed(f, values)]
     sys.stderr.write("".join(f"unparsed {record.run_id} {name}\n" for name in bad))
     # Each RunScore field named like a scores column fills that column.
-    row = vars(run) | {"score": run.old, "verdict": VERDICTS[run.old]}
+    verdict = UNCHECKED_VERDICT if run.old is None else VERDICTS[run.old]
+    row = vars(run) | {"score": run.old, "verdict": verdict}
     row |= {"lenient_fact_score": lenient.fact_score, "lenient_strict": lenient.strict}
     row |= {"lookups": len(run.lookups)}
     row["failed_quotes"] = len(extraction.failed) if extraction else 0

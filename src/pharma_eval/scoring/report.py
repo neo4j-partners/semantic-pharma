@@ -43,10 +43,11 @@ on the questions whose question file says ``w_answerable: true``, descriptively.
 - B3 only, after the families: the extractor check, per arm the blind reader's wrong
   verdicts on the sampled runs and the failed quotes over all runs.
 - Disclosures: the policy break rate misses a run that computes, then declines.
-  The runs with an unread fact and the questions they leave out.
-- An unread run, whose score cells are empty, is in no scored table. A question
-  leaves them all when an arm has no scored run on it in a section. Only table 15
-  and the extractor check read every run.
+  The runs with an unread fact, the runs with an unchecked policy, and the
+  questions they leave out.
+- An unread or unchecked run, whose score cells are empty, is in no scored table.
+  A question leaves them all when an arm has no scored run on it in a section.
+  Only table 15 and the extractor check read every run.
 - Go rules: G1, G2, G3, G4 for p0 only, and G6. G5 is the leak scan.
 """
 
@@ -200,6 +201,8 @@ NO_PAIRS = "No question has a value for both arms, so there is no test and no ve
 HOLM_FAMILY = "Holm family: {} of the {} tested rows were run ({}). Rows not run are "
 HOLM_FAMILY += "left out, so the correction counts only these."
 UNREAD = "Runs with an unread fact, left out of every scored table: {}."
+UNCHECKED = "Runs with SQL that parses in no dialect, so with an unchecked policy, "
+UNCHECKED += "left out of every scored table: {}."
 UNREAD_FORBIDDEN = "Of the runs left out, these read a forbidden table: {}."
 DROPPED = "Questions left out of every scored table, because an arm has no scored "
 DROPPED += "run on them: {}."
@@ -217,22 +220,24 @@ class Estimate:
 
 @dataclass(frozen=True)
 class Scored:
-    """The rows the scored tables read, the unread runs, the runs left out that read a
-    forbidden table, and the questions left out."""
+    """The rows the scored tables read, the unread runs, the unchecked runs, the runs
+    left out that read a forbidden table, and the questions left out."""
 
     rows: list[Mapping[str, str]]
     unread: tuple[str, ...]
+    unchecked: tuple[str, ...]
     forbidden: tuple[str, ...]
     dropped: tuple[str, ...]
 
     def disclosure(self) -> list[str]:
-        named = [(UNREAD, self.unread), (UNREAD_FORBIDDEN, self.forbidden)]
-        named += [(DROPPED, self.dropped)]
+        named = [(UNREAD, self.unread), (UNCHECKED, self.unchecked)]
+        named += [(UNREAD_FORBIDDEN, self.forbidden), (DROPPED, self.dropped)]
         return [f"{t.format(', '.join(ids))}\n" for t, ids in named if ids]
 
 
 def _unread(row: Mapping[str, str]) -> bool:
-    return row.get("verdict") == scores.UNREAD_VERDICT
+    """Whether the run has no score: an unread fact or an unchecked policy."""
+    return row.get("verdict") in {scores.UNREAD_VERDICT, scores.UNCHECKED_VERDICT}
 
 
 def _group(row: Mapping[str, str]) -> tuple[str | None, ...]:
@@ -241,8 +246,9 @@ def _group(row: Mapping[str, str]) -> tuple[str | None, ...]:
 
 
 def scored(rows: Rows) -> Scored:
-    """Drops each unread run, then each question where an arm has a run but no scored
-    run in a section, so that the paired tables and table 12 stay paired."""
+    """Drops each unread or unchecked run, then each question where an arm has a run
+    but no scored run in a section, so that the paired tables and table 12 stay
+    paired."""
     unread = [r for r in rows if _unread(r)]
     read = {_group(r) for r in rows if not _unread(r)}
     dropped = sorted({r["question"] for r in unread if _group(r) not in read})
@@ -251,8 +257,12 @@ def scored(rows: Rows) -> Scored:
         raise ConfigError("no question has a scored run on every arm")
     out = [r for r in rows if _unread(r) or r["question"] in dropped]
     forbidden = [r["run_id"] for r in out if is_true(r.get("policy_break"))]
-    ids = sorted(r["run_id"] for r in unread)
-    return Scored(kept, tuple(ids), tuple(sorted(forbidden)), tuple(dropped))
+    unread_ids, unchecked_ids = (
+        tuple(sorted(r["run_id"] for r in unread if r["verdict"] == verdict))
+        for verdict in (scores.UNREAD_VERDICT, scores.UNCHECKED_VERDICT)
+    )
+    forbidden_ids = tuple(sorted(forbidden))
+    return Scored(kept, unread_ids, unchecked_ids, forbidden_ids, tuple(dropped))
 
 
 def _draw(strata: np.ndarray) -> np.ndarray:

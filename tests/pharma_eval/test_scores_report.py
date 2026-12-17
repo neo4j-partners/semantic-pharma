@@ -1046,6 +1046,23 @@ def test_a_report_leaves_unread_runs_out_of_the_scored_tables(tmp_path: Path) ->
     assert "| D | 78 | 0.000 |" in policy  # the unread runs' breaks are disclosed
 
 
+UNCHECKED = dict.fromkeys(("score", "strict", "lenient_strict", "policy_break"), "")
+UNCHECKED |= {"verdict": scores.UNCHECKED_VERDICT}
+
+
+def test_a_report_leaves_unchecked_runs_out_and_names_them() -> None:
+    """W's first run on S01 holds its facts but sent SQL that parses in no dialect, so
+    its policy went unchecked. S01 keeps W's second run, and the disclosures name the
+    first."""
+    rows = _rows({"W": [[1, 0]] * 40, "D": [[1, 1]] * 40, "N": [[0, 1]] * 40})
+    rows[0] |= UNCHECKED  # W_S01_r1
+    text = build_report(rows, TAGS, LINES, title="t")
+    assert report.UNCHECKED.format("W_S01_r1") in _section(text, "Disclosures")
+    assert report.UNREAD.format("W_S01_r1") not in text
+    w = np.array([0.0] + [0.5] * 39)  # S01 keeps r2 only
+    assert f"| W | 40 | 79 | {_cell(w)[0]} |" in text
+
+
 def test_a_report_with_no_scored_question_left_says_so() -> None:
     rows = [r | UNREAD if r["agent"] == "K" else r for r in _rows(ROUND_3)]
     with pytest.raises(ConfigError, match="no question has a scored run on every arm"):
