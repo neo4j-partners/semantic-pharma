@@ -94,6 +94,7 @@ stubs = {"require_environment": lambda *a: None, "require_env": lambda n: "space
          "resolve_application_ids": lambda p, roles: p, "neo4j_settings": lambda: None,
          "databricks_backend": lambda e: backend, "read_layer_snapshot": lambda *a: "",
          "neo_graph": lambda s, d, w: neo_configured(graph, d, w),
+         "export_graph": lambda g: types.SimpleNamespace(sha256="0" * 64),
          "SdkGenieClient": types.SimpleNamespace(
              for_principal=lambda *a: FakeGenieClient())}
 for name, stub in stubs.items():

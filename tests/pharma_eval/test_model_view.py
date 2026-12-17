@@ -28,6 +28,7 @@ from pharma_eval.agent.sql_backends import QueryResult, SqlExecutionError
 from pharma_eval.records import Arm, Role
 from pharma_eval.warehouse_names import SnowflakeNames
 from pharma_semantic.databricks import tools as dbx_tools
+from pharma_semantic.neo4j.snapshot import Snapshot
 from pharma_semantic.neo4j.tool_warehouse import Warehouse
 from pharma_semantic.shared.knowledge import load_knowledge
 from pharma_semantic.shared.reference_sql import N_REFERENCE_SHOWN
@@ -191,6 +192,51 @@ def test_open_runner_gives_n_the_run_warehouse(
         out = n.dispatch("get_reference", {"set_name": WAREHOUSE_SET}, CTX)
     assert out.error is None
     assert [name for name, _ in made[0].calls] == [PRINCIPAL.name]
+
+
+@pytest.mark.parametrize(
+    ("arms", "recorded"),
+    [([Arm.NEO4J], f"sha256:{'ab' * 32}"), ([Arm.WAREHOUSE], "none")],
+)
+def test_open_runner_records_the_graph_hash_for_arm_n_only(
+    arms: list[Arm], recorded: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Arm N's records carry the hash of the graph's Cypher export, read once when
+    the run opens. A run without arm N records "none" and reads no graph."""
+    exported: list[object] = []
+    live = NoGraph()
+
+    def export(graph: object) -> Snapshot:
+        exported.append(graph)
+        return Snapshot("text", "ab" * 32)
+
+    @contextmanager
+    def graph(
+        _: object, as_of: date | None, wh: Warehouse | None = None
+    ) -> Iterator[Any]:
+        arm_adapters.configure_neo(live, as_of, wh)
+        yield live
+        arm_adapters.configure_neo(None)
+
+    stubs: dict[str, Any] = {
+        "require_environment": lambda *a: None,
+        "require_env": lambda name: "space",
+        "check_manifest": lambda *a, **k: "hash",
+        "resolve_application_ids": lambda p, roles: p,
+        "databricks_backend": lambda endpoint: FakeSqlBackend(Platform.DATABRICKS),
+        "model_client": lambda *a, **k: None,
+        "neo4j_settings": lambda: None,
+        "neo_graph": graph,
+        "export_graph": export,
+    }
+    for name, stub in stubs.items():
+        monkeypatch.setattr(cli, name, stub)
+    monkeypatch.setattr(HarnessConfig, "databricks_endpoint", lambda self: None)
+    plan = Plan.model_construct(manifest=tmp_path, holdout_dir=tmp_path)
+    with cli.open_runner(plan, arms, [], "") as runner:
+        assert runner.graph_snapshot == recorded
+        assert runner.layer_snapshot == "none"
+    assert exported == ([live] if Arm.NEO4J in arms else [])
 
 
 def test_the_model_sees_shown_and_the_log_keeps_both(backend: FakeSqlBackend) -> None:
