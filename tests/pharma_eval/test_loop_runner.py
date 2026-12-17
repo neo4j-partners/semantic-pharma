@@ -25,7 +25,7 @@ from pharma_eval.agent.fakes import (
     tool_use,
 )
 from pharma_eval.agent.llm import LLMContextTooLongError, LLMError, LLMResponse
-from pharma_eval.agent.loop import MODEL_CONTEXT_WINDOW_EXCEEDED, run_agent
+from pharma_eval.agent.loop import MODEL_CONTEXT_WINDOW_EXCEEDED, AgentRun, run_agent
 from pharma_eval.agent.prompts import (
     FINAL_ANSWER,
     KNOWLEDGE_HEADER,
@@ -323,6 +323,60 @@ def test_runner_goes_on_after_a_run_over_the_context_window(
     assert json.loads(raw[-1])["stop_reason"] == CONTEXT_TOO_LONG
     print_record(records[0])  # The progress line names why the run ended.
     assert capsys.readouterr().out.rstrip().endswith(f" {CONTEXT_TOO_LONG}")
+
+
+class FailsOnTheSecondCallLLM:
+    """Answers the first call with a SQL tool call, then fails like a dropped
+    stream."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def create(self, **kwargs: object) -> LLMResponse:
+        self.calls += 1
+        if self.calls == 1:
+            return tool_response(tool_use("run_sql", {"sql": "SELECT 1"}))
+        raise LLMError("ReadTimeout: read timed out")
+
+
+def test_a_run_that_fails_keeps_what_the_loop_did_before(ctx: ToolContext) -> None:
+    run = AgentRun()
+    with pytest.raises(LLMError):
+        run_agent(
+            llm=FailsOnTheSecondCallLLM(),
+            registry=_registry(),
+            system="sys",
+            user="q",
+            ctx=ctx,
+            run=run,
+        )
+    assert [m["role"] for m in run.messages] == ["user", "assistant", "user"]
+    assert (run.model_turns, [c.name for c in run.tool_calls]) == (1, ["run_sql"])
+    assert run.usage.output_tokens > 0
+    assert [e["type"] for e in run.events] == ["model", "tool"]
+
+
+def test_an_attempt_that_fails_keeps_its_sql_and_transcript(
+    root: Path, tmp_path: Path
+) -> None:
+    runner = _runner(root, tmp_path, FailsOnTheSecondCallLLM())
+    question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
+    record = runner.run_one(RunSpec("B1", Arm.WAREHOUSE, question, 1))
+    assert record.infra_error == "LLMError: ReadTimeout: read timed out"
+    assert (record.stop_reason, record.model_turns) == ("infra_error", 1)
+    assert (record.tool_calls, record.sql_queries) == (1, 1)
+    assert [s.sql for s in record.executed_sql] == ["SELECT 1"]
+    assert record.cost_usd > 0
+    transcript = json.loads((tmp_path / record.transcript_path).read_text())
+    assert [m["role"] for m in transcript["messages"]] == ["user", "assistant", "user"]
+    assert [c["name"] for c in transcript["tool_calls"]] == ["run_sql"]
+    raw = (tmp_path / record.raw_path).read_text().splitlines()
+    assert [json.loads(line)["type"] for line in raw] == [
+        "start",
+        "model",
+        "tool",
+        "end",
+    ]
 
 
 def test_dry_run_cli(

@@ -70,6 +70,7 @@ def run_agent(
     max_turns: int = 25,
     clock: Callable[[], float] = time.monotonic,
     tags: Mapping[str, str] | None = None,
+    run: AgentRun | None = None,
 ) -> AgentRun:
     """Run the loop until the model stops, refuses, runs out of tokens or turns,
     or the conversation outgrows the context window.
@@ -78,8 +79,12 @@ def run_agent(
     context_too_long. The run keeps the usage of the turns before it, and its
     record counts as a completed, failed run. tags go on every model call, for
     usage tracking in the AI Gateway.
+
+    run is the record the loop fills. A caller that passes one keeps the messages,
+    tool calls and usage of the turns that finished before an error ended the loop.
     """
-    run = AgentRun(messages=[{"role": "user", "content": user}])
+    run = AgentRun() if run is None else run
+    run.messages.append({"role": "user", "content": user})
     started = clock()
     tools = registry.definitions()
     while True:

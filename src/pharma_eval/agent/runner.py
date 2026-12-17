@@ -442,8 +442,9 @@ class Runner:
         start_event["tools"] = registry.names()
         infra_error: str | None = None
         fatal: LLMRequestError | None = None
+        run = AgentRun()
         try:
-            run = run_agent(
+            run_agent(
                 llm=(llm := _Metered(self.llm, prices := self.harness.prices)),
                 registry=registry,
                 system=system,
@@ -451,6 +452,7 @@ class Runner:
                 ctx=ctx,
                 max_turns=self.harness.max_turns,
                 tags={"run_id": spec.run_id, "arm": spec.arm.value},
+                run=run,
             )
         except Exception as exc:
             # The run boundary. A refused request is written, then stops the batch.
@@ -465,7 +467,8 @@ class Runner:
                 infra_error = f"{LOAD_STOP}{SQL_TIMEOUT}: {exc}"
             elif self.workers > 1 and is_rate_limit(exc):
                 infra_error = f"{LOAD_STOP}{RATE_LIMIT}: {infra_error}"
-            run = AgentRun(stop_reason="infra_error", usage=llm.usage)
+            # The run keeps the turns and tool calls that finished before the error.
+            run.stop_reason, run.usage = "infra_error", llm.usage
         stem = spec.run_id if attempt == 1 else f"{spec.run_id}.attempt{attempt}"
         # A long tier prices each call on its own card, never the summed usage.
         cost = cost_usd(run.usage, prices) if prices.long_context is None else llm.cost
