@@ -308,6 +308,20 @@ def test_a_run_that_stopped_early_is_still_checked_for_forbidden_reads(  # noqa:
     assert got == (verdict, broke, 0.0)
 
 
+def test_the_unparsed_sql_count_includes_history_genie_sql(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sent = ExecutedStatement(Platform.DATABRICKS, "SELECT (", "sp", "x", "genie")
+    genie = {"R1": [replace(sent, tool="genie_ask")]}
+    run, extract = (
+        _record("R1", arm=Arm.DATABRICKS),
+        Extraction(dict(DECLINED), (), 1, Usage()),
+    )
+    schemas, extracts = {"Q1": (DECLINE, None)}, {"R1": extract}
+    write_scores(tmp_path / "s.csv", [run], schemas, extracts, {}, genie=genie)
+    assert capsys.readouterr().err == "sql unparsed: 1 of 1 statements\n"
+
+
 def test_genie_sql_found_in_query_history_is_checked_for_forbidden_reads(
     tmp_path: Path,
 ) -> None:

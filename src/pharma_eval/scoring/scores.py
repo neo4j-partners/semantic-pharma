@@ -42,8 +42,8 @@ the run read a forbidden table. The extract step retries such a run. A run with 
 that parses in no dialect and no other policy break has an empty policy_break, as
 its reads went unchecked. It gets the verdict ``unchecked``, and its score, strict
 and lenient_strict cells stay empty, since each hangs on the policy. Stderr names
-each unparsed numeric fact by run and fact, and counts the SQL that parses in no
-dialect.
+each unparsed numeric fact by run and fact, and counts the SQL, query history's
+Genie SQL included, that parses in no dialect.
 """
 
 from __future__ import annotations
@@ -247,7 +247,9 @@ def write_scores(  # noqa: PLR0913
     rows = [
         score_row(r, schemas[r.question_id], x, a, genie, aliases) for r, x, a in found
     ]
-    sql = [s.sql for r in runs for s in r.executed_sql if s.agent_written]
+    sent = [s for r in runs for s in r.executed_sql if s.agent_written]
+    sent += [s for r in runs for s in genie.get(r.run_id, ())]
+    sql = [s.sql for s in sent]
     bad = sum(not _statements(text) for text in sql)
     sys.stderr.write(f"sql unparsed: {bad} of {len(sql)} statements\n")
     path.parent.mkdir(parents=True, exist_ok=True)
