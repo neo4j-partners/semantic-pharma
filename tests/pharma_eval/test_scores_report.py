@@ -1067,3 +1067,46 @@ def test_table_18_leaves_unread_runs_out(tmp_path: Path) -> None:
         writer.writerows([*second, extra | {"verdict": scores.UNREAD_VERDICT}])
     assert len(read_scores(c12 / "scores.csv")) == 4
     assert report.table_18(d, [*CONTEXT_ROWS, CONTEXT_ROWS[0] | unread]) == want
+
+
+def test_a_forbidden_read_left_out_with_its_question_is_named() -> None:
+    """D's only run on S01 is unread, so S01 leaves the tables, and with it W's
+    scored run there that read a forbidden table."""
+    rows = _rows({"W": ZERO, "D": ZERO, "N": ZERO})
+    rows[0] |= {"policy_break": "true"}  # W_S01_r1, scored
+    rows[40] |= UNREAD | {"policy_break": ""}  # D_S01_r1
+    disclosed = _section(build_report(rows, TAGS, LINES, title="t"), "Disclosures")
+    assert report.DROPPED.format("S01") in disclosed
+    assert report.UNREAD_FORBIDDEN.format("W_S01_r1") in disclosed
+
+
+def test_a_question_drops_when_an_arm_has_no_scored_run_in_a_section() -> None:
+    """D's run on S01 in section r2 is unread, and its run in r1 is scored. S01
+    leaves the tables, so table 12 still pairs both sections."""
+    rows = _rows({"W": PAIRS, "D": PAIRS, "N": PAIRS})
+    for row in rows:
+        n = int(row["run_id"][-1])
+        row |= {"batch": "B2", "replicate": "21"[n - 1]}
+        row["started_at"] = f"2026-12-0{n}T12:00:00+00:00"
+    [unread] = [r for r in rows if r["run_id"] == "D_S01_r1"]
+    unread |= UNREAD
+    text = build_report(rows, TAGS, LINES, title="t")
+    assert report.DROPPED.format("S01") in _section(text, "Disclosures")
+    drift = _section(text, "Table 12: drift between sections")
+    assert "B2 r1 minus B2 r2" in drift
+    assert all(f"| {a} | 39 | 0.000 [0.000, 0.000] |" in drift for a in "WDN")
+
+
+def test_table_18_drops_a_question_from_both_sides(tmp_path: Path) -> None:
+    """This folder drops QX2, where D's only run is unread. The c12 side drops it
+    too, though c12 scored it, so both columns cover QX1 only."""
+    shutil.copytree(CONTEXT, d := tmp_path / "b2")
+    shutil.copytree(CONTEXT / "c12", c12 := tmp_path / "c12")
+    want = report.table_18(d, CONTEXT_ROWS)
+    with (c12 / "scores.csv").open("a", newline="") as handle:
+        handle.write("c12_W_QX2_r1,W,QX2,1,0\n")
+    qx2 = {"question": "QX2", "replicate": "1"}
+    main = [{"run_id": "t_W_QX2_r1", "agent": "W", "strict": "1"} | qx2]
+    main += [{"run_id": "t_D_QX2_r1", "agent": "D", "strict": ""} | qx2]
+    main[-1] |= {"verdict": scores.UNREAD_VERDICT}
+    assert report.table_18(d, [*CONTEXT_ROWS, *main]) == want

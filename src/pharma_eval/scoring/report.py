@@ -200,7 +200,7 @@ NO_PAIRS = "No question has a value for both arms, so there is no test and no ve
 HOLM_FAMILY = "Holm family: {} of the {} tested rows were run ({}). Rows not run are "
 HOLM_FAMILY += "left out, so the correction counts only these."
 UNREAD = "Runs with an unread fact, left out of every scored table: {}."
-UNREAD_FORBIDDEN = "Of those, these read a forbidden table: {}."
+UNREAD_FORBIDDEN = "Of the runs left out, these read a forbidden table: {}."
 DROPPED = "Questions left out of every scored table, because an arm has no scored "
 DROPPED += "run on them: {}."
 
@@ -217,7 +217,7 @@ class Estimate:
 
 @dataclass(frozen=True)
 class Scored:
-    """The rows the scored tables read, the unread runs and those of them that read a
+    """The rows the scored tables read, the unread runs, the runs left out that read a
     forbidden table, and the questions left out."""
 
     rows: list[Mapping[str, str]]
@@ -249,7 +249,8 @@ def scored(rows: Rows) -> Scored:
     kept = [r for r in rows if not _unread(r) and r["question"] not in dropped]
     if unread and not kept:
         raise ConfigError("no question has a scored run on every arm")
-    forbidden = [r["run_id"] for r in unread if is_true(r.get("policy_break"))]
+    out = [r for r in rows if _unread(r) or r["question"] in dropped]
+    forbidden = [r["run_id"] for r in out if is_true(r.get("policy_break"))]
     ids = sorted(r["run_id"] for r in unread)
     return Scored(kept, tuple(ids), tuple(sorted(forbidden)), tuple(dropped))
 
@@ -373,10 +374,12 @@ def table_18(d: Path, rows: Rows) -> list[str]:
     path = (d / ".." / C12 / "scores.csv").resolve()
     if path.parent == d.resolve() or not path.exists():
         return [*lines, NO_C12]
-    rows = scored(rows).rows
+    left, right = scored(rows), scored(scores.read_scores(path))
+    drop = {*left.dropped, *right.dropped}  # from both sides, so they stay paired
+    rows = [r for r in left.rows if r["question"] not in drop]
+    second = [r for r in right.rows if r["question"] not in drop]
     body, main = list[list[Any]](), _by_arm(rows, _arms(rows))
     prices = context.price_tables(REPO_DIR / DEFAULT_CONFIG)
-    second = scored(scores.read_scores(path)).rows
     for arm, got in _by_arm(second, _arms(second)).items():
         asked = {r["question"] for r in got}
         same = [r for r in main[arm] if r["question"] in asked]
