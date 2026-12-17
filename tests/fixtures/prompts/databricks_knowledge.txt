@@ -982,7 +982,7 @@ metrics:
       display_name: Territory
       synonyms:
       - terr
-    usage: Every prescription row repeats once per brand in its market, so always group or filter by brand.
+    usage: Every prescription row repeats once per brand in its market, so always group or filter by brand. Null means the group holds more than one brand, not zero.
     notes:
     - The knowledge expression uses :brand and names the market join in a SQL comment. The view fans each row out to the brands of its market and measures share per brand.
     - Market rows join on eff_from to eff_to holding the week.
@@ -1402,7 +1402,7 @@ metrics:
       synonyms:
       - quarter
     measure: CASE WHEN COUNT(DISTINCT rep_id) = 1 AND COUNT(DISTINCT goal_brand) = 1 AND COUNT(DISTINCT fqtr) = 1 THEN SUM(trx_qty) / (MAX(trx_goal) * COUNT(DISTINCT wk_end_dt) / 13) END
-    usage: Group by rep, goal brand and fiscal quarter. Elapsed weeks are the weeks with data in the quarter.
+    usage: Group by rep, goal brand and fiscal quarter. Elapsed weeks are the weeks with data in the quarter. Null means the group spans more than one rep, goal brand or fiscal quarter, not zero.
     notes:
     - TEAL and CORAL reps match prescribers on terr_id. INDIGO reps match every territory in their district.
     - The fiscal quarter is assumed to equal the calendar quarter of wk_end_dt.
@@ -1512,7 +1512,7 @@ metrics:
       expr: material_typ
       display_name: Material type
     measure: CASE WHEN COUNT(DISTINCT dc_id) = 1 AND COUNT(DISTINCT material_id) = 1 THEN MAX(on_hand_units) / (SUM(units) / 28.0) END
-    usage: Group by DC and material. On hand is the latest snapshot. Demand is wholesaler shipments in the 28 days to 2026-09-30.
+    usage: Group by DC and material. Null means the group spans more than one DC or material, not zero. On hand is the latest snapshot. Demand is wholesaler shipments in the 28 days to 2026-09-30.
     notes:
     - The latest snapshot and the 28-day shipment window come from a UNION ALL source, so the knowledge expression applies unchanged.
     - The 28-day window ends at the manifest as-of date 2026-09-30, not today.

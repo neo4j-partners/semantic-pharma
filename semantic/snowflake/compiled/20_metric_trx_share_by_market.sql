@@ -1,6 +1,6 @@
 -- Written by pharma-sf compile. Do not edit. UNTESTED on Snowflake.
 
-CREATE OR REPLACE VIEW NEO4J_FIELD_SEMANTIC_PHARMA.PHARMA_SEMANTIC.TRX_SHARE_BY_MARKET_ROWS COMMENT = 'Brand TRx share within its therapeutic market: brand TRx / TRx of all packs in the brand\'s market definition (BIZ.MKT_DEF_DRIVER). Ratified by Commercial Analytics. Never divide by all products. Ratified by Commercial Analytics. Every prescription row repeats once per brand in its market, so always group or filter by brand.'
+CREATE OR REPLACE VIEW NEO4J_FIELD_SEMANTIC_PHARMA.PHARMA_SEMANTIC.TRX_SHARE_BY_MARKET_ROWS COMMENT = 'Brand TRx share within its therapeutic market: brand TRx / TRx of all packs in the brand\'s market definition (BIZ.MKT_DEF_DRIVER). Ratified by Commercial Analytics. Never divide by all products. Ratified by Commercial Analytics. Every prescription row repeats once per brand in its market, so always group or filter by brand. Null means the group holds more than one brand, not zero.'
 AS
 WITH brand_market AS (
   SELECT DISTINCT d.mkt_def, p.brand_nm AS share_brand
@@ -31,6 +31,6 @@ DIMENSIONS (
   metric_rows.territory AS terr_id WITH SYNONYMS = ('Territory', 'terr') COMMENT = 'Territory'
 )
 METRICS (
-  metric_rows.trx_share_by_market AS CASE WHEN COUNT(DISTINCT share_brand) = 1 THEN SUM(CASE WHEN brand_nm = share_brand THEN trx_qty ELSE 0 END) / NULLIF(SUM(trx_qty), 0) END WITH SYNONYMS = ('TRx share of market', 'market share', 'share', 'TRx share', 'share of market') COMMENT = 'Brand TRx share within its therapeutic market: brand TRx / TRx of all packs in the brand\'s market definition (BIZ.MKT_DEF_DRIVER). Ratified by Commercial Analytics. Never divide by all products. Ratified by Commercial Analytics. Every prescription row repeats once per brand in its market, so always group or filter by brand.'
+  metric_rows.trx_share_by_market AS CASE WHEN COUNT(DISTINCT share_brand) = 1 THEN SUM(CASE WHEN brand_nm = share_brand THEN trx_qty ELSE 0 END) / NULLIF(SUM(trx_qty), 0) END WITH SYNONYMS = ('TRx share of market', 'market share', 'share', 'TRx share', 'share of market') COMMENT = 'Brand TRx share within its therapeutic market: brand TRx / TRx of all packs in the brand\'s market definition (BIZ.MKT_DEF_DRIVER). Ratified by Commercial Analytics. Never divide by all products. Ratified by Commercial Analytics. Every prescription row repeats once per brand in its market, so always group or filter by brand. Null means the group holds more than one brand, not zero.'
 )
-COMMENT = 'Brand TRx share within its therapeutic market: brand TRx / TRx of all packs in the brand\'s market definition (BIZ.MKT_DEF_DRIVER). Ratified by Commercial Analytics. Never divide by all products. Ratified by Commercial Analytics. Every prescription row repeats once per brand in its market, so always group or filter by brand.';
+COMMENT = 'Brand TRx share within its therapeutic market: brand TRx / TRx of all packs in the brand\'s market definition (BIZ.MKT_DEF_DRIVER). Ratified by Commercial Analytics. Never divide by all products. Ratified by Commercial Analytics. Every prescription row repeats once per brand in its market, so always group or filter by brand. Null means the group holds more than one brand, not zero.';

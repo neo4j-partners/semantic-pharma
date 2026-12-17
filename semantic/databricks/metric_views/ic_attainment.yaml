@@ -1,5 +1,5 @@
 version: '1.1'
-comment: 'Paced IC attainment QTD: rep territory TRx for the goal brand since quarter start / (quarterly trx_goal x elapsed weeks / 13). Ratified by Finance. Ratified by Finance. Group by rep, goal brand and fiscal quarter. Elapsed weeks are the weeks with data in the quarter.'
+comment: 'Paced IC attainment QTD: rep territory TRx for the goal brand since quarter start / (quarterly trx_goal x elapsed weeks / 13). Ratified by Finance. Ratified by Finance. Group by rep, goal brand and fiscal quarter. Elapsed weeks are the weeks with data in the quarter. Null means the group spans more than one rep, goal brand or fiscal quarter, not zero.'
 source: |-
   SELECT
     g.rep_id, g.brand_nm AS goal_brand, g.fqtr, g.trx_goal,

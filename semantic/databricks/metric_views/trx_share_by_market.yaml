@@ -1,5 +1,5 @@
 version: '1.1'
-comment: 'Brand TRx share within its therapeutic market: brand TRx / TRx of all packs in the brand''s market definition (biz.mkt_def_driver). Ratified by Commercial Analytics. Never divide by all products. Ratified by Commercial Analytics. Every prescription row repeats once per brand in its market, so always group or filter by brand.'
+comment: 'Brand TRx share within its therapeutic market: brand TRx / TRx of all packs in the brand''s market definition (biz.mkt_def_driver). Ratified by Commercial Analytics. Never divide by all products. Ratified by Commercial Analytics. Every prescription row repeats once per brand in its market, so always group or filter by brand. Null means the group holds more than one brand, not zero.'
 source: |-
   WITH brand_market AS (
     SELECT DISTINCT d.mkt_def, p.brand_nm AS share_brand

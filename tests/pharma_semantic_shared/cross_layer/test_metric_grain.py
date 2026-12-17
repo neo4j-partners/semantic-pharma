@@ -10,6 +10,7 @@ count. Each query here is arm N's P3 SQL over the seed-42 warehouse in DuckDB.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 import duckdb
@@ -103,6 +104,7 @@ def _query(
 
 
 COARSER = [
+    ("days_of_supply", ["dc_id"], []),
     ("days_of_supply", ["material_id"], []),
     ("days_of_supply", ["region"], []),
     ("days_of_supply", [], [("material_id", "FG-1001")]),
@@ -149,6 +151,17 @@ def test_the_grain_keeps_the_ratified_value(
     specs: dict[str, SharedMetricSpec],
     source_store: duckdb.DuckDBPyConnection,
 ) -> None:
+    """At the grain the guarded measure equals the knowledge expression.
+
+    The expression is the oracle because the knowledge layer ratified it as the
+    metric's value at its grain, and the guard must not change that value.
+    ``test_a_measure_matches_hand_arithmetic`` checks the measures against
+    numbers worked out by hand. Groupings that add a dimension to the grain are
+    not run here: days of supply by DC, material and material type, IC
+    attainment with team or territory, and TRx share by brand with week, month,
+    channel, plan or territory. Each group still holds one grain, so the guard
+    passes it.
+    """
     spec = specs[name]
     got = _query(source_store, spec, dimensions, filters)
     want = _query(source_store, spec, dimensions, filters, RATIFIED[name])
@@ -169,3 +182,78 @@ def test_the_snowflake_measure_gives_no_value_either(
     got = _query(source_store, specs[name], dimensions, filters, native.measure)
     assert got
     assert set(got.values()) == {None}, (name, dimensions, got)
+
+
+Rows = list[tuple[object, ...]]
+HAND: list[tuple[str, str | None, Rows, float | None]] = [
+    (
+        "days_of_supply",
+        "dc_id, material_id, on_hand_units, units",
+        [("DC-A", "M1", 280, 100), ("DC-A", "M1", 280, 40)],
+        280 / (140 / 28),
+    ),
+    ("days_of_supply", None, [("DC-A", "M2", 50, 28)], None),
+    ("days_of_supply", None, [("DC-B", "M1", 50, 28)], None),
+    (
+        "ic_attainment",
+        "rep_id, goal_brand, fqtr, trx_qty, trx_goal, wk_end_dt",
+        [("R1", "B1", "Q1", 30, 1300, "w1"), ("R1", "B1", "Q1", 20, 1300, "w2")],
+        50 / (1300 * 2 / 13),
+    ),
+    ("ic_attainment", None, [("R2", "B1", "Q1", 20, 1300, "w1")], None),
+    ("ic_attainment", None, [("R1", "B2", "Q1", 20, 1300, "w1")], None),
+    ("ic_attainment", None, [("R1", "B1", "Q2", 20, 1300, "w1")], None),
+    (
+        "trx_share_by_market",
+        "share_brand, brand_nm, trx_qty",
+        [("B1", "B1", 30), ("B1", "B2", 70)],
+        30 / 100,
+    ),
+    ("trx_share_by_market", None, [("B2", "B1", 30), ("B2", "B2", 70)], None),
+]
+"""Rows of each metric's source columns and the value worked out by hand. A
+case without columns adds its rows to the last case with columns: one more DC,
+material, rep, goal brand, quarter or share brand, which gives NULL."""
+
+
+@dataclass(frozen=True)
+class HandCase:
+    name: str
+    columns: str
+    rows: tuple[tuple[object, ...], ...]
+    want: float | None
+
+
+def _hand_cases() -> list[HandCase]:
+    cases = []
+    columns, base = "", []
+    for name, cols, rows, want in HAND:
+        if cols is not None:
+            columns, base = cols, rows
+        extra = rows if cols is None else []
+        cases.append(HandCase(name, columns, (*base, *extra), want))
+    return cases
+
+
+@pytest.mark.parametrize("arm", ["shared", "snowflake"])
+@pytest.mark.parametrize("case", _hand_cases())
+def test_a_measure_matches_hand_arithmetic(
+    arm: str, case: HandCase, specs: dict[str, SharedMetricSpec]
+) -> None:
+    """Each measure over a few rows: the value at one grain, NULL over two."""
+    if arm == "shared":
+        measure = specs[case.name].measure
+    else:
+        native = load_native(COMMITTED_DATABASE, "2026-09-30")
+        measure = native.metrics[case.name].measure
+    con = duckdb.connect()
+    marks = ", ".join("?" * len(case.columns.split(",")))
+    # The SQL is built from this file's constants and the committed specs.
+    values = f"(VALUES ({marks})) AS v({case.columns})"
+    create = f"CREATE TABLE t AS SELECT * FROM {values}"  # noqa: S608
+    con.execute(create, case.rows[0])
+    con.executemany(f"INSERT INTO t VALUES ({marks})", case.rows[1:])  # noqa: S608
+    select = f"SELECT {measure} FROM t"  # noqa: S608
+    [duck] = sqlglot.transpile(select, read="databricks", write="duckdb")
+    [(got,)] = con.execute(duck).fetchall()
+    assert got == (None if case.want is None else pytest.approx(case.want))

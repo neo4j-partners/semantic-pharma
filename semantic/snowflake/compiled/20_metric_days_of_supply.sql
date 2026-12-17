@@ -1,6 +1,6 @@
 -- Written by pharma-sf compile. Do not edit. UNTESTED on Snowflake.
 
-CREATE OR REPLACE VIEW NEO4J_FIELD_SEMANTIC_PHARMA.PHARMA_SEMANTIC.DAYS_OF_SUPPLY_ROWS COMMENT = 'Latest on-hand units / average daily units shipped from that DC over the last 28 days. Ratified by Supply Planning. Group by DC and material. On hand is the latest snapshot. Demand is wholesaler shipments in the 28 days to 2026-09-30.'
+CREATE OR REPLACE VIEW NEO4J_FIELD_SEMANTIC_PHARMA.PHARMA_SEMANTIC.DAYS_OF_SUPPLY_ROWS COMMENT = 'Latest on-hand units / average daily units shipped from that DC over the last 28 days. Ratified by Supply Planning. Group by DC and material. Null means the group spans more than one DC or material, not zero. On hand is the latest snapshot. Demand is wholesaler shipments in the 28 days to 2026-09-30.'
 AS
 SELECT u.dc_id, u.material_id, u.on_hand_units, u.safety_stock_units, u.units,
   d.dc_nm, d.region, m.material_desc, m.material_typ
@@ -28,6 +28,6 @@ DIMENSIONS (
   metric_rows.material_type AS material_typ WITH SYNONYMS = ('Material type') COMMENT = 'Material type'
 )
 METRICS (
-  metric_rows.days_of_supply AS CASE WHEN COUNT(DISTINCT dc_id) = 1 AND COUNT(DISTINCT material_id) = 1 THEN MAX(on_hand_units) / (SUM(units) / 28.0) END WITH SYNONYMS = ('Days of supply', 'DOS', 'days on hand', 'inventory cover', 'weeks of supply') COMMENT = 'Latest on-hand units / average daily units shipped from that DC over the last 28 days. Ratified by Supply Planning. Group by DC and material. On hand is the latest snapshot. Demand is wholesaler shipments in the 28 days to 2026-09-30.'
+  metric_rows.days_of_supply AS CASE WHEN COUNT(DISTINCT dc_id) = 1 AND COUNT(DISTINCT material_id) = 1 THEN MAX(on_hand_units) / (SUM(units) / 28.0) END WITH SYNONYMS = ('Days of supply', 'DOS', 'days on hand', 'inventory cover', 'weeks of supply') COMMENT = 'Latest on-hand units / average daily units shipped from that DC over the last 28 days. Ratified by Supply Planning. Group by DC and material. Null means the group spans more than one DC or material, not zero. On hand is the latest snapshot. Demand is wholesaler shipments in the 28 days to 2026-09-30.'
 )
-COMMENT = 'Latest on-hand units / average daily units shipped from that DC over the last 28 days. Ratified by Supply Planning. Group by DC and material. On hand is the latest snapshot. Demand is wholesaler shipments in the 28 days to 2026-09-30.';
+COMMENT = 'Latest on-hand units / average daily units shipped from that DC over the last 28 days. Ratified by Supply Planning. Group by DC and material. Null means the group spans more than one DC or material, not zero. On hand is the latest snapshot. Demand is wholesaler shipments in the 28 days to 2026-09-30.';

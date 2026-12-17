@@ -1,6 +1,6 @@
 -- Written by pharma-sf compile. Do not edit. UNTESTED on Snowflake.
 
-CREATE OR REPLACE VIEW NEO4J_FIELD_SEMANTIC_PHARMA.PHARMA_SEMANTIC.IC_ATTAINMENT_ROWS COMMENT = 'Paced IC attainment QTD: rep territory TRx for the goal brand since quarter start / (quarterly TRX_GOAL x elapsed weeks / 13). Ratified by Finance. Ratified by Finance. Group by rep, goal brand and fiscal quarter. Elapsed weeks are the weeks with data in the quarter.'
+CREATE OR REPLACE VIEW NEO4J_FIELD_SEMANTIC_PHARMA.PHARMA_SEMANTIC.IC_ATTAINMENT_ROWS COMMENT = 'Paced IC attainment QTD: rep territory TRx for the goal brand since quarter start / (quarterly TRX_GOAL x elapsed weeks / 13). Ratified by Finance. Ratified by Finance. Group by rep, goal brand and fiscal quarter. Elapsed weeks are the weeks with data in the quarter. Null means the group spans more than one rep, goal brand or fiscal quarter, not zero.'
 AS
 SELECT
   g.rep_id, g.brand_nm AS goal_brand, g.fqtr, g.trx_goal,
@@ -36,6 +36,6 @@ DIMENSIONS (
   metric_rows.fiscal_quarter AS fqtr WITH SYNONYMS = ('Fiscal quarter', 'quarter') COMMENT = 'Fiscal quarter'
 )
 METRICS (
-  metric_rows.ic_attainment AS CASE WHEN COUNT(DISTINCT rep_id) = 1 AND COUNT(DISTINCT goal_brand) = 1 AND COUNT(DISTINCT fqtr) = 1 THEN SUM(trx_qty) / (MAX(trx_goal) * COUNT(DISTINCT wk_end_dt) / 13) END WITH SYNONYMS = ('IC attainment (paced, QTD)', 'attainment', 'goal attainment', 'quota attainment', 'IC attainment', 'percent to goal') COMMENT = 'Paced IC attainment QTD: rep territory TRx for the goal brand since quarter start / (quarterly TRX_GOAL x elapsed weeks / 13). Ratified by Finance. Ratified by Finance. Group by rep, goal brand and fiscal quarter. Elapsed weeks are the weeks with data in the quarter.'
+  metric_rows.ic_attainment AS CASE WHEN COUNT(DISTINCT rep_id) = 1 AND COUNT(DISTINCT goal_brand) = 1 AND COUNT(DISTINCT fqtr) = 1 THEN SUM(trx_qty) / (MAX(trx_goal) * COUNT(DISTINCT wk_end_dt) / 13) END WITH SYNONYMS = ('IC attainment (paced, QTD)', 'attainment', 'goal attainment', 'quota attainment', 'IC attainment', 'percent to goal') COMMENT = 'Paced IC attainment QTD: rep territory TRx for the goal brand since quarter start / (quarterly TRX_GOAL x elapsed weeks / 13). Ratified by Finance. Ratified by Finance. Group by rep, goal brand and fiscal quarter. Elapsed weeks are the weeks with data in the quarter. Null means the group spans more than one rep, goal brand or fiscal quarter, not zero.'
 )
-COMMENT = 'Paced IC attainment QTD: rep territory TRx for the goal brand since quarter start / (quarterly TRX_GOAL x elapsed weeks / 13). Ratified by Finance. Ratified by Finance. Group by rep, goal brand and fiscal quarter. Elapsed weeks are the weeks with data in the quarter.';
+COMMENT = 'Paced IC attainment QTD: rep territory TRx for the goal brand since quarter start / (quarterly TRX_GOAL x elapsed weeks / 13). Ratified by Finance. Ratified by Finance. Group by rep, goal brand and fiscal quarter. Elapsed weeks are the weeks with data in the quarter. Null means the group spans more than one rep, goal brand or fiscal quarter, not zero.';
