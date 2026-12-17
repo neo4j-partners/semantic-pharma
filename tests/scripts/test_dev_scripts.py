@@ -7,6 +7,7 @@ import importlib.util
 import os
 import stat
 import sys
+import time
 from pathlib import Path
 from types import ModuleType
 from typing import Protocol
@@ -256,3 +257,30 @@ def test_rebuild_stops_before_any_step_without_a_recorded_id(
     assert rebuild.main(runner) == 2
     assert runner.ran == []
     assert "record-ids" in capsys.readouterr().err
+
+
+def test_run_step_kills_a_grandchild_that_outlives_the_timeout(
+    run_steps: ModuleType, tmp_path: Path
+) -> None:
+    marker = tmp_path / "late.txt"
+    late = (
+        "import time, pathlib; time.sleep(1.5); "
+        f"pathlib.Path({str(marker)!r}).write_text('x')"
+    )
+    code = (
+        "import subprocess, sys, time; "
+        f"subprocess.Popen([sys.executable, '-c', {late!r}]); "
+        "time.sleep(30)"
+    )
+    step = _python(run_steps, "parent", code, timeout=0.4)
+    assert run_steps.run_step(step, tmp_path / "logs") == 124
+    time.sleep(2.5)
+    assert not marker.exists()
+
+
+def test_run_step_makes_a_private_log_folder(
+    run_steps: ModuleType, tmp_path: Path
+) -> None:
+    log_dir = tmp_path / "logs"
+    run_steps.run_step(_python(run_steps, "ok", "pass"), log_dir)
+    assert stat.S_IMODE(log_dir.stat().st_mode) == 0o700

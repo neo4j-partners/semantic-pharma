@@ -235,3 +235,24 @@ def test_a_plain_run_never_signs_in_to_read_the_space(
     )
     script.main([])
     assert fake.calls == BEFORE_LIVE
+
+
+def test_live_names_only_the_error_type_when_the_space_cannot_be_read(
+    monkeypatch: pytest.MonkeyPatch, script: ModuleType
+) -> None:
+    fake = Fake(env=ENV | {"PHARMA_GENIE_SPACE_ID": "space-1"})
+    _wire(monkeypatch, script, fake)
+
+    def unreadable(space_id: str) -> None:
+        raise ValueError("secret detail space-1 token-xyz")
+
+    monkeypatch.setattr(
+        fake,
+        "sign_in",
+        lambda env: SimpleNamespace(genie=SimpleNamespace(get_space=unreadable)),
+    )
+    with pytest.raises(SystemExit) as stop:
+        script.main(["--live"])
+    message = str(stop.value.code)
+    assert "could not read the Genie space (ValueError)" in message
+    assert "token-xyz" not in message

@@ -250,3 +250,26 @@ def test_record_ids_failure_exits_nonzero(
     monkeypatch.setattr(aura_ids, "record_ids", fail)
     ctx = make_ctx()
     assert cli.main(["neo4j", "aura", "record-ids"], lambda **_: ctx) == 1
+
+
+def test_record_ids_for_one_instance_refuses_the_others_recorded_id(
+    make_ctx: ContextFactory, tmp_path: Path
+) -> None:
+    folder = tmp_path / "scratch"
+    folder.mkdir()
+    (folder / "aura-1.dbid").write_text(f"{SCORED_DB}\n")
+    ctx = make_ctx({"SCRATCH": str(folder)})
+    with pytest.raises(InfraError, match="scored instance has the same database id"):
+        aura_ids.record_ids(ctx, (DEV,), read=_reader({"dev": SCORED_DB}))
+    assert not (folder / "aura-2.dbid").exists()
+
+
+def test_record_ids_for_one_instance_allows_a_different_recorded_id(
+    make_ctx: ContextFactory, tmp_path: Path
+) -> None:
+    folder = tmp_path / "scratch"
+    folder.mkdir()
+    (folder / "aura-1.dbid").write_text(f"{SCORED_DB}\n")
+    ctx = make_ctx({"SCRATCH": str(folder)})
+    aura_ids.record_ids(ctx, (DEV,), read=_reader({"dev": DEV_DB}))
+    assert (folder / "aura-2.dbid").read_text().strip() == DEV_DB

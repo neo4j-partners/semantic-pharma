@@ -18,7 +18,7 @@ from pathlib import Path
 from neo4j.exceptions import DriverError, Neo4jError
 
 from pharma_infra.core.context import REPO_DIR, Context, InfraError
-from pharma_infra.neo4j.aura_instances import AuraInstance
+from pharma_infra.neo4j.aura_instances import BOTH, AuraInstance
 from pharma_semantic.neo4j.config import Neo4jSettings, SettingsError
 from pharma_semantic.neo4j.graph import connect
 from pharma_semantic.neo4j.reset import DB_ID_QUERY
@@ -93,6 +93,14 @@ def _write_private(path: Path, text: str) -> None:
     path.chmod(FILE_MODE)
 
 
+def _recorded_id(path: Path) -> str:
+    """The id kept in ``path``, or empty when the file is absent."""
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        return ""
+
+
 def record_ids(
     ctx: Context,
     instances: Sequence[AuraInstance],
@@ -123,6 +131,13 @@ def record_ids(
         raise stop(f"A read failed: {err}") from err
     if len(set(ids.values())) != len(ids):
         raise stop("Both selectors reach the same database")
+    for other in (i for i in BOTH if i not in ids):
+        kept = _recorded_id(folder / other.dbid_file)
+        if kept in ids.values():
+            raise stop(
+                f"The {other.label} instance has the same database id. "
+                "Check the selectors"
+            )
     try:
         folder.mkdir(mode=DIR_MODE, parents=True, exist_ok=True)
         for instance, path in paths.items():

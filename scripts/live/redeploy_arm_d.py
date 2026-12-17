@@ -96,7 +96,7 @@ def refuse_shared_space(ctx: Context) -> None:
     try:
         warehouse = ctx.workspace().genie.get_space(space_id).warehouse_id
     except (DatabricksError, InfraError, ValueError) as err:
-        sys.exit(f"{SCRIPT} could not read the Genie space: {err}")
+        sys.exit(f"{SCRIPT} could not read the Genie space ({type(err).__name__})")
     if warehouse == SHARED_WAREHOUSE_ID:
         sys.exit(f"{SCRIPT} refused: the Genie space runs on the shared warehouse")
 

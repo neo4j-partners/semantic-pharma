@@ -35,7 +35,7 @@ from pharma_infra.core.cli import CommandGroup
 from pharma_infra.core.context import Completed, Context, InfraConfigError, InfraError
 from pharma_infra.neo4j import aura_ids
 from pharma_infra.neo4j.aura_instances import BOTH, AuraInstance, select
-from pharma_settings import FILE_MODE, read_env_file
+from pharma_settings import FILE_MODE, EnvFileError, read_env_file
 from pharma_settings.neo4j_instance import Neo4jInstance
 
 ACTIONS = ("create", "show", "pause", "stop", "resume", "smoke", "delete", "record-ids")
@@ -415,6 +415,9 @@ def _parallel(
             work(inst)
         except InfraError as err:
             return Outcome(inst, err)
+        except (OSError, EnvFileError) as err:
+            reason = getattr(err, "strerror", None) or str(err)
+            return Outcome(inst, InfraError(f"{type(err).__name__}: {reason}"))
         return Outcome(inst)
 
     if not instances:
@@ -441,14 +444,30 @@ def _report(ctx: Context, action: str, outcomes: Sequence[Outcome]) -> None:
     raise InfraError(f"aura {action} failed. {reasons}")
 
 
-def _create(ctx: Context, scope: list[str], instances: Sequence[AuraInstance]) -> int:
-    """Find each instance first, ask once, then create or reuse them in parallel."""
-    names = [ctx.get(i.key("AURA_INSTANCE_NAME")) for i in instances]
+def _require_distinct(ctx: Context) -> None:
+    """Refuse when the two instances share a name or a recorded id.
+
+    It checks both instances, also when an action names one with ``--only``,
+    because a dev instance that is the scored one would let a dev build or delete
+    reach the scored graph.
+    """
+    names = [ctx.get(i.key("AURA_INSTANCE_NAME")) for i in BOTH]
     if len(set(names)) != len(names):
         raise InfraConfigError(
             f"Both instances are named {names[0]}. Set AURA_INSTANCE_NAME and "
             "TWO_AURA_INSTANCE_NAME to two different names"
         )
+    ids = [ctx.get(i.id_key) for i in BOTH]
+    if all(ids) and len(set(ids)) != len(ids):
+        raise InfraConfigError(
+            f"Both instances have the id {ids[0]}. Correct AURA_INSTANCE_ID and "
+            "TWO_AURA_INSTANCE_ID before any action"
+        )
+
+
+def _create(ctx: Context, scope: list[str], instances: Sequence[AuraInstance]) -> int:
+    """Find each instance first, ask once, then create or reuse them in parallel."""
+    _require_distinct(ctx)
     found: dict[AuraInstance, str | None] = {}
     outcomes: dict[AuraInstance, Outcome] = {}
     for inst in instances:
@@ -569,6 +588,7 @@ def _delete(
         )
     if cleared:
         _save(ctx, cleared)
+    (aura_ids.scratch_dir(ctx.env) / inst.dbid_file).unlink(missing_ok=True)
 
 
 def _without_neo4j(env: Mapping[str, str]) -> dict[str, str]:
@@ -678,6 +698,7 @@ def _lifecycle(
     ctx: Context, action: str, scope: list[str], instances: Sequence[AuraInstance]
 ) -> int:
     """show, pause, resume and delete: one confirm, then both in parallel."""
+    _require_distinct(ctx)
     ids, outcomes = _recorded(ctx, instances)
     if ids and action != "show":
         _confirm(ctx, action, ids)

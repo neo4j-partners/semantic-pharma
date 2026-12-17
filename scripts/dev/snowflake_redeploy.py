@@ -7,7 +7,7 @@ script with exit 2 before any step.
 
 A run without --live compiles the layer into runs-local/snowflake-layer and
 checks that the compiled check_policy join normalizes its key with
-REGEXP_REPLACE. It then stops. It calls no live service.
+the check_policy join shape. It then stops. It calls no live service.
 
 With --live it goes on with pharma-sf deploy, pharma-eval snowflake-preflight and
 the table fingerprints, in that order, and stops at the first step that fails.
@@ -31,9 +31,9 @@ import dev_steps  # type: ignore[import-not-found]
 from pharma_infra.neo4j.aura_ids import scratch_dir
 
 USAGE_CODE = 2
-PLAN_DIR = Path("runs-local") / "snowflake-layer"
+PLAN_DIR = dev_steps.ROOT / "runs-local" / "snowflake-layer"
 FUNCTIONS_FILE = "30_functions.sql"
-JOIN_MARKER = "REGEXP_REPLACE"
+JOIN_MARKER = "kt.alias = LOWER(TRIM(REGEXP_REPLACE("
 UV = ("uv", "run")
 
 
@@ -93,14 +93,15 @@ def main(
         help="after the compile check, deploy, run the preflight and fingerprints",
     )
     args = parser.parse_args(argv)
-    if not args.catalog.is_file():
+    catalog = args.catalog.resolve()
+    if not catalog.is_file():
         print(
-            f"{args.catalog.name} is not a file. Keep the frozen catalog.",
+            f"{catalog.name} is not a file. Keep the frozen catalog.",
             file=sys.stderr,
         )
         return USAGE_CODE
     logs = log_dir()
-    code = dev_steps.run_steps(compile_steps(args.catalog, plan_dir), logs, runner)
+    code = dev_steps.run_steps(compile_steps(catalog, plan_dir), logs, runner)
     if code:
         return code
     if not join_is_normalized(plan_dir):

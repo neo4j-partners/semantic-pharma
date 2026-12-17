@@ -70,7 +70,7 @@ PHARMA_NEO4J_INSTANCE=scored uv run pharma-neo reset --expect-db-id "$(cat "$SCR
 ## Before you start
 
 - **Standing rule:** The project keeps two Aura instances. Both stay running through a scored run. `aura pause`, `aura resume` and `aura delete` exist. Each asks once, for both instances, before it acts. Run them only when the plan for the run calls for it.
-- **Tools:** You need `uv` and the `neo4j-cli` binary on your `PATH`. `pharma-infra neo4j aura` stops with an error when `neo4j-cli` is missing. Each action acts on both instances at once. `--only scored` or `--only dev` picks one. [local-dev.md](local-dev.md) sets up the Python environment.
+- **Tools:** You need `uv` and the `neo4j-cli` binary on your `PATH`. `pharma-infra neo4j aura` stops with an error when `neo4j-cli` is missing. Each action acts on both instances at once. `--only scored` or `--only dev` picks one. Every action but `smoke` and `record-ids` refuses when the two instances share a name or a recorded id, also with `--only`. [local-dev.md](local-dev.md) sets up the Python environment.
 - **Aura login:** You need an Aura API client id and secret from the Aura console. `neo4j-cli` stores them as an `aura-client` credential. You also need your Aura organization id and project id.
 - **Data:** `data/manifest.json` and the parquet files under `data/` must exist. Step 6 writes them.
 - **Warehouse load:** The graph build does not need the Databricks and Fabric load. The eval run needs it, because arm N's `run_sql` queries both platforms. See [fabric-databricks.md](fabric-databricks.md).
@@ -85,7 +85,7 @@ Every command reads the root `.env` when it starts. A variable set in the shell 
 | Variable | Used for |
 |---|---|
 | `AURA_ORGANIZATION_ID`, `AURA_PROJECT_ID` | The Aura organization and project. `create` requires both. The other actions pass them when they are set. Otherwise `neo4j-cli` uses its `aura workspace use` default. |
-| `AURA_TIER` | `free` or `professional`. The default is `professional`, created vector-optimized. `create` stops if a new instance does not report the vector-optimized configuration. |
+| `AURA_TIER` | `free` or `professional`. The default is `professional`, created vector-optimized. `create` stops if a new instance does not report the vector-optimized configuration. A second `create` finds that instance by name, only warns, and records its ids, so delete it and create it again, or enable the configuration in the console. |
 | `AURA_INSTANCE_NAME` | The name of instance 1. The default is `semantic-pharma`. |
 | `AURA_CLOUD_PROVIDER` | The cloud for Professional. The default is `azure`. |
 | `AURA_REGION` | The region for Professional, for example `eastus`. Professional requires it. |
@@ -199,7 +199,7 @@ uv run pharma-neo build --dry-run
 
 ### 10. Record the instance ids
 
-`pharma-neo build` and `pharma-neo reset` wipe an instance only when its `db.info()` id equals the id you pass. The `record-ids` action writes each instance's id to its own file under `SCRATCH`, at mode 600, and prints no id. Instance 2's id goes to `aura-2.dbid`, and instance 1's id goes to `aura-1.dbid`. The action removes both files and exits 1 when a read fails or the two ids match, because then both selectors reach the same database. `create` and `resume` run it after they succeed. Run it again whenever `.env` changes a Neo4j login. `--only` records one instance and skips the match check. `SCRATCH` is the shell variable when you set it. Otherwise it is the folder beside the main checkout, named `<checkout>-scratch`, also from a linked worktree.
+`pharma-neo build` and `pharma-neo reset` wipe an instance only when its `db.info()` id equals the id you pass. The `record-ids` action writes each instance's id to its own file under `SCRATCH`, at mode 600, and prints no id. Instance 2's id goes to `aura-2.dbid`, and instance 1's id goes to `aura-1.dbid`. The action removes both files and exits 1 when a read fails or the two ids match, because then both selectors reach the same database. `create` and `resume` run it after they succeed. Run it again whenever `.env` changes a Neo4j login. `--only` records one instance. It still refuses when the other instance's id file holds the same id. `SCRATCH` is the shell variable when you set it. Otherwise it is the folder beside the main checkout, named `<checkout>-scratch`, also from a linked worktree.
 
 **Cost:** The action runs one read-only query on each instance.
 

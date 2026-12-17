@@ -38,7 +38,7 @@ def expected_id(scratch: Path) -> str:
     """The recorded id of instance 2. A missing or empty file raises."""
     path = scratch / DEV.dbid_file
     try:
-        text = path.read_text().strip()
+        text = path.read_text(encoding="utf-8").strip()
     except OSError as err:
         raise MissingIdError(f"{path.name} is missing or unreadable") from err
     if not text:

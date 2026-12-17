@@ -13,7 +13,7 @@ from pharma_infra import cli
 from pharma_infra.core.context import Completed, Context, InfraConfigError, InfraError
 from pharma_infra.neo4j import aura, aura_ids
 from pharma_infra.neo4j.aura_instances import BOTH, DEV, SCORED, select
-from pharma_settings import read_env_file
+from pharma_settings import EnvFileError, read_env_file
 from pharma_settings.neo4j_instance import Neo4jInstance
 
 from ._aura_fakes import CREATE, DELETE, GET, LIST, PASSWORD, SCOPE, _ok
@@ -517,3 +517,52 @@ def test_the_state_files_hold_no_password_logs(
         if p.is_file() and p.name != ".env" and PASSWORD in p.read_text(errors="ignore")
     ]
     assert leaked == []
+
+
+@pytest.mark.parametrize("only", [Neo4jInstance.DEV, Neo4jInstance.SCORED, None])
+def test_delete_refuses_when_both_instances_have_one_recorded_id(
+    make_ctx: ContextFactory,
+    shell: FakeShell,
+    env: dict[str, str],
+    only: Neo4jInstance | None,
+) -> None:
+    same = {"AURA_INSTANCE_ID": SCORED_ID, "TWO_AURA_INSTANCE_ID": SCORED_ID}
+    with pytest.raises(InfraConfigError, match="Both instances have the id"):
+        aura.run(make_ctx({**env, **same}), "delete", only)
+    assert _ids_of(shell, DELETE) == set()
+
+
+@pytest.mark.parametrize("action", ["pause", "resume", "delete", "create"])
+def test_an_action_on_one_instance_refuses_when_both_share_a_name(
+    make_ctx: ContextFactory,
+    shell: FakeShell,
+    env: dict[str, str],
+    action: str,
+) -> None:
+    same = {"AURA_INSTANCE_NAME": "shared", "TWO_AURA_INSTANCE_NAME": "shared"}
+    with pytest.raises(InfraConfigError, match="Both instances are named shared"):
+        aura.run(make_ctx({**env, **same, **RECORDED}), action, Neo4jInstance.DEV)
+    assert shell.calls == []
+
+
+def test_delete_removes_the_instances_recorded_db_id_file(
+    make_ctx: ContextFactory, shell: FakeShell, env: dict[str, str], tmp_path: Path
+) -> None:
+    folder = tmp_path / "scratch"
+    folder.mkdir()
+    for inst in BOTH:
+        (folder / inst.dbid_file).write_text("db-id\n")
+    ctx = make_ctx({**env, **RECORDED, "SCRATCH": str(folder)})
+    aura.run(ctx, "delete", Neo4jInstance.DEV)
+    assert sorted(p.name for p in folder.iterdir()) == [SCORED.dbid_file]
+
+
+def test_a_settings_file_error_in_one_instance_is_that_instances_outcome() -> None:
+    def work(inst: object) -> None:
+        if inst is DEV:
+            raise OSError(13, "Permission denied")
+        raise EnvFileError("bad line")
+
+    outcomes = {o.instance: o.error for o in aura._parallel(BOTH, work)}
+    assert str(outcomes[DEV]) == "PermissionError: Permission denied"
+    assert str(outcomes[SCORED]) == "EnvFileError: bad line"
