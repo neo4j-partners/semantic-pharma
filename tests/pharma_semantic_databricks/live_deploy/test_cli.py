@@ -412,8 +412,12 @@ def test_a_part_deploy_keeps_the_record_of_its_own_layer(
 
 @pytest.mark.parametrize(
     ("extra", "fail_on", "code"),
-    [(["--only", "metadata"], None, 0), ([], "CREATE SCHEMA", 1)],
-    ids=["part deploy", "failed deploy"],
+    [
+        (["--only", "metadata"], None, 0),
+        (["--step", "0"], None, 0),
+        ([], "CREATE SCHEMA", 1),
+    ],
+    ids=["part deploy", "one step", "failed deploy"],
 )
 def test_a_deploy_drops_the_record_of_another_layer(
     layer: Path,
@@ -454,3 +458,19 @@ def test_a_manifest_deploy_records_its_layer_where_the_run_reads(
     assert _record(tmp_path / "data/semantic/databricks") == {
         "layer_snapshot": _compiled_snapshot(compiled)
     }
+
+
+def test_a_stale_plan_is_not_deployed(
+    layer: Path, fake_workspace: FakeWorkspace, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A plan whose SQL differs from its snapshot.json matches no compiled layer."""
+    (layer / "deployed.json").write_text(OTHER_LAYER)
+    path = layer / "deploy_plan.json"
+    plan = json.loads(path.read_text())
+    step = next(s for s in plan["steps"] if s["section"] == "functions")
+    step["sql"] += "\n-- edited after compile"
+    path.write_text(json.dumps(plan))
+    assert _deploy(layer) == 2
+    assert "is stale" in capsys.readouterr().err
+    assert fake_workspace.call_count() == 0
+    assert _record(layer) == json.loads(OTHER_LAYER)

@@ -65,15 +65,12 @@ def _target_plan(args: argparse.Namespace) -> tuple[dict[str, Any], str | None]:
 def _plan_layer(plan: Path) -> str | None:
     """The layer a plan file applies: the snapshot of its compiled folder, when it
     is that folder's deploy_plan.json and snapshot.json is beside it. Else None,
-    because the deploy cannot say which layer it applies."""
+    because the deploy cannot say which layer it applies. A plan that differs
+    from its snapshot.json is stale and raises, so no step runs."""
     out = plan.parent
     if plan.name != "deploy_plan.json" or not (out / "snapshot.json").is_file():
         return None
-    try:
-        layer: str = snapshot_dir(out)["layer_snapshot"]
-    except ConfigError as exc:
-        print(f"pharma-dbx: no deploy record: {exc}", file=sys.stderr)
-        return None
+    layer: str = snapshot_dir(out)["layer_snapshot"]
     return layer
 
 
@@ -217,7 +214,9 @@ def _live_deploy(
 
     The deploy record beside the plan names the layer the last whole deploy
     applied, and arm D's run checks it. A record of another layer is dropped
-    before any step runs. Only a whole deploy of a known layer writes one."""
+    before any step runs. Only a whole deploy of a known layer writes one. A
+    failed deploy of the recorded layer keeps its record: the steps can run
+    again, and a whole deploy of that layer already succeeded."""
     selection = _selection(args)
     folder = DEFAULT_OUT if args.plan is None else args.plan.parent
     if args.plan is not None:
