@@ -7,6 +7,9 @@ A fingerprint is the row count plus, for each column:
 - ``min`` and ``max``: ``MIN(col)`` and ``MAX(col)``
 - for STRING columns, ``leading_zero_count``: rows where ``col LIKE '0%'``
 - for STRING columns, ``dash_count``: rows where ``col LIKE '%-%'``
+- for INT, BIGINT, DECIMAL and DOUBLE columns, ``total``: ``SUM(col)``. A
+  changed number moves the sum even when the counts, minimum and maximum stay
+  put. INT is summed as BIGINT because T-SQL overflows an INT sum.
 
 BOOLEAN columns are aggregated as ``CAST(col AS INT)`` because T-SQL cannot
 take MIN or MAX of a ``bit``. The SQL uses only these portable constructs, so
@@ -16,7 +19,9 @@ Fabric NDC that lost its dashes, even when MIN and MAX happen to survive.
 
 Each engine returns its own Python types, so values are normalized by the
 manifest type before comparison: dates and timestamps to ISO strings in UTC,
-decimals to plain strings without trailing zeros and doubles to ``repr``.
+decimals to plain strings without trailing zeros and doubles to ``repr``. A
+DOUBLE sum depends on the order of addition, so it is rounded to 12 significant
+digits.
 """
 
 from __future__ import annotations
@@ -42,6 +47,7 @@ class ColumnStats:
     max: str | None
     leading_zero_count: int | None = None
     dash_count: int | None = None
+    total: str | None = None
 
 
 @dataclass(frozen=True)
@@ -61,10 +67,20 @@ class TableFingerprint:
         return hashlib.sha256(payload.encode()).hexdigest()
 
 
+SUMMED = frozenset({"INT", "BIGINT", "DECIMAL", "DOUBLE"})
+
+
 def _value_expr(column: ColumnSpec, dialect: Dialect) -> str:
     quoted = dialect.quote(column.name)
     if column.type.name == "BOOLEAN":
         return f"CAST({quoted} AS INT)"
+    return quoted
+
+
+def _sum_expr(column: ColumnSpec, dialect: Dialect) -> str:
+    quoted = dialect.quote(column.name)
+    if column.type.name in ("INT", "BIGINT"):
+        return f"CAST({quoted} AS BIGINT)"
     return quoted
 
 
@@ -91,6 +107,8 @@ def fingerprint_sql(
                 f"SUM(CASE WHEN {quoted} LIKE '0%' THEN 1 ELSE 0 END) AS z{index}",
                 f"SUM(CASE WHEN {quoted} LIKE '%-%' THEN 1 ELSE 0 END) AS h{index}",
             ]
+        if column.type.name in SUMMED:
+            parts.append(f"SUM({_sum_expr(column, dialect)}) AS s{index}")
     return "SELECT\n  " + ",\n  ".join(parts) + f"\nFROM {source}"
 
 
@@ -125,6 +143,15 @@ def normalize_value(value: Any, sql_type: SqlType) -> str | None:
     return str(value)
 
 
+def normalize_sum(value: Any, sql_type: SqlType) -> str | None:
+    """Render one SUM value the same way for every engine."""
+    if value is None:
+        return None
+    if sql_type.name == "DOUBLE":
+        return format(float(value), ".12g")
+    return normalize_value(value, sql_type)
+
+
 def _count(value: Any) -> int:
     return 0 if value is None else int(value)
 
@@ -145,6 +172,9 @@ def parse_fingerprint(
         if column.type.name == "STRING":
             zeros = _count(next(values))
             dashes = _count(next(values))
+        total = None
+        if column.type.name in SUMMED:
+            total = normalize_sum(next(values), column.type)
         stats.append(
             ColumnStats(
                 name=column.name,
@@ -154,6 +184,7 @@ def parse_fingerprint(
                 max=high,
                 leading_zero_count=zeros,
                 dash_count=dashes,
+                total=total,
             )
         )
     return TableFingerprint(row_count=row_count, columns=tuple(stats))

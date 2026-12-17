@@ -105,6 +105,19 @@ def test_tsql_metadata_and_types() -> None:
         assert dialect.canonical_type(raw, precision, scale) == name
 
 
+def test_fingerprint_sql_sums_the_numeric_columns() -> None:
+    """A changed number moves a sum, even when the count, min and max stay put."""
+    types = [("A", "INT"), ("B", "BIGINT"), ("C", "DECIMAL(12,2)"), ("D", "DOUBLE")]
+    columns = tuple(ColumnSpec(n, parse_type(t), "") for n, t in types)
+    sql = fingerprint_sql("t", columns, TsqlDialect())
+    assert "SUM(CAST([A] AS BIGINT)) AS s0" in sql  # T-SQL SUM of an INT overflows
+    assert "SUM(CAST([B] AS BIGINT)) AS s1" in sql
+    assert "SUM([C]) AS s2" in sql
+    assert "SUM([D]) AS s3" in sql
+    text = tuple(ColumnSpec(n, parse_type(t), "") for n, t in [("S", "STRING")])
+    assert " AS s0" not in fingerprint_sql("t", text, TsqlDialect())
+
+
 def test_tsql_is_read_only() -> None:
     with pytest.raises(NotImplementedError):
         TsqlDialect().create_schema_sql("SUPPLY_DEMO", "dbo")

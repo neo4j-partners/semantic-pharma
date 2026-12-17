@@ -123,6 +123,37 @@ def test_leading_zeros_lost_on_databricks(platforms: LocalPlatforms) -> None:
     assert "ndc11.leading_zero_count expected 2, got 0" in detail
 
 
+@pytest.mark.parametrize(
+    ("table", "statement", "column"),
+    [
+        # 1200 becomes 1201. The count, distinct count, min and max do not move.
+        (
+            "raw_3p.rxt_wkly",
+            "UPDATE pharma_demo.raw_3p.rxt_wkly SET trx = 1201 WHERE trx = 1200",
+            "trx",
+        ),
+        (
+            "core.product",
+            "UPDATE pharma_demo.core.product SET list_price = 413.50 "
+            "WHERE list_price = 412.50",
+            "list_price",
+        ),
+    ],
+)
+def test_one_changed_number_fails_verify(
+    platforms: LocalPlatforms, table: str, statement: str, column: str
+) -> None:
+    manifest = load_manifest(platforms.manifest_path)
+    load_all(platforms, manifest)
+    platforms.run_sql(platforms.dbx_db, statement)
+    report = verify_all(platforms, manifest)
+    assert failed(report) == {("databricks", f"pharma_demo.{table}", "fingerprint")}
+    detail = next(c.detail for c in report.failures())
+    assert f"{column}.total expected" in detail
+    assert ".min" not in detail
+    assert ".max" not in detail
+
+
 def test_ndc_as_number_on_databricks(platforms: LocalPlatforms) -> None:
     manifest = load_manifest(platforms.manifest_path)
     load_all(platforms, manifest)
