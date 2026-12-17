@@ -22,6 +22,7 @@ from ._aura_fakes import (
     LIST,
     LOCAL,
     PASSWORD,
+    RECORDED_GET,
     SCOPE,
     _after,
     _calls,
@@ -326,6 +327,30 @@ def test_create_reuse_warns_when_vector_is_off(  # type: ignore[no-untyped-def]
     settings = {**env, "AURA_TIER": "professional", "AURA_REGION": "eastus"}
     assert run_scored(make_ctx(settings), "create") == 0
     assert "vector" in capsys.readouterr().err
+
+
+def test_create_reuse_reads_the_recorded_get_reply(  # type: ignore[no-untyped-def]
+    make_ctx, shell, env, capsys, tmp_path
+) -> None:
+    """A recorded reply holds vector_optimized and no connection_url."""
+    shell.responses[LIST] = _ok({"data": [{"id": INSTANCE, "name": "semantic-pharma"}]})
+    shell.responses[GET] = _ok(RECORDED_GET)
+    settings = {**env, "AURA_TIER": "professional", "AURA_REGION": "eastus"}
+    assert run_scored(make_ctx(settings), "create") == 0
+    err = capsys.readouterr().err
+    assert "not vector-optimized" not in err
+    assert "printed no connection_url" in err
+    assert "NEO4J_URI" not in read_env_file(tmp_path / ".env")
+
+
+def test_create_stops_on_a_get_reply_of_the_wrong_shape(  # type: ignore[no-untyped-def]
+    make_ctx, cloud, env, tmp_path
+) -> None:
+    cloud.responses[GET] = _ok({"data": {"name": "no id"}})
+    settings = {**env, "AURA_TIER": "professional", "AURA_REGION": "eastus"}
+    with pytest.raises(InfraError, match="unexpected reply"):
+        aura.run(make_ctx(settings), "create")
+    assert read_env_file(tmp_path / ".env")["NEO4J_PASSWORD"] == PASSWORD
 
 
 def test_create_passes_the_client_credential(make_ctx, cloud, env) -> None:  # type: ignore[no-untyped-def]

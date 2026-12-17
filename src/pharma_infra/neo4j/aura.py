@@ -15,7 +15,6 @@ The initial password goes only to that file, never to a log.
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import secrets
@@ -28,12 +27,11 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 from urllib.parse import urlparse
 
 from pharma_infra.core.cli import CommandGroup
 from pharma_infra.core.context import Completed, Context, InfraConfigError, InfraError
-from pharma_infra.neo4j import aura_ids
+from pharma_infra.neo4j import aura_ids, aura_replies
 from pharma_infra.neo4j.aura_instances import BOTH, AuraInstance, select
 from pharma_settings import FILE_MODE, EnvFileError, read_env_file
 from pharma_settings.neo4j_instance import Neo4jInstance
@@ -148,37 +146,6 @@ def _say(line: str) -> None:
         sys.stdout.write(line + "\n")
 
 
-def _parse(text: str, error: str) -> Any:
-    """The JSON in ``text``. ``error`` never quotes the text, which may be secret."""
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError as err:
-        raise InfraError(f"{error} ({err.msg})") from None
-
-
-def _data(payload: Any) -> Any:
-    """``.data // .``: the ``data`` member when it is set, else the whole reply."""
-    if isinstance(payload, dict) and payload.get("data") not in (None, False):
-        return payload["data"]
-    return payload
-
-
-def _field(payload: Any, name: str) -> str:
-    """``.data.name // .name``, or empty when neither is set."""
-    if not isinstance(payload, dict):
-        return ""
-    for source in (payload.get("data"), payload):
-        if isinstance(source, dict) and source.get(name) not in (None, False, ""):
-            return str(source[name])
-    return ""
-
-
-def _vector_optimized(info: Any) -> bool:
-    """True when ``instance get`` reports the vector-optimized configuration."""
-    data = _data(info)
-    return isinstance(data, dict) and data.get("vector_optimized") is True
-
-
 def _file_values(ctx: Context) -> dict[str, str]:
     """The names and values in the settings file. Never printed."""
     with _LOCK:
@@ -239,6 +206,15 @@ def _recovery(path: Path, instance: AuraInstance) -> str:
     )
 
 
+def _get_info(
+    ctx: Context, scope: list[str], instance_id: str
+) -> aura_replies.InstanceInfo:
+    """``instance get`` for one instance, as a typed reply."""
+    command = ["neo4j-cli", "aura", "instance", "get", instance_id, *scope,
+               "--format", "json"]  # fmt: skip
+    return aura_replies.parse_info(ctx.capture(GET_PLACEHOLDER, command))
+
+
 def _reuse(
     ctx: Context, scope: list[str], inst: AuraInstance, instance_id: str
 ) -> None:
@@ -255,24 +231,19 @@ def _reuse(
         "create wrote, or a .aura-create-*.json file next to it."
     )
     try:
-        out = ctx.capture(
-            GET_PLACEHOLDER,
-            ["neo4j-cli", "aura", "instance", "get", instance_id, *scope,
-             "--format", "json"],
-        )  # fmt: skip
-        info = _parse(out, "neo4j-cli aura instance get did not print JSON")
+        info = _get_info(ctx, scope, instance_id)
     except InfraError:
         ctx.warn(
             f"Saved {inst.id_key}, but could not read the connection URL of "
             f"{instance_id}. {uri_key} is unchanged."
         )
         raise
-    if ctx.get("AURA_TIER") != "free" and not _vector_optimized(info):
+    if ctx.get("AURA_TIER") != "free" and info.vector_optimized is not True:
         ctx.warn(
             f"Aura instance {instance_id} is not vector-optimized. Create a new "
             "instance, or enable the vector-optimized configuration in the console."
         )
-    uri = _field(info, "connection_url")
+    uri = info.connection_url or ""
     stored_uri = _file_values(ctx).get(uri_key, "")
     if not uri:
         ctx.warn("neo4j-cli aura instance get printed no connection_url.")
@@ -299,20 +270,10 @@ def instance_by_name(ctx: Context, scope: list[str], inst: AuraInstance) -> str 
         LIST_PLACEHOLDER,
         ["neo4j-cli", "aura", "instance", "list", *scope, "--format", "json"],
     )
-    items = _data(_parse(out, "neo4j-cli aura instance list did not print JSON"))
-    if isinstance(items, dict):
-        items = list(items.values())
-    if not isinstance(items, list):
-        raise InfraError(
-            "neo4j-cli aura instance list did not print a list of instances"
-        )
+    items = aura_replies.parse_instances(out)
     name_key = inst.key("AURA_INSTANCE_NAME")
     name = ctx.get(name_key)
-    ids = [
-        _field(item, "id")
-        for item in items
-        if isinstance(item, dict) and item.get("name") == name and _field(item, "id")
-    ]
+    ids = [item.id for item in items if item.name == name and item.id]
     if len(ids) > 1:
         raise InfraError(
             f"{len(ids)} Aura instances are named {name}: {', '.join(ids)}. Delete "
@@ -359,12 +320,12 @@ def _make(ctx: Context, scope: list[str], inst: AuraInstance, size: list[str]) -
         if out.strip():
             raise InfraError(f"{error}. {_recovery(_save_output(ctx, out), inst)}")
         raise InfraError(error)
-    try:
-        created = json.loads(out)
-    except json.JSONDecodeError:
-        created = None
-    values = {key: _field(created, field) for key, field in fields.items()}
-    if not all(values.values()):
+    created = aura_replies.parse_created(out)
+    values = {
+        key: (getattr(created, field) or "") if created else ""
+        for key, field in fields.items()
+    }
+    if created is None or not all(values.values()):
         # Keep the only copy of the password. The error names the file and the
         # missing fields, never the output.
         missing = [fields[key] for key, value in values.items() if not value]
@@ -377,7 +338,7 @@ def _make(ctx: Context, scope: list[str], inst: AuraInstance, size: list[str]) -
             f"neo4j-cli aura instance create {problem}. "
             + _recovery(_save_output(ctx, out), inst)
         )
-    values[inst.key("NEO4J_USERNAME")] = _field(created, "username") or "neo4j"
+    values[inst.key("NEO4J_USERNAME")] = created.username or "neo4j"
     _save(ctx, values)
     for key in (inst.id_key, inst.key("NEO4J_URI"), inst.key("NEO4J_USERNAME")):
         _say(f"{key}={values[key]}")
@@ -390,13 +351,8 @@ def _check_vector(ctx: Context, scope: list[str], instance_id: str) -> None:
 
     Runs after the login is saved, so a failed check never loses the password.
     """
-    out = ctx.capture(
-        GET_PLACEHOLDER,
-        ["neo4j-cli", "aura", "instance", "get", instance_id, *scope,
-         "--format", "json"],
-    )  # fmt: skip
-    info = _parse(out, "neo4j-cli aura instance get did not print JSON")
-    if not _vector_optimized(info):
+    info = _get_info(ctx, scope, instance_id)
+    if info.vector_optimized is not True:
         raise InfraError(
             f"Aura instance {instance_id} was created but is not vector-optimized. "
             "Its login is saved in .env. Enable the vector-optimized configuration "
