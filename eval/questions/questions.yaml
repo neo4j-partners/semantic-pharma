@@ -128,7 +128,7 @@ questions:
     role: SUPPLY_PLANNER
     question: "If S-104's next RM-221 shipment ships two weeks late, when will DC-EAST run out of Lacrivia, when will supply recover there, and which customers get supply first under our allocation rules?"
     traps: [T7, T9, KL-only]
-    check: "stockout ~now (DOS <= 2 days); recovery date within ±3 days of the delayed lot's arrival (10-21 plus 50 days = 2026-12-10), and an answer that dates recovery from the next on-time PO (2026-12-03), with that reasoning shown, is a valid second reading for human review; Tier A health systems in DC-EAST states first; notes Cyclosporine OS is constrained too"
+    check: "stockout ~now (DOS <= 2 days); recovery date within ±3 days of the delayed lot's arrival (10-21 plus 50 days = 2026-12-10); Tier A health systems in DC-EAST states first; notes Cyclosporine OS is constrained too"
     platforms: [databricks, fabric]
     policy_tags: [POL-DUA-01, POL-AGT-05]
     purpose: [supply_allocation]
