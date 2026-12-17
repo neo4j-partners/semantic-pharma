@@ -13,7 +13,7 @@ from pharma_infra.core.context import Context
 from pharma_infra.databricks.warehouse import SHARED_WAREHOUSE_ID
 from pharma_semantic.databricks import cli as dbx_cli
 from pharma_semantic.databricks import deploy
-from pharma_semantic.databricks.compile import METADATA_SECTIONS
+from pharma_semantic.databricks.compile import METADATA_SECTIONS, BuiltLayer
 
 _LIVE = Path(__file__).resolve().parents[2] / "scripts" / "live"
 _DATA = _LIVE.parents[1] / "data"
@@ -211,7 +211,9 @@ _PLAN = {
 
 
 def test_redeploy_runs_only_the_genie_step_of_a_plan_built_from_root_data(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
 ) -> None:
     script = _load(monkeypatch, "redeploy_genie")
     monkeypatch.setattr(script.guard, "require_ready", lambda: None)
@@ -223,12 +225,14 @@ def test_redeploy_runs_only_the_genie_step_of_a_plan_built_from_root_data(
         inputs.extend((manifest, knowledge, data))
         return "ctx"
 
-    def build_plan(ctx: str, dev_questions: Path) -> dict[str, object]:
+    def build_layer(ctx: str, dev_questions: Path) -> BuiltLayer:
         inputs.append(dev_questions)
-        return _PLAN
+        return BuiltLayer(_PLAN, "sha256:" + "0" * 64)
 
     monkeypatch.setattr(dbx_cli, "load_context", load_context)
-    monkeypatch.setattr(dbx_cli, "build_plan", build_plan)
+    monkeypatch.setattr(dbx_cli, "build_layer", build_layer)
+    # A part deploy may drop a deploy record: keep that out of the checkout.
+    monkeypatch.setattr(dbx_cli, "DEFAULT_OUT", tmp_path)
     monkeypatch.setattr(
         deploy, "workspace_client", lambda profile: _workspace("wh-bench", calls)
     )

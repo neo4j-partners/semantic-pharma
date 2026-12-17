@@ -12,6 +12,7 @@ from pharma_eval.agent.config import ConfigError
 from pharma_eval.records import Arm, read_runs
 from pharma_eval.scoring import context, report, scoring_files
 from pharma_eval.scoring.context import RunContext, RunCost, TokenUsage
+from pharma_eval.scoring.scores import UNREAD_VERDICT
 from pharma_eval.warehouse_names import COMMITTED_DATABASE as DB
 from pharma_semantic.shared.tool_contract import UC_DESCRIBE_TOOLS, Platform
 
@@ -335,3 +336,14 @@ def test_table_25(root: Path, tmp_path: Path) -> None:
     (d / f"raw/{N}.jsonl").unlink()
     with pytest.raises(ConfigError, match=f"run {N} has no raw log"):
         report.table_25(d, rows, prices)
+
+
+def test_table_25_leaves_an_unread_run_out(root: Path) -> None:
+    """An unread run beside a scored run of its arm and section reads as if it were
+    not in the run set. It needs no run record or raw log."""
+    prices = context.price_tables(root / "eval/config")
+    unread = {"run_id": "t_W_QX1_r9", "strict": "", "verdict": UNREAD_VERDICT}
+    rows = [*ROWS, ROWS[0] | unread]
+    assert report.table_25(FIXTURES, rows, prices) == report.table_25(
+        FIXTURES, ROWS, prices
+    )

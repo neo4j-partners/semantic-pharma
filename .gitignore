@@ -231,6 +231,7 @@ temp/
 # Databricks compile output for review. Deploy builds the plan in memory.
 /semantic/databricks/sql/
 /semantic/databricks/deploy_plan.json
+/semantic/databricks/deployed.json
 
 # Agent worktrees
 .claude/worktrees/

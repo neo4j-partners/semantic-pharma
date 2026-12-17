@@ -93,17 +93,12 @@ class AnswerKeys:
     holdout_ids: frozenset[str]
 
 
-def keys(args: argparse.Namespace, records: Sequence[RunRecord]) -> AnswerKeys:
-    """The eval key merged with the ``--holdout-key`` key, when one is given. The eval
-    key must match the dataset hash on pinned run records. The holdout key must carry
-    the eval key's manifest_hash and no eval question id."""
+def keys(args: argparse.Namespace) -> AnswerKeys:
+    """The eval key merged with the ``--holdout-key`` key, when one is given. The
+    holdout key must carry the eval key's manifest_hash and no eval question id. A
+    run record's manifest_hash hashes the run manifest file, not the dataset, so it
+    is not compared with the keys."""
     key, eval_hash = load_key_with_manifest(args.key)
-    # A harness dry run or an older unpinned record has no dataset to compare.
-    ok = ("dry-run", "unknown", eval_hash)
-    if record := next((r for r in records if r.manifest_hash not in ok), None):
-        why = f"{args.key} has manifest_hash {eval_hash!r}, but run {record.run_id} "
-        why += f"records {record.manifest_hash!r}; use the answer key for that dataset"
-        raise ConfigError(why)
     if (holdout_file := args.holdout_key) is None:
         return AnswerKeys(key, frozenset())
     holdout, holdout_hash = load_key_with_manifest(holdout_file)

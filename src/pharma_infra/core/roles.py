@@ -29,6 +29,7 @@ class FabricKeys:
     tenant_id: str
     client_id: str
     client_secret: str
+    secret_expires: str
 
 
 @dataclass(frozen=True)
@@ -48,7 +49,11 @@ class RoleNames:
         return self.role.value.lower().replace("_", "-")
 
 
-def _fabric(entry: Any) -> FabricKeys | None:
+def _fabric(role: Role, entry: Any) -> FabricKeys | None:
+    """The block's key names.
+
+    ``secret_expires`` defaults to PHARMA_FABRIC_<ROLE>_SECRET_EXPIRES.
+    """
     if not entry:
         return None
     try:
@@ -56,6 +61,10 @@ def _fabric(entry: Any) -> FabricKeys | None:
             tenant_id=str(entry["tenant_id"]),
             client_id=str(entry["client_id"]),
             client_secret=str(entry["client_secret"]),
+            secret_expires=str(
+                entry.get("secret_expires")
+                or f"PHARMA_FABRIC_{role.value}_SECRET_EXPIRES"
+            ),
         )
     except (KeyError, TypeError) as err:
         raise InfraConfigError(f"{PRINCIPALS_YAML}: bad fabric block: {err}") from err
@@ -98,7 +107,7 @@ def role_names(
             RoleNames(
                 role,
                 principal_name(role.value, str(entry["name"]), env),
-                _fabric(entry.get("fabric")),
+                _fabric(role, entry.get("fabric")),
                 client_id_key,
                 client_secret_key,
                 expires_key,

@@ -150,13 +150,50 @@ def test_runner_writes_record_and_transcript(root: Path, tmp_path: Path) -> None
     assert transcript["tool_calls"][0]["envelope"]["meta"]["sql"]
 
 
+LAYER = "sha256:" + "ab" * 32
+
+
+def _deployed(layer: Path, deployed: str | None = LAYER) -> Path:
+    """A compiled layer of hash LAYER, and the record a deploy of ``deployed``
+    wrote. Returns the governance file path the run reads the layer from."""
+    (layer / "snapshot.json").write_text(json.dumps({"layer_snapshot": LAYER, "x": 1}))
+    if deployed is not None:
+        (layer / "deployed.json").write_text(json.dumps({"layer_snapshot": deployed}))
+    return layer / "sql/a.sql"
+
+
 def test_arm_d_records_carry_the_layer_snapshot(root: Path, tmp_path: Path) -> None:
-    (tmp_path / "snapshot.json").write_text('{"layer_snapshot": "sha256:ab", "x": 1}')
     runner = _runner(root, tmp_path, ScriptedLLM([text_response("")] * 2))
-    runner.layer_snapshot = read_layer_snapshot(list(Arm), tmp_path / "sql/a.sql")
+    runner.layer_snapshot = read_layer_snapshot(list(Arm), _deployed(tmp_path))
     question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
     specs = [RunSpec("B1", arm, question, 1) for arm in (Arm.DATABRICKS, Arm.WAREHOUSE)]
-    assert [r.layer_snapshot for r in runner.run_all(specs)] == ["sha256:ab", "none"]
+    assert [r.layer_snapshot for r in runner.run_all(specs)] == [LAYER, "none"]
+
+
+@pytest.mark.parametrize(
+    ("deployed", "why"),
+    [
+        (None, "No deploy has recorded"),
+        ("sha256:" + "cd" * 32, "The deployed layer is sha256:cdcd"),
+    ],
+)
+def test_arm_d_refuses_a_layer_no_deploy_recorded(
+    tmp_path: Path, deployed: str | None, why: str
+) -> None:
+    governance = _deployed(tmp_path, deployed)
+    assert read_layer_snapshot([Arm.WAREHOUSE], governance) == "none"
+    with pytest.raises(ConfigError, match=why) as caught:
+        read_layer_snapshot([Arm.DATABRICKS], governance)
+    [message] = str(caught.value).splitlines()
+    assert str(tmp_path / "deployed.json") in message
+
+
+def test_a_bad_deploy_record_stops_arm_d_setup(tmp_path: Path) -> None:
+    governance = _deployed(tmp_path, "secret")
+    with pytest.raises(ConfigError, match="should match pattern") as caught:
+        read_layer_snapshot([Arm.DATABRICKS], governance)
+    [message] = str(caught.value).splitlines()
+    assert "deployed.json" in message and "secret" not in message
 
 
 BAD_SNAPSHOTS = {None: "No such file", "{secret": "Invalid JSON"}

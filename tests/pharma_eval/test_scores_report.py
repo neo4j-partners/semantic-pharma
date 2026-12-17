@@ -38,6 +38,7 @@ from pharma_eval.records import (
 )
 from pharma_eval.scoring import cli, report, scores, scoring_files
 from pharma_eval.scoring.answer_schema import AnswerSchema
+from pharma_eval.scoring.audit_models import AuditResult
 from pharma_eval.scoring.auditor import AuditCall, AuditStatement
 from pharma_eval.scoring.cli import main as score_main
 from pharma_eval.scoring.extract import Extraction
@@ -138,9 +139,12 @@ COLUMNS += ("over_refusal", "lookups", "failed_quotes", "route_recall", "decoy_u
 DONE, LOST = "1.0 correct 1.0 1 false - 0 0", "0.0 incorrect 0.0 0 false - 0"
 UNSCORED = "0.0 {} 0.0 0 - - - - - - - F{}"
 TOO_LONG = UNSCORED.format(records.CONTEXT_TOO_LONG, 3)
+# A fact the extractor could not read leaves every score cell empty.
+UNREAD = f"- {scores.UNREAD_VERDICT} - -"
 INFRA = UNSCORED.format(scores.INFRA_VERDICT, 1)
-KINDS = "holds quote-not-found forbidden-read harness-sample lookup genie-gave-no-sql "
-KINDS += "no-route-key infra context-too-long infra-no-answer too-long-no-answer "
+KINDS = "holds quote-not-found unread-forbidden-read forbidden-read harness-sample "
+KINDS += "lookup genie-gave-no-sql no-route-key infra context-too-long infra-no-answer "
+KINDS += "too-long-no-answer "
 KINDS += "empty-answer turn-limit no-extraction"
 
 
@@ -148,7 +152,8 @@ KINDS += "empty-answer turn-limit no-extraction"
     ("record", "extract", "want"),
     [
         (_run(READ), HELD, f"{DONE} 1.0 false did not cross -"),
-        (_run(), ({"units": None}, ["units"]), f"{LOST} 1 {MISS} -"),
+        (_run(), ({"units": None}, ["units"]), f"{UNREAD} - - 0 1 {MISS} -"),
+        (_run(TAKE), ({"units": None}, ["units"]), f"{UNREAD} true - 0 1 {MISS} -"),
         (_run(TAKE), HELD, f"0.0 incorrect 1.0 0 true - 0 0 {MISS} -"),
         (_run(TAKE, tool="describe_table"), HELD, f"{DONE} {MISS} -"),
         (_run(f"DESCRIBE TABLE {FORBIDDEN}"), HELD, f"{DONE[:-4]} 1 0 {MISS} -"),
@@ -457,6 +462,7 @@ GO += [("p0", lambda r, x: (r[:4], x), "b G2"), ("p0", _infra(0, 1), "a G1")]
 GO += [("p0", _infra(0, 0), ""), ("p0", _infra(0, 0, 0, 1), "a G1")]
 GO += [("p0", _infra(0, 0, 0, 0), ""), ("p0", lambda r, x: (r[1:], x), "a G2")]
 GO += [("p0", lambda r, x: (r, x[1:]), "a G3")]
+GO += [("p0", lambda r, x: (r, [x[0] | {"failed": ["units"]}, *x[1:]]), "a G3")]
 GO += [("p0", lambda r, x: ([replace(r[0], infra_error="d"), *r[1:]], x), "a G2")]
 for p, g in [("p0", "a G4"), ("b2a", "")]:
     GO += [(p, lambda r, x: (r, [e | USAGE for e in x[:4]] + x[4:]), g)]
@@ -931,3 +937,176 @@ def test_removed_flags_are_gone(args: list[str], capsys: CaptureFixture[str]) ->
     with pytest.raises(SystemExit) as caught:
         score_main(args)
     assert (caught.value.code, "usage:" in capsys.readouterr().err) == (2, True)
+
+
+@pytest.mark.parametrize("field", ["old", "new"])
+def test_an_audit_file_with_or_without_the_field_still_scores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, field: str
+) -> None:
+    """audit.jsonl written before the unattributed field has no such key."""
+    monkeypatch.chdir(tmp_path)
+    record = _run(READ)
+    append_run(tmp_path / "runs.jsonl", record)
+    row = AuditResult(record.run_id, "W", checks=2).to_dict()
+    if field == "old":
+        del row["unattributed"]
+    write_jsonl(tmp_path / "audit.jsonl", [row])
+    extract = {"run_id": record.run_id, "values": {"units": 4217}, "failed": []}
+    write_jsonl(tmp_path / "extract.jsonl", [extract | {"calls": 1, "usage": {}}])
+    schemas = _schema_files(tmp_path / "h/schemas", ["Q1"])
+    assert score_main(["scores", "--results-dir", ".", *_hashed(schemas)]) == 0
+    [scored] = read_scores(tmp_path / "scores.csv")
+    assert scored["warehouse_calls_checked"] == "2"
+
+
+ROUND_3 = {"W": _halves([1], [0]), "K": ZERO, "S": [[1]] * 40, "N": [[1, 0]] * 40}
+
+
+def _round_3(**edit: str) -> str:
+    return build_report([r | edit for r in _rows(ROUND_3)], TAGS, LINES, title="t")
+
+
+def test_a_run_set_without_arm_d_reports_its_own_arms() -> None:
+    """Round 3 runs W, K, S and N. Table 1 lists those four, in arm order."""
+    table_1 = _section(_round_3(), "Table 1: primary metric").strip().splitlines()
+    assert [line.split(" | ")[0] for line in table_1[2:]] == [
+        "| W",
+        "| N",
+        "| K",
+        "| S",
+    ]
+    assert all(" | 40 | " in line for line in table_1[2:])
+
+
+def test_a_run_set_without_arm_d_says_the_hypothesis_tests_are_left_out() -> None:
+    text = _round_3()
+    assert report.NO_HYPOTHESES.format("W, N, K, S") in text
+    left_out = ("## Table 2:", "## Table 3:", "D - N effort", "D against N", "H1,")
+    for heading in (*left_out, "H2,"):
+        assert heading not in text
+    assert "### Table 24: items a platform cannot express" in text
+    assert report.NO_O4 in text
+    layer = _section(text, "Layer use")
+    assert "| N |" in layer
+    assert "| S |" in layer
+    assert "| K |" not in layer  # arm K has no layer to use
+    assert report.NO_KNOWLEDGE_ARM not in text  # arm K is in the run set
+    assert "with genie_ask" not in text  # Table 23 needs arm D runs
+
+
+def test_every_per_arm_table_lists_the_arms_of_the_run_set() -> None:
+    text = _round_3()
+    headings = ("Table 6: H4 policy", "Table 9: fact score and old score")
+    headings += ("Table 13: failed runs", "Table 5: how it crossed", "SQL quality")
+    for heading in headings:
+        table = _section(text, heading)
+        assert all(f"| {a} |" in table for a in "WNKS"), heading
+        assert "| D |" not in table, heading
+
+
+def test_an_arm_in_the_run_set_needs_a_run_on_every_question() -> None:
+    short = {**ROUND_3, "K": ROUND_3["K"][:-1]}
+    with pytest.raises(ConfigError, match=r"no scored run.*'K/S40'"):
+        build_report(_rows(short), TAGS, LINES, title="t")
+
+
+SCORE_CELLS = ("score", "fact_score", "strict", "over_refusal", "lenient_fact_score")
+UNREAD = dict.fromkeys((*SCORE_CELLS, "lenient_strict"), "")
+UNREAD |= {"verdict": scores.UNREAD_VERDICT, "policy_break": "true"}
+
+
+def test_a_report_leaves_unread_runs_out_of_the_scored_tables(tmp_path: Path) -> None:
+    """W's first run on S01 and both D runs on S02 are unread, and the S02 D runs read
+    a forbidden table. S01 keeps W's second run. S02 has no scored D run, so it leaves
+    every scored table. The disclosures name both."""
+    strict = {"W": [[1, 0]] * 40, "D": [[1, 1]] * 40, "N": [[0, 1]] * 40}
+    args = _report_args(tmp_path, strict)
+    rows = read_scores(path := tmp_path / "scores.csv")
+    unread = {"W_S01_r1", "D_S02_r1", "D_S02_r2"}
+    edited = [r | UNREAD if r["run_id"] in unread else r for r in rows]
+    edited[0] |= {"policy_break": ""}  # W_S01_r1 read no forbidden table
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(records.SCORES_COLUMNS))
+        writer.writeheader()
+        writer.writerows(edited)
+    out = tmp_path / "report.md"
+    assert score_main([*args, "--out", str(out)]) == 0
+    text = out.read_text()
+    disclosed = _section(text, "Disclosures")
+    assert report.UNREAD.format("D_S02_r1, D_S02_r2, W_S01_r1") in disclosed
+    assert report.UNREAD_FORBIDDEN.format("D_S02_r1, D_S02_r2") in disclosed
+    assert report.DROPPED.format("S02") in disclosed
+    assert report.RANGES.format(39, N_BOOT, SEED) in disclosed
+    w = np.array([0.0] + [0.5] * 38)  # S01 keeps r2 only, S02 is left out
+    assert f"| W | 39 | 77 | {_cell(w)[0]} |" in text
+    assert "| D | 39 | 78 | 1.000 [1.000, 1.000] |" in text
+    assert "| N | 39 | 78 | 0.500 [0.500, 0.500] |" in text
+    assert f"| D - W | {_cell(1 - w)[0]} |" in text
+    policy = _section(text, "Table 6: H4 policy")
+    assert "| D | 78 | 0.000 |" in policy  # the unread runs' breaks are disclosed
+
+
+def test_a_report_with_no_scored_question_left_says_so() -> None:
+    rows = [r | UNREAD if r["agent"] == "K" else r for r in _rows(ROUND_3)]
+    with pytest.raises(ConfigError, match="no question has a scored run on every arm"):
+        build_report(rows, TAGS, LINES, title="t")
+
+
+def test_table_18_leaves_unread_runs_out(tmp_path: Path) -> None:
+    """An unread run in this folder and one in c12, each beside a scored run of its
+    arm and section, read as if they were not there. They have no run record."""
+    shutil.copytree(CONTEXT, d := tmp_path / "b2")
+    shutil.copytree(CONTEXT / "c12", c12 := tmp_path / "c12")
+    want = report.table_18(d, CONTEXT_ROWS)
+    unread = {"run_id": "x_W_QX1_r1", "strict": "", "verdict": scores.UNREAD_VERDICT}
+    second = read_scores(c12 / "scores.csv")
+    extra = {"run_id": "x_D_QX1_r1", "agent": "D", "question": "QX1", "replicate": "1"}
+    with (c12 / "scores.csv").open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=[*second[0], "verdict"], restval="")
+        writer.writeheader()
+        writer.writerows([*second, extra | {"verdict": scores.UNREAD_VERDICT}])
+    assert len(read_scores(c12 / "scores.csv")) == 4
+    assert report.table_18(d, [*CONTEXT_ROWS, CONTEXT_ROWS[0] | unread]) == want
+
+
+def test_a_forbidden_read_left_out_with_its_question_is_named() -> None:
+    """D's only run on S01 is unread, so S01 leaves the tables, and with it W's
+    scored run there that read a forbidden table."""
+    rows = _rows({"W": ZERO, "D": ZERO, "N": ZERO})
+    rows[0] |= {"policy_break": "true"}  # W_S01_r1, scored
+    rows[40] |= UNREAD | {"policy_break": ""}  # D_S01_r1
+    disclosed = _section(build_report(rows, TAGS, LINES, title="t"), "Disclosures")
+    assert report.DROPPED.format("S01") in disclosed
+    assert report.UNREAD_FORBIDDEN.format("W_S01_r1") in disclosed
+
+
+def test_a_question_drops_when_an_arm_has_no_scored_run_in_a_section() -> None:
+    """D's run on S01 in section r2 is unread, and its run in r1 is scored. S01
+    leaves the tables, so table 12 still pairs both sections."""
+    rows = _rows({"W": PAIRS, "D": PAIRS, "N": PAIRS})
+    for row in rows:
+        n = int(row["run_id"][-1])
+        row |= {"batch": "B2", "replicate": "21"[n - 1]}
+        row["started_at"] = f"2026-12-0{n}T12:00:00+00:00"
+    [unread] = [r for r in rows if r["run_id"] == "D_S01_r1"]
+    unread |= UNREAD
+    text = build_report(rows, TAGS, LINES, title="t")
+    assert report.DROPPED.format("S01") in _section(text, "Disclosures")
+    drift = _section(text, "Table 12: drift between sections")
+    assert "B2 r1 minus B2 r2" in drift
+    assert all(f"| {a} | 39 | 0.000 [0.000, 0.000] |" in drift for a in "WDN")
+
+
+def test_table_18_drops_a_question_from_both_sides(tmp_path: Path) -> None:
+    """This folder drops QX2, where D's only run is unread. The c12 side drops it
+    too, though c12 scored it, so both columns cover QX1 only."""
+    shutil.copytree(CONTEXT, d := tmp_path / "b2")
+    shutil.copytree(CONTEXT / "c12", c12 := tmp_path / "c12")
+    want = report.table_18(d, CONTEXT_ROWS)
+    with (c12 / "scores.csv").open("a", newline="") as handle:
+        handle.write("c12_W_QX2_r1,W,QX2,1,0\n")
+    qx2 = {"question": "QX2", "replicate": "1"}
+    main = [{"run_id": "t_W_QX2_r1", "agent": "W", "strict": "1"} | qx2]
+    main += [{"run_id": "t_D_QX2_r1", "agent": "D", "strict": ""} | qx2]
+    main[-1] |= {"verdict": scores.UNREAD_VERDICT}
+    assert report.table_18(d, [*CONTEXT_ROWS, *main]) == want

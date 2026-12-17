@@ -178,6 +178,43 @@ def test_d_minus_n_by_skill_group(groups: dict[str, str]) -> None:
         assert got[g][1:] == [str(m.sum()), _range(gap[m], slices[g]), NOTE]
 
 
+NO_D = dict(W=ZERO, K=ONE, N=ZERO, S=ONE)  # Round 3 runs no arm D
+
+
+def test_a_row_with_an_arm_that_did_not_run_is_not_run() -> None:
+    """A1, A4 and A5 compare arm D. With no arm D they print "not run", never a
+    verdict, and the Holm family holds only A2, A3 and A6."""
+    got = _cells(_rows(NO_D))
+    for row in ("A1", "A4", "A5"):
+        assert got[row][3] == "0", row
+        assert got[row][6:9] == ["-", "-", report.NOT_RUN], row
+        assert got[row][9] == report.NO_PAIRS, row
+    assert {got[r][8] for r in ("A2", "A3", "A6")}.isdisjoint({report.NOT_RUN})
+    holm_p = {r: got[r][7] for r in ("A2", "A3", "A6")}
+    # Holm over 3 rows, not 6: the smallest p is multiplied by 3
+    want = holm([float(got[r][6]) for r in ("A2", "A3", "A6")])
+    assert [float(v) for v in holm_p.values()] == pytest.approx(want, abs=1e-4)
+
+
+def test_the_families_say_which_rows_the_correction_counted() -> None:
+    text = "\n".join(families(_rows(NO_D), dict.fromkeys(_ids(NO_D), (0, 0)), _turns()))
+    family = report.HOLM_FAMILY.format(3, 6, "A2, A3, A6")
+    assert family in text
+
+
+def test_d_minus_n_by_skill_group_is_not_run_without_arm_d() -> None:
+    got = _cells(_rows(NO_D))
+    assert [got[g][1:] for g in GROUP] == [["-", report.NOT_RUN, report.NO_PAIRS]] * 3
+
+
+def _ids(values: Scores) -> list[str]:
+    return [r["run_id"] for r in _rows(values)]
+
+
+def _turns() -> dict[str, str]:
+    return {f"Q{q:02d}": GROUP[q % 3] for q in range(12)}
+
+
 @pytest.mark.parametrize(("extra", "bare"), [("", QIDS), ("K", ()), ("K", ["S40"])])
 def test_report_adds_the_families_only_for_arm_k(
     tmp_path: Path,
@@ -235,3 +272,15 @@ def test_extractor_check_table(
         (tmp_path / CHECK_FILE).write_text("item,verdict\n" + "".join(lines))
     got = report.extractor_check(tmp_path, rows)
     assert got[-2:] == [f"| K | 1 | {cells[0]} | 2 |", f"| W | 2 | {cells[1]} | 1 |"]
+
+
+def test_the_families_leave_unread_runs_out() -> None:
+    """D's runs on Q00 are unread, with a policy break and a slow run time. Q00 then
+    reads as if no arm ran it."""
+    values = dict.fromkeys("WKDN", ONE)
+    unread = dict.fromkeys(("strict", "lenient_strict", "over_refusal"), "")
+    unread |= {"verdict": "unread", "policy_break": "true", "latency_s": "99"}
+    rows = [r | unread if r["run_id"] == "D0r0" else r for r in _rows(values)]
+    m = dict.fromkeys(_ids(values), (0, 0))
+    kept = [r for r in rows if r["question"] != "Q00"]
+    assert families(rows, m, _turns()) == families(kept, m, _turns())
