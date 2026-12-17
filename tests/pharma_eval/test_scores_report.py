@@ -264,7 +264,7 @@ def test_sql_and_safety_columns(tmp_path: Path, record: RunRecord, want: str) ->
     schemas = str(_schema_files(tmp_path / "h/schemas", ["Q1"]))
     code = score_main(["scores", "--results-dir", str(tmp_path), *_hashed(schemas)])
     [row] = read_scores(tmp_path / "scores.csv")
-    columns = ("layer_calls", "first_data_turn", *records.NEW_SCORES_COLUMNS[-6:-2])
+    columns = ("layer_calls", "first_data_turn", *records.NEW_SCORES_COLUMNS[-7:-3])
     assert (code, " ".join(row[c] or "-" for c in columns)) == (0, want)
 
 
@@ -944,20 +944,22 @@ def test_removed_flags_are_gone(args: list[str], capsys: CaptureFixture[str]) ->
 def test_an_audit_file_with_or_without_the_field_still_scores(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, field: str
 ) -> None:
-    """audit.jsonl written before the unattributed field has no such key."""
+    """audit.jsonl written before the unattributed and unchecked fields has neither
+    key. A missing unchecked count leaves its cell empty, not 0."""
     monkeypatch.chdir(tmp_path)
     record = _run(READ)
     append_run(tmp_path / "runs.jsonl", record)
-    row = AuditResult(record.run_id, "W", checks=2).to_dict()
+    row = AuditResult(record.run_id, "W", checks=2, unchecked=1).to_dict()
     if field == "old":
-        del row["unattributed"]
+        del row["unattributed"], row["unchecked"]
     write_jsonl(tmp_path / "audit.jsonl", [row])
     extract = {"run_id": record.run_id, "values": {"units": 4217}, "failed": []}
     write_jsonl(tmp_path / "extract.jsonl", [extract | {"calls": 1, "usage": {}}])
     schemas = _schema_files(tmp_path / "h/schemas", ["Q1"])
     assert score_main(["scores", "--results-dir", ".", *_hashed(schemas)]) == 0
     [scored] = read_scores(tmp_path / "scores.csv")
-    assert scored["warehouse_calls_checked"] == "2"
+    got = scored["warehouse_calls_checked"], scored["warehouse_calls_unchecked"]
+    assert got == ("2", "1" if field == "new" else "")
 
 
 ROUND_3 = {"W": _halves([1], [0]), "K": ZERO, "S": [[1]] * 40, "N": [[1, 0]] * 40}

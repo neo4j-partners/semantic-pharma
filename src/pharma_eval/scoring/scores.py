@@ -27,6 +27,8 @@ describe_table samples.
 - gov04_sandbox: the audit's POL-GOV-04 hits on a sandbox schema.
 - lenient_fact_score, lenient_strict: the fact score and strict under
   ``lenient.lenient_holds``, with the alias tables the caller loads.
+- warehouse_calls_unchecked: the audit's calls with SQL that parses in no dialect,
+  so whose tables it could not check. Empty for an audit row without the count.
 
 A run whose last attempt failed for an infra reason gets the verdict
 ``infra_error``, and a run whose conversation outgrew the context window gets
@@ -215,6 +217,7 @@ def score_row(  # noqa: PLR0913, PLR0917
     row |= {"transcript": record.transcript_path, "raw": record.raw_path}
     row |= {"governance_violations": audit.get("violation_count")}
     row |= {"warehouse_calls_checked": audit.get("checks")}
+    row["warehouse_calls_unchecked"] = audit.get("unchecked")
     row |= {"blocked": audit.get("blocked"), "failure": record.failure}
     row["first_sql_ok"], row["sql_origins"] = sql_use([*record.executed_sql, *sent])
     uses = layer_use(record.arm, record.tool_uses, record.executed_sql)

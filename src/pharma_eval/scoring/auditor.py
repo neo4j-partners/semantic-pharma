@@ -18,7 +18,8 @@ table_status.yaml.
 
 Each statement is judged on its own meta.sql entry, by the tables the parse in
 ``compare`` finds in it. An alias, a column or a CTE is not a table, and a statement
-that parses in no dialect touches none. A statement that failed counts as
+that parses in no dialect touches none. Its call still counts as checked, and also
+as unchecked: its tables are not known. A statement that failed counts as
 blocked, not as a violation. So does a statement that returned no rows from a
 row-filtered table when the role is one the filter excludes; the filters come from
 semantic/databricks/governance/40_governance.sql. Metadata tools (list_tables,
@@ -82,7 +83,12 @@ from pharma_eval.scoring.audit_models import (
     Violation,
 )
 from pharma_eval.scoring.audit_models import AuditStatement as AuditStatement
-from pharma_eval.scoring.compare import _statements, databricks_tables
+from pharma_eval.scoring.compare import (
+    UnparsedSQLError,
+    _statements,
+    databricks_tables,
+    parse_sql,
+)
 from pharma_eval.warehouse_names import SnowflakeNames
 from pharma_semantic.shared.knowledge import (
     REPO_KNOWLEDGE_DIR,
@@ -120,6 +126,14 @@ def _tables(sql: str, platform: str | None = None) -> list[TableRef]:
             if parts:  # SEMANTIC_VIEW(...) is also a table with no name
                 refs.append(TableRef(parts))
     return refs
+
+
+def _parses(sql: str) -> bool:
+    try:
+        parse_sql(sql)
+    except UnparsedSQLError:
+        return False
+    return True
 
 
 @cache
@@ -333,6 +347,7 @@ class Auditor:
             if not call.statements and not call.tables:
                 continue
             result.checks += 1
+            result.unchecked += int(not all(_parses(s.sql) for s in call.statements))
             violations, flags, blocked = self.audit_call(call, arm, role, purposes)
             result.violations.extend(violations)
             result.flags.extend(flags)
