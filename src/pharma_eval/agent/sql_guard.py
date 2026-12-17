@@ -9,7 +9,9 @@ rejected too. These are nested block comments, raw strings such as ``r'\\'``
 that hold a backslash, ``$$...$$`` strings, ``/*+ ... */`` hints holding quotes
 or comments, and line comments that end in a backslash. Inside a SELECT, the
 Snowflake reads past the tables are rejected: stage reads such as ``FROM @stage``,
-``SYSTEM$`` functions, ``GET_DDL``, ``RESULT_SCAN`` and ``INFER_SCHEMA``.
+``SYSTEM$`` functions, ``GET_DDL``, ``RESULT_SCAN``, ``INFER_SCHEMA`` and query
+history. Every benchmark role runs as one Snowflake user, so the ``QUERY_HISTORY``
+functions and view could show one run the SQL of another, on every arm.
 
 Arms W and N share the role principals with arm D, so their grants also reach the
 semantic layer. SemanticFence says what those arms may not touch: pharma_semantic in
@@ -30,7 +32,7 @@ table the string names, ``\\x`` escapes included, so the name checks cannot see 
 ``IDENTIFIER(...)`` is refused on every platform. It also refuses the functions that
 compile a string as SQL or read an object named by a string, ``TO_QUERY`` among them.
 The read-only check already refuses ``SYSTEM$`` functions, ``GET_DDL``,
-``RESULT_SCAN`` and ``INFER_SCHEMA``.
+``RESULT_SCAN``, ``INFER_SCHEMA`` and query history.
 
 The federated foreign catalog, ``supply_demo`` by default, is not fenced. Every arm
 reads the supply tables there through run_sql, joined with pharma_demo or alone.
@@ -121,10 +123,12 @@ _SNOWFLAKE = re.compile(
 _REPLACEMENT = {"string": "''", "ident": "x", "comment": " "}
 _WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # Snowflake calls that read past the tables from inside a SELECT: SYSTEM$ functions,
-# GET_DDL, RESULT_SCAN and INFER_SCHEMA, which reads a stage named in a string.
+# GET_DDL, RESULT_SCAN, INFER_SCHEMA, which reads a stage named in a string, and any
+# name that starts QUERY_HISTORY, the table functions and the ACCOUNT_USAGE view.
 # Snowflake names may hold a $, so a $ before the name is part of another word.
 _SNOWFLAKE_CALL = re.compile(
-    r"(?<![A-Za-z0-9_$])(?:SYSTEM\$|(?:GET_DDL|RESULT_SCAN|INFER_SCHEMA)(?![A-Za-z0-9_$]))",
+    r"(?<![A-Za-z0-9_$])(?:SYSTEM\$|QUERY_HISTORY"
+    r"|(?:GET_DDL|RESULT_SCAN|INFER_SCHEMA)(?![A-Za-z0-9_$]))",
     re.I,
 )
 
