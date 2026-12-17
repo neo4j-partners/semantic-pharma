@@ -358,6 +358,19 @@ def test_create_passes_the_client_credential(make_ctx, cloud, env) -> None:  # t
     assert _calls(cloud, *LIST)[0][4:10] == [*SCOPE, "--credential", "client"]
 
 
+def test_create_stops_on_json_of_the_wrong_shape(  # type: ignore[no-untyped-def]
+    make_ctx, shell, env, tmp_path
+) -> None:
+    shell.responses[LIST] = _ok({"data": []})
+    shell.responses[CREATE] = _ok({"data": {"id": 5}})
+    with pytest.raises(InfraError) as caught:
+        run_scored(make_ctx(env), "create")
+    assert "did not print an instance as JSON" in str(caught.value)
+    _assert_saved_output(
+        tmp_path, str(caught.value), json.dumps({"data": {"id": 5}}) + "\n"
+    )
+
+
 def test_create_error_never_quotes_the_output(  # type: ignore[no-untyped-def]
     make_ctx, shell, env, tmp_path, capsys
 ) -> None:
@@ -367,7 +380,7 @@ def test_create_error_never_quotes_the_output(  # type: ignore[no-untyped-def]
         run_scored(make_ctx(env), "create")
     assert PASSWORD not in str(caught.value)
     assert caught.value.__cause__ is None
-    assert "did not print JSON" in str(caught.value)
+    assert "did not print an instance as JSON" in str(caught.value)
     assert "may exist now" in str(caught.value)
     captured = capsys.readouterr()
     assert PASSWORD not in captured.out + captured.err

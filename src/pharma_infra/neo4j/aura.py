@@ -321,16 +321,20 @@ def _make(ctx: Context, scope: list[str], inst: AuraInstance, size: list[str]) -
             raise InfraError(f"{error}. {_recovery(_save_output(ctx, out), inst)}")
         raise InfraError(error)
     created = aura_replies.parse_created(out)
-    values = {
-        key: (getattr(created, field) or "") if created else ""
-        for key, field in fields.items()
-    }
+    read: dict[str, str | None] = {}
+    if created is not None:
+        read = {
+            "id": created.id,
+            "connection_url": created.connection_url,
+            "password": created.password,
+        }
+    values = {key: read.get(field) or "" for key, field in fields.items()}
     if created is None or not all(values.values()):
         # Keep the only copy of the password. The error names the file and the
         # missing fields, never the output.
         missing = [fields[key] for key, value in values.items() if not value]
         problem = (
-            "did not print JSON"
+            "did not print an instance as JSON"
             if created is None
             else "printed no " + ", ".join(missing)
         )
