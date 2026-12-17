@@ -387,3 +387,38 @@ def test_model_calls_are_rejected(sql: str) -> None:
 )
 def test_model_and_variable_lookalikes_pass(sql: str) -> None:
     check_read_only(sql)
+
+
+# Every word the read-only check forbids, written out so that dropping one from
+# the guard fails its own case. Each hides after a WITH, so the first-word rule
+# cannot be what rejects it.
+FORBIDDEN_WORDS = (
+    "INSERT", "UPDATE", "DELETE", "MERGE", "CREATE", "DROP", "ALTER", "TRUNCATE",
+    "GRANT", "REVOKE", "DENY", "COPY", "PUT", "CALL", "EXEC", "EXECUTE",
+    "OPTIMIZE", "VACUUM", "REFRESH", "RESTORE", "INTO", "USE", "SET", "DECLARE",
+    "BACKUP", "BULK", "OPENROWSET", "SP_EXECUTESQL", "WAITFOR", "DBCC", "KILL",
+    "SHUTDOWN", "RECONFIGURE",
+)  # fmt: skip
+
+
+@pytest.mark.parametrize("word", FORBIDDEN_WORDS)
+def test_each_forbidden_word_is_rejected_after_with(word: str) -> None:
+    sql = f"WITH s AS (SELECT 1 AS n) SELECT n FROM s {word.lower()} t"  # noqa: S608
+    with pytest.raises(ReadOnlyViolationError, match=f"keyword {word} is not"):
+        check_read_only(sql)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "WITH s AS (SELECT 1 AS n) INSERT INTO pharma_demo.core.t SELECT n FROM s",
+        "WITH s AS (SELECT 1 AS n) DELETE FROM pharma_demo.core.t",
+        "WITH s AS (SELECT 1 AS n) MERGE INTO t USING s ON t.n = s.n"
+        " WHEN MATCHED THEN UPDATE SET n = s.n",
+        "WITH s AS (SELECT 1 AS n) SELECT n INTO t FROM s",
+        "WITH s AS (SELECT 1 AS n) SELECT n FROM s; DROP TABLE t",
+    ],
+)
+def test_writes_hidden_after_with_are_rejected(sql: str) -> None:
+    with pytest.raises(ReadOnlyViolationError):
+        check_read_only(sql)
