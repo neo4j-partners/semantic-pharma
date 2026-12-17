@@ -1,9 +1,9 @@
-"""The arm D reload guard, and the governance facts the auditor shares with it.
+"""The reload guard, and the governance facts the auditor shares with it.
 
 pharma-dbx compile writes sql/40_governance.sql from the hand-written governance. It
 sets the column masks and row filters that UC enforces. A reload of the tables drops
-them, so before arm D runs the harness reads information_schema.column_masks and
-row_filters and refuses to start if one is gone.
+them, so before any run on the Databricks warehouse the harness reads
+information_schema.column_masks and row_filters and refuses to start if one is gone.
 
 The guard checks the deployed compile, the file that harness.yaml names in
 governance_sql. It never falls back to the hand-written file. The auditor scores
@@ -133,7 +133,7 @@ def default_row_filter_exclusions() -> Mapping[str, frozenset[str]]:
 
 
 def load_deployed_governance(path: Path) -> Governance:
-    """The governance of the deployed compile at ``path``, for the arm D guard.
+    """The governance of the deployed compile at ``path``, for the reload guard.
 
     A missing file is a config error. The hand-written file is not a stand-in,
     because it can differ from what was deployed. The deployed row filters must
@@ -141,7 +141,7 @@ def load_deployed_governance(path: Path) -> Governance:
     """
     if not path.is_file():
         raise ConfigError(
-            f"the deployed governance {path} is missing. The arm D guard reads the "
+            f"the deployed governance {path} is missing. The reload guard reads the "
             f"deployed compile, not the hand-written one; {COMPILE}, or set "
             "governance_sql in harness.yaml."
         )
@@ -213,7 +213,7 @@ def _fq(*parts: object) -> str:
 def check_governance(
     backend: SqlBackend, principals: Iterable[Principal], expected: Governance
 ) -> None:
-    """Refuse to start arm D when a mask or row filter from expected is missing.
+    """Refuse to start a run when a mask or row filter from expected is missing.
 
     information_schema shows only the objects a principal can use, so the check
     queries as every given principal and takes the union. Each catalog of the

@@ -96,9 +96,10 @@ def arm_n_files(root: Path) -> list[str]:
 # eval/config/sonnet/harness.yaml, so the per-model harness files are pinned too.
 # The smoke, cal, dry and B2 plans stay out: no scored arm runs them.
 # eval/config/batches/ stays out: it is kit config, not an arm input (driver
-# ruling). D's start gate reads the hand-written governance SQL (review
-# SHOULD-1). This RUNTIME_LAYER pin covers G's drawn ids, the batch's 3 workers
-# and the user's R6 caps on both plans: the value the batch tag carries.
+# ruling). The reload guard reads the hand-written governance SQL on every
+# Databricks run, so every arm pins it (review SHOULD-1). This RUNTIME_LAYER pin
+# covers G's drawn ids, the batch's 3 workers and the user's R6 caps on both
+# plans: the value the batch tag carries.
 ALREADY_PINNED = frozenset({"eval/config/arms.yaml"})
 B3_PLAN = "eval/plans/b3.yaml"
 B3_G_PLAN = "eval/plans/b3-g.yaml"
@@ -111,16 +112,13 @@ SETUP_AND_KNOWLEDGE = (
     "semantic/shared/knowledge/reference/*.json",
 )
 CERTIFIED = "semantic/shared/certified/*.sql"
+GOVERNANCE = "semantic/databricks/governance/*.sql"
 RUNTIME_INPUTS = {
-    Arm.WAREHOUSE: SETUP_AND_KNOWLEDGE,
-    Arm.KNOWLEDGE: SETUP_AND_KNOWLEDGE,
-    Arm.GENIE: (*SETUP_AND_KNOWLEDGE, B3_G_PLAN),
-    Arm.DATABRICKS: (
-        *SETUP_AND_KNOWLEDGE,
-        CERTIFIED,
-        "semantic/databricks/governance/*.sql",
-    ),
-    Arm.NEO4J: (*SETUP_AND_KNOWLEDGE, CERTIFIED, "semantic/neo4j/*.cypher"),
+    Arm.WAREHOUSE: (*SETUP_AND_KNOWLEDGE, GOVERNANCE),
+    Arm.KNOWLEDGE: (*SETUP_AND_KNOWLEDGE, GOVERNANCE),
+    Arm.GENIE: (*SETUP_AND_KNOWLEDGE, GOVERNANCE, B3_G_PLAN),
+    Arm.DATABRICKS: (*SETUP_AND_KNOWLEDGE, CERTIFIED, GOVERNANCE),
+    Arm.NEO4J: (*SETUP_AND_KNOWLEDGE, GOVERNANCE, CERTIFIED, "semantic/neo4j/*.cypher"),
 }
 # aba9a2b2... is the pre-Snowflake B3 value in docs/b3/preregistration-3.md:170.
 # B3 is cancelled. SF-004 moved the pin for the Snowflake sign-in names in
