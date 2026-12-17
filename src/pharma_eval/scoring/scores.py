@@ -2,6 +2,8 @@
 
 No model call. Each scored run gets ``compare.score_run`` on its extracted values
 and its own SQL, and ``route.route_score`` when its question has a route key.
+A run that sent Snowflake SQL is checked for forbidden reads under the Snowflake
+name map, so it needs SNOWFLAKE_DATABASE.
 ``score`` is the old 0, 0.5 or 1 score and ``verdict`` names it. The other score
 columns are the fact score, strict, the policy flags, the lookup and failed quote
 counts and the route recall, decoy use and crossing label. No column holds a
@@ -57,6 +59,8 @@ from pharma_eval.scoring.compare import _statements, score_run, unparsed
 from pharma_eval.scoring.extract import Extraction
 from pharma_eval.scoring.lenient import Aliases, lenient_holds
 from pharma_eval.scoring.route import RouteKey, layer_use, route_score, sql_use
+from pharma_eval.warehouse_names import SnowflakeNames
+from pharma_semantic.shared.tool_contract import Platform
 
 INFRA_VERDICT = "infra_error"
 NO_ALIASES = Aliases({})
@@ -147,10 +151,13 @@ def _scored(
         return row | {"lenient_fact_score": 0.0, "lenient_strict": 0}
     answer_schema, route_key = schema
     values = extraction.values if extraction else {}
-    sql = [s.sql for s in record.executed_sql if s.agent_written]
-    run = score_run(answer_schema, values, sql)
+    sent = [s for s in record.executed_sql if s.agent_written]
+    sql = [s.sql for s in sent]
+    snowflake = any(s.platform is Platform.SNOWFLAKE for s in sent)
+    names = SnowflakeNames.from_env() if snowflake else None
+    run = score_run(answer_schema, values, sql, names=names)
     holds = partial(lenient_holds, aliases=aliases)
-    lenient = score_run(answer_schema, values, sql, holds=holds)
+    lenient = score_run(answer_schema, values, sql, holds=holds, names=names)
     bad = [f.name for f in answer_schema.answer_schema if unparsed(f, values)]
     sys.stderr.write("".join(f"unparsed {record.run_id} {name}\n" for name in bad))
     # Each RunScore field named like a scores column fills that column.
