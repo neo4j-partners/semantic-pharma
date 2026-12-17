@@ -67,7 +67,7 @@ The shared knowledge is the one source that both semantic layers compile from.
 `pharma-neo` builds the Neo4j layer in an Aura graph. Arm N uses this layer.
 
 - **Render:** `pharma-neo render` writes the schema and load Cypher from the graph model. The model has 39 node labels.
-- **Build:** `pharma-neo build` loads the catalog, the business semantics, the bill of materials and the reference sets into the graph. Every write is a MERGE, so a rebuild is safe.
+- **Build:** `pharma-neo build` loads the catalog, the business semantics, the bill of materials and the reference sets into the graph. It first checks the database id against `--expect-db-id`, then empties the graph, so a rebuild keeps no old data.
 - **Check:** `pharma-neo check` compares the graph with the build plan and the source row counts.
 - **Snapshot:** `pharma-neo snapshot` writes a sorted Cypher export of the graph. The SHA-256 of that export is the arm N hash.
 - **Both platforms:** The graph describes the Databricks and the Fabric tables in one model.

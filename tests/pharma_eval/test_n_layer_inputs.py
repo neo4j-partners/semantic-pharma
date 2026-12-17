@@ -27,10 +27,12 @@ from pharma_semantic.neo4j import cli
 from pharma_semantic.neo4j.config import Neo4jSettings
 class Graph:
     writes = 0
+    def read(self, query, params=None): return [{"id": "db"}]
     def write(self, query, params=None): Graph.writes += 1
 cli.connect = lambda settings: contextlib.nullcontext(Graph())
-Neo4jSettings.from_env = staticmethod(lambda: None)
-assert cli.main(["build", "--data", sys.argv[1]]) == 0 and Graph.writes
+Neo4jSettings.from_env = staticmethod(lambda: Neo4jSettings("bolt://x", "u", "p"))
+argv = ["build", "--data", sys.argv[1], "--expect-db-id", "db"]
+assert cli.main(argv) == 0 and Graph.writes
 """
 
 

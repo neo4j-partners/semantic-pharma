@@ -9,7 +9,9 @@ refuses a localhost URI, and refuses before any write unless ``db.info()`` retur
 exactly that id. It then wipes the graph, runs the build and writes the snapshot,
 all on one connection. A scored reset writes the snapshot path by default. A dev
 reset needs ``--out`` outside the repo's semantic/neo4j/snapshot/.
-``build --dry-run`` never connects.
+``build --expect-db-id <id>`` passes the same id check, then wipes the graph and
+loads it on one connection. It allows an unset selector and a localhost URI, and
+writes no snapshot. ``build --dry-run`` needs no id and never connects.
 """
 
 from __future__ import annotations
@@ -81,13 +83,43 @@ def _plan_summary(plan: LoadPlan, out: TextIO) -> None:
         print(f"skipped   {line}", file=out)
 
 
+def run_build(
+    settings: Neo4jSettings,
+    plan: LoadPlan,
+    expected_id: str,
+    *,
+    batch_size: int,
+    connect_fn: Connect,
+) -> int:
+    """Pass the identity gate, then wipe and load ``plan`` on one connection, and
+    return the number of load statements. Nothing is written before the gate
+    passes. The wipe drops every relationship and property the plan no longer
+    holds, which a MERGE load alone keeps."""
+    with connect_fn(settings) as graph:
+        db_id = check_identity(graph, expected_id)
+        instance = settings.instance.value if settings.instance else "unset"
+        print(f"build: instance {instance}, database id {db_id}")
+        graph.write(WIPE_QUERY)
+        return load(graph, plan, batch_size)
+
+
 def cmd_build(args: argparse.Namespace) -> int:
+    if not args.dry_run and args.expect_db_id is None:
+        raise SettingsError(
+            "build wipes the graph, so it needs --expect-db-id <the id db.info() "
+            "returns>. --dry-run needs none"
+        )
     plan = build_plan(_inputs(args))
     _plan_summary(plan, sys.stdout)
     if args.dry_run:
         return EXIT_OK
-    with connect(Neo4jSettings.from_env()) as graph:
-        runs = load(graph, plan, args.batch_size)
+    runs = run_build(
+        Neo4jSettings.from_env(),
+        plan,
+        args.expect_db_id,
+        batch_size=args.batch_size,
+        connect_fn=connect,
+    )
     print(f"ran {runs} statements")
     return EXIT_OK
 
@@ -186,9 +218,16 @@ def _parser() -> argparse.ArgumentParser:
         p.add_argument("--manifest", type=Path, help=f"default: <data>/{MANIFEST_NAME}")
         p.add_argument("--knowledge", type=Path, default=DEFAULT_KNOWLEDGE_DIR)
 
-    build = sub.add_parser("build", help="load the knowledge layer into Neo4j")
+    build = sub.add_parser(
+        "build", help="wipe the graph and load the knowledge layer into Neo4j"
+    )
     data_args(build)
     build.add_argument("--batch-size", type=int, default=BATCH_SIZE)
+    build.add_argument(
+        "--expect-db-id",
+        default=None,
+        help="the id db.info() must return; needed unless --dry-run",
+    )
     build.add_argument(
         "--dry-run", action="store_true", help="print the plan counts, do not connect"
     )
