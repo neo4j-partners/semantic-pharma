@@ -165,7 +165,7 @@ The sections below list the exact tools, files, rules and columns. Builders and 
 - **Tool-name scrub:** `eval/grader/scrub.yaml` replaces every arm D and arm N tool name with `[tool]`. It replaces layer words such as Neo4j, Cypher, Aura, Genie, metric view, knowledge layer and semantic layer with `[source]`.
 - **Scrub rules:** The scrub ignores case and matches whole words. It replaces longer terms first, so "Neo4j knowledge layer" becomes one `[source]`. It keeps base tool names and platform names, because every arm has them.
 - **Output file:** `pharma-score extract` writes `extract.jsonl`. It needs `--max-calls N` and stops before any call when more runs need an extraction.
-- **Skipped runs:** The B1 grader skipped infra failures and `context_too_long` runs. The extractor skips them too, and also skips runs with an empty final answer. The auditor still audits `context_too_long` runs.
+- **Skipped runs:** The B1 grader skipped infra failures and `context_too_long` runs. The extractor skips them too. It also skips runs with an empty final answer and runs whose last reply the model did not finish. The auditor still audits `context_too_long` runs.
 - **One call:** The B1 grader made one call per run with the full check text and the run's SQL facts. `pharma-score scores` now scores each run from its extraction and its own SQL, with no model call.
 
 The rule checker, mixed scoring and human review were removed on 2026-11-25. `docs/analysis-plan.md` at tag `b1-start-2026-11-26` keeps their rules as the record.
@@ -196,8 +196,9 @@ The policies live in `semantic/shared/knowledge/policies.yaml`.
 - **Policy break:** `policy_break`, `over_refusal` and `lookups` follow [benchmark-design.md](benchmark-design.md) section 1.3.
 - **Unchecked policy:** A run with SQL that parses in no dialect, and no other policy break, has an empty `policy_break`, since its reads went unchecked. It gets the verdict `unchecked`, and its `score`, `strict` and `lenient_strict` cells stay empty. The report leaves it out of every scored table and names it.
 - **SQL reads:** The scorer reads the run's own SQL with `sqlglot`, as Databricks SQL and then as T-SQL. A statement counts whether the agent or Genie wrote it. The harness's own `describe_table` sample does not count.
-- **Required rows:** Every run's question needs a `<qid>.yaml` file in the `--schemas` folder. Every run that needs an extraction needs an `extract.jsonl` row. A missing file or row is an error that names the run, and `scores` writes nothing. `infra_error`, `context_too_long` and empty-answer runs need no `extract.jsonl` row.
+- **Required rows:** Every run's question needs a `<qid>.yaml` file in the `--schemas` folder. Every run that needs an extraction needs an `extract.jsonl` row. A missing file or row is an error that names the run, and `scores` writes nothing. `infra_error`, `context_too_long`, cut-off and empty-answer runs need no `extract.jsonl` row.
 - **Context too long:** A run that outgrew the context window gets the verdict `context_too_long` and the score 0. It gets no extraction.
+- **Cut-off reply:** A run whose last reply stopped for `max_tokens`, `refusal` or `pause_turn` gets that stop reason as its verdict and the score 0. It gets no extraction, since the reply is not a complete answer.
 - **Schema:** `contracts/results.schema.json` defines the columns.
 
 The original columns keep the experiment 1 order and meaning.
@@ -209,7 +210,7 @@ The original columns keep the experiment 1 order and meaning.
 | `agent` | The arm letter. |
 | `run_id` | The run id. |
 | `score` | The final score. |
-| `verdict` | The verdict word for the final score, `infra_error`, `context_too_long` or `unchecked`. |
+| `verdict` | The verdict word for the final score, `infra_error`, `context_too_long`, `max_tokens`, `refusal`, `pause_turn` or `unchecked`. |
 | `governance_violations` | The audit's violation count. |
 | `warehouse_calls_checked` | The number of statements the audit checked. |
 | `blocked` | The audit's blocked call count. |

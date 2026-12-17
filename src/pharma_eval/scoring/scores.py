@@ -32,8 +32,10 @@ describe_table samples.
 
 A run whose last attempt failed for an infra reason gets the verdict
 ``infra_error``, and a run whose conversation outgrew the context window gets
-``context_too_long``. Both score 0 with no extraction, and policy_break is true
-when the run read a forbidden table and empty otherwise. A run with an empty final
+``context_too_long``. A run whose last reply the model did not finish gets the
+stop reason as its verdict: ``max_tokens``, ``refusal`` or ``pause_turn``. Each of
+these runs scores 0 with no extraction, and policy_break is true when the run read
+a forbidden table and empty otherwise. A run with an empty final
 answer needs no extraction, so every fact fails. Any other run needs an
 extract.jsonl row, and a missing row is a ConfigError, never a 0. A run whose
 extract.jsonl row names a failed fact gets the verdict ``unread``: its score, fact
@@ -101,7 +103,7 @@ def latest_runs(records: Iterable[RunRecord]) -> list[RunRecord]:
 
 def needs_extract(record: RunRecord) -> bool:
     """Whether a run is scored from an extraction of its final answer."""
-    done = not (record.infra_error or record.context_too_long)
+    done = not (record.infra_error or record.context_too_long or record.cut_off)
     return done and bool(record.final_answer.strip())
 
 
@@ -168,7 +170,7 @@ def _scored(
     sql = [s.sql for s in [*sent, *genie]]
     snowflake = any(s.platform is Platform.SNOWFLAKE for s in sent)
     names = SnowflakeNames.from_env() if snowflake else None
-    if record.infra_error or record.context_too_long:
+    if record.infra_error or record.context_too_long or record.cut_off:
         verdict = INFRA_VERDICT if record.infra_error else record.stop_reason
         reads = forbidden_use(sql, answer_schema.forbidden_tables, names).reads
         row = {"score": 0.0, "verdict": verdict, "fact_score": 0.0, "strict": 0}

@@ -142,10 +142,12 @@ TOO_LONG = UNSCORED.format(records.CONTEXT_TOO_LONG, 3)
 # A fact the extractor could not read leaves every score cell empty.
 UNREAD = f"- {scores.UNREAD_VERDICT} - -"
 INFRA = UNSCORED.format(scores.INFRA_VERDICT, 1)
+CUT_OFF = "0.0 {} 0.0 0 - - - - - - - -"
 KINDS = "holds quote-not-found unread-forbidden-read forbidden-read harness-sample "
 KINDS += "lookup genie-gave-no-sql no-route-key infra context-too-long infra-no-answer "
 KINDS += "too-long-no-answer "
-KINDS += "empty-answer turn-limit no-extraction"
+KINDS += "empty-answer turn-limit cut-off-max-tokens cut-off-refusal "
+KINDS += "cut-off-pause-turn no-extraction"
 
 
 @pytest.mark.parametrize(
@@ -165,6 +167,9 @@ KINDS += "empty-answer turn-limit no-extraction"
         (_run(stop_reason=records.CONTEXT_TOO_LONG, final_answer=""), None, TOO_LONG),
         (_run(final_answer=" "), None, f"{LOST} 0 {MISS} F5"),
         (_run(stop_reason="max_turns", final_answer=""), None, f"{LOST} 0 {MISS} F4"),
+        (_run(stop_reason="max_tokens"), None, CUT_OFF.format("max_tokens")),
+        (_run(stop_reason="refusal"), None, CUT_OFF.format("refusal")),
+        (_run(stop_reason="pause_turn"), None, CUT_OFF.format("pause_turn")),
         (_run(), None, None),
     ],
     ids=KINDS.split(),

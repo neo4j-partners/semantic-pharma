@@ -18,6 +18,9 @@ from pharma_semantic.shared.tool_contract import SAMPLE_TOOLS, Platform
 # The stop_reason of a run whose conversation outgrew the model's context window.
 # It is a completed run that scores 0, not an infra failure.
 CONTEXT_TOO_LONG = "context_too_long"
+# The stop reasons of a reply the model did not finish: it ran out of tokens, it
+# refused, or it paused. Such a run has no complete answer to score.
+CUT_OFF_STOPS = frozenset({"max_tokens", "refusal", "pause_turn"})
 # The failed-run classes: infra error, context too long, turn limit, empty answer.
 FAILURES = ("F1", "F3", "F4", "F5")
 
@@ -141,8 +144,8 @@ class RunRecord:
     # principal in executed_sql says. Records written before the field existed
     # read as service_principal.
     fabric_auth: str = "service_principal"
-    # Why the agent loop ended: end_turn, max_turns, context_too_long, infra_error
-    # and so on. Records written before the field existed read as "".
+    # Why the agent loop ended: end_turn, max_turns, max_tokens, context_too_long,
+    # infra_error and so on. Records written before the field existed read as "".
     stop_reason: str = ""
     # Model input tokens read from the prompt cache. Older records read as 0.
     cached_input_tokens: int = 0
@@ -160,6 +163,11 @@ class RunRecord:
     def context_too_long(self) -> bool:
         """True for a completed run that outgrew the context window."""
         return self.infra_error is None and self.stop_reason == CONTEXT_TOO_LONG
+
+    @property
+    def cut_off(self) -> bool:
+        """True for a completed run whose last reply the model did not finish."""
+        return self.infra_error is None and self.stop_reason in CUT_OFF_STOPS
 
     @property
     def failure(self) -> str:
