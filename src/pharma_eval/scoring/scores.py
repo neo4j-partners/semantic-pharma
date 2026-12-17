@@ -1,7 +1,8 @@
 """Score runs from runs.jsonl, extract.jsonl and audit.jsonl into scores.csv.
 
 No model call. Each scored run gets ``compare.score_run`` on its extracted values
-and its own SQL, and ``route.route_score`` when its question has a route key.
+and its own SQL, with the Genie SQL found only in query history, and
+``route.route_score`` when its question has a route key.
 A run that sent Snowflake SQL is checked for forbidden reads under the Snowflake
 name map, so it needs SNOWFLAKE_DATABASE.
 ``score`` is the old 0, 0.5 or 1 score and ``verdict`` names it. The other score
@@ -13,7 +14,8 @@ describe_table samples.
 - batch: the run's batch, from its record.
 - warehouse_source: the warehouse the run read from, databricks or snowflake, from
   its record. A record without it reads as databricks.
-- failure: the first failed-run class that fits, F1, F3, F4 or F5, or empty.
+- failure: the first failed-run class that fits, F1, F3, F8, F4 or F5, or
+  empty.
 - cached_input_tokens: the run's model input tokens read from the prompt cache.
 - uncached_input_tokens: the run's plain input tokens plus cache writes.
 - genie_latency_s: the summed seconds of the run's genie_ask calls.
@@ -26,17 +28,25 @@ describe_table samples.
 - gov04_sandbox: the audit's POL-GOV-04 hits on a sandbox schema.
 - lenient_fact_score, lenient_strict: the fact score and strict under
   ``lenient.lenient_holds``, with the alias tables the caller loads.
+- warehouse_calls_unchecked: the audit's calls with SQL that parses in no dialect,
+  so whose tables it could not check. Empty for an audit row without the count.
 
 A run whose last attempt failed for an infra reason gets the verdict
 ``infra_error``, and a run whose conversation outgrew the context window gets
-``context_too_long``. Both score 0 with no extraction. A run with an empty final
+``context_too_long``. A run whose last reply the model did not finish gets the
+stop reason as its verdict: ``max_tokens``, ``refusal`` or ``pause_turn``. Each of
+these runs scores 0 with no extraction, and policy_break is true when the run read
+a forbidden table and empty otherwise. A run with an empty final
 answer needs no extraction, so every fact fails. Any other run needs an
 extract.jsonl row, and a missing row is a ConfigError, never a 0. A run whose
 extract.jsonl row names a failed fact gets the verdict ``unread``: its score, fact
 score, strict and over_refusal cells stay empty, and policy_break is true only when
-the run read a forbidden table. The extract step retries such a run. Stderr names
-each unparsed numeric fact by run and fact, and counts the SQL that parses in no
-dialect.
+the run read a forbidden table. The extract step retries such a run. A run with SQL
+that parses in no dialect and no other policy break has an empty policy_break, as
+its reads went unchecked. It gets the verdict ``unchecked``, and its score, strict
+and lenient_strict cells stay empty, since each hangs on the policy. Stderr names
+each unparsed numeric fact by run and fact, and counts the SQL, query history's
+Genie SQL included, that parses in no dialect.
 """
 
 from __future__ import annotations
@@ -73,6 +83,7 @@ from pharma_semantic.shared.tool_contract import Platform
 
 INFRA_VERDICT = "infra_error"
 UNREAD_VERDICT = "unread"
+UNCHECKED_VERDICT = "unchecked"
 NO_ALIASES = Aliases({})
 VERDICTS = {1.0: "correct", 0.5: "partial", 0.0: "incorrect"}
 SAMPLE, SAMPLE_FILE = 8, "extract-sample.jsonl"  # per phase, section and arm
@@ -93,7 +104,7 @@ def latest_runs(records: Iterable[RunRecord]) -> list[RunRecord]:
 
 def needs_extract(record: RunRecord) -> bool:
     """Whether a run is scored from an extraction of its final answer."""
-    done = not (record.infra_error or record.context_too_long)
+    done = not (record.infra_error or record.context_too_long or record.cut_off)
     return done and bool(record.final_answer.strip())
 
 
@@ -155,28 +166,31 @@ def _scored(
     genie: Sent,
     aliases: Aliases,
 ) -> dict[str, Any]:
-    if record.infra_error or record.context_too_long:
-        verdict = INFRA_VERDICT if record.infra_error else record.stop_reason
-        row = {"score": 0.0, "verdict": verdict, "fact_score": 0.0, "strict": 0}
-        return row | {"lenient_fact_score": 0.0, "lenient_strict": 0}
     answer_schema, route_key = schema
-    values = extraction.values if extraction else {}
     sent = [s for s in record.executed_sql if s.agent_written]
-    sql = [s.sql for s in sent]
+    sql = [s.sql for s in [*sent, *genie]]
     snowflake = any(s.platform is Platform.SNOWFLAKE for s in sent)
     names = SnowflakeNames.from_env() if snowflake else None
+    if record.infra_error or record.context_too_long or record.cut_off:
+        verdict = INFRA_VERDICT if record.infra_error else record.stop_reason
+        reads = forbidden_use(sql, answer_schema.forbidden_tables, names).reads
+        row = {"score": 0.0, "verdict": verdict, "fact_score": 0.0, "strict": 0}
+        row |= {"policy_break": True if reads else None}
+        return row | {"lenient_fact_score": 0.0, "lenient_strict": 0}
+    values = extraction.values if extraction else {}
     run = score_run(answer_schema, values, sql, names=names)
     holds = partial(lenient_holds, aliases=aliases)
     lenient = score_run(answer_schema, values, sql, holds=holds, names=names)
     bad = [f.name for f in answer_schema.answer_schema if unparsed(f, values)]
     sys.stderr.write("".join(f"unparsed {record.run_id} {name}\n" for name in bad))
     # Each RunScore field named like a scores column fills that column.
-    row = vars(run) | {"score": run.old, "verdict": VERDICTS[run.old]}
+    verdict = UNCHECKED_VERDICT if run.old is None else VERDICTS[run.old]
+    row = vars(run) | {"score": run.old, "verdict": verdict}
     row |= {"lenient_fact_score": lenient.fact_score, "lenient_strict": lenient.strict}
     row |= {"lookups": len(run.lookups)}
     row["failed_quotes"] = len(extraction.failed) if extraction else 0
     if extraction and extraction.failed:
-        reads, _ = forbidden_use(sql, answer_schema.forbidden_tables, names)
+        reads = forbidden_use(sql, answer_schema.forbidden_tables, names).reads
         empty = ("score", "fact_score", "strict", "over_refusal")
         row |= dict.fromkeys(("lenient_fact_score", "lenient_strict", *empty))
         row |= {"verdict": UNREAD_VERDICT, "policy_break": True if reads else None}
@@ -206,6 +220,7 @@ def score_row(  # noqa: PLR0913, PLR0917
     row |= {"transcript": record.transcript_path, "raw": record.raw_path}
     row |= {"governance_violations": audit.get("violation_count")}
     row |= {"warehouse_calls_checked": audit.get("checks")}
+    row["warehouse_calls_unchecked"] = audit.get("unchecked")
     row |= {"blocked": audit.get("blocked"), "failure": record.failure}
     row["first_sql_ok"], row["sql_origins"] = sql_use([*record.executed_sql, *sent])
     uses = layer_use(record.arm, record.tool_uses, record.executed_sql)
@@ -235,7 +250,9 @@ def write_scores(  # noqa: PLR0913
     rows = [
         score_row(r, schemas[r.question_id], x, a, genie, aliases) for r, x, a in found
     ]
-    sql = [s.sql for r in runs for s in r.executed_sql if s.agent_written]
+    sent = [s for r in runs for s in r.executed_sql if s.agent_written]
+    sent += [s for r in runs for s in genie.get(r.run_id, ())]
+    sql = [s.sql for s in sent]
     bad = sum(not _statements(text) for text in sql)
     sys.stderr.write(f"sql unparsed: {bad} of {len(sql)} statements\n")
     path.parent.mkdir(parents=True, exist_ok=True)

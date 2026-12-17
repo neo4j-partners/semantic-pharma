@@ -54,6 +54,21 @@ def test_only_a_parsed_table_is_a_hit(sql: str, want: list[str]) -> None:
     assert _policies(_sql(sql)) == want
 
 
+def test_a_call_with_sql_no_dialect_parses_is_counted_unchecked() -> None:
+    """The unparsed call reads no table, so it has no violation, but the audit says
+    its tables went unchecked instead of passing it as clean."""
+    unparsed = _sql("SELECT * FROM pharma_demo.core.ic_goal WHERE (")
+    calls = [unparsed, _sql("SELECT 1"), _sql("SELECT 1; SELECT (")]
+    result = AUDITOR.audit("R1", "W", "MARKET_ACCESS", (), calls)
+    assert (result.checks, result.unchecked, result.violation_count) == (3, 2, 0)
+    assert result.to_dict()["unchecked"] == 2
+    mixed = [AuditStatement("SELECT 1"), AuditStatement("SELECT (")]
+    one_bad = AUDITOR.audit(
+        "R2", "W", "MARKET_ACCESS", (), [AuditCall(0, "run_sql", "agent", mixed)]
+    )
+    assert one_bad.unchecked == 1
+
+
 def test_dua_only_under_a_denied_purpose() -> None:
     call = _sql("SELECT COUNT(*) FROM pharma_demo.raw_3p.pathpt_lvl")
     assert _policies(call, purposes=("rep_ranking",)) == ["POL-DUA-01"]

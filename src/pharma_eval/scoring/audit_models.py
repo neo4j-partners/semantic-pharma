@@ -84,6 +84,7 @@ class AuditResult:
     arm: str
     checks: int = 0
     blocked: int = 0
+    unchecked: int = 0  # calls with SQL that parses in no dialect
     violations: list[Violation] = field(default_factory=list)
     flags: list[Flag] = field(default_factory=list)
     notes: list[Note] = field(default_factory=list)

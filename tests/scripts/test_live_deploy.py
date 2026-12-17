@@ -162,6 +162,15 @@ def test_guard_refusals_and_a_failed_deploy_stop_before_the_key_check(  # noqa: 
         assert all(Path(p).is_absolute() for p in options.values())
 
 
+def _seal(script: ModuleType, half: str, question: dict[str, object], ref: str) -> None:
+    """Write one sealed question and its reference query under the SEALED half."""
+    folder = script.SEALED / half
+    (folder / "questions").mkdir(parents=True)
+    (folder / "questions" / "CQ01.yaml").write_text(yaml.safe_dump(question))
+    (folder / "sql").mkdir()
+    (folder / "sql" / "CQ01.ref.sql").write_text(ref)
+
+
 def test_key_check_sets_the_default_lakehouse_when_unset(
     monkeypatch: pytest.MonkeyPatch, script: ModuleType
 ) -> None:
@@ -172,8 +181,10 @@ def test_key_check_sets_the_default_lakehouse_when_unset(
         seen.append(env["FABRIC_LAKEHOUSE_NAME"])
         yield object()
 
+    _seal(script, "question-author/author", QUESTION, BOTH)
     monkeypatch.setattr(script, "databricks_sql", connect)
     monkeypatch.setattr(script, "fabric_sql", connect)
+    monkeypatch.setattr(script, "run_fact", lambda *args: True)
     assert script.key_check(Context(env=dict(_ENV))) == 0
     assert seen == [DEFAULT_LAKEHOUSE, DEFAULT_LAKEHOUSE]
 
@@ -225,7 +236,6 @@ FABRIC_BOOL = {"platforms": ["fabric"], "answer_schema": [TRUE]}
         (A, {}, EngineError("no table"), "CQ01 fail, skipped 0", ONE),
         (A, {}, "slow", "CQ01 slow, skipped 0", ONE),
         (A, {"answer_schema": [FACT, SPEC]}, [(KEY,)], "CQ01 pass, skipped 1", ONE),
-        (A, {"dropped": True}, [(KEY,)], None, ([], [])),
         (A, WRITE, [(KEY,)], "CQ01 fail, skipped 0", ([], [])),
         (A, INTO, [(KEY,)], "CQ01 fail, skipped 0", ([], [])),
         (
@@ -257,16 +267,13 @@ def test_key_check_prints_one_status_per_question_and_no_content(  # noqa: PLR09
     half: str,
     changes: dict[str, object],
     rows: object,
-    line: str | None,
+    line: str,
     sql: tuple[list[str], list[str]],
 ) -> None:
-    folder = script.SEALED / half
-    (folder / "questions").mkdir(parents=True)
     question = QUESTION | {k: v for k, v in changes.items() if k != "ref"}
-    (folder / "questions" / "CQ01.yaml").write_text(yaml.safe_dump(question))
-    (folder / "sql").mkdir()
-    ref = changes.get("ref", FABRIC if half == G else BOTH)
-    (folder / "sql" / "CQ01.ref.sql").write_text(str(ref))
+    _seal(
+        script, half, question, str(changes.get("ref", FABRIC if half == G else BOTH))
+    )
     clock = [0.0]
     engines = {
         p: FakeEngine(clock, rows[p] if isinstance(rows, dict) else rows)
@@ -286,14 +293,14 @@ def test_key_check_prints_one_status_per_question_and_no_content(  # noqa: PLR09
     monkeypatch.setattr(script, "fabric_sql", opener("fabric"))
     code = script.key_check(Context(env=dict(_ENV)))
     out = capsys.readouterr().out.splitlines()
-    assert out[:-1] == ([] if line is None else [line])
-    assert code == (1 if line and " fail" in line else 0)
+    assert out[:-1] == [line]
+    assert code == (1 if " fail" in line else 0)
     assert (engines["databricks"].seen, engines["fabric"].seen) == sql
     results = Path(out[-1])
     assert results.parent == script.OUT_DIR
     platforms = {q["id"]: sorted(q["seconds"]) for q in json.loads(results.read_text())}
     ran = [p for p, seen in zip(("databricks", "fabric"), sql, strict=True) if seen]
-    assert platforms == ({} if line is None else {"CQ01": ran})
+    assert platforms == {"CQ01": ran}
     (log,) = script.OUT_DIR.glob("*.log")
     text = "\n".join([*out, log.read_text(), results.read_text()])
     for secret in (
@@ -306,6 +313,52 @@ def test_key_check_prints_one_status_per_question_and_no_content(  # noqa: PLR09
         "no table",
     ):
         assert secret not in text
+
+
+def _no_connection(monkeypatch: pytest.MonkeyPatch, script: ModuleType) -> list[str]:
+    """Engines that record a connection, so a test can see when none was made."""
+    opened: list[str] = []
+
+    @contextmanager
+    def connect(env: object) -> Iterator[FakeEngine]:
+        opened.append("connect")
+        yield FakeEngine([0.0], [(KEY,)])
+
+    monkeypatch.setattr(script, "databricks_sql", connect)
+    monkeypatch.setattr(script, "fabric_sql", connect)
+    return opened
+
+
+def test_key_check_fails_when_the_sealed_folder_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+    script: ModuleType,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    opened = _no_connection(monkeypatch, script)
+    assert not script.SEALED.exists()
+    assert script.key_check(Context(env=dict(_ENV))) == 1
+    assert "no sealed question folder" in capsys.readouterr().out
+    assert opened == []
+
+
+@pytest.mark.parametrize("changes", [None, {"dropped": True}])
+def test_key_check_fails_when_it_checks_no_question(
+    monkeypatch: pytest.MonkeyPatch,
+    script: ModuleType,
+    capsys: pytest.CaptureFixture[str],
+    changes: dict[str, object] | None,
+) -> None:
+    """An empty folder, or one whose questions are all dropped, checks nothing."""
+    _no_connection(monkeypatch, script)
+    if changes is None:
+        (script.SEALED / "question-author" / "author" / "questions").mkdir(parents=True)
+    else:
+        _seal(script, "question-author/author", QUESTION | changes, BOTH)
+    assert script.key_check(Context(env=dict(_ENV))) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == "no question was checked"
+    (log,) = script.OUT_DIR.glob("*.log")
+    assert "no question was checked" in log.read_text()
 
 
 BENCH_ENV = _ENV | {"PHARMA_DBX_SEMANTIC_CATALOG": "pharma_semantic_b2"}

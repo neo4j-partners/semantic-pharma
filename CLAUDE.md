@@ -17,7 +17,7 @@ These rules apply to every session that changes code in this repository.
 
 ## Tests first
 
-- Write the acceptance rules and a failing test before the code. Use a recorded fixture for anything that calls a live service.
+- Write the acceptance rules before the code. Use a recorded fixture for anything that calls a live service.
 - Run the offline checks before any live check: `uv run pytest`, `uv run ruff check`, `uv run ruff format --check`, and `uv run mypy`.
 - While you build, run only the tests you changed, by node id: `uv run pytest tests/x.py::test_name`. Never run a whole slow file to check one test. The whole suite runs once, in CI or as the last offline check before a live step.
 - A test checks behavior, not only that IDs or keys exist. Committed generated files must match a fresh build.

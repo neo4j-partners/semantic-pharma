@@ -144,9 +144,16 @@ def is_load_stop(record: RunRecord) -> bool:
     return (record.infra_error or "").startswith(LOAD_STOP)
 
 
-def cap_stop(phase: Phase, records: Iterable[RunRecord], replicate: int) -> str | None:
-    """Why section replicate stops: its records' spend reached the per section cap."""
-    spent = round(sum(r.cost_usd for r in records if r.replicate == replicate), 4)
+def cap_stop(
+    phase: Phase,
+    records: Iterable[RunRecord],
+    replicate: int,
+    billed_multiplier: float,
+) -> str | None:
+    """Why section replicate stops: its records' spend reached the per section cap.
+    The spend is the records' list price cost times the billed multiplier."""
+    listed = sum(r.cost_usd for r in records if r.replicate == replicate)
+    spent = round(listed * billed_multiplier, 4)
     why = f"spent ${spent:.2f}, which reaches its ${phase.cap_usd:.2f} cap"
     return None if spent < phase.cap_usd else f"cap stop: phase {phase.name} {why}"
 

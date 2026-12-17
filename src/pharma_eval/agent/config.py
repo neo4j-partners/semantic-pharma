@@ -195,6 +195,9 @@ class HarnessConfig:
     thinking_display: str = "summarized"
     llm: LLMSettings = field(default_factory=LLMSettings)
     prices: Prices = field(default_factory=Prices)
+    # How many times the prices a call is billed. The prices are list prices. The
+    # spend caps count cost_usd times this, so they count the bill.
+    billed_multiplier: float = 1.0
     databricks: dict[str, str] = field(default_factory=dict)
     table_catalog: str = "contracts/tables.json"
     describe_sample_rows: int = 3
@@ -271,6 +274,18 @@ def _retries(value: Any) -> int:
     return retries
 
 
+def _billed_multiplier(value: Any) -> float:
+    try:
+        multiplier = float(value)
+    except (TypeError, ValueError):
+        raise ConfigError(
+            f"billed_multiplier must be a number, got {value!r}"
+        ) from None
+    if not 0 < multiplier < float("inf"):
+        raise ConfigError(f"billed_multiplier must be above 0, got {value!r}")
+    return multiplier
+
+
 def load_harness_config(path: Path) -> HarnessConfig:
     data = _load_yaml(path)
     prices = dict(data.get("prices", {}))
@@ -283,6 +298,7 @@ def load_harness_config(path: Path) -> HarnessConfig:
         thinking_display=str(data.get("thinking_display", "summarized")),
         llm=_llm_settings(data.get("llm", {})),
         prices=Prices(**prices, long_context=None if long is None else Prices(**long)),
+        billed_multiplier=_billed_multiplier(data.get("billed_multiplier", 1.0)),
         databricks=dict(data.get("databricks", {})),
         table_catalog=str(data.get("table_catalog", "contracts/tables.json")),
         describe_sample_rows=int(data.get("describe_sample_rows", 3)),

@@ -101,7 +101,10 @@ def cmd_extract(args: argparse.Namespace) -> int:
         for record in todo:
             priced = [replace(r, cost_usd=cost_usd(u, harness.prices)) for r, u in used]
             section = [r for r in [*ran, *priced] if r.batch == record.batch]
-            if line := cap_stop(phases[record.batch], section, record.replicate):
+            phase = phases[record.batch]
+            if line := cap_stop(
+                phase, section, record.replicate, harness.billed_multiplier
+            ):
                 stops.append(line)
                 continue
             scrub = scrubber.for_resources(scoring_files._run_resources(d, record))

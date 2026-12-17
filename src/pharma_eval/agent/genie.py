@@ -73,8 +73,13 @@ class GenieError(Exception):
     """Genie failed or did not answer in time. The model sees the message.
 
     A network failure, an HTTP 5xx or a 429 after the SDK's retries raises
-    InfraError instead and ends the run.
+    InfraError instead and ends the run. ``statements`` holds the SQL Genie ran
+    before the failure, each read result as ok and each unread one as failed.
     """
+
+    def __init__(self, message: str, statements: Sequence[SqlStatement] = ()) -> None:
+        super().__init__(message)
+        self.statements = tuple(statements)
 
 
 @dataclass
@@ -205,7 +210,12 @@ class SdkGenieClient:
                 attachment_id=attachment_id,
             )
         if (statement := response.statement_response) is None:
-            return GenieRows(columns=[], rows=[])
+            raise GenieError("Genie returned no statement for the query result")
+        status = statement.status
+        state = status.state if status is not None else None
+        if status is not None and state is not None and state.value != "SUCCEEDED":
+            detail = status.error.message if status.error is not None else None
+            raise GenieError(f"Genie statement {state.value}: {detail or 'no detail'}")
         manifest = statement.manifest
         columns = (
             [col.name for col in manifest.schema.columns or ()]
@@ -214,11 +224,18 @@ class SdkGenieClient:
         )
         result = statement.result
         rows = [list(r) for r in (result.data_array or ())] if result else []
+        chunk_rows = result.row_count if result else None
+        total = manifest.total_row_count if manifest is not None else None
+        # Only the first chunk is read, so a later chunk means rows were left out.
+        chunks = (manifest.total_chunk_count or 0) if manifest is not None else 0
+        more = chunks > 1 or (
+            result is not None and result.next_chunk_index is not None
+        )
         return GenieRows(
             columns=columns,
             rows=rows,
-            row_count=result.row_count if result else None,
-            truncated=bool(manifest.truncated) if manifest is not None else False,
+            row_count=total if total is not None else chunk_rows,
+            truncated=bool(manifest is not None and manifest.truncated) or more,
         )
 
 
@@ -270,20 +287,28 @@ class GenieAdapter:
         state = self.wait(client, client.start_conversation(self.space_id, question))
         statements: list[SqlStatement] = []
         sample: GenieRows | None = None
+        unread: GenieError | None = None
         for query in state.queries:
-            rows = client.get_query_result(
-                self.space_id,
-                state.conversation_id,
-                state.message_id,
-                query.attachment_id,
-            )
-            count = rows.row_count if rows.row_count is not None else len(rows.rows)
             stamp = StatementStamp(
                 Platform.DATABRICKS, query.sql, principal.name, started_at
             )
+            try:
+                rows = client.get_query_result(
+                    self.space_id,
+                    state.conversation_id,
+                    state.message_id,
+                    query.attachment_id,
+                )
+            except GenieError as exc:
+                statements.append(stamp.failed(str(exc)))
+                unread = unread or exc
+                continue
+            count = rows.row_count if rows.row_count is not None else len(rows.rows)
             statements.append(stamp.ok(count))
             if sample is None:
                 sample = rows
+        if unread is not None:
+            raise GenieError(str(unread), statements)
         kept, cut = trim_rows(sample.rows) if sample else ([], False)
         result = {
             "text": state.text,
@@ -305,4 +330,7 @@ class GenieAdapter:
         try:
             return self.ask(question, ctx.principal)
         except GenieError as exc:
-            raise ToolError(str(exc)) from exc
+            if not exc.statements:
+                raise ToolError(str(exc)) from exc
+            meta = ToolMeta(platform=Platform.DATABRICKS, sql=list(exc.statements))
+            return ToolResult(result=None, meta=meta, error=str(exc))

@@ -189,11 +189,22 @@ def _costs(*costs: float) -> list[RunRecord]:
 
 
 @pytest.mark.parametrize(
-    ("costs", "stops"),
-    [((), False), ((10.0, 14.99), False), ((10.0, 15.0), True), ((20.0, 9.5), True)],
+    ("costs", "billed", "stops"),
+    [
+        ((), 1.0, False),
+        ((10.0, 14.99), 1.0, False),
+        ((10.0, 15.0), 1.0, True),
+        ((20.0, 9.5), 1.0, True),
+        ((10.0, 5.2), 1.0, False),
+        ((10.0, 5.2), 1.651, True),
+        ((9.0,), 1.651, False),
+    ],
 )
-def test_cap_stop(tmp_path: Path, costs: tuple[float, ...], stops: bool) -> None:
-    reason = cap_stop(_plan(tmp_path).phases[0], _costs(*costs), 1)
+def test_cap_stop(
+    tmp_path: Path, costs: tuple[float, ...], billed: float, stops: bool
+) -> None:
+    """The cap counts the billed spend: the list price cost times the multiplier."""
+    reason = cap_stop(_plan(tmp_path).phases[0], _costs(*costs), 1, billed)
     assert (reason is not None) is stops
     if reason is not None:
         assert "P0" in reason and "$25.00" in reason and "\n" not in reason

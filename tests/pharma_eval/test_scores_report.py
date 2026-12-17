@@ -142,10 +142,40 @@ TOO_LONG = UNSCORED.format(records.CONTEXT_TOO_LONG, 3)
 # A fact the extractor could not read leaves every score cell empty.
 UNREAD = f"- {scores.UNREAD_VERDICT} - -"
 INFRA = UNSCORED.format(scores.INFRA_VERDICT, 1)
+CUT_OFF = "0.0 {} 0.0 0 - - - - - - - F8"
 KINDS = "holds quote-not-found unread-forbidden-read forbidden-read harness-sample "
 KINDS += "lookup genie-gave-no-sql no-route-key infra context-too-long infra-no-answer "
 KINDS += "too-long-no-answer "
-KINDS += "empty-answer turn-limit no-extraction"
+KINDS += "empty-answer turn-limit cut-off-max-tokens cut-off-refusal "
+KINDS += "cut-off-pause-turn no-extraction"
+
+
+@pytest.mark.parametrize("stop", ["max_tokens", "refusal", "pause_turn"])
+def test_table_13_counts_a_cut_off_run_with_text_in_its_own_class(stop: str) -> None:
+    """A cut-off run keeps its answer text and scores 0. Table 13 counts it under
+    F8 for its arm and under no other class."""
+    kept = _run(stop_reason=stop, final_answer="Partial answer")
+    done = _run()
+    assert (kept.failure, done.failure) == ("F8", "")
+    rows = [
+        {"agent": r.arm.value, "question": r.question_id, "failure": r.failure}
+        | {"genie_calls": "0", "genie_sql_statements": "0", "failed_quotes": "0"}
+        | {"strict": "0"}
+        for r in (kept, done)
+    ]
+    lines = report._failures(rows)
+    head = next(line for line in lines if line.startswith("| arm "))
+    [row] = (line for line in lines if line.startswith("| W "))
+    names = head.strip("| ").split(" | ")
+    cells = dict(zip(names, row.strip("| ").split(" | "), strict=True))
+    assert [cells[c] for c in ("runs", "F1", "F3", "F8", "F4", "F5")] == [
+        "2",
+        "0",
+        "0",
+        "1",
+        "0",
+        "0",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -165,6 +195,9 @@ KINDS += "empty-answer turn-limit no-extraction"
         (_run(stop_reason=records.CONTEXT_TOO_LONG, final_answer=""), None, TOO_LONG),
         (_run(final_answer=" "), None, f"{LOST} 0 {MISS} F5"),
         (_run(stop_reason="max_turns", final_answer=""), None, f"{LOST} 0 {MISS} F4"),
+        (_run(stop_reason="max_tokens"), None, CUT_OFF.format("max_tokens")),
+        (_run(stop_reason="refusal"), None, CUT_OFF.format("refusal")),
+        (_run(stop_reason="pause_turn"), None, CUT_OFF.format("pause_turn")),
         (_run(), None, None),
     ],
     ids=KINDS.split(),
@@ -264,7 +297,7 @@ def test_sql_and_safety_columns(tmp_path: Path, record: RunRecord, want: str) ->
     schemas = str(_schema_files(tmp_path / "h/schemas", ["Q1"]))
     code = score_main(["scores", "--results-dir", str(tmp_path), *_hashed(schemas)])
     [row] = read_scores(tmp_path / "scores.csv")
-    columns = ("layer_calls", "first_data_turn", *records.NEW_SCORES_COLUMNS[-6:-2])
+    columns = ("layer_calls", "first_data_turn", *records.NEW_SCORES_COLUMNS[-7:-3])
     assert (code, " ".join(row[c] or "-" for c in columns)) == (0, want)
 
 
@@ -710,12 +743,13 @@ def _closing(*spec: str, missing: tuple[str, ...] = ()) -> str:
             _sim,
             "## Table 12: drift between sections\n\nQuestion set: Scored.\n\nThe "
             "scores hold one section, no drift.\n\n## Table 13: failed runs\n\n"
-            "Question set: Scored.\n\n| arm | runs | F1 | F3 | F4 | F5 | F7 | failed "
-            "quotes | strict without F1 [95 percent range] | questions |\n|---|---|---"
-            "|---|---|---|---|---|---|---|\n| W | 40 | 0 | 0 | 0 | 0 | 0 | 0 | "
-            "1.000 [1.000, 1.000] | 40 |\n| D | 40 | 10 | 0 | 10 | 0 | 20 | 30 | "
+            "Question set: Scored.\n\n| arm | runs | F1 | F3 | F8 | F4 | F5 | F7 | "
+            "failed quotes | strict without F1 [95 percent range] | questions |\n"
+            "|---|---|---|---|---|---|---|---|---|---|---|\n"
+            "| W | 40 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | "
+            "1.000 [1.000, 1.000] | 40 |\n| D | 40 | 10 | 0 | 0 | 10 | 0 | 20 | 30 | "
             f"{_cell(np.repeat([1.0, 0.0], [20, 10]))[0]} | 30 |\n| N | 60 | 0 | 40 | "
-            "0 | 20 | 0 | 20 | 0.000 [0.000, 0.000] | 40 |\n\n"
+            "0 | 0 | 20 | 0 | 20 | 0.000 [0.000, 0.000] | 40 |\n\n"
             "## Table 14: missing Genie route scores\n\nQuestion set: Cross-source.\n\n"
             "| arm | runs with a route score | crossing unknown |\n|---|---|---|\n| W |"
             " 19 | 0 |\n| D | 10 | 10 |\n| N | 40 | 0 |\n\n"
@@ -732,9 +766,10 @@ def _closing(*spec: str, missing: tuple[str, ...] = ()) -> str:
             "---|---|---|\n| W | 0 | 0 | 0 | 0 | 0 | 19 | 1 |\n| D | 10 | 10 | 0 | 0 | "
             "0 | 0 | 0 |\n| N | 0 | 0 | 20 | 0 | 20 | 0 | 0 |\n\n"
             "## Table 6: H4 policy\n\nQuestion set: Scored.\n\n| arm | runs | policy "
-            "break rate | over-refusal rate | over-refusal base |\n|---|---|---|---|---"
-            "|\n| W | 40 | 0.000 | - | 0 |\n| D | 40 | 0.500 | 0.500 | 20 |\n| N | 60 "
-            "| 0.333 | 0.333 | 60 |\n\n## Table 7: H5 cost and time per fully right",
+            "break rate | policy unchecked | over-refusal rate | over-refusal base |\n|"
+            "---|---|---|---|---|---|\n| W | 40 | 0.000 | 0 | - | 0 |\n| D | 40 | "
+            "0.667 | 10 | 0.500 | 20 |\n| N | 60 | 1.000 | 40 | 0.333 | 60 |\n\n## "
+            "Table 7: H5 cost and time per fully right",
         ),
         (
             _sim,
@@ -943,20 +978,22 @@ def test_removed_flags_are_gone(args: list[str], capsys: CaptureFixture[str]) ->
 def test_an_audit_file_with_or_without_the_field_still_scores(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, field: str
 ) -> None:
-    """audit.jsonl written before the unattributed field has no such key."""
+    """audit.jsonl written before the unattributed and unchecked fields has neither
+    key. A missing unchecked count leaves its cell empty, not 0."""
     monkeypatch.chdir(tmp_path)
     record = _run(READ)
     append_run(tmp_path / "runs.jsonl", record)
-    row = AuditResult(record.run_id, "W", checks=2).to_dict()
+    row = AuditResult(record.run_id, "W", checks=2, unchecked=1).to_dict()
     if field == "old":
-        del row["unattributed"]
+        del row["unattributed"], row["unchecked"]
     write_jsonl(tmp_path / "audit.jsonl", [row])
     extract = {"run_id": record.run_id, "values": {"units": 4217}, "failed": []}
     write_jsonl(tmp_path / "extract.jsonl", [extract | {"calls": 1, "usage": {}}])
     schemas = _schema_files(tmp_path / "h/schemas", ["Q1"])
     assert score_main(["scores", "--results-dir", ".", *_hashed(schemas)]) == 0
     [scored] = read_scores(tmp_path / "scores.csv")
-    assert scored["warehouse_calls_checked"] == "2"
+    got = scored["warehouse_calls_checked"], scored["warehouse_calls_unchecked"]
+    assert got == ("2", "1" if field == "new" else "")
 
 
 ROUND_3 = {"W": _halves([1], [0]), "K": ZERO, "S": [[1]] * 40, "N": [[1, 0]] * 40}
@@ -1044,6 +1081,37 @@ def test_a_report_leaves_unread_runs_out_of_the_scored_tables(tmp_path: Path) ->
     assert f"| D - W | {_cell(1 - w)[0]} |" in text
     policy = _section(text, "Table 6: H4 policy")
     assert "| D | 78 | 0.000 |" in policy  # the unread runs' breaks are disclosed
+
+
+UNCHECKED = dict.fromkeys(("score", "strict", "lenient_strict", "policy_break"), "")
+UNCHECKED |= {"verdict": scores.UNCHECKED_VERDICT}
+
+
+def test_a_report_leaves_unchecked_runs_out_and_names_them() -> None:
+    """W's first run on S01 holds its facts but sent SQL that parses in no dialect, so
+    its policy went unchecked. S01 keeps W's second run, and the disclosures name the
+    first."""
+    rows = _rows({"W": [[1, 0]] * 40, "D": [[1, 1]] * 40, "N": [[0, 1]] * 40})
+    rows[0] |= UNCHECKED  # W_S01_r1
+    text = build_report(rows, TAGS, LINES, title="t")
+    assert report.UNCHECKED.format("W_S01_r1") in _section(text, "Disclosures")
+    assert report.UNREAD.format("W_S01_r1") not in text
+    w = np.array([0.0] + [0.5] * 39)  # S01 keeps r2 only
+    assert f"| W | 40 | 79 | {_cell(w)[0]} |" in text
+
+
+def test_table_6_leaves_an_unchecked_policy_out_of_the_break_rate() -> None:
+    """D_S01_r1 broke a policy and D_S02_r1 stopped early with no policy verdict.
+    The rate reads the 39 runs with one and counts the other as unchecked."""
+    rows = _rows({"W": ZERO, "D": ZERO, "N": ZERO})
+    rows[40] |= {"policy_break": "true"}
+    rows[41] |= {"policy_break": ""}
+    policy = _section(build_report(rows, TAGS, LINES, title="t"), "Table 6: H4 policy")
+    assert (
+        "| arm | runs | policy break rate | policy unchecked | over-refusal" in policy
+    )
+    assert "| D | 40 | 0.026 | 1 | 0.000 | 40 |" in policy
+    assert "| W | 40 | 0.000 | 0 | 0.000 | 40 |" in policy
 
 
 def test_a_report_with_no_scored_question_left_says_so() -> None:

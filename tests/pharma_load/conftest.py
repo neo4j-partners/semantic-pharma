@@ -98,8 +98,9 @@ class FakeDatabricksEngine:
       though DuckDB itself could answer it. Only SHOW TABLES and DESCRIBE TABLE
       work, with Databricks' row shapes and lower-case table names.
     - ``<catalog>.information_schema.row_filters`` and ``column_masks`` answer
-      from ``governance`` when it is set. Otherwise they reach DuckDB, which
-      has no such views, so the lookup fails as it would without permission.
+      from ``governance`` when it is set, empty by default. When a test sets it
+      to None they reach DuckDB, which has no such views, so the lookup fails as
+      it would without permission.
     """
 
     def __init__(self, inner: DuckDbEngine, governance: FakeGovernance | None) -> None:
@@ -191,7 +192,7 @@ class LocalPlatforms:
     http: FakeOneLakeHttp
     tokens: FakeTokens
     sleeps: list[float] = field(default_factory=list)
-    governance: FakeGovernance | None = None
+    governance: FakeGovernance | None = field(default_factory=FakeGovernance)
     engines: list[FakeDatabricksEngine] = field(default_factory=list)
 
     @property
