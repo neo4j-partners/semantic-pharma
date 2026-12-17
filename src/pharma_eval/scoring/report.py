@@ -43,6 +43,10 @@ on the questions whose question file says ``w_answerable: true``, descriptively.
 - B3 only, after the families: the extractor check, per arm the blind reader's wrong
   verdicts on the sampled runs and the failed quotes over all runs.
 - Disclosures: the policy break rate misses a run that computes, then declines.
+  The runs with an unread fact and the questions they leave out.
+- An unread run, whose score cells are empty, is in no scored table. A question
+  leaves them all when an arm has no scored run on it in a section. Only table 15
+  and the extractor check read every run.
 - Go rules: G1, G2, G3, G4 for p0 only, and G6. G5 is the leak scan.
 """
 
@@ -195,6 +199,10 @@ NOT_RUN = "not run"
 NO_PAIRS = "No question has a value for both arms, so there is no test and no verdict."
 HOLM_FAMILY = "Holm family: {} of the {} tested rows were run ({}). Rows not run are "
 HOLM_FAMILY += "left out, so the correction counts only these."
+UNREAD = "Runs with an unread fact, left out of every scored table: {}."
+UNREAD_FORBIDDEN = "Of those, these read a forbidden table: {}."
+DROPPED = "Questions left out of every scored table, because an arm has no scored "
+DROPPED += "run on them: {}."
 
 
 @dataclass(frozen=True)
@@ -205,6 +213,45 @@ class Estimate:
 
     def cell(self) -> str:
         return f"{self.mean:.3f} [{self.low:.3f}, {self.high:.3f}]"
+
+
+@dataclass(frozen=True)
+class Scored:
+    """The rows the scored tables read, the unread runs and those of them that read a
+    forbidden table, and the questions left out."""
+
+    rows: list[Mapping[str, str]]
+    unread: tuple[str, ...]
+    forbidden: tuple[str, ...]
+    dropped: tuple[str, ...]
+
+    def disclosure(self) -> list[str]:
+        named = [(UNREAD, self.unread), (UNREAD_FORBIDDEN, self.forbidden)]
+        named += [(DROPPED, self.dropped)]
+        return [f"{t.format(', '.join(ids))}\n" for t, ids in named if ids]
+
+
+def _unread(row: Mapping[str, str]) -> bool:
+    return row.get("verdict") == scores.UNREAD_VERDICT
+
+
+def _group(row: Mapping[str, str]) -> tuple[str | None, ...]:
+    """The row's arm, question and section. A section is a batch and a replicate."""
+    return row["agent"], row["question"], row.get("batch"), row.get("replicate")
+
+
+def scored(rows: Rows) -> Scored:
+    """Drops each unread run, then each question where an arm has a run but no scored
+    run in a section, so that the paired tables and table 12 stay paired."""
+    unread = [r for r in rows if _unread(r)]
+    read = {_group(r) for r in rows if not _unread(r)}
+    dropped = sorted({r["question"] for r in unread if _group(r) not in read})
+    kept = [r for r in rows if not _unread(r) and r["question"] not in dropped]
+    if unread and not kept:
+        raise ConfigError("no question has a scored run on every arm")
+    forbidden = [r["run_id"] for r in unread if is_true(r.get("policy_break"))]
+    ids = sorted(r["run_id"] for r in unread)
+    return Scored(kept, tuple(ids), tuple(sorted(forbidden)), tuple(dropped))
 
 
 def _draw(strata: np.ndarray) -> np.ndarray:
@@ -326,9 +373,10 @@ def table_18(d: Path, rows: Rows) -> list[str]:
     path = (d / ".." / C12 / "scores.csv").resolve()
     if path.parent == d.resolve() or not path.exists():
         return [*lines, NO_C12]
+    rows = scored(rows).rows
     body, main = list[list[Any]](), _by_arm(rows, _arms(rows))
     prices = context.price_tables(REPO_DIR / DEFAULT_CONFIG)
-    second = scores.read_scores(path)
+    second = scored(scores.read_scores(path)).rows
     for arm, got in _by_arm(second, _arms(second)).items():
         asked = {r["question"] for r in got}
         same = [r for r in main[arm] if r["question"] in asked]
@@ -358,6 +406,7 @@ def _priced(d: Path, rows: Rows, prices: Mapping[str, Prices]) -> dict[str, Pric
 def table_25(d: Path, rows: Rows, prices: Mapping[str, Prices]) -> list[str]:
     """Per arm, mean peak context, chars and cost parts; chars by tool; cost gaps.
     Every arm of the run set is listed. A gap needs both its arms in the run set."""
+    rows = scored(rows).rows
     attempts = Counter(r.run_id for r in read_runs(d / "runs.jsonl"))
     priced = _priced(d, rows, prices)
     _, means = _question_means(rows, lambda r: priced[r["run_id"]][2].total)
@@ -481,7 +530,8 @@ def families(
 ) -> list[str]:
     """The B3 rows. metrics maps a run id to its peak context and priced total, and
     groups maps every question in the folder to its skill group. Each row resamples
-    inside the skill groups, unless a group is small."""
+    inside the skill groups, unless a group is small. Unread runs are left out."""
+    rows = scored(rows).rows
     m = {i: {"context": str(c), MEDIANS[1]: str(k)} for i, (c, k) in metrics.items()}
     flat = min(Counter(groups.values())[g] for g in SKILL_GROUPS) < SMALL_GROUP
     got = [
@@ -630,15 +680,18 @@ def build_report(
     rows: Rows, tags: Mapping[str, Tags], table24: Sequence[str], *, title: str
 ) -> str:
     """The disclosures, table 1 and, with arms W, D and N, the hypothesis tests, then
-    the tables per arm. The arms come from the run set."""
+    the tables per arm. The arms come from the run set. The disclosures name the
+    unread runs and the questions left out."""
     one_warehouse(rows)
+    rows = (left := scored(rows)).rows
     (questions, means), runs = _question_means(rows), Counter(r["agent"] for r in rows)
     arms = _arms(rows)
     lines = [f"# {title}", ""]
     lines += ["## Disclosures", ""]
     if Arm.KNOWLEDGE not in arms:
         lines += [NO_KNOWLEDGE_ARM, ""]
-    lines += [FLOOR, "", POLICY, "", RANGES.format(len(questions), N_BOOT, SEED)]
+    lines += [FLOOR, "", POLICY, "", *left.disclosure()]
+    lines += [RANGES.format(len(questions), N_BOOT, SEED)]
     lines += ["", "## Table 1: primary metric", ""]
     body: list[list[Any]] = [[a, len(questions), runs[a], _ci(means[a])] for a in arms]
     lines += _table(["arm", "questions", "runs", "strict [95 percent range]"], body)

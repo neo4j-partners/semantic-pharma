@@ -1008,3 +1008,62 @@ def test_an_arm_in_the_run_set_needs_a_run_on_every_question() -> None:
     short = {**ROUND_3, "K": ROUND_3["K"][:-1]}
     with pytest.raises(ConfigError, match=r"no scored run.*'K/S40'"):
         build_report(_rows(short), TAGS, LINES, title="t")
+
+
+SCORE_CELLS = ("score", "fact_score", "strict", "over_refusal", "lenient_fact_score")
+UNREAD = dict.fromkeys((*SCORE_CELLS, "lenient_strict"), "")
+UNREAD |= {"verdict": scores.UNREAD_VERDICT, "policy_break": "true"}
+
+
+def test_a_report_leaves_unread_runs_out_of_the_scored_tables(tmp_path: Path) -> None:
+    """W's first run on S01 and both D runs on S02 are unread, and the S02 D runs read
+    a forbidden table. S01 keeps W's second run. S02 has no scored D run, so it leaves
+    every scored table. The disclosures name both."""
+    strict = {"W": [[1, 0]] * 40, "D": [[1, 1]] * 40, "N": [[0, 1]] * 40}
+    args = _report_args(tmp_path, strict)
+    rows = read_scores(path := tmp_path / "scores.csv")
+    unread = {"W_S01_r1", "D_S02_r1", "D_S02_r2"}
+    edited = [r | UNREAD if r["run_id"] in unread else r for r in rows]
+    edited[0] |= {"policy_break": ""}  # W_S01_r1 read no forbidden table
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(records.SCORES_COLUMNS))
+        writer.writeheader()
+        writer.writerows(edited)
+    out = tmp_path / "report.md"
+    assert score_main([*args, "--out", str(out)]) == 0
+    text = out.read_text()
+    disclosed = _section(text, "Disclosures")
+    assert report.UNREAD.format("D_S02_r1, D_S02_r2, W_S01_r1") in disclosed
+    assert report.UNREAD_FORBIDDEN.format("D_S02_r1, D_S02_r2") in disclosed
+    assert report.DROPPED.format("S02") in disclosed
+    assert report.RANGES.format(39, N_BOOT, SEED) in disclosed
+    w = np.array([0.0] + [0.5] * 38)  # S01 keeps r2 only, S02 is left out
+    assert f"| W | 39 | 77 | {_cell(w)[0]} |" in text
+    assert "| D | 39 | 78 | 1.000 [1.000, 1.000] |" in text
+    assert "| N | 39 | 78 | 0.500 [0.500, 0.500] |" in text
+    assert f"| D - W | {_cell(1 - w)[0]} |" in text
+    policy = _section(text, "Table 6: H4 policy")
+    assert "| D | 78 | 0.000 |" in policy  # the unread runs' breaks are disclosed
+
+
+def test_a_report_with_no_scored_question_left_says_so() -> None:
+    rows = [r | UNREAD if r["agent"] == "K" else r for r in _rows(ROUND_3)]
+    with pytest.raises(ConfigError, match="no question has a scored run on every arm"):
+        build_report(rows, TAGS, LINES, title="t")
+
+
+def test_table_18_leaves_unread_runs_out(tmp_path: Path) -> None:
+    """An unread run in this folder and one in c12, each beside a scored run of its
+    arm and section, read as if they were not there. They have no run record."""
+    shutil.copytree(CONTEXT, d := tmp_path / "b2")
+    shutil.copytree(CONTEXT / "c12", c12 := tmp_path / "c12")
+    want = report.table_18(d, CONTEXT_ROWS)
+    unread = {"run_id": "x_W_QX1_r1", "strict": "", "verdict": scores.UNREAD_VERDICT}
+    second = read_scores(c12 / "scores.csv")
+    extra = {"run_id": "x_D_QX1_r1", "agent": "D", "question": "QX1", "replicate": "1"}
+    with (c12 / "scores.csv").open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=[*second[0], "verdict"], restval="")
+        writer.writeheader()
+        writer.writerows([*second, extra | {"verdict": scores.UNREAD_VERDICT}])
+    assert len(read_scores(c12 / "scores.csv")) == 4
+    assert report.table_18(d, [*CONTEXT_ROWS, CONTEXT_ROWS[0] | unread]) == want

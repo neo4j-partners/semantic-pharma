@@ -272,3 +272,15 @@ def test_extractor_check_table(
         (tmp_path / CHECK_FILE).write_text("item,verdict\n" + "".join(lines))
     got = report.extractor_check(tmp_path, rows)
     assert got[-2:] == [f"| K | 1 | {cells[0]} | 2 |", f"| W | 2 | {cells[1]} | 1 |"]
+
+
+def test_the_families_leave_unread_runs_out() -> None:
+    """D's runs on Q00 are unread, with a policy break and a slow run time. Q00 then
+    reads as if no arm ran it."""
+    values = dict.fromkeys("WKDN", ONE)
+    unread = dict.fromkeys(("strict", "lenient_strict", "over_refusal"), "")
+    unread |= {"verdict": "unread", "policy_break": "true", "latency_s": "99"}
+    rows = [r | unread if r["run_id"] == "D0r0" else r for r in _rows(values)]
+    m = dict.fromkeys(_ids(values), (0, 0))
+    kept = [r for r in rows if r["question"] != "Q00"]
+    assert families(rows, m, _turns()) == families(kept, m, _turns())
