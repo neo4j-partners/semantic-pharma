@@ -335,7 +335,11 @@ def run_history(
     history: QueryHistorySource,
     snowflake_roles: Mapping[Role, str] | None = None,
 ) -> list[HistoryStatement]:
-    """The run's principals' rows, first call - 30s to last start + latency_s + 30s.
+    """The run's principals' rows, first call - 30s to first call + latency_s + 30s.
+
+    The run starts before its first call and lasts latency_s, so it ends by the
+    first call plus latency_s. The last call plus latency_s would run a whole run
+    past it, into the next run of the same principal or role.
 
     snowflake_roles maps each benchmark role to its Snowflake role name. With it, the
     run is a Snowflake run, whose shared service user is told apart by role, so the
@@ -351,7 +355,7 @@ def run_history(
         if (name := snowflake_roles.get(Role(str(transcript["role"])))) is None:
             raise ConfigError(f"no Snowflake role name for {transcript['role']}")
         ids = [name]
-    end = max(at) + timedelta(seconds=latency) + slack
+    end = min(at) + timedelta(seconds=latency) + slack
     return history.statements(ids, min(at) - slack, end)
 
 
