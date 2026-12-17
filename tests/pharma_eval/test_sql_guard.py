@@ -335,3 +335,28 @@ def test_fence_refusal_names_every_table_it_reached() -> None:
         "permission denied: this agent cannot use "
         "system.query.history, pharma_demo.information_schema.tables"
     )
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT * FROM ${catalog}.core.product",
+        "SELECT ${n} AS n",
+        "SELECT x FROM t WHERE y = '${v}'",
+        "SELECT 1 -- ${v}\nFROM t",
+        "WITH t AS (SELECT 1 AS a) SELECT a FROM t WHERE a = ${a}",
+    ],
+)
+def test_variable_substitution_is_rejected(sql: str) -> None:
+    with pytest.raises(ReadOnlyViolationError, match="variable substitution"):
+        check_read_only(sql)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT '$' || '{v}' AS a, price$ FROM t",
+    ],
+)
+def test_variable_lookalikes_pass(sql: str) -> None:
+    check_read_only(sql)

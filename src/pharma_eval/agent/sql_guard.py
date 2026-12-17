@@ -7,7 +7,8 @@ C3 allows a single ``SELECT`` or ``WITH ... SELECT``. ``SHOW``, ``DESCRIBE`` and
 tags to arms W and N. Forms the tokenizers cannot read as the engine does are
 rejected too. These are nested block comments, raw strings such as ``r'\\'``
 that hold a backslash, ``$$...$$`` strings, ``/*+ ... */`` hints holding quotes
-or comments, and line comments that end in a backslash. Inside a SELECT, the
+or comments, and line comments that end in a backslash. So is ``${name}``, which
+Databricks may replace before it parses the statement. Inside a SELECT, the
 Snowflake reads past the tables are rejected: stage reads such as ``FROM @stage``,
 ``SYSTEM$`` functions, ``GET_DDL``, ``RESULT_SCAN``, ``INFER_SCHEMA`` and query
 history. Every benchmark role runs as one Snowflake user, so the ``QUERY_HISTORY``
@@ -328,6 +329,12 @@ def check_read_only(sql: str) -> None:
     reason = unreadable(sql)
     if reason is not None:
         raise ReadOnlyViolationError(reason)
+    # Databricks may replace ${name} before it parses the statement, in strings and
+    # comments too, so the guard and the auditor would read other SQL than runs.
+    if "${" in sql:
+        raise ReadOnlyViolationError(
+            "variable substitution such as ${name} is not allowed"
+        )
     # Snowflake also calls a function by its quoted name, as in "GET_DDL"(...).
     for pattern in (_BACKSLASH, _STANDARD, _SNOWFLAKE):
         for match in pattern.finditer(sql):
