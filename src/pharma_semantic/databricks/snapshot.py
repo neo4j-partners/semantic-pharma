@@ -5,6 +5,10 @@ view YAML, and the SQL of the reference load and the ``tools`` functions [S5].
 Each part is hashed as canonical JSON, then the part hashes are hashed
 together. A run records the hash so a result can be tied to the exact layer it
 ran against.
+
+A live deploy of the whole plan writes ``deployed.json`` beside the plan, with
+the hash of the layer it applied. Arm D's run refuses to start unless that
+record matches the compiled ``snapshot.json``.
 """
 
 from __future__ import annotations
@@ -15,11 +19,22 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from pydantic import BaseModel, ConfigDict, Field
+
 from pharma_semantic.shared.errors import ConfigError
 
 SQL_PARTS = ("reference_load", "functions")
 """Plan sections hashed as parts: the ref and memory rows, and the functions."""
 SNAPSHOT_PARTS = ("genie_space", "metric_views", "uc_metadata", *SQL_PARTS)
+DEPLOY_RECORD = "deployed.json"
+
+
+class DeployRecord(BaseModel):
+    """The layer a live deploy of the whole plan applied."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    layer_snapshot: str = Field(pattern="^sha256:[0-9a-f]{64}$")
 
 
 def canonical(data: Any) -> bytes:
@@ -103,8 +118,10 @@ def snapshot_dir(out: Path, serialized_space: Path | None = None) -> dict[str, A
 
 
 __all__ = [
+    "DEPLOY_RECORD",
     "SNAPSHOT_PARTS",
     "SQL_PARTS",
+    "DeployRecord",
     "canonical",
     "layer_snapshot",
     "sha256",

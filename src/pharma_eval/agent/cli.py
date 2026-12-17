@@ -100,6 +100,7 @@ from pharma_eval.records import (
 )
 from pharma_eval.snowflake_catalog import SNOWFLAKE_CATALOG
 from pharma_eval.warehouse_names import SnowflakeNames
+from pharma_semantic.databricks.snapshot import DEPLOY_RECORD, DeployRecord
 from pharma_semantic.neo4j.tool_warehouse import Warehouse
 from pharma_semantic.shared.cli_common import (
     DEFAULT_CONFIG,
@@ -155,16 +156,37 @@ class _LayerSnapshot(BaseModel, frozen=True, extra="ignore"):
     layer_snapshot: str = Field(pattern="^sha256:")
 
 
-def read_layer_snapshot(arms: list[Arm], governance_sql: Path) -> str:
-    """Arm D's snapshot.json, in the layer whose sql/ holds governance_sql."""
-    if DATABRICKS_LAYER_ARMS.isdisjoint(arms):
-        return "none"
-    path = governance_sql.parent.parent / "snapshot.json"
+def _read_layer[M: BaseModel](path: Path, model: type[M], what: str) -> M:
+    """The file as a model. The error names the file, never its content."""
     try:
-        return _LayerSnapshot.model_validate_json(path.read_bytes()).layer_snapshot
+        return model.model_validate_json(path.read_bytes())
     except (OSError, ValidationError) as exc:
         why = exc.strerror if isinstance(exc, OSError) else exc.errors()[0]["msg"]
-        raise ConfigError(f"cannot read layer_snapshot from {path}: {why}") from exc
+        raise ConfigError(f"cannot read {what} from {path}: {why}") from exc
+
+
+def read_layer_snapshot(arms: list[Arm], governance_sql: Path) -> str:
+    """Arm D's snapshot.json, in the layer whose sql/ holds governance_sql. The
+    last live deploy of the whole plan must have recorded the same layer in
+    deployed.json beside it."""
+    if DATABRICKS_LAYER_ARMS.isdisjoint(arms):
+        return "none"
+    layer = governance_sql.parent.parent
+    path = layer / "snapshot.json"
+    compiled = _read_layer(path, _LayerSnapshot, "layer_snapshot").layer_snapshot
+    record = layer / DEPLOY_RECORD
+    if not record.is_file():
+        raise ConfigError(
+            f"No deploy has recorded a layer in {record}. Deploy the whole compiled "
+            "layer with pharma-dbx deploy before arm D runs."
+        )
+    deployed = _read_layer(record, DeployRecord, "the deploy record").layer_snapshot
+    if deployed != compiled:
+        raise ConfigError(
+            f"The deployed layer is {deployed} ({record}), not the compiled "
+            f"{compiled} ({path}). Deploy this layer before arm D runs."
+        )
+    return compiled
 
 
 def _load_question_file(path: Path, *, holdout: bool) -> QuestionSet:
