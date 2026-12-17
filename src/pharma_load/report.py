@@ -7,6 +7,7 @@ from typing import Any
 
 import pyarrow.parquet as pq
 
+from pharma_load.content_hash import file_problem
 from pharma_load.manifest import TableSpec
 from pharma_load.sqltypes import check_parquet_schema
 
@@ -32,7 +33,8 @@ def precheck_parquet(tables: list[TableSpec]) -> None:
 
     Both loaders take column types from the parquet file, directly on Fabric
     and through the CAST on Databricks, so a wrong parquet type would load
-    silently. Row counts are checked here too.
+    silently. Row counts are checked here too, and so is each file's content
+    hash, so a file that was edited after the manifest was written does not load.
     """
     problems = []
     for table in tables:
@@ -52,5 +54,12 @@ def precheck_parquet(tables: list[TableSpec]) -> None:
                 columns, metadata.schema.to_arrow_schema()
             )
         )
+        if problem := file_problem(
+            table.qualified_name,
+            table.path,
+            table.content_hash,
+            [(column.name, str(column.type)) for column in table.columns],
+        ):
+            problems.append(problem)
     if problems:
         raise LoadError("parquet does not match the manifest:\n" + "\n".join(problems))

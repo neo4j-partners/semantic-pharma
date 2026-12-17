@@ -13,6 +13,8 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from pharma_load.content_hash import table_content_hash
+
 
 @dataclass
 class FixtureTable:
@@ -221,7 +223,10 @@ def write_fixture(root: Path, tables: Sequence[FixtureTable] | None = None) -> P
                 "name": table.name,
                 "path": table.rel_path,
                 "row_count": table.data.num_rows,
-                "content_hash": _sha256(path),
+                "content_hash": table_content_hash(
+                    [(name, sql_type) for name, sql_type, _ in table.columns],
+                    table.data,
+                ),
                 "comment": table.comment,
                 "columns": [
                     {"name": name, "type": sql_type, "comment": comment}
