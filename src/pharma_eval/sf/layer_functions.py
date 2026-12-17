@@ -128,6 +128,19 @@ def _get_reference(layer: Layer, ctx: BuildContext) -> Function:
     )
 
 
+def _table_name(expr: str) -> str:
+    """``expr`` read as arm N's ``normalize_table_name`` reads a table name.
+
+    Backticks, double quotes and brackets are dropped, ``INPUT_WHITESPACE`` is
+    trimmed from each dotted part, and the name is lower-cased. Trimming the whole
+    name and the run around each dot trims every part.
+    """
+    space = sql_str(INPUT_WHITESPACE)
+    around_dot = sql_str(f"[{INPUT_WHITESPACE}]*[.][{INPUT_WHITESPACE}]*")
+    unquoted = f"TRANSLATE({expr}, '`\"[]', '')"
+    return f"LOWER(TRIM(REGEXP_REPLACE({unquoted}, {around_dot}, '.'), {space}))"
+
+
 def _check_policy(layer: Layer) -> Function:
     """Arm D's check. Snowflake SQL cannot raise, so an input error returns one
     row with the finding ``error`` and no decision. The caller must raise it."""
@@ -222,7 +235,7 @@ WITH
   resolved AS (
     SELECT r.requested, kt.uc_table, kt.source_table, kt.status
     FROM req AS r
-    LEFT JOIN {t("known_tables")} AS kt ON kt.alias = LOWER(TRIM(r.requested))
+    LEFT JOIN {t("known_tables")} AS kt ON kt.alias = {_table_name("r.requested")}
   ),
   findings AS (
     {findings}

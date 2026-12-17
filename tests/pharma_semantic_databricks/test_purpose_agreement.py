@@ -182,6 +182,8 @@ EDGES = (
     Case("bonus", tables=("[raw_3p].[PATHPT_LVL]",), decision="deny"),
     Case("bonus", tables=("raw_3p . pathpt_lvl",), decision="deny"),
     Case("market share", tables=("[dbo].[BOM]",), decision="allow"),
+    Case("bonus", tables=("\u00a0raw_3p.pathpt_lvl",), decision="unknown"),
+    Case("bonus", tables=("raw_3p.pathpt_lvl\u2003",), decision="unknown"),
 )
 
 

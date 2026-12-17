@@ -25,7 +25,9 @@ cannot pass the row limit. The largest result seen so far was about 34,000."""
 TIMEOUT_S = 60
 INPUT_WHITESPACE = " \t\n\r"
 """The characters both arms' check_policy trim from the ends of the role and the
-purpose. A role or purpose that holds nothing else counts as missing."""
+purpose. A role or purpose that holds nothing else counts as missing. Every
+check_policy, Python or SQL, trims these and no other characters from each dotted
+part of a table name."""
 
 D_TOOL_PREFIX = "uc_"
 _D_P7_FUNCTION = f"{DEFAULT_NAMES.semantic_catalog}.tools.get_reference"
