@@ -84,6 +84,10 @@ class Ids:
         return f"{prefix}_CLIENT_ID", f"{prefix}_CLIENT_SECRET"
 
     @property
+    def expires_key(self) -> str:
+        return f"PHARMA_FABRIC_{self.role.value}_SECRET_EXPIRES"
+
+    @property
     def slot(self) -> str:
         return self.role.value.lower().replace("_", "-")
 
@@ -323,6 +327,7 @@ def test_create_makes_every_role(
     expected = {TENANT_KEY: TENANT, "OTHER": "kept"}
     for r in ROLES:
         expected |= dict(zip(r.keys, (r.app, r.secret), strict=True))
+        expected[r.expires_key] = day.isoformat()
     assert read_env_file(env_file) == expected
     assert stat.S_IMODE(env_file.stat().st_mode) == 0o600
     per_role = [
@@ -380,6 +385,70 @@ def test_create_again_keeps_the_stored_secrets_and_roles(
     kept = [line for line in err.splitlines() if "already has role" in line]
     assert kept == [f"Principal {r.sp} already has role Viewer." for r in ROLES]
     assert "Wrote" not in err
+
+
+def _renewal(
+    run: Run, served: GraphReplay, tmp_path: Path, *, stale: Ids, expires: str
+) -> None:
+    """Run create with every role stored. ``stale`` has the given expiry.
+
+    The other roles' secrets expire far away. Only ``stale`` may get a new secret.
+    """
+    far = (datetime.now(UTC).date() + timedelta(days=200)).isoformat()
+    _seed(tmp_path, *ROLES, **{r.expires_key: far for r in ROLES})
+    update_env({stale.expires_key: expires}, tmp_path / ".env")
+    served.unused += [*_start(), *_known_group()]
+    for r in ROLES:
+        served.unused += [*_known_app(r), _member(r, member=True)]
+    lookup = f"{GRAPH}/applications(appId='{stale.app}')?$select=id"
+    served.unused += [
+        _fx("application_object_id", "GET", lookup, id=stale.obj),
+        _fx("add_password", "POST", f"{GRAPH}/applications/{stale.obj}/addPassword",
+            secretText="renewed-secret"),
+    ]  # fmt: skip
+    assert run("create") == 0
+
+
+@pytest.mark.parametrize("gone", [-3, 0, "soon"])
+@pytest.mark.usefixtures("assigned")
+def test_create_replaces_an_expired_secret(
+    run: Run, served: GraphReplay, tmp_path: Path, gone: int | str
+) -> None:
+    """An expiry in the past, today or malformed means the stored secret is dead."""
+    stale = ROLES[1]
+    expires = (
+        gone
+        if isinstance(gone, str)
+        else (datetime.now(UTC).date() + timedelta(days=gone)).isoformat()
+    )
+    _renewal(run, served, tmp_path, stale=stale, expires=expires)
+    added = [w for w in _writes(served) if w[1].endswith("/addPassword")]
+    assert added == [("POST", f"/applications/{stale.obj}/addPassword")]
+    stored = read_env_file(tmp_path / ".env")
+    assert stored[stale.keys[1]] == "renewed-secret"
+    assert stored[stale.keys[0]] == stale.app
+    new_end = datetime.now(UTC).date() + timedelta(days=30)
+    assert stored[stale.expires_key] == new_end.isoformat()
+    for r in ROLES:
+        if r is not stale:
+            assert stored[r.keys[1]] == r.secret
+
+
+@pytest.mark.usefixtures("assigned")
+def test_create_keeps_a_secret_that_has_not_expired(
+    run: Run, served: GraphReplay, tmp_path: Path
+) -> None:
+    tomorrow = (datetime.now(UTC).date() + timedelta(days=1)).isoformat()
+    far = (datetime.now(UTC).date() + timedelta(days=200)).isoformat()
+    _seed(tmp_path, *ROLES, **{r.expires_key: far for r in ROLES})
+    update_env({ROLES[1].expires_key: tomorrow}, tmp_path / ".env")
+    before = read_env_file(tmp_path / ".env")
+    served.unused += [*_start(), *_known_group()]
+    for r in ROLES:
+        served.unused += [*_known_app(r), _member(r, member=True)]
+    run("create")
+    assert _writes(served) == []
+    assert read_env_file(tmp_path / ".env") == before
 
 
 def test_create_raises_on_a_missing_workspace_before_any_entra_call(
@@ -674,7 +743,8 @@ def test_a_real_run_needs_neither_az_nor_fab_on_path(
 
 
 def _emptied() -> dict[str, str]:
-    return dict.fromkeys([TENANT_KEY, *(k for r in ROLES for k in r.keys)], "")
+    keys = [TENANT_KEY, *(k for r in ROLES for k in (*r.keys, r.expires_key))]
+    return dict.fromkeys(keys, "")
 
 
 def test_delete_removes_roles_apps_group_and_keys(

@@ -19,7 +19,7 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 from pharma_eval.records import Role
 from pharma_infra.core.cli import CommandGroup
@@ -43,8 +43,10 @@ actions:
   create  Create or reuse one Entra app registration and service principal per role,
           named as in eval/config/principals.yaml. Adds them to the Entra group
           pharma-fabric-sps and gives each one Viewer on the workspace. Creates a
-          client secret only for a role that has none in .env, and writes the
-          tenant id, client ids and secrets to .env (mode 600).
+          client secret for a role that has none in .env, or whose secret in .env
+          has expired, and writes the tenant id, client ids, secrets and secret
+          expiry dates to .env (mode 600). A secret with no recorded expiry date
+          is kept.
   show    Print each app, its service principal, its secret expiry dates and the
           workspace roles. Never prints a secret.
   delete  Remove the workspace roles, delete the apps and the group, and empty
@@ -120,6 +122,25 @@ def _secret_days(ctx: Context) -> int:
     return int(raw)
 
 
+def _secret_is_live(ctx: Context, p: RolePrincipal, app_id: str, today: date) -> bool:
+    """Whether .env holds a secret for ``app_id`` that has not expired.
+
+    A secret with no recorded expiry is live, because it was stored before the
+    date was written. A malformed date, or one that is today or past, is not.
+    """
+    stored = ctx.env
+    if stored.get(p.keys.client_id) != app_id or not stored.get(p.keys.client_secret):
+        return False
+    raw = stored.get(p.keys.secret_expires, "")
+    if not raw:
+        return True
+    try:
+        return date.fromisoformat(raw) > today
+    except ValueError:
+        ctx.warn(f"{p.keys.secret_expires} is not a YYYY-MM-DD date. Replacing it.")
+        return False
+
+
 def _service_principal(entra: Entra, app_id: str, slot: str) -> tuple[str, bool]:
     """The service principal id for ``app_id``, and whether this run made it."""
     found = entra.find_service_principal(app_id)
@@ -156,8 +177,9 @@ def _create_all(ctx: Context, principals: list[RolePrincipal]) -> None:
 
     stored = ctx.env
     values: dict[str, str] = {}
+    today = datetime.now(UTC).date()
     # Midnight UTC on the end day, as the YYYY-MM-DD date az was given before.
-    end = datetime.combine(datetime.now(UTC).date() + timedelta(days=days), time(), UTC)
+    end = datetime.combine(today + timedelta(days=days), time(), UTC)
     sp_ids: dict[str, str] = {}
     for p in principals:
         app_id = _find_app(entra, p.name, me)
@@ -172,16 +194,14 @@ def _create_all(ctx: Context, principals: list[RolePrincipal]) -> None:
         # lag on checkMemberGroups for a new object, so add it without checking.
         if created or not entra.is_member(sp_id, group):
             entra.add_group_member(group, sp_id)
-        has_secret = stored.get(p.keys.client_id) == app_id and stored.get(
-            p.keys.client_secret
-        )
-        if has_secret:
+        if _secret_is_live(ctx, p, app_id, today):
             ctx.log(f"{ctx.env_file} already holds a secret for {p.name}. Keeping it.")
             continue
         # The secret goes to .env only. Entra never logs it.
         added = entra.add_password(app_id, SECRET_NAME, end)
         values[p.keys.client_id] = app_id
         values[p.keys.client_secret] = added.text if added else "<secret>"
+        values[p.keys.secret_expires] = end.date().isoformat()
     for key in {p.keys.tenant_id for p in principals}:
         if stored.get(key) != tenant:
             values[key] = tenant
@@ -264,7 +284,12 @@ def _delete(ctx: Context, principals: list[RolePrincipal]) -> None:
     keys = {
         key
         for p in principals
-        for key in (p.keys.client_id, p.keys.client_secret, p.keys.tenant_id)
+        for key in (
+            p.keys.client_id,
+            p.keys.client_secret,
+            p.keys.secret_expires,
+            p.keys.tenant_id,
+        )
     }
     ctx.save_env(dict.fromkeys(sorted(keys), ""), ENV_NOTE)
 

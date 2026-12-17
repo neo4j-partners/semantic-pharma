@@ -9,7 +9,7 @@ It prints names only and never overwrites a value that is already set, unless
 ``check`` reports problems with ``.env`` by name: a missing file, loose file
 permissions, a file git would commit, names the shell overrides, names in
 ``.env.sample`` that ``.env`` lacks, old files that still exist, and role
-Databricks secrets that expire soon, expire today or have expired.
+Databricks and Fabric secrets that expire soon, expire today or have expired.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import re
 import stat
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -62,6 +63,11 @@ the secret expires in 1 to 14 days. Exits 1 when it expires today, has
 expired, or the date is malformed.
 An empty date is listed, without failing. Run pharma-infra databricks
 principals create to fill it.
+
+The same rules apply to each role's Fabric secret, read from
+PHARMA_FABRIC_<ROLE>_CLIENT_SECRET and PHARMA_FABRIC_<ROLE>_SECRET_EXPIRES.
+pharma-infra fabric principals create writes the date. An empty date means the
+secret was stored before the date was recorded. Empty the secret and run create.
 """
 
 
@@ -208,20 +214,51 @@ def _days(count: int) -> str:
     return f"{count} day" if count == 1 else f"{count} days"
 
 
+@dataclass(frozen=True)
+class _Secret:
+    """One stored secret, the key of its expiry date and the command that renews it."""
+
+    secret_key: str
+    expires_key: str
+    command: str
+    empty: str
+
+
+def _stored_secrets() -> list[_Secret]:
+    """Each role's Databricks secret, then its Fabric secret when it has one."""
+    found = []
+    for role in role_names():
+        found.append(
+            _Secret(
+                role.dbx_client_secret_key,
+                role.dbx_secret_expires_key,
+                "pharma-infra databricks principals create",
+                "Run pharma-infra databricks principals create to fill it.",
+            )
+        )
+        if role.fabric:
+            found.append(
+                _Secret(
+                    role.fabric.client_secret,
+                    role.fabric.secret_expires,
+                    "pharma-infra fabric principals create",
+                    f"Empty {role.fabric.client_secret} in .env and run "
+                    "pharma-infra fabric principals create to record the expiry.",
+                )
+            )
+    return found
+
+
 def _check_expiry(ctx: Context, values: dict[str, str], today: date) -> int:
     """Report each set role secret's expiry by name. Returns the failure count."""
     failures = 0
-    for role in role_names():
-        if not values.get(role.dbx_client_secret_key):
+    for secret in _stored_secrets():
+        if not values.get(secret.secret_key):
             continue
-        key = role.dbx_secret_expires_key
+        key = secret.expires_key
         raw = values.get(key, "")
         if not raw:
-            ctx.result(
-                "INFO",
-                f"{key} is empty. Run pharma-infra databricks principals create "
-                "to fill it.",
-            )
+            ctx.result("INFO", f"{key} is empty. {secret.empty}")
             continue
         if raw == "never":
             ctx.result("INFO", f"{key}: the secret never expires.")
@@ -233,8 +270,8 @@ def _check_expiry(ctx: Context, values: dict[str, str], today: date) -> int:
             continue
         days = (expires - today).days
         renew = (
-            f"Empty {role.dbx_client_secret_key} in .env and run pharma-infra "
-            "databricks principals create for a new secret."
+            f"Empty {secret.secret_key} in .env and run {secret.command} "
+            "for a new secret."
         )
         if days < 0:
             ctx.result("FAIL", f"{key}: the secret expired {_days(-days)} ago. {renew}")
