@@ -13,6 +13,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+import duckdb
 import pytest
 import sqlglot
 from sqlglot import exp
@@ -31,6 +32,7 @@ from pharma_eval.sf.compile import (
     write_layer,
 )
 from pharma_eval.sf.layer_names import SCHEMA
+from pharma_semantic.neo4j.tool_policy import normalize_table_name
 from pharma_semantic.shared.tool_contract import Platform
 from pharma_settings import REPO_DIR
 
@@ -212,6 +214,34 @@ def test_the_layer_serves_the_shared_tools(layer: CompiledLayer) -> None:
     assert f"SEMANTIC VIEW {LAYER}.PAID_RATE TO" in grants
     assert f"{LAYER}.{UNRATIFIED}" in sql and UNRATIFIED not in grants
     assert f"{LAYER}.PRIOR_DECISIONS" in sql
+
+
+POLICY_TABLE_NAMES = (
+    "raw_3p.pathpt_lvl",
+    " `raw_3p`.`pathpt_lvl` ",
+    '"SUPPLY_DEMO"."dbo"."BOM"',
+    "[dbo].[SUPPLIER]",
+    "raw_3p . pathpt_lvl",
+    "raw_3p\t.\r\npathpt_lvl\n",
+    "\u00a0raw_3p.pathpt_lvl",
+    "raw_3p.pathpt_lvl\u2003",
+    "raw_3p.\u3000pathpt_lvl",
+    "a..b",
+    "",
+)
+
+
+def test_check_policy_reads_a_table_name_as_arm_n_does() -> None:
+    """The committed CHECK_POLICY join, run in DuckDB, gives normalize_table_name."""
+    # The SQL holds a raw carriage return, which read_text reads as a line end.
+    text = (COMPILED_DIR / "30_functions.sql").read_bytes().decode("utf-8")
+    [join] = re.findall(r"kt\.alias = (.+)$", text, re.MULTILINE)
+    select = f"SELECT {join} FROM (SELECT CAST(? AS VARCHAR) AS requested) AS r"
+    sql = sqlglot.transpile(select, read="snowflake", write="duckdb")[0]
+    with duckdb.connect() as con:
+        for name in POLICY_TABLE_NAMES:
+            [(got,)] = con.execute(sql, [name]).fetchall()
+            assert got == normalize_table_name(name), repr(name)
 
 
 def test_the_layer_is_granted_to_the_layer_reader_alone(
