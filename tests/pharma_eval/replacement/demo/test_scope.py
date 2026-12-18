@@ -24,7 +24,7 @@ from pharma_eval.warehouse.demo import (
 )
 from pharma_eval.warehouse.errors import InfraError
 from pharma_eval.warehouse.principals import Principal
-from pharma_eval.warehouse.sql import QueryResult, SqlExecutionError
+from pharma_eval.warehouse.sql import QueryResult, SqlBackend, SqlExecutionError
 from pharma_semantic.shared.tool_contract import Platform
 from pharma_settings.roles import Role
 
@@ -51,6 +51,7 @@ class FakeBackend:
 
     platform: Platform
     error: Exception | None = None
+    session_role: str | None = None
     sent: list[str] = field(default_factory=list)
     opened: list[Principal] = field(default_factory=list)
     closed: bool = False
@@ -203,3 +204,15 @@ def test_open_and_close_reach_the_session_without_a_submission() -> None:
     assert inner.closed
     assert inner.sent == []
     assert backend.submissions == 0
+
+
+def test_a_wrapped_backend_is_a_sql_backend() -> None:
+    # Also a type check: mypy refuses this line if SqlBackend.platform is settable.
+    backend: SqlBackend = OneSubmission(FakeBackend(Platform.DATABRICKS), DBX)
+    assert backend.platform is Platform.DATABRICKS
+
+
+@pytest.mark.parametrize("role", [None, "PHARMA_Q1_READER"])
+def test_a_wrapper_names_the_role_its_backend_pins(role: str | None) -> None:
+    inner = FakeBackend(Platform.SNOWFLAKE, session_role=role)
+    assert OneSubmission(inner, SNOW).session_role == role

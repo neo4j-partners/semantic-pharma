@@ -10,15 +10,20 @@ Simulated connections only. Acceptance rules:
   run and drops the session.
 - Every statement closes its cursor, and close() ends every session.
 - The Snowflake run role defaults to the persona's role name. A configured run
-  role, such as a four-table-only reader, is the role signed in with and the
-  role the session check expects. The persona must still match, and its
-  credentials must name the run role, or sign-in is refused. A run role that is
-  not a plain upper-case name is refused before any sign-in.
+  role, the persona's own PHARMA_Q1_ four-table reader, is the role signed in
+  with and the role the session check expects. The persona must still match,
+  and its credentials must name the run role, or sign-in is refused. Any other
+  run role, such as an admin role, another persona's reader or another
+  spelling, is refused when the backend is built. The backend
+  names the role it pins, so the tool layer checks credentials against it.
+- The session opened ahead of the run is the one the task statement uses,
+  even when the statement runs on another thread.
 """
 
 from __future__ import annotations
 
 import inspect
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -302,11 +307,46 @@ def test_with_a_run_role_a_mismatched_principal_is_refused_before_sign_in(
 
 @pytest.mark.parametrize(
     "run_role",
-    ["", "pharma_q1_reader", '"PHARMA_Q1"', "Q1; DROP ROLE X", "1READER", "Q1 READER"],
+    [
+        "ACCOUNTADMIN",
+        "SYSADMIN",
+        "PHARMA_Q1_FIELD_SALES",
+        "FIELD_SALES",
+        "pharma_q1_market_access",
+        "Pharma_Q1_Market_Access",
+        "",
+        '"PHARMA_Q1_MARKET_ACCESS"',
+        "PHARMA_Q1_MARKET_ACCESS; DROP ROLE X",
+    ],
 )
-def test_a_run_role_must_be_a_plain_upper_case_name(
-    driver: Driver, run_role: str
-) -> None:
+def test_a_run_role_must_be_the_personas_own(driver: Driver, run_role: str) -> None:
     with pytest.raises(ConfigError, match="run role"):
         snowflake_demo_backend(ENDPOINT, Role.MARKET_ACCESS, run_role=run_role)
     assert driver.calls == []
+
+
+def test_the_session_opened_ahead_serves_the_task_on_another_thread(
+    driver: Driver,
+) -> None:
+    backend = snowflake_demo_backend(ENDPOINT, Role.MARKET_ACCESS)
+    backend.open(MARKET, 45)
+    rows: list[list[list[Any]]] = []
+    worker = threading.Thread(
+        target=lambda: rows.append(backend.execute(TASK, MARKET, 10, 45).rows)
+    )
+    worker.start()
+    worker.join()
+    assert rows == [[["Commercial"]]]
+    [session] = driver.sessions
+    assert _sql(session) == [DROP_SECONDARY_ROLES, CHECK_SESSION_ROLES, TASK]
+
+
+@pytest.mark.parametrize(
+    ("run_role", "pinned"),
+    [(None, "MARKET_ACCESS"), ("MARKET_ACCESS", "MARKET_ACCESS"), (READER, READER)],
+)
+def test_the_backend_names_the_role_it_pins(
+    driver: Driver, run_role: str | None, pinned: str
+) -> None:
+    backend = snowflake_demo_backend(ENDPOINT, Role.MARKET_ACCESS, run_role=run_role)
+    assert backend.session_role == pinned
