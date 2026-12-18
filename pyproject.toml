@@ -165,6 +165,7 @@ max-complexity = 10
 "src/pharma_data/supply_network.py" = ["C901", "PLR0912", "PLR0915"]
 "src/pharma_eval/agent/arm_adapters.py" = ["PLW0603", "TRY300"]
 "src/pharma_eval/agent/base_tools.py" = ["ANN401", "S608"]
+"src/pharma_eval/q1_slice.py" = ["S608"]
 "src/pharma_eval/agent/config.py" = ["ANN401"]
 "src/pharma_eval/agent/gateway.py" = ["ANN401", "PLC0415"]
 "src/pharma_eval/agent/genie.py" = ["ANN401", "PLC0415"]
@@ -432,6 +433,7 @@ layers = [
     "questions",
     "records",
     "holdout_key",
+    "q1_slice",
     "snowflake_catalog",
     "warehouse",
     "warehouse_names",
