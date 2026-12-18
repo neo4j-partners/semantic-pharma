@@ -97,7 +97,7 @@ def test_a_created_reply_of_the_wrong_shape_is_none(text: str) -> None:
 
 
 # The shape of `neo4j-cli credential dbms list --format json` (v1.20.0), as
-# printed on 2026-12-17, with the password replaced.
+# printed on 2026-12-17, with the password and instance id replaced.
 RECORDED_CREDENTIALS = [
     {"database_name": "neo4j", "default": False, "embed_credential": "",
      "name": "semantic-pharma-aura-1", "password": "hunter2-secret",
