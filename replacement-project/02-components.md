@@ -4,6 +4,8 @@
 
 ## What each component owns
 
+This table describes the target. The [cutover review](13-cutover-review.md) distinguishes tested integrations from the proposed final architecture. The current CLI runs synthetic transports, captures explicit MLflow spans and uses the domain scorer with native feedback. Only the trials use `mlflow.genai.evaluate` over stored traces.
+
 | Need | Selected component | Public API or configuration | Project responsibility |
 |---|---|---|---|
 | Agent execution | LangChain on LangGraph | [`create_agent`](https://reference.langchain.com/python/langchain/agents/factory/create_agent) returns a compiled graph | Supply the model, prompt, native tools and limits for each arm. Use one execution path across comparable arms. |
@@ -62,7 +64,9 @@ For local execution, use an OSS MLflow Tracking Server with a SQLite backend. It
 
 Use [MLflow span redaction](https://mlflow.org/docs/latest/genai/tracing/observe-with-traces/masking/) and verify the stored trace, including nested tool inputs, outputs and errors. Restrict access to SQL evidence. If the exporter drops a required artifact field, retain a restricted MLflow artifact linked by attempt and tool-call ID. Do not recreate the transcript logger. Apply retention and access controls to checkpoint data as well.
 
-## Evaluation workflow
+## Target evaluation workflow
+
+Before changing the writer, prove that trace-level provenance and replay counts survive a second evaluation. Never run both assessment paths on the same evidence. Keep automatic tracing disabled until blind inputs, restricted tool artifacts and possible duplicate spans have been checked.
 
 1. **Freeze inputs.** Pin the approved dataset revision, answer-key dataset hash, tool set, prompts, model settings and analysis version. Only public task inputs reach the agent. Keep expectations in the evaluator's access boundary.
 2. **Capture attempts.** Execute the graph once per planned attempt. Check planned IDs against traces and audit evidence before calculating scores. Retain infrastructure failures even when no final model answer exists.

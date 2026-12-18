@@ -1,5 +1,7 @@
 # Replace the benchmark runtime with LangGraph and MLflow
 
+**Cutover is on hold.** The [18 December review](13-cutover-review.md) compares 18 library versions, tests proposed upgrades and records the remaining release blockers. Use the offline command below for verification. Live execution and retirement of the original commands still require separate decisions.
+
 **Decision** — replace the agent runtime and evaluation framework in full. LangGraph owns section execution and individual conversations. Open-source MLflow GenAI owns experiment evidence and scoring execution. Databricks AI Gateway remains the proven source of authentication and token accounting. The project owns the pharmaceutical tools and the scientific rules of the benchmark.
 
 **Portability rule.** The application defines the fields it needs. The framework chooses how a compatible model returns them. A model-specific request format, parser or SDK schema helper does not belong in the benchmark. Keep the model’s answer free-form for the existing experiment and apply structured output in the isolated blind extractor.
@@ -12,7 +14,7 @@
 | Total effort | 73 person-hours, including 7 hours of independent review |
 | Elapsed working time | 35 hours first pass with up to three builders, lead coordination and independent review. Allow 42–45 hours with contingency. |
 | Excluded time | External waits, approvals, upstream Snowflake graph provisioning and data loads |
-| Status | **28 of 38 tasks accepted**, representing 57 of 73 estimated hours (78%). [Offline qualification](03-delivery-plan.md#phase-5--qualify-the-candidate-offline) passed at `eaa418e2`. The [live pilot](12-pilot-decision.md) was skipped. The original runtime remains available. |
+| Status | **28 of 38 tasks accepted**, representing 57 of 73 estimated hours (78%). [Offline qualification](03-delivery-plan.md#phase-5--qualify-the-candidate-offline) passed at `eaa418e2` and was repeated at `b0c1c070`. The [live pilot](12-pilot-decision.md) was skipped. The original runtime remains available. |
 | Reference | `25c02e52`, the same tree as `27a5815f`. See the phase 0 review for lock and fixture digests. |
 
 ## Inspect the offline example
@@ -26,7 +28,7 @@ A successful run returns the synthetic answer 42, an eligible extraction, strict
 | `audits.json` and `observations.json` | Policy evidence and the validated extraction consumed by [offline replay](../src/pharma_eval/evaluation/replay.py). |
 | CLI output | `policy_break` refers to the final attempt. `any_policy_break` also includes prior attempts. Inspect both before reporting. |
 
-Use one evaluator per isolated MLflow experiment. Replaying the same evidence sequentially verifies the stored assessment. Concurrent evaluators can race when writing feedback.
+Use one evaluator per isolated MLflow experiment. Replaying the same evidence sequentially verifies the stored assessment. The command holds `candidate.lock` across recovery and publication. Direct library calls still need exclusive ownership.
 
 ## Stop, resume and replay a section
 
@@ -59,6 +61,7 @@ The two invented questions exercise checkpoint and reporting behavior. An equal 
 | [10 · Caller ownership](10-caller-ownership.md) | Which task owns each of the 135 callers and where to look for hidden consumers. |
 | [11 · Snowflake qualification](11-snow-qualification.md) | Which checks are simulated, which evidence is unavailable and why Snowflake N is disabled. |
 | [12 · Public pilot decision](12-pilot-decision.md) | Which case to run first if every charge can be bounded and why the current live run is skipped. |
+| [13 · Cutover review](13-cutover-review.md) | Tested dependency versions, reproduced failures, fixes, remaining blockers and parallel work assignments. |
 | [Team guide](team/README.md) and [launcher](start-agent-team) | How to preview a wave, assign models, run parallel work and review the combined result. |
 
 Preview the first three assignments from the repository root with `./replacement-project/start-agent-team --phase 0 --dry-run`. This reads the plan without opening Codex sessions.

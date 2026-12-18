@@ -1,6 +1,6 @@
 # Public pilot decision
 
-**December 18, 2026.** The [offline review](03-delivery-plan.md#phase-5--qualify-the-candidate-offline) pins candidate `eaa418e2` and its dependency lock. Any change to enable live execution requires a new tested revision.
+**December 18, 2026.** The [offline review](03-delivery-plan.md#phase-5--qualify-the-candidate-offline) pins original candidate `eaa418e2` and its dependency lock. The [reviewed corrections](13-cutover-review.md#verification-after-corrections) passed offline at `b0c1c070` under that same lock. Any change to enable live execution requires a new tested revision.
 
 **Skip both live legs.** The user authorized a bounded public pilot and excluded unpriced operations. Neither platform has a verified worst-case cost for the whole run. Authentication checks and simulated calls have not consumed a pilot reservation. No live SQL, Genie messages or model requests were dispatched for the replacement.
 
@@ -19,18 +19,22 @@ Use the same public case on each warehouse, with separate, pinned experiments. T
 | Question | Q1 in [the public question file](../eval/questions/questions.yaml), role MARKET_ACCESS. File SHA-256 `387a77115532eb434ece9b10f1a05b9476cf8402ce2aa79bffc81b88b2d994ed`. Exclude sealed questions and all historical pilot batches. |
 | Treatment | Warehouse tools only (W). Azure first, then Snowflake if independently eligible. One worker. Preserve role-specific visibility. Keep the trials separate from historical B2 and B3 results. |
 | Required inputs | Pin the approved code and lock, dataset and answer-key revision, layer, schemas, credentials profile name, model route and revision, generation limits and extractor strategy. Verify the Snowflake question mapping and corresponding key before that leg. Do not reuse an unrelated key. |
-| Hard stop | One question per eligible warehouse, one attempt, at most one task SQL execution, two answering calls and one blind extraction. Zero automatic retries at every layer. A second requested tool execution ends the trial. Account separately for all preflight, startup, history, logging and shutdown work. |
+| Hard stop | One question per eligible warehouse and one attempt. Allow at most one physical task SQL submission, two physical answering requests and one physical blind extraction request. Reconcile executions and billable Gateway invocations independently, including multiple invocations under a single request ID. Disable automatic retries and redirects. A second requested tool execution ends the trial. Account separately for all preflight, startup, history, logging and shutdown work. |
 | Acceptance | The frozen question yields one complete linked attempt, an independently reconciled history, one validated extraction, strict score 1 and no policy violation. Account for every billable operation including failures. Missing evidence or a breached limit blocks qualification. One case cannot establish statistical equivalence or qualify other arms. |
 
 ## What 6C still needs
+
+The [cutover review](13-cutover-review.md) confirms that one tool request, one extraction pass and Gateway correlation can be combined in an isolated synthetic conversation. The operator command has no live mode. A real transport must still meet the limits independently. Keep the ledger and its adjacent `.witness` file together. On any mismatch, stop and reconcile against independent billing evidence. Never initialize a replacement ledger to resume the pilot.
+
+snow matched public Q1 to the shared key, role and four mapped tables in the frozen Snowflake catalogs. This establishes offline input agreement only. Before sending a request, prove the actual route accepts the eight-field extraction schema. The proposed Azure route has documented limitations with both native and tool-based output. Keep the extractor provider-neutral and pin any changed model or strategy separately.
 
 The team selected Q1 as the smallest public case. The operator command currently runs only synthetic examples. Supplying real credentials will not turn it into a live runner. The delivery plan's one hour for 6C covers the readiness review. Re-estimate live integration once the platform owners can establish the route and billing bounds.
 
 | Owner | Evidence to present to opopo |
 |---|---|
 | dbx | The Azure Gateway route and revision, an upper bound for all model and SQL charges, and a complete independent statement history. Include activation, the idle tail, unsuccessful calls and any extra Gateway charges. |
-| snow | The correct Q1 key and role, a bound on warehouse and cloud services charges and the [recorded history check](11-snow-qualification.md). The Snowflake leg also needs the Azure Gateway evidence for its model calls. |
-| Execution and budget engineers | A test showing that the [project ledger](../src/pharma_eval/budget.py) reserves a ceiling for each transmission, rejects a second tool dispatch and blocks restart on an unresolved charge. Include setup and evidence collection. |
+| snow | For W, confirm the Q1 key, actual session roles and complete history with exact IDs. Bound warehouse and cloud services charges and verify Azure Gateway admission for its model calls. [R3-06](11-snow-qualification.md) separately qualifies the S arm’s bound metric and policy statements. |
+| Execution and budget engineers | Show that the execution guard rejects a second tool request. Prove the [project ledger](../src/pharma_eval/budget.py) reserves a ceiling for each transmission and blocks restart on an unresolved charge. Include setup and evidence collection. |
 | xol | Independently review the exact candidate, scope, rate evidence, zero-retry settings, trace coverage and reconciliation before opopo releases either leg. |
 
 The platform owners can gather evidence in parallel. Rehearse the integrated limits offline before starting a single serial pilot. Repeating the synthetic section alone cannot qualify a live route.

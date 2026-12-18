@@ -50,6 +50,8 @@ A scan of absolute Python imports outside the two retiring directories found **1
 
 ## Cutover runbook
 
+**Current decision.** The [cutover review](13-cutover-review.md) keeps both live legs and retirement on hold. Use the reference harness from `b89be746` with the original `25c02e52` source for the public rollback check. The harness in the new branch refers to modules that did not exist at the reference revision.
+
 | Point | Action | Stop if |
 |---|---|---|
 | Before implementation | Record the reference commit, lock, manifests, published outputs and location of private evidence. Use an isolated branch and separate storage for the candidate. | A reference cannot be reproduced or compared without changing its inputs. |

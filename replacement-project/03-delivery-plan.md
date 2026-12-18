@@ -43,6 +43,8 @@
 
 ## Approved scope and operating limits
 
+**18 December review.** The [cutover findings](13-cutover-review.md) and [next assignments](13-cutover-review.md#next-assignments) refine the work required for 6C and 7D. The table above retains the original 73-hour baseline. The 78% figure measures accepted scope against that baseline. It does not estimate remaining calendar time.
+
 opopo manages assignments, dependencies, evidence and release decisions. Engineers own implementation. dbx and snow own platform research, published rate verification and platform-specific code. xol independently reviews the evidence. The budget engineer implemented the reservation ledger from 4A early so that no paid work relies on the original post-call stop.
 
 | Scope | Limit or decision |
@@ -227,6 +229,8 @@ xol accepted the supported offline scope after the reporting corrections. The co
 | Independent review | The original trial now uses the native extractor and scorer. All 625 replacement tests passed [with legacy imports blocked](README.md#repeat-the-offline-isolation-check). The [publication tests](../tests/pharma_eval/replacement/rehearsal/test_publication.py) require saved conversation checkpoints, receipts and ordered tool evidence to agree before MLflow feedback is written, including the single-case path. |
 
 The full offline suite passed 6,572 tests with 13 Docker tests deselected. All 12 launcher tests, Ruff checks and formatting, mypy, dependency checks and ten import contracts passed. Warnings include the Snowflake connector’s optional pandas/PyArrow constraint, unrecorded Snowflake fixtures and SDK deprecations. Synthetic results establish behavior on these fixtures only.
+
+**Follow-up offline verification, `b0c1c070`.** The [review](13-cutover-review.md#verification-after-corrections) covers the CLI ownership fix, MLflow feedback provenance, ledger rollback detection, portable terminal handling, leak scan and opt-in pilot limits. The revised candidate passed 6,664 offline tests and 716 isolated replacement checks. The lock is unchanged. This supersedes the original 5R code pin for further offline work. No live acceptance is implied.
 
 ## Phase 6 · Validate with a limited live pilot
 
