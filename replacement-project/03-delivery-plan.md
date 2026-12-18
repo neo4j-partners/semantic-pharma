@@ -43,6 +43,8 @@
 
 ## Approved scope and operating limits
 
+The [incoming team handoff](next-assignements/README.md) breaks the remaining work into assignable specifications. It preserves this historical baseline and estimates the additional pilot integration and caller migrations separately.
+
 **18 December review.** The [cutover findings](13-cutover-review.md) and [next assignments](13-cutover-review.md#next-assignments) refine the work required for 6C and 7D. The table above retains the original 73-hour baseline. The 78% figure measures accepted scope against that baseline. It does not estimate remaining calendar time.
 
 **Offline fixes for 6C.** A1 pins the two model configurations and checks the Q1 tool schema. B1 claims each attempt and continuation in the LangGraph checkpoint database. C1 withholds scores when quoted evidence fails to support an extracted value. Reproduce the focused checks with `uv run --locked replacement-project/run.py check`. The live pilot remains on hold for transport, recovery, session and spend qualification.

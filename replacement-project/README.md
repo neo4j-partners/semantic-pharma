@@ -1,5 +1,7 @@
 # Replace the benchmark runtime with LangGraph and MLflow
 
+**[Incoming team handoff](next-assignements/README.md)** includes 26 task specifications, a [CSV for assignment](next-assignements/assignments.csv), parallel work, review criteria and release decisions. Start with A2, B2 and D1 offline.
+
 **[Start here · Setup and run guide](14-setup-and-run.md)** — copy the Mac commands to install the locked environment, run and replay four offline cases, inspect results and preview the next team assignment.
 
 **Cutover is on hold.** The [18 December review](13-cutover-review.md) compares 18 library versions, tests proposed upgrades and records the remaining release blockers. Run `uv run --locked replacement-project/run.py check` for the Q1 Gateway, concurrent recovery and quote verification tests. These tests use simulated transports. Live execution and retirement of the original commands still require separate decisions.
