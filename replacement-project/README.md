@@ -15,6 +15,19 @@
 | Status | Implementation underway. See the [tracker and approved limits](03-delivery-plan.md#approved-scope-and-operating-limits). |
 | Reference | `25c02e52`, the same tree as `27a5815f`. See the phase 0 review for lock and fixture digests. |
 
+## Inspect the offline example
+
+A successful run returns the synthetic answer 42, an eligible extraction, strict score 1 and no policy break. The output directory is private. Keep the database and raw artifacts out of Git.
+
+| Evidence | What to check |
+|---|---|
+| `manifest.json` and `dataset.json` | The frozen inputs and the local MLflow dataset used to score them. The example uses a synthetic commit pin. |
+| `checkpoints.db` and `attempts.json` | Separate LangGraph conversation state and ordered MLflow trace IDs. A continuation retains the same attempt. |
+| `audits.json` and `observations.json` | Policy evidence and the validated extraction consumed by [offline replay](../src/pharma_eval/evaluation/replay.py). |
+| CLI output | `policy_break` refers to the final attempt. `any_policy_break` also includes prior attempts. Inspect both before reporting. |
+
+Use one evaluator per isolated MLflow experiment. Replaying the same evidence sequentially verifies the stored assessment. Concurrent evaluators can race when writing feedback.
+
 ## Project documents
 
 | Read this | To decide |

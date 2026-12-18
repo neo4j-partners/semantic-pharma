@@ -61,6 +61,7 @@ from pharma_semantic.shared.context_shape import (
 )
 from pharma_semantic.shared.knowledge import (
     RATIFIED,
+    REPO_KNOWLEDGE_DIR,
     KnowledgeBase,
     load_knowledge,
     unknown_role_error,
@@ -166,6 +167,10 @@ class _Domain:
             MetricInputError,
             NoJoinPathError,
         ) as exc:
+            # A known domain refusal before dispatch has no SQL to reconcile.
+            # An unexpected transport failure must retain its failed status.
+            if not evidence["statements"]:
+                evidence["status"] = "blocked"
             error = str(exc)
         except (Neo4jError, DriverError) as exc:
             if is_infra_failure(exc):
@@ -323,6 +328,7 @@ class _Domain:
     def reference(self, evidence: ToolEvidence, set_name: str, key: str | None) -> Row:
         sets = {w.name: w for w in self.knowledge.warehouse_sets}
         given = reference_input({"set_name": set_name, "key": key})
+        evidence["reference_source"] = "warehouse" if set_name in sets else "graph"
         if set_name in sets:
             edges = tuple(join_edges(self.knowledge))
             branch = warehouse_set_sql(sets[set_name], edges, N_SET_NAME, N_KEY)
@@ -382,7 +388,11 @@ def neo4j_tools(
     ):
         raise ValueError("N requires Databricks and a dated Neo4j graph")
     domain = _Domain(
-        backend, principal, graph, ResourceNames.from_env(), load_knowledge()
+        backend,
+        principal,
+        graph,
+        ResourceNames.from_env(),
+        load_knowledge(REPO_KNOWLEDGE_DIR),
     )
 
     def bind(key: str, operation: Callable[[ToolEvidence, Row], object]) -> BaseTool:

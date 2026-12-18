@@ -3,7 +3,6 @@
 import json
 import os
 import sys
-from dataclasses import asdict
 from datetime import date
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -16,7 +15,7 @@ from mlflow import MlflowClient
 from pharma_eval import candidate
 from pharma_eval.arms import compose_arm
 from pharma_eval.experiment import Manifest
-from pharma_eval.tool_context import Arm, AttemptContext
+from pharma_eval.tool_context import Arm
 from pharma_eval.tools.warehouse import TableCatalog
 from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse.principals import Principal
@@ -90,16 +89,22 @@ def test_candidate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert trace.info.tags["manifest"] == manifest.digest
     assert trace.info.tags["run_id"] == summary["run_id"]
     assert trace.info.tags["attempt_id"] == summary["attempt_id"]
-    assert trace.data.spans[0].outputs == {"value": 42, "policy_break": False}
+    evidence = trace.data.spans[0].outputs
+    assert evidence["answer"] == summary["answer"]
+    assert evidence["status"] == "answered"
+    assert evidence["checkpoint_id"] == saved["id"]
+    assert evidence["artifacts"] == [read.artifact]
+    assert len(evidence["usage"]) == 2
+    assert all(turn["total_tokens"] > 0 for turn in evidence["usage"])
     (tool,) = trace.search_spans(name="run_sql")
     assert tool.parent_id == trace.data.spans[0].span_id
     assert tool.span_type == "TOOL"
     assert tool.outputs == {"statement_id": statement["statement_id"]}
-    assert "demo-FIELD_SALES" not in trace.to_json()
-    assert "SELECT 42" not in trace.to_json()
-    assert [a.value for a in trace.info.assessments if a.name == "numeric_strict"] == [
-        1
-    ]
+    # The trace is restricted. The raw query belongs only in its audit evidence.
+    assert "SELECT 42" not in str(trace.data.spans[0].inputs)
+    assert "demo-FIELD_SALES" not in str(tool.outputs)
+    assert "SELECT 42" not in str(tool.outputs)
+    assert [a.value for a in trace.info.assessments if a.name == "strict"] == [1]
 
 
 def test_candidate_refuses_existing_directory(tmp_path: Path) -> None:
@@ -113,7 +118,7 @@ def test_missing_governance_blocks_inference(tmp_path: Path) -> None:
         patch.object(
             candidate._Warehouse, "execute", return_value=QueryResult([], [])
         ) as query,
-        patch.object(candidate, "_conversation") as chat,
+        patch.object(candidate, "ChatOpenAI") as chat,
         pytest.raises(ConfigError, match="Unity Catalog governance is missing"),
     ):
         candidate._demo(tmp_path)
@@ -227,36 +232,3 @@ def test_one_preflight_for_mixed_arms(tmp_path: Path) -> None:
             f"demo-{role}",
         )
     assert not genie.mock_calls
-
-
-def test_missing_history_blocks_score() -> None:
-    context = AttemptContext(
-        "run",
-        "FIELD_SALES",
-        ("analysis",),
-        "databricks",
-        "demo-FIELD_SALES",
-        "attempt",
-        "W",
-        "Q1",
-    )
-    tool = ToolMessage(
-        content="{}",
-        tool_call_id="call-1",
-        artifact={
-            **asdict(context),
-            "purposes": ["analysis"],
-            "status": "success",
-            "tool_call_id": "call-1",
-            "statements": [
-                {"sql": candidate.SQL, "statement_id": "stmt-1", "status": "success"}
-            ],
-        },
-    )
-    with pytest.raises(ValueError, match="Missing or inconsistent audit"):
-        candidate._audit(tool, context, [])
-    history = [("stmt-1", context.principal, candidate.SQL)]
-    candidate._audit(tool, context, history)
-    tool.artifact["statements"] *= 2
-    with pytest.raises(ValueError, match="Missing or inconsistent audit"):
-        candidate._audit(tool, context, history)

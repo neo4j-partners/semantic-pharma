@@ -85,6 +85,7 @@ packages = [
 
 [tool.hatch.build.targets.wheel.force-include]
 "contracts/tables.json" = "pharma_semantic/shared/tables.json"
+"eval/grader/scrub.yaml" = "pharma_eval/evaluation/scrub.yaml"
 "semantic/databricks/governance/40_governance.sql" = "pharma_eval/warehouse/40_governance.sql"
 "semantic/neo4j/tools.cypher" = "pharma_semantic/neo4j/_queries/tools.cypher"
 "semantic/shared/certified" = "pharma_semantic/shared/certified"
@@ -417,9 +418,10 @@ layers = [
     "scoring",
     "agent",
     "candidate",
+    "benchmark",
     "sf | graph",
     "arms",
-    "evaluation | tools | prompts",
+    "evaluation | tools | prompts | gateway",
     "experiment",
     "tool_context",
     "fingerprints",
@@ -438,6 +440,8 @@ name = "Execution and design cannot import evaluation, keys or legacy records"
 type = "forbidden"
 source_modules = [
     "pharma_eval.arms",
+    "pharma_eval.benchmark",
+    "pharma_eval.gateway",
     "pharma_eval.graph",
     "pharma_eval.prompts",
     "pharma_eval.sf",

@@ -124,11 +124,14 @@ def strategy(*, native: bool, tools: bool) -> type[Reply] | ToolStrategy[Reply]:
     raise ValueError("unsupported structured output")
 
 
-def simulated(request: httpx.Request, case: str) -> httpx.Response:
+def simulated(
+    request: httpx.Request, case: str, *, expected_system: str | None = None
+) -> httpx.Response:
     body = json.loads(request.content)
-    assert [(m["role"], m["content"]) for m in body["messages"]] == [
-        ("user", PROMPT.format(answer(case)))
-    ]
+    expected = [("user", PROMPT.format(answer(case)))]
+    if expected_system is not None:
+        expected.insert(0, ("system", expected_system))
+    assert [(m["role"], m["content"]) for m in body["messages"]] == expected
     native = request.url.path == "/v1/chat/completions"
     if native:
         assert body["response_format"]["type"] == "json_schema"

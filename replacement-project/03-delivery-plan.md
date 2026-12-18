@@ -17,10 +17,10 @@
 | 2B · Neo4j | Port Databricks N and test rejection of unsupported graph and warehouse combinations. | L | 3 h | 100% |
 | 2C · Databricks and Genie | Port D and G, preserving their distinct tool sets. | L | 3 h | 100% |
 | 2R · Arm comparison | Check the warehouse matrix, role isolation and paired tools. | S | 1 h | 100% |
-| 3A · Attempt lifecycle | Persist graph progress and retain evidence across failures and retries. | L | 3 h | 0% |
-| 3B · Blind extraction | Extract quoted facts and implement deterministic accuracy checks. | L | 3 h | 0% |
-| 3C · SQL policy evidence | Evaluate trace evidence against the benchmark governance rules. | L | 3 h | 0% |
-| 3R · Scoring review | Check attempts, incomplete evidence and final scoring decisions together. | S | 1 h | 0% |
+| 3A · Attempt lifecycle | Persist graph progress and retain evidence across failures and retries. | L | 3 h | 100% |
+| 3B · Blind extraction | Extract quoted facts and implement deterministic accuracy checks. | L | 3 h | 100% |
+| 3C · SQL policy evidence | Evaluate trace evidence against the benchmark governance rules. | L | 3 h | 100% |
+| 3R · Scoring review | Check attempts, incomplete evidence and final scoring decisions together. | S | 1 h | 100% |
 | 4A · Section control | Enforce budget, stop conditions, concurrency and safe resume. | L | 2 h 30 min | 0% |
 | 4B · Paired analysis | Reproduce the B2 and B3 comparison families and their exclusion rules. | L | 2 h 30 min | 0% |
 | 4C · Snowflake history | Match sessions and bound statements using query identities and auditor history. | L | 2 h 30 min | 0% |
@@ -166,11 +166,11 @@ All native factories take the bound backend and principal and return a tuple of 
 - **2C.** Port D and G on Databricks. Remove reliance on global handler configuration and keep scoped execution per principal. Check the [SDK waiter](08-sdk-review.md) against timeout, cancellation and expired results. Confirm G exposes only Genie and handles missing results, truncation and failed statements. Verify the D and N tool pairs. Resolve the older Genie description against the current arm configuration before freezing the fixtures.
 - [x] **2R.** Compare declared tools, safe outputs and role isolation on every supported combination. Reject unsupported selections before inference. If the Snowflake N contract or graph is unavailable, retain the restriction, record the dependency and proceed with existing combinations. A four-arm Snowflake pilot remains blocked until N passes its own checks.
 
-**2R evidence.** The integrated run passed 826 tests with sockets disabled, including 220 replacement and reference tests. Ruff checked source formatting, mypy checked 539 files, all ten import contracts passed and dependency checks were clean. An isolated wheel exercised all eight supported warehouse and arm combinations, 31 packaged resources, the 43 mappings and a mocked Neo4j query.
+**2R evidence, milestone `188d0e1c` on the integration branch.** The integrated run passed 826 tests with sockets disabled, including 220 replacement and reference tests. Ruff checked source formatting, mypy checked 539 files, all ten import contracts passed and dependency checks were clean. An isolated wheel exercised all eight supported warehouse and arm combinations, 31 packaged resources, the 43 mappings and a mocked Neo4j query.
 
 Review caught a mismatched knowledge prompt before inference, differences in public schemas and SQL visibility, missing G-only preflight coverage and a semantic result limit that affected only N. Regression tests now cover each correction. Missing filters or masks stop W and G for every tested principal. D, N and S reject explicit nulls, accept omitted optional arguments and retain a single 50,001-character semantic row. The 200-row semantic limit remains. Snowflake N stays disabled pending 4F. The tests use simulated services and provide no live quality or billing result.
 
-opopo verified the specific corrections requested by xol against the integrated files and tests. This decision covers offline work only.
+xol approved the corrected offline implementation after opopo verified the integrated files and tests. This decision covers offline work only.
 
 ## Phase 3 · Preserve evidence and score outcomes
 
@@ -179,11 +179,18 @@ opopo verified the specific corrections requested by xol against the integrated 
 - **3A.** Use native checkpoints with distinct attempt threads. Keep section progress separate. Exercise a model error after SQL, a retry and a restart. Preserve every attempt's trace and usage. Prevent duplicate recovery of the same external action.
 - **3B.** In `evaluation/extract.py` and `evaluation/scorers.py`, bind a strict positional Pydantic schema through `create_agent` and read `structured_response`. Export JSON Schema with its version and digest. Test invalid output, quote retry, transport exhaustion, tolerance, ordering, refusals and unread outcomes. Keep the key isolated. Save validated evidence once for deterministic rescoring.
 - **3C.** In `evaluation/audit.py`, evaluate recorded SQL, blocked calls, masked outputs and forbidden reads. Distinguish missing evidence, an unchecked statement and a verified clean result.
-- [ ] **3R.** Join results by stable identities. Run the variations of the phase 1 example through the full extract and score logic. Verify failures survive retries, absent required audits prevent publication, and incomplete extraction cannot silently become a wrong answer. Confirm blind inputs contain no answer key or arm clues.
+- [x] **3R.** Join results by stable identities. Run the variations of the phase 1 example through the full extract and score logic. Verify failures survive retries, absent required audits prevent publication, and incomplete extraction cannot silently become a wrong answer. Confirm blind inputs contain no answer key or arm clues.
+
+**3R offline acceptance.** xol verified the corrections. The combined replacement and reference suite passed 409 tests with sockets disabled. Ruff lint and formatting, mypy across 552 files, ten import contracts and dependency checks passed. A wheel rehearsal produced the synthetic answer 42 and one strict assessment using packaged resources. Existing Snowflake optional PyArrow and MLflow SQLAlchemy warnings remain.
+
+- The native graph stops terminal replies before tool routing. Each retry after an infrastructure failure receives a distinct identity. An interrupted attempt continues its existing thread only after trace and checkpoint verification.
+- Both official simulated model integrations use standard structured responses on the blind extractor. They passed quote validation, retries and exhaustion. The Databricks SDK credential callback and Gateway correlation headers were exercised with synthetic transports only. No live route has been qualified.
+- Audit records bind the manifest, ordered evidence and forbidden tables. Replay checks model call IDs independently and rejects stale or missing audits before writing assessments. Strict scores use the final attempt while governance retains earlier breaches. Run one evaluator at a time per isolated experiment.
+- Platform history checks are still required. All evidence in this phase used simulated services.
 
 ## Phase 4 · Execute and compare sections
 
-**Pending.** One reproducible section runs to completion or stops with an explicit reason.
+**Offline implementation in progress.** The CLI owns section control and statistical analysis. snow owns the Snowflake matcher and conditional graph qualification. dbx owns the independent Databricks history checks. One reproducible section runs to completion or stops with an explicit reason.
 
 - **4A.** In `benchmark.py`, use LangGraph for section transitions. Respect the frozen order and plan's concurrency rules. Count billed usage across attempts, preserve existing resume policy unless changed explicitly, and stop on uncertain spend or changed inputs.
 - **4B.** In `analysis.py`, reproduce the B2 and B3 paired analyses separately. Check equal question weighting, seeded resampling, stratification and Holm adjustment against A13 before accepting library substitutions.

@@ -1,7 +1,7 @@
 """Native role-bound Genie Chat tool for the G arm."""
 
 from datetime import timedelta
-from typing import TypedDict, cast
+from typing import cast
 
 from databricks.sdk.errors import DatabricksError, OperationFailed
 from databricks.sdk.service.dashboards import (
@@ -18,6 +18,7 @@ from pydantic import BaseModel, JsonValue, ValidationError
 
 from pharma_eval.tool_context import (
     AttemptContext,
+    GenieEvidence,
     PublicMeta,
     PublicStatement,
     PublicToolResult,
@@ -29,6 +30,7 @@ from pharma_eval.tool_context import (
 from pharma_eval.warehouse.errors import InfraError, is_infra_failure
 from pharma_eval.warehouse.principals import Principal
 from pharma_semantic.shared.knowledge import (
+    REPO_KNOWLEDGE_DIR,
     load_knowledge,
     role_names,
     unknown_role_error,
@@ -52,30 +54,19 @@ class _UnansweredError(Exception):
     """A Genie message did not complete or its attachment could not be read."""
 
 
-class _GenieDetails(TypedDict):
-    space_id: str
-    conversation_id: str | None
-    message_id: str | None
-    message_status: str | None
-    attachment_ids: list[str | None]
-
-
-class _GenieEvidence(ToolEvidence):
-    genie: _GenieDetails
-
-
 class _Conversation:
     def __init__(self, client: GenieAPI, space_id: str, evidence: ToolEvidence) -> None:
         self.client = client
         self.space_id = space_id
-        self.details = _GenieDetails(
+        self.details = GenieEvidence(
             space_id=space_id,
             conversation_id=None,
             message_id=None,
             message_status=None,
             attachment_ids=[],
         )
-        self.evidence = _GenieEvidence(**evidence, genie=self.details)
+        self.evidence = evidence
+        self.evidence["genie"] = self.details
         self.latest: GenieMessage | None = None
 
     def _observe(self, message: GenieMessage) -> None:
@@ -306,7 +297,7 @@ def make_genie_ask(
     """Bind a Genie Chat SDK client authenticated as this attempt's principal."""
     if not space_id.strip():
         raise ValueError("a Genie space is required")
-    roles = role_names(load_knowledge())
+    roles = role_names(load_knowledge(REPO_KNOWLEDGE_DIR))
 
     schema = ARM_D_FIXED_TOOL_SCHEMAS["genie_ask"]
 

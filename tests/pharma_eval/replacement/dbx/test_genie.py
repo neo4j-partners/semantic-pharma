@@ -1,9 +1,11 @@
 """G's Chat waiter, scoped identity and restricted attachment evidence."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import timedelta
-from unittest.mock import Mock
+from pathlib import Path
+from unittest.mock import Mock, patch
 
+import mlflow
 import pytest
 from databricks.sdk.errors import PermissionDenied
 from databricks.sdk.service.dashboards import (
@@ -25,10 +27,18 @@ from databricks.sdk.service.sql import (
     StatementState,
     StatementStatus,
 )
+from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+from langchain_core.messages import AIMessage, ToolCall, ToolMessage
 from langchain_core.utils.function_calling import convert_to_openai_tool
+from langgraph.checkpoint.memory import InMemorySaver
+from pydantic import TypeAdapter
 from tests.pharma_eval.replacement.dbx._helpers import FIELD, MARKET, invoke, public
 
-from pharma_eval.tool_context import ToolInfraError
+from pharma_eval.arms import ArmInputs
+from pharma_eval.benchmark import run_attempt
+from pharma_eval.evaluation.audit import audit_attempt
+from pharma_eval.graph import build_agent
+from pharma_eval.tool_context import AttemptContext, ToolEvidence, ToolInfraError
 from pharma_eval.tools.genie import make_genie_ask
 from pharma_eval.warehouse.errors import InfraError
 from pharma_semantic.shared.tool_contract import ARM_D_FIXED_TOOL_SCHEMAS
@@ -240,6 +250,107 @@ def test_g_rejects_untrusted_context_and_invalid_inputs_before_sdk() -> None:
         out = invoke(tool, "G", ARGS | bad)
         assert out.status == "error" and out.artifact["status"] == "blocked"
     sdk.start_conversation.assert_not_called()
+
+
+@pytest.fixture
+def genie_tracking(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", f"sqlite:///{tmp_path}/tracking.db")
+    monkeypatch.setenv("MLFLOW_ENABLE_ASYNC_TRACE_LOGGING", "false")
+    reset: Callable[[], None] = mlflow.tracing.reset
+    reset()
+    experiment = mlflow.create_experiment(
+        "genie-trace", artifact_location=(tmp_path / "artifacts").as_uri()
+    )
+    monkeypatch.setenv("MLFLOW_EXPERIMENT_ID", experiment)
+    try:
+        yield
+    finally:
+        reset()
+
+
+@pytest.mark.usefixtures("genie_tracking")
+@pytest.mark.parametrize("infra", [False, True])
+def test_genie_evidence_survives_native_attempt_trace_and_audit(infra: bool) -> None:
+    sdk, _ = client(
+        message(MessageStatus.COMPLETED, attachment(1), attachment(2), attachment(3))
+    )
+    sdk.get_message_attachment_query_result.side_effect = [
+        outcome("read"),
+        InfraError("private-driver-detail", statement_id="interrupted")
+        if infra
+        else outcome("second"),
+        outcome("third"),
+    ]
+    call_id = "genie-call"
+    model = FakeMessagesListChatModel(
+        responses=[
+            AIMessage(
+                "", tool_calls=[ToolCall(name="genie_ask", args=ARGS, id=call_id)]
+            ),
+            AIMessage("The total is 42."),
+        ]
+    )
+    ctx = AttemptContext(
+        "run",
+        FIELD.role.value,
+        ("review",),
+        "databricks",
+        FIELD.name,
+        "attempt",
+        "G",
+        "Q1",
+    )
+    inputs = ArmInputs(
+        "Answer.",
+        (make_genie_ask(sdk, FIELD, space_id=SPACE),),
+        None,
+        "G",
+        "databricks",
+        FIELD.role.value,
+        FIELD.name,
+    )
+    messages: list[ToolMessage] = []
+    with patch.object(type(model), "bind_tools", return_value=model):
+        agent = build_agent(
+            model, inputs=inputs, checkpointer=InMemorySaver(), thread_limit=2
+        )
+        attempt = run_attempt(agent, question="How much?", context=ctx)
+        # Supply the original output to audit on success.
+        if not infra:
+            state = agent.get_state({"configurable": {"thread_id": ctx.attempt_id}})
+            messages = [
+                m for m in state.values["messages"] if isinstance(m, ToolMessage)
+            ]
+            assert len(messages) == 1
+            assert (
+                isinstance(messages[0].content, str)
+                and SPACE not in messages[0].content
+            )
+    assert attempt.status == ("infra_error" if infra else "answered")
+    trace = mlflow.get_trace(attempt.trace_id)
+    assert trace is not None
+    root = trace.data.spans[0]
+    assert root.outputs is not None
+    artifacts = TypeAdapter(list[ToolEvidence]).validate_python(
+        root.outputs["artifacts"], strict=True, extra="forbid"
+    )
+    assert artifacts == list(attempt.artifacts)
+    assert artifacts[0]["genie"] == {
+        "space_id": SPACE,
+        "conversation_id": CONVERSATION,
+        "message_id": MESSAGE,
+        "message_status": "COMPLETED",
+        "attachment_ids": ["attachment-1", "attachment-2", "attachment-3"],
+    }
+    assert [s["statement_id"] for s in artifacts[0]["statements"]] == (
+        ["read", "interrupted", None] if infra else ["read", "second", "third"]
+    )
+    assert "private-driver-detail" not in trace.to_json()
+    audit = audit_attempt(
+        ctx, artifacts, expected_call_ids=[call_id], messages=messages
+    )
+    assert audit.policy_break is (None if infra else False)
 
 
 def test_genie_sanitizes_an_sdk_denial() -> None:

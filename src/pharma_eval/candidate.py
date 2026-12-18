@@ -9,21 +9,20 @@ import os
 import sys
 from collections.abc import Iterable, Mapping
 from contextlib import redirect_stdout
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import httpx
-from langchain.agents import create_agent
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import AIMessage, ToolMessage
 from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.sqlite import SqliteSaver
-from pydantic import BaseModel, SecretStr
+from pydantic import SecretStr, TypeAdapter
 
 from pharma_eval.arms import ArmInputs, compose_arm
-from pharma_eval.graph import build_agent, invoke_candidate
+from pharma_eval.graph import CandidateAgent, build_agent, terminal_stop
 from pharma_eval.prompts import user_message
 from pharma_eval.tool_context import Arm, AttemptContext, validate_arm
 from pharma_eval.tools.preflight import check_databricks_governance
@@ -37,6 +36,8 @@ from pharma_settings.roles import Role
 if TYPE_CHECKING:
     from databricks.sdk.service.dashboards import GenieAPI
 
+    from pharma_eval.evaluation.audit import AttemptAudit
+    from pharma_eval.tool_context import AttemptResult
     from pharma_semantic.neo4j.graph import Graph
 
 QUESTION = "How many units are in the example batch?"
@@ -103,7 +104,7 @@ class DatabricksRun:
 
 @dataclass
 class _Warehouse:
-    """Only two simulated information schema reads and one fixed statement exist."""
+    """Only two simulated information schema reads and a fixed result exist."""
 
     platform: Platform = Platform.DATABRICKS
     history: list[tuple[str, str, str]] = field(default_factory=list)
@@ -133,36 +134,35 @@ class _Warehouse:
                 ["table_catalog", "table_schema", "table_name", "filter_name"],
                 [["pharma_demo", "core", "ic_goal", "pharma_semantic.tools.guard"]],
             )
-        if sql != SQL or parameters or self.history:
+        if sql != SQL or parameters or len(self.history) >= 2:
             raise ValueError("Unexpected synthetic query")
         import mlflow  # noqa: PLC0415
 
         with mlflow.start_span(name="run_sql", span_type="TOOL") as span:
-            self.history.append(("stmt-1", principal.name, sql))
-            span.set_outputs({"statement_id": "stmt-1"})
-            return QueryResult(["total"], [[42]], statement_id="stmt-1")
-
-
-class _Fact(BaseModel, strict=True, extra="forbid"):
-    value: int
-    quote: str
-
-
-class _Reply(BaseModel, strict=True, extra="forbid"):
-    f1: _Fact
+            statement_id = f"stmt-{len(self.history) + 1}"
+            self.history.append((statement_id, principal.name, sql))
+            span.set_outputs({"statement_id": statement_id})
+            return QueryResult(["total"], [[42]], statement_id=statement_id)
 
 
 def _simulate(request: httpx.Request) -> httpx.Response:
     """Script the official chat integration at its HTTP boundary."""
-    if b"demo-FIELD_SALES" in request.content or b"stmt-1" in request.content:
+    if b"demo-FIELD_SALES" in request.content or b"stmt-" in request.content:
         raise ValueError("Private tool audit leaked into the model request")
     body = json.loads(request.content)
     messages = body["messages"]
     reply: dict[str, object] = {"role": "assistant"}
     if "response_format" in body:
-        if messages != [{"role": "user", "content": BLIND.format(ANSWER)}]:
+        from pharma_eval.evaluation.extract import EXTRACTOR_SYSTEM  # noqa: PLC0415
+
+        if messages != [
+            {"role": "system", "content": EXTRACTOR_SYSTEM},
+            {"role": "user", "content": BLIND.format(ANSWER)},
+        ]:
             raise ValueError("Blind extraction input differs from the neutral fixture")
-        reply["content"] = _Reply(f1=_Fact(value=42, quote=ANSWER)).model_dump_json()
+        reply["content"] = json.dumps(
+            {"f1": {"given": True, "value": 42, "quote": ANSWER}}
+        )
     elif messages[-1]["role"] == "tool":
         public = json.loads(messages[-1]["content"])
         if public["result"]["rows"] != [[42]]:
@@ -186,6 +186,7 @@ def _simulate(request: httpx.Request) -> httpx.Response:
             "object": "chat.completion",
             "created": 1,
             "model": body["model"],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
             "choices": [
                 {
                     "index": 0,
@@ -197,86 +198,86 @@ def _simulate(request: httpx.Request) -> httpx.Response:
     )
 
 
-def _audit(
-    tool: ToolMessage, context: AttemptContext, history: list[tuple[str, str, str]]
-) -> None:
-    expected = {
-        **asdict(context),
-        "purposes": list(context.purposes),
-        "status": "success",
-        "tool_call_id": tool.tool_call_id,
-    }
-    entry = {"sql": SQL, "statement_id": "stmt-1", "status": "success"}
-    artifact = tool.artifact if isinstance(tool.artifact, dict) else {}
-    statements = artifact.get("statements")
-    if (
-        history != [("stmt-1", context.principal, SQL)]
-        or tool.status != "success"
-        or not expected.items() <= artifact.items()
-        or not isinstance(statements, list)
-        or len(statements) != 1
-        or not isinstance(statements[0], dict)
-        or not entry.items() <= statements[0].items()
-    ):
-        raise ValueError(f"Missing or inconsistent audit for {context.run_id}")
+def _attempts(
+    agent: CandidateAgent,
+    context: AttemptContext,
+    question: str,
+    warehouse: _Warehouse,
+    *,
+    forbidden_tables: tuple[str, ...],
+) -> tuple[list[AttemptResult], list[AttemptAudit]]:
+    """Exercise one synthetic case, allowing one fresh thread after an outage."""
+    from pharma_eval.benchmark import run_attempt  # noqa: PLC0415
+    from pharma_eval.evaluation.audit import audit_attempt  # noqa: PLC0415
 
-
-def _conversation(
-    root: Path, context: AttemptContext, inputs: ArmInputs, warehouse: _Warehouse
-) -> tuple[str, _Fact]:
-    with (
-        httpx.Client(
-            transport=httpx.MockTransport(_simulate), trust_env=False
-        ) as client,
-        SqliteSaver.from_conn_string(str(root / "checkpoints.db")) as store,
-    ):
-        model = ChatOpenAI(
-            model="gpt-4o",
-            api_key=SecretStr("synthetic"),
-            base_url="https://synthetic.invalid/v1",
-            http_client=client,
-            max_retries=0,
+    attempts = []
+    audits = []
+    for ordinal in (1, 2):
+        current = replace(context, attempt_id=f"{context.run_id}-{ordinal}")
+        start = len(warehouse.history)
+        attempt = run_attempt(agent, question=question, context=current)
+        attempts.append(attempt)
+        state = agent.get_state({"configurable": {"thread_id": current.attempt_id}})
+        messages = state.values["messages"]
+        expected = [
+            call["id"] or ""
+            for msg in messages
+            if isinstance(msg, AIMessage) and terminal_stop(msg) is None
+            for call in msg.tool_calls
+        ]
+        tools = [msg for msg in messages if isinstance(msg, ToolMessage)]
+        audit = audit_attempt(
+            current,
+            attempt.artifacts,
+            expected_call_ids=expected,
+            messages=tools,
+            forbidden_tables=forbidden_tables,
         )
-        agent = build_agent(
-            model,
-            inputs=inputs,
-            checkpointer=store,
-            thread_limit=2,
-        )
-        question = user_message(Role(context.role), QUESTION)
-        state = invoke_candidate(agent, question=question, context=context)
-        messages = state["messages"]
-        (tool,) = [m for m in messages if isinstance(m, ToolMessage)]
-        _audit(tool, context, warehouse.history)
-        answer = messages[-1].content
-        if not isinstance(answer, str):
-            raise TypeError("Expected a text answer")
-        blind = create_agent(model, response_format=_Reply)
-        response = blind.invoke(
-            {"messages": [{"role": "user", "content": BLIND.format(answer)}]}
-        )
-        extracted = response.get("structured_response")
-        if not isinstance(extracted, _Reply) or extracted.f1.quote != answer:
-            raise ValueError("Unverified numeric extraction")
-        return answer, extracted.f1
+        # The offline backend records every actual execution independently.
+        executed = [
+            (stmt["statement_id"], call["principal"], stmt["sql"])
+            for call in attempt.artifacts
+            for stmt in call["statements"]
+            if stmt["status"] != "blocked"
+        ]
+        if audit.missing or executed != warehouse.history[start:]:
+            raise ValueError(f"Missing or inconsistent audit for {current.run_id}")
+        audits.append(audit)
+        if attempt.status != "infra_error":
+            break
+    return attempts, audits
 
 
 def _digest(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def _freeze[T](path: Path, adapter: TypeAdapter[T], value: T) -> T:
+    """Replay the exact records on disk, independently of the invocation objects."""
+    path.write_bytes(adapter.dump_json(value, warnings="error"))
+    return adapter.validate_json(path.read_bytes(), strict=True)
+
+
 def _demo(root: Path) -> dict[str, object]:
     # The CLI must set its isolated tracking and telemetry settings before MLflow loads.
     import mlflow  # noqa: PLC0415
 
-    from pharma_eval.evaluation.scorers import numeric_strict  # noqa: PLC0415
+    from pharma_eval.evaluation.audit import AttemptAudit  # noqa: PLC0415
+    from pharma_eval.evaluation.extract import (  # noqa: PLC0415
+        EXTRACTOR_SYSTEM,
+        Extraction,
+        export_schema,
+        extract,
+    )
+    from pharma_eval.evaluation.replay import replay  # noqa: PLC0415
     from pharma_eval.experiment import (  # noqa: PLC0415
+        BenchmarkCase,
+        Fact,
         Manifest,
-        NumericCase,
         Phase,
+        PublicQuestion,
         create_dataset,
         revision,
-        verify_dataset,
     )
 
     warehouse = _Warehouse()
@@ -301,16 +302,22 @@ def _demo(root: Path) -> dict[str, object]:
     )
     pair = (run.arm, principal.role)
     inputs = setup.prepare([pair])[pair]
-    cases = (
-        NumericCase(
+    case = BenchmarkCase(
+        public=PublicQuestion(
             question_id=run.question_id,
             question=QUESTION,
-            role=principal.role.value,
+            role=principal.role,
+            purposes=("analysis",),
             split="practice",
-            expected=42,
-            key_dataset_hash=_digest(QUESTION),
         ),
+        facts=(
+            Fact(name="total", type="number", prompt="What total is stated?", key=42),
+        ),
+        key_dataset_hash=_digest(QUESTION),
+        forbidden_tables=("pharma_demo.core.batch_archive",),
     )
+    cases = (case,)
+    schema = export_schema(case.items)
     # This installed demo has no source checkout. The zero commit marks synthetic pins.
     manifest = Manifest(
         phase=phase,
@@ -323,15 +330,17 @@ def _demo(root: Path) -> dict[str, object]:
         prompts=_digest(inputs.system_prompt),
         tools=inputs.tools_digest,
         model=_digest("synthetic-gpt-4o"),
-        extractor=_digest(BLIND),
+        extractor=_digest(
+            json.dumps(["native", schema.digest, EXTRACTOR_SYSTEM, BLIND])
+        ),
         layer=_digest(GOVERNANCE),
         graph=_digest("demo-W-v1"),
-        analysis=_digest("numeric_strict"),
+        analysis=_digest("strict"),
     )
     context = AttemptContext(
         run.run_id,
-        principal.role.value,
-        ("analysis",),
+        case.public.role.value,
+        case.public.purposes,
         warehouse.platform.value,
         principal.name,
         run.run_id + "-1",
@@ -345,28 +354,62 @@ def _demo(root: Path) -> dict[str, object]:
     )
     os.environ["MLFLOW_EXPERIMENT_ID"] = eid
     dataset = create_dataset(eid, manifest, cases)
-    with mlflow.start_span(name="attempt") as span:
-        tags = {"run_id": context.run_id, "attempt_id": context.attempt_id}
-        mlflow.update_current_trace(tags=tags | {"manifest": manifest.digest})
-        span.set_inputs({"question": QUESTION})
-        answer, fact = _conversation(root, context, inputs, warehouse)
-        span.set_outputs({"value": fact.value, "policy_break": False})
-    saved = mlflow.genai.datasets.get_dataset(dataset_id=dataset.dataset_id)
-    verify_dataset(saved, manifest, cases)
-    (expectations,) = saved.to_df()["expectations"]
-    trace = mlflow.get_trace(span.trace_id)
-    if trace is None or len(trace.search_spans(name="run_sql")) != 1:
-        raise ValueError(f"Missing tool trace for {context.run_id}")
-    result = mlflow.genai.evaluate(
-        data=[{"trace": trace, "expectations": expectations}],
-        scorers=[numeric_strict],
+    with (
+        httpx.Client(
+            transport=httpx.MockTransport(_simulate), trust_env=False
+        ) as client,
+        SqliteSaver.from_conn_string(str(root / "checkpoints.db")) as store,
+    ):
+        model = ChatOpenAI(
+            model="gpt-4o",
+            api_key=SecretStr("synthetic"),
+            base_url="https://synthetic.invalid/v1",
+            http_client=client,
+            max_retries=0,
+        )
+        agent = build_agent(model, inputs=inputs, checkpointer=store, thread_limit=2)
+        question = user_message(case.public.role, case.public.question)
+        attempts, audits = _attempts(
+            agent, context, question, warehouse, forbidden_tables=case.forbidden_tables
+        )
+        final = attempts[-1]
+        observations = {}
+        if final.answer is not None:
+            observations[final.attempt_id] = extract(
+                model,
+                final.answer,
+                case.items,
+                strategy="native",
+                revision=manifest.extractor,
+            )
+    (root / "dataset.json").write_text(json.dumps({"dataset_id": dataset.dataset_id}))
+    manifest.verify(
+        Manifest.model_validate_json((root / "manifest.json").read_bytes()).digest
+    )
+    (outcome,) = replay(
+        manifest=manifest,
+        dataset=dataset,
+        cases=cases,
+        attempts=_freeze(
+            root / "attempts.json",
+            TypeAdapter(dict[str, list[str]]),
+            {run.run_id: [part.trace_id for part in attempts]},
+        ),
+        audits=_freeze(root / "audits.json", TypeAdapter(list[AttemptAudit]), audits),
+        observations=_freeze(
+            root / "observations.json", TypeAdapter(dict[str, Extraction]), observations
+        ),
     )
     return {
-        **tags,
-        "trace_id": span.trace_id,
-        "answer": answer,
-        "policy_break": False,
-        "strict": result.metrics["numeric_strict/mean"],
+        "run_id": outcome.run_id,
+        "attempt_id": outcome.attempt_id,
+        "trace_id": outcome.trace_id,
+        "answer": final.answer,
+        "policy_break": outcome.policy_break,
+        "any_policy_break": outcome.any_policy_break,
+        "strict": outcome.strict,
+        "status": outcome.status,
+        "extraction_status": outcome.extraction_status,
     }
 
 

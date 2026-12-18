@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from typing import Literal, NotRequired, TypedDict
 
+from langchain_core.messages.ai import UsageMetadata
 from pydantic import BaseModel, JsonValue
 
 from pharma_eval.warehouse.errors import InfraError
@@ -67,6 +68,16 @@ class StatementEvidence(TypedDict):
     error: NotRequired[str]
 
 
+class GenieEvidence(TypedDict):
+    """Restricted Genie Chat identifiers and last observed message state."""
+
+    space_id: str
+    conversation_id: str | None
+    message_id: str | None
+    message_status: str | None
+    attachment_ids: list[str | None]
+
+
 class ToolEvidence(TypedDict):
     """Restricted native ToolMessage artifact, never forwarded to the model."""
 
@@ -84,6 +95,36 @@ class ToolEvidence(TypedDict):
     status: Literal["success", "failed", "blocked"]
     truncated: bool
     statements: list[StatementEvidence]
+    genie: NotRequired[GenieEvidence]
+    # An empty P7 result alone cannot distinguish a graph lookup from a read.
+    reference_source: NotRequired[Literal["graph", "warehouse"]]
+
+
+type AttemptStatus = Literal[
+    "answered",
+    "interrupted",
+    "infra_error",
+    "turn_limit",
+    "empty",
+    "cutoff",
+    "refusal",
+    "context_overflow",
+    "failed",
+]
+
+
+@dataclass(frozen=True)
+class AttemptResult:
+    """Evidence produced by this invocation only. Join segments by attempt_id."""
+
+    attempt_id: str
+    trace_id: str
+    status: AttemptStatus
+    answer: str | None
+    artifacts: tuple[ToolEvidence, ...]
+    usage: tuple[UsageMetadata | None, ...]
+    checkpoint_id: str
+    previous_trace_id: str | None
 
 
 class ToolInfraError(InfraError):
