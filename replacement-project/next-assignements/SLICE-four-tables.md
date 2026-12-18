@@ -30,13 +30,13 @@ Start with the [four-table contract](README.md#the-first-test) and support a fre
 
 - [ ] dbx verifies the Azure target and setup authority. Prefer the approved benchmark warehouse if it matches the configured Azure workspace and cost limits. Never use shared warehouse `1ad956697a680c71`. Prepare an isolated demo catalog or approved namespace, four schemas and priced SQL compute. Preview the exact objects and cost before writes. Use the [Databricks loader](../../src/pharma_load/databricks_loader.py) where appropriate with the four-file selection.
 - [ ] Verify matching existing tables or load each missing table once. Preserve dates, numeric types and product codes including leading zeros. On restart reuse only a verified matching load. Stop on conflicting existing objects. Never overwrite unrelated objects.
-- [ ] Grant the demo principal only the necessary read permissions for the four tables. Scope discovery and policy checks to this catalog. The [full governance script](../../semantic/databricks/governance/40_governance.sql) targets tables outside this slice. Verify applicable controls and deny out-of-scope reads without weakening full-run preflight.
+- [ ] Follow [answer 45](FUP-QUESTIONS.md#reader-identity) for reader creation and grant authority. Check effective access for the dedicated Azure principal, including inherited grants. Scope discovery and policy checks to the four tables. The [full governance script](../../semantic/databricks/governance/40_governance.sql) targets tables outside this slice. Verify applicable controls and deny out-of-scope reads without weakening full-run preflight.
 
 ## SLICE.3 Set up and load Snowflake
 
 - [ ] snow verifies the target account, setup authority and priced compute. Prepare an isolated database or approved namespace and the same four schemas. Resolve physical names through the [warehouse mapping](../../src/pharma_eval/warehouse_names.py). The source question names Databricks, so verify every referenced column before using the shared key.
 - [ ] Reuse only verified matching tables. For missing tables, stage and load only the required files. [Full setup](../../scripts/snowflake_setup.py) collects folders and checks a full manifest. Use an explicit selection and isolated staging so sibling files cannot enter the load. Match the source types and refuse duplicate loads or conflicting objects.
-- [ ] Verify the actual MARKET_ACCESS session, secondary roles, read-only grants and the four-table discovery scope. Keep setup credentials out of the agent. Leave S, N, the auditor and full-dataset checks out of this W-only run. Preserve existing full-run checks.
+- [ ] Follow [answer 45](FUP-QUESTIONS.md#reader-identity) for reader creation and grant authority. Verify the physical role mapped to MARKET_ACCESS, no active secondary roles, effective read-only grants and the four-table discovery scope on each connection. Keep setup credentials out of the agent. Leave S, N, the auditor and full-dataset checks out of this W-only run. Preserve existing full-run checks.
 
 ## SLICE.4 Validate both warehouses
 

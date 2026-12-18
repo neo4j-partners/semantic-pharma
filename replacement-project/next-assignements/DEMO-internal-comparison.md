@@ -26,7 +26,7 @@ Follow the [active direction](README.md). After [SLICE.1](SLICE-four-tables.md) 
 
 ## DEMO.3 Connect Snowflake
 
-- [ ] snow owns the [Snowflake path](../../src/pharma_eval/warehouse/sql.py). Use the isolated SLICE.3 target. Confirm the [public Q1](../../eval/questions/questions.yaml#L16-L23) mappings, data snapshot and eight reference facts. Confirm MARKET_ACCESS, effective secondary roles, read-only W access and session cleanup. Exclude the S layer and auditor account.
+- [ ] snow owns the [Snowflake path](../../src/pharma_eval/warehouse/sql.py). Use the isolated SLICE.3 target. Confirm the [public Q1](../../eval/questions/questions.yaml#L16-L23) mappings, data snapshot and eight reference facts. Test the [Q1-only MARKET_ACCESS mapping](FUP-QUESTIONS.md#reader-identity) at composition and on reconnect, no active secondary roles, read-only W access and session cleanup. Exclude the S layer and auditor account.
 - [ ] Test wrong-role refusal, statement limits and cleanup with simulated connections. Identify the maximum setup, compute, cloud services and shutdown costs or flag the unknowns. No EC2 archive search or S tool rerun is needed.
 
 ## DEMO.4 Check limits and run both platforms

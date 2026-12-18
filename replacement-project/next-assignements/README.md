@@ -30,7 +30,7 @@ The seed 42 snapshot is dated 2026-09-30. The last complete week ends 2026-09-25
 | 3 | [SLICE.4 · Validate parity](SLICE-four-tables.md) | Both warehouses match the expected counts and reproduce the Q1 reference results before inference. |
 | 4 | [DEMO.4–5 · Run and compare](DEMO-internal-comparison.md) | Run Azure first, then Snowflake. Report both live answers, facts matched out of eight, latency, tokens, observed SQL calls and approximate cost. |
 
-[Active assignment CSV](assignments.csv) · [Operating decisions 36–44](FUP-QUESTIONS.md#follow-up-questions-round-4) · [Spending limits](../12-pilot-decision.md)
+[Active assignment CSV](assignments.csv) · [Operating decisions 36–44](FUP-QUESTIONS.md#follow-up-questions-round-4) · [Reader access and target choice, answer 45](FUP-QUESTIONS.md#reader-identity) · [Spending limits](../12-pilot-decision.md)
 
 Initial estimate is **12 h 30 min of effort** across setup and validation (3 h 45 min) and the live workflow (8 h 45 min). These estimates exclude waiting for access or cost information. Use Sol for routine work and reserve Astra for the most complex coding and architecture. Record progress in the two active task files.
 
