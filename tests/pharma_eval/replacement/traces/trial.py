@@ -1,23 +1,25 @@
 """Synthetic section and independent attempt checkpoints for 0B and 0E."""
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TypedDict
-from unittest.mock import Mock
 
+import httpx
 import mlflow
 from langchain_core.runnables import RunnableConfig
+from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 from mlflow.entities import Link, LiveSpan, SpanType, Trace
 from mlflow.genai.scorers import scorer
 from mlflow.tracking import MlflowClient
+from pydantic import SecretStr
 
-from pharma_eval.agent.llm import LLMClient, LLMResponse
-from pharma_eval.scoring.answer_schema import AnswerSchema, Fact
-from pharma_eval.scoring.compare import fact_holds
-from pharma_eval.scoring.extract import Extraction, Extractor, Scrubber
+from pharma_eval.evaluation.extract import EXTRACTOR_SYSTEM, Extraction, extract
+from pharma_eval.evaluation.scorers import score
+from pharma_eval.experiment import Fact, Item
 
 TOTAL = Fact(
     name="hidden_reference",
@@ -87,7 +89,7 @@ def answer(state: Attempt) -> Attempt:
     usage(9)
     with mlflow.start_span(name="unrelated") as span:
         span.set_outputs({"answer": "99"})
-    return {"answer": "lookup on warehouse found 7."}
+    return {"answer": "get_context on Neo4j found 7."}
 
 
 def mask(span: LiveSpan) -> None:
@@ -183,29 +185,22 @@ class Trial:
         )
 
     def extract(self) -> tuple[str, Extraction]:
-        """Use the existing blind path once, outside the scorer."""
+        """Extract the final answer once, outside the scorer."""
         eligible = self.read()[-1]
         text = eligible.search_spans(name="completed")[0].outputs["answer"]
-        fake = Mock(spec=LLMClient)
-        reply = '{"f1":{"given":true,"value":7,"quote":"found 7"}}'
-        fake.create.return_value = LLMResponse(
-            [{"type": "text", "text": reply}], "end_turn"
-        )
-        schema = AnswerSchema(answer_schema=(TOTAL,), forbidden_tables=())
-        fixed = Extractor(fake, Scrubber(("lookup",), ("warehouse",))).extract(
-            text, schema
-        )
-        fake.create.assert_called_once()
-        request = fake.create.call_args.kwargs
-        assert request["messages"] == [
-            {
-                "role": "user",
-                "content": "Items:\nf1 (one number or text): What total was reported?"
-                "\n\nAnswer:\n[tool] on [source] found 7.",
-            }
-        ]
-        assert TOTAL.name not in str(request)
-        assert not fixed.failed and fixed.values[TOTAL.name] == 7
+        item = Item(prompt=TOTAL.prompt, type=TOTAL.type)
+        with httpx.Client(
+            transport=httpx.MockTransport(_blind_reply), trust_env=False
+        ) as client:
+            model = ChatOpenAI(
+                model="gpt-4o",
+                api_key=SecretStr("synthetic"),
+                base_url="https://synthetic.invalid/v1",
+                http_client=client,
+                max_retries=0,
+            )
+            fixed = extract(model, text, (item,), strategy="native", revision="trial")
+        assert fixed.calls == 1 and fixed.status == "eligible" and fixed.values == (7,)
         return eligible.info.trace_id, fixed
 
     def score(self, extraction: tuple[str, Extraction]) -> list[str]:
@@ -217,7 +212,7 @@ class Trial:
         @scorer
         def exact(trace: Trace) -> bool:
             calls.append(trace.info.trace_id)
-            return fact_holds(TOTAL, fixed.values[TOTAL.name])
+            return score(fixed, (TOTAL,), policy_break=False).holds[TOTAL.name]
 
         result = mlflow.genai.evaluate(data=[{"trace": eligible}], scorers=[exact])
         assert result.metrics["exact/mean"] == 1
@@ -226,3 +221,29 @@ class Trial:
             True
         ]
         return calls
+
+
+def _blind_reply(request: httpx.Request) -> httpx.Response:
+    body = json.loads(request.content)
+    assert body["response_format"]["type"] == "json_schema"
+    assert not body.get("tools") and TOTAL.name.encode() not in request.content
+    assert body["messages"] == [
+        {"role": "system", "content": EXTRACTOR_SYSTEM},
+        {
+            "role": "user",
+            "content": "Items:\nf1 (one number or text): What total was reported?"
+            "\n\nAnswer:\n[tool] on [source] found 7.",
+        },
+    ]
+    reply = '{"f1":{"given":true,"value":7,"quote":"found 7"}}'
+    message = {"role": "assistant", "content": reply}
+    return httpx.Response(
+        200,
+        json={
+            "id": "trial",
+            "object": "chat.completion",
+            "created": 1,
+            "model": body["model"],
+            "choices": [{"index": 0, "finish_reason": "stop", "message": message}],
+        },
+    )

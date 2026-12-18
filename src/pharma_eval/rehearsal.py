@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import mlflow
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langgraph.checkpoint.sqlite import SqliteSaver
 from mlflow.entities import Trace
 from mlflow.genai.datasets import get_dataset
@@ -27,7 +27,7 @@ from pharma_eval.evaluation.databricks_history import (
     DatabricksHistorySnapshot,
 )
 from pharma_eval.evaluation.extract import EXTRACTOR_SYSTEM, Extraction, export_schema
-from pharma_eval.evaluation.replay import DatabricksHistory, replay
+from pharma_eval.evaluation.replay import DatabricksHistory, check_calls, replay
 from pharma_eval.experiment import (
     BenchmarkCase,
     Fact,
@@ -38,6 +38,7 @@ from pharma_eval.experiment import (
     revision,
     verify_dataset,
 )
+from pharma_eval.graph import terminal_stop
 from pharma_eval.reporting import (
     AttemptSpend,
     QuestionRoute,
@@ -195,6 +196,20 @@ class Evidence:
         history = _HISTORY.validate_json(
             (root / "history.json").read_bytes(), strict=True
         )
+        # Only the checkpoint can supply identifiers for diagnostics. A malformed
+        # file may contain private values where a run or attempt ID was expected.
+        for run_id, expected in section.attempts.items():
+            if attempts.get(run_id) != expected:
+                raise ValueError(f"Missing or changed case for {run_id}")
+        by_attempt = {a.attempt_id: a.run_id for a in audits}
+        for row in section.finished:
+            aid = row.receipt.attempt_id
+            if by_attempt.get(aid) != row.run_id:
+                raise ValueError(f"Missing or changed audit for {row.run_id}")
+            if aid not in history.scopes:
+                raise ValueError(f"Missing history scope for {row.run_id}")
+            if row.receipt.status == "answered" and aid not in observations:
+                raise ValueError(f"Missing observation for {row.run_id}")
         ids = [c.receipt.attempt_id for c in section.finished]
         if (
             attempts != section.attempts
@@ -218,21 +233,67 @@ def checkpoint(root: Path, manifest: Manifest) -> SectionReport:
         raise ValueError("Missing section checkpoint")
     report = SectionReport.model_validate_json(saved["channel_values"]["report"])
     manifest.verify(report.manifest_digest)
-    if report.rules != RULES or report.active:
+    planned = tuple(run.run_id for run in manifest.phase.schedule())
+    if (
+        report.rules != RULES
+        or report.active
+        or report.planned != planned
+        or any(c.run_id not in planned for c in report.finished)
+    ):
         raise ValueError("Unresolved or changed section")
     return report
 
 
+def _check_messages(
+    messages: tuple[BaseMessage, ...], result: AttemptResult, trace: Trace, run_id: str
+) -> None:
+    """Compare saved model requests and tool replies to the ordered trace."""
+    check_calls(trace, result, run_id)
+    turns = [
+        span.outputs
+        for span in trace.search_spans(name="model")
+        if span.status.status_code != "ERROR"
+    ]
+    model = [m for m in messages if isinstance(m, AIMessage)]
+    requests = [
+        (call["id"], call["name"])
+        for m in model
+        if not terminal_stop(m)
+        for call in m.tool_calls
+    ]
+    replies = [m for m in messages if isinstance(m, ToolMessage)]
+    if (
+        len(model) != len(turns)
+        or any(
+            message.id != turn.get("message_id")
+            or [c["id"] for c in message.tool_calls] != turn["tool_call_ids"]
+            or (stop[1] if (stop := terminal_stop(message)) else None)
+            != turn.get("stop_reason")
+            for message, turn in zip(model, turns, strict=True)
+        )
+        or [(m.tool_call_id, m.name) for m in replies] != requests
+        or tuple(m.artifact for m in replies) != result.artifacts
+    ):
+        raise ValueError(f"Checkpoint calls differ from trace for {run_id}")
+    last = messages[-1] if messages else None
+    stop = terminal_stop(last) if isinstance(last, AIMessage) else None
+    if (stop and stop[0] != result.status) or (
+        result.status == "answered"
+        and (not isinstance(last, AIMessage) or last.text != result.answer)
+    ):
+        raise ValueError(f"Checkpoint answer differs from trace for {run_id}")
+
+
 def _joined(
-    store: SqliteSaver, completion: Completion, trace: Trace, manifest: str
-) -> dict[str, object]:
+    store: SqliteSaver, completion: Completion, trace: Trace, report: SectionReport
+) -> tuple[BaseMessage, ...]:
     """A receipt must identify the same attempt in both native stores."""
     receipt = completion.receipt
     thread = store.get_tuple({"configurable": {"thread_id": receipt.attempt_id}})
     root = trace.data.spans[0]
     result = _RESULT.validate_json(json.dumps(root.outputs), strict=True)
     tags = {
-        "manifest": manifest,
+        "manifest": report.manifest_digest,
         "run_id": completion.run_id,
         "arm": completion.arm,
         "attempt_id": receipt.attempt_id,
@@ -245,18 +306,21 @@ def _joined(
         or result.checkpoint_id != receipt.checkpoint_id
         or result.trace_id != receipt.trace_id
         or result.status != receipt.status
-        or trace.info.assessments
+        or (report.stop == "paused" and trace.info.assessments)
         or not tags.items() <= trace.info.tags.items()
     ):
         raise ValueError(f"Stale attempt receipt for {completion.run_id}")
-    messages = thread.checkpoint["channel_values"]["messages"]
-    return {
-        "messages": [m.model_dump(mode="json") for m in messages],
-        "trace": trace.to_dict(),
-    }
+    messages = tuple(thread.checkpoint["channel_values"].get("messages", ()))
+    _check_messages(messages, result, trace, completion.run_id)
+    return messages
 
 
-def _pause_digest(root: Path, dataset: EvaluationDataset, report: SectionReport) -> str:
+def _saved_messages(
+    root: Path, dataset: EvaluationDataset, report: SectionReport
+) -> tuple[dict[str, Trace], dict[str, tuple[BaseMessage, ...]]]:
+    path = root / "checkpoints.db"
+    if not path.is_file():
+        raise ValueError("Missing attempt checkpoints")
     traces = mlflow.search_traces(
         locations=dataset.experiment_ids, return_type="list", flush=True
     )
@@ -265,13 +329,30 @@ def _pause_digest(root: Path, dataset: EvaluationDataset, report: SectionReport)
         for t in traces
         if t.data.spans and t.data.spans[0].name == "attempt"
     }
-    if set(stored) != {c.receipt.trace_id for c in report.finished}:
-        raise ValueError("Paused section has missing or extra attempt traces")
-    with SqliteSaver.from_conn_string(str(root / "checkpoints.db")) as store:
-        joined = [
-            _joined(store, c, stored[c.receipt.trace_id], report.manifest_digest)
+    for completion in report.finished:
+        if completion.receipt.trace_id not in stored:
+            raise ValueError(f"Missing attempt trace for {completion.run_id}")
+    if len(stored) != len(report.finished) or len(
+        {c.receipt.trace_id for c in report.finished}
+    ) != len(stored):
+        raise ValueError("Section has missing or extra attempt traces")
+    with SqliteSaver.from_conn_string(str(path)) as store:
+        messages = {
+            c.receipt.trace_id: _joined(store, c, stored[c.receipt.trace_id], report)
             for c in report.finished
-        ]
+        }
+    return stored, messages
+
+
+def _pause_digest(root: Path, dataset: EvaluationDataset, report: SectionReport) -> str:
+    traces, messages = _saved_messages(root, dataset, report)
+    joined = [
+        {
+            "messages": [m.model_dump(mode="json") for m in thread],
+            "trace": traces[trace_id].to_dict(),
+        }
+        for trace_id, thread in messages.items()
+    ]
     # Commit the logical records. SQLite bookkeeping can change merely on open.
     document = {
         "section": report.model_dump(mode="json"),
@@ -320,38 +401,6 @@ def recover_pause(
     ):
         raise ValueError("Paused section evidence changed")
     return evidence
-
-
-def _saved_messages(
-    root: Path, section: SectionReport
-) -> dict[str, tuple[ToolMessage, ...]]:
-    """Join each synthetic attempt to its exact terminal checkpoint."""
-    path = root / "checkpoints.db"
-    if not path.is_file():
-        raise ValueError("Missing attempt checkpoints")
-    messages = {}
-    with SqliteSaver.from_conn_string(str(path)) as store:
-        for completion in section.finished:
-            receipt = completion.receipt
-            thread = store.get_tuple(
-                {
-                    "configurable": {
-                        "thread_id": receipt.attempt_id,
-                        "checkpoint_id": receipt.checkpoint_id,
-                    }
-                }
-            )
-            if (
-                thread is None
-                or thread.metadata.get("segment_trace") != receipt.trace_id
-            ):
-                raise ValueError(f"Missing or stale checkpoint for {completion.run_id}")
-            messages[receipt.trace_id] = tuple(
-                m
-                for m in thread.checkpoint["channel_values"]["messages"]
-                if isinstance(m, ToolMessage)
-            )
-    return messages
 
 
 def _public_secondary(report: SecondaryReport) -> dict[str, object]:
@@ -422,6 +471,8 @@ def publish(
     if section.billed_micros != 0:
         raise ValueError("Unexpected charge in synthetic rehearsal")
     evidence = Evidence.load(root, section)
+    # Validate every receipt before replay can publish the first assessment.
+    traces, messages = _saved_messages(root, dataset, section)
     outcomes = replay(
         manifest=manifest,
         dataset=dataset,
@@ -433,9 +484,7 @@ def publish(
     )
     if len(outcomes) == 1:
         (outcome,) = outcomes
-        trace = mlflow.get_trace(outcome.trace_id)
-        if not trace:
-            raise ValueError("Missing final trace")
+        trace = traces[outcome.trace_id]
         return {
             "run_id": outcome.run_id,
             "attempt_id": outcome.attempt_id,
@@ -452,12 +501,6 @@ def publish(
         "B3",
         groups=dict.fromkeys(manifest.phase.questions, "raw-schema"),
     )
-    traces: list[Trace] = []
-    for completion in section.finished:
-        stored = mlflow.get_trace(completion.receipt.trace_id)
-        if not stored:
-            raise ValueError(f"Missing attempt trace for {completion.run_id}")
-        traces.append(stored)
     secondary = build_secondary_report(
         manifest,
         SecondaryEvidence(
@@ -466,11 +509,14 @@ def publish(
                     section.manifest_digest, section.attempts, section.planned
                 )
             },
-            traces=tuple(traces),
+            traces=tuple(traces.values()),
             outcomes=outcomes,
             audits=tuple(evidence.audits),
             extracts=evidence.observations,
-            tool_messages=_saved_messages(root, section),
+            tool_messages={
+                key: tuple(m for m in thread if isinstance(m, ToolMessage))
+                for key, thread in messages.items()
+            },
             spend={
                 c.receipt.attempt_id: AttemptSpend(0, 0, 0, 0) for c in section.finished
             },

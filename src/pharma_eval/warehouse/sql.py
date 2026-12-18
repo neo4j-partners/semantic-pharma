@@ -145,6 +145,14 @@ def fetch_limited(
     return QueryResult(columns, rows, truncated, statement_id=_statement_id(cursor))
 
 
+@dataclass(frozen=True)
+class _ConnectionKey:
+    """Display names can be shared across roles and sign-in configurations."""
+
+    thread_id: int
+    principal: Principal = field(repr=False)
+
+
 @dataclass
 class DbApiBackend:
     """A backend over any DB-API connection factory keyed by principal.
@@ -162,17 +170,19 @@ class DbApiBackend:
     """
 
     platform: Platform
-    connect: Callable[[Principal, int], DbApiConnection]
+    connect: Callable[[Principal, int], DbApiConnection] = field(repr=False)
     driver_errors: tuple[type[BaseException], ...]
     connect_errors: tuple[type[BaseException], ...] = (ConfigError,)
     connection_errors: tuple[type[BaseException], ...] = ()
     timeout_markers: tuple[str, ...] = ("timeout", "timed out", "time limit")
-    _connections: dict[tuple[int, str], DbApiConnection] = field(default_factory=dict)
+    _connections: dict[_ConnectionKey, DbApiConnection] = field(
+        default_factory=dict, repr=False
+    )
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
     @staticmethod
-    def _key(principal: Principal) -> tuple[int, str]:
-        return threading.get_ident(), principal.name
+    def _key(principal: Principal) -> _ConnectionKey:
+        return _ConnectionKey(threading.get_ident(), principal)
 
     def _connection(self, principal: Principal, timeout_s: int) -> DbApiConnection:
         key = self._key(principal)
@@ -256,18 +266,20 @@ class DbApiBackend:
         with self._lock:
             connections = list(self._connections.items())
             self._connections.clear()
-        for (_, name), conn in connections:
+        for key, conn in connections:
             # The cleanup boundary: a dead socket can raise an OSError or another
             # non-driver error here, and the other connections must still close.
             try:
                 conn.close()
             except Exception as exc:
+                # Logging the original exception would reattach the SDK config dump.
+                safe = infra_error(str(self.platform), exc)
                 log.warning(
                     "closing the %s connection for %s failed: %s",
                     self.platform,
-                    name,
+                    key.principal.name,
                     error_text(exc),
-                    exc_info=True,
+                    exc_info=safe.with_traceback(exc.__traceback__),
                 )
 
 

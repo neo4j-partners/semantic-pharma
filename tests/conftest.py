@@ -15,6 +15,8 @@ the network. Patching the class reaches every module that imported the name.
 A test that patches the credential itself still wins, because its monkeypatch
 runs after this one.
 
+Service SDK, tracing and tracking settings are cleared at collection and again
+before each test. Telemetry and remote tracing stay disabled by default.
 Every test also starts without any ``AZURE_*``, ``DATABRICKS_*``, ``ARM_*``,
 ``FAB_*``, ``MSI_*`` or ``IDENTITY_*`` variable from the shell. The last three
 carry a ``fab`` CLI sign-in or a managed identity endpoint and secret.
@@ -31,6 +33,7 @@ moves.
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 from typing import NoReturn
 
@@ -39,12 +42,50 @@ import azure.identity.aio
 import httpx2
 import pytest
 
-from pharma_eval.agent.llm import AnthropicMessagesClient
 from pharma_settings import ENV_FILE_VAR
 from pharma_settings.databricks_profiles import DATABRICKS_CONFIG_FILE_ENV
 
 # Variables that can carry a cloud sign-in or point a tool at one.
 CLOUD_ENV_PREFIXES = ("AZURE_", "DATABRICKS_", "ARM_", "FAB_", "MSI_", "IDENTITY_")
+SERVICE_PREFIXES = (
+    "ANTHROPIC_",
+    "OPENAI_",
+    "LANGCHAIN_",
+    "LANGSMITH_",
+    "MLFLOW_",
+    "OTEL_",
+    "SNOWFLAKE_",
+    "NEO4J_",
+    "PHARMA_",
+    "AWS_",
+    "GOOGLE_",
+    "GENAI_",
+)
+OFFLINE_DEFAULTS = {
+    "MLFLOW_DISABLE_TELEMETRY": "true",
+    "MLFLOW_ENABLE_OTLP_EXPORTER": "false",
+    "LANGSMITH_TRACING": "false",
+    "LANGCHAIN_TRACING_V2": "false",
+}
+
+
+def _isolate_services(patch: pytest.MonkeyPatch) -> None:
+    for key in tuple(os.environ):
+        if key.startswith(CLOUD_ENV_PREFIXES + SERVICE_PREFIXES):
+            patch.delenv(key)
+    for key, value in OFFLINE_DEFAULTS.items():
+        patch.setenv(key, value)
+
+
+# SDKs can cache settings while pytest imports test modules.
+_collection = pytest.MonkeyPatch()
+_isolate_services(_collection)
+
+
+def pytest_unconfigure() -> None:
+    _collection.undo()
+
+
 AZURE_CONFIG_DIR_ENV = "AZURE_CONFIG_DIR"
 
 REAL_CREDENTIAL = (
@@ -91,7 +132,9 @@ async def _no_async_http(
 
 @pytest.fixture(autouse=True)
 def _empty_env_file(
-    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+    _no_cloud_env: None,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     path = Path(tmp_path_factory.getbasetemp()) / "empty.env"
     path.touch()
@@ -99,8 +142,20 @@ def _empty_env_file(
 
 
 @pytest.fixture(autouse=True)
-def _no_live_clients(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(AnthropicMessagesClient, "for_gateway", _no_gateway)
+def _no_live_clients(
+    monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    # A replacement-only run must work with the original agent removed.
+    replacement = Path(__file__).parent / "pharma_eval" / "replacement"
+    if (
+        request.path.is_relative_to(replacement)
+        and "pharma_eval.agent.llm" not in sys.modules
+    ):
+        monkeypatch.setitem(sys.modules, "pharma_eval.agent.llm", None)
+    else:
+        from pharma_eval.agent.llm import AnthropicMessagesClient  # noqa: PLC0415
+
+        monkeypatch.setattr(AnthropicMessagesClient, "for_gateway", _no_gateway)
     monkeypatch.setattr(httpx2.HTTPTransport, "handle_request", _no_http)
     monkeypatch.setattr(
         httpx2.AsyncHTTPTransport, "handle_async_request", _no_async_http
@@ -120,8 +175,7 @@ def _no_real_azure_token(monkeypatch: pytest.MonkeyPatch) -> None:
 def _no_cloud_env(
     tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    for name in [n for n in os.environ if n.startswith(CLOUD_ENV_PREFIXES)]:
-        monkeypatch.delenv(name)
+    _isolate_services(monkeypatch)
     # A fresh directory per test, because az writes into its config directory.
     root = tmp_path_factory.mktemp("cloud-env")
     azure_config = root / "azure-config"
