@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+from datetime import date
 from pathlib import Path
 
 import pyarrow as pa
@@ -127,6 +128,18 @@ def test_four_tables_reproduce_golden_q1(frozen: VerifiedSlice) -> None:
         con.close()
     assert answer == golden["answers"]["Q1"]["answer"]
     assert sql == golden["answers"]["Q1"]["golden_sql"]
+
+
+def test_latest_week_is_the_last_week_in_the_frozen_data(
+    frozen: VerifiedSlice,
+) -> None:
+    weeks = pq.read_table(
+        frozen.root / "databricks/raw_3p/rxt_wkly.parquet", columns=["wk_end_dt"]
+    )
+    last = max(d for d in weeks.column("wk_end_dt").to_pylist() if d is not None)
+    assert frozen.latest_week() == last == date(2026, 9, 25)
+    # The snapshot date is later than the last week the data holds.
+    assert frozen.latest_week() < date.fromisoformat(frozen.manifest.as_of)
 
 
 def test_connection_exposes_only_the_four_tables(frozen: VerifiedSlice) -> None:

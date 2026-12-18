@@ -23,6 +23,7 @@ import hashlib
 import shutil
 import sys
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Literal
 
@@ -56,6 +57,8 @@ SLICE_TABLES = (
 """The tables Q1 reads, in the order the slice records them."""
 
 SLICE_MANIFEST = "q1_slice.json"
+WEEK_COLUMN = "wk_end_dt"
+"""The column holding the date each week ends."""
 SLICE_NAME: Literal["Q1-four-tables"] = "Q1-four-tables"
 
 
@@ -123,6 +126,28 @@ class VerifiedSlice:
                 f"CREATE VIEW {table.fq_name} AS SELECT * FROM read_parquet({source})"
             )
         return con
+
+    def latest_week(self) -> date:
+        """The end date of the last week in the data, read from the frozen files.
+
+        The manifest's as_of is the snapshot date and can be later than this.
+        """
+        weekly = [
+            t.fq_name
+            for t in self.manifest.tables
+            if any(c.name == WEEK_COLUMN for c in t.columns)
+        ]
+        if len(weekly) != 1:
+            raise SliceError([f"{len(weekly)} slice tables hold {WEEK_COLUMN}"])
+        con = self.connect()
+        try:
+            # The table name is one of the four fixed SLICE_TABLES.
+            row = con.execute(f"SELECT max({WEEK_COLUMN}) FROM {weekly[0]}").fetchone()
+        finally:
+            con.close()
+        if row is None or not isinstance(row[0], date):
+            raise SliceError([f"{weekly[0]} holds no {WEEK_COLUMN} date"])
+        return row[0]
 
 
 def _text(manifest: SliceManifest) -> str:

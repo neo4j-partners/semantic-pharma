@@ -109,8 +109,20 @@ def workspace(monkeypatch: pytest.MonkeyPatch) -> dbw.Workspace:
 
 
 @pytest.fixture
+def statements(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Every statement a simulated Databricks cursor is asked to run."""
+    sent: list[str] = []
+
+    def execute(_cursor: dbw.Cursor, sql: str, *args: object) -> None:
+        sent.append(sql)
+
+    monkeypatch.setattr(dbw.Cursor, "execute", execute)
+    return sent
+
+
+@pytest.fixture
 def databricks_driver(
-    monkeypatch: pytest.MonkeyPatch, workspace: dbw.Workspace
+    monkeypatch: pytest.MonkeyPatch, workspace: dbw.Workspace, statements: list[str]
 ) -> dbw.Driver:
     fake = dbw.Driver()
 
@@ -144,7 +156,10 @@ def snowflake_driver(
 
 
 def test_a_databricks_leg_reads_the_prompt_tables_on_its_one_checked_session(
-    store: Path, databricks_driver: dbw.Driver, workspace: dbw.Workspace
+    store: Path,
+    databricks_driver: dbw.Driver,
+    workspace: dbw.Workspace,
+    statements: list[str],
 ) -> None:
     sql = four_table_sql(Platform.DATABRICKS)
     leg = make_leg(Platform.DATABRICKS, [tool_call("run_sql", sql=sql), text(ANSWER)])
@@ -160,6 +175,7 @@ def test_a_databricks_leg_reads_the_prompt_tables_on_its_one_checked_session(
     # The reader identity is confirmed once, before the only SQL connection,
     # and that connection is the one the task statement ran on.
     assert workspace.events == ["me", "sql"]
+    assert statements == [sql]
     [call] = databricks_driver.calls
     assert call["catalog"] == DATABASES[Platform.DATABRICKS]
     assert call["http_path"] == dbw.PATH
@@ -197,6 +213,33 @@ def test_a_snowflake_leg_reads_the_prompt_tables_on_its_one_pinned_session(
     [call] = driver.calls
     assert call["role"] == role
     assert call["database"] == DATABASES[Platform.SNOWFLAKE]
+
+
+def test_another_databricks_table_is_refused_before_the_driver(
+    store: Path,
+    databricks_driver: dbw.Driver,
+    workspace: dbw.Workspace,
+    statements: list[str],
+) -> None:
+    sql = "SELECT * FROM demo_q1.core.hcp"
+    leg = make_leg(Platform.DATABRICKS, [tool_call("run_sql", sql=sql), text(ANSWER)])
+    opener = databricks_opener()
+    record = leg.run(
+        store,
+        edit=lambda live: replace(live, open_backend=opener, principal=DATABRICKS),
+    )
+    assert record.status == "answered"
+    (statement,) = record.statements
+    assert statement.status == "failed"
+    assert statement.error == "ScopeError"
+    # The session opened and passed its identity check, but no statement ran.
+    assert workspace.events == ["me", "sql"]
+    assert statements == []
+    [connection] = databricks_driver.made
+    assert connection.closed
+    second = leg.gateway.bodies[1]["messages"][-1]
+    assert second["role"] == "tool"
+    assert "core.hcp" in second["content"].lower()
 
 
 def test_another_table_is_refused_before_the_driver_and_the_model_sees_it(

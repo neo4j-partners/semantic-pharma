@@ -13,6 +13,7 @@ from unittest.mock import patch
 import httpx
 import mlflow
 import pytest
+from mlflow.exceptions import MlflowException
 from tests.pharma_eval.replacement.gateway.test_gateway import auth
 
 from pharma_eval import candidate, live_q1
@@ -43,6 +44,8 @@ CODE = live_q1.CodeRevision(commit="0" * 40, clean=True, lock_sha256="1" * 64)
 DATABASES = {Platform.DATABRICKS: "demo_q1", Platform.SNOWFLAKE: "DEMO_Q1"}
 SQL = "SELECT 1 AS share"
 ANSWER = "Commercial 0.40 up."
+# The last wk_end_dt in the seed-42 slice; q1_slice derives it from the data.
+LATEST_WEEK = date(2026, 9, 25)
 # Values only the grader holds. None may reach the model.
 ANSWER_KEY = ("Medicare Part D (down)", "within ±1.0 pt", "trend direction")
 
@@ -228,6 +231,7 @@ class Leg:
                 principal=Principal(Role.MARKET_ACCESS, "demo-market-access"),
                 open_backend=lambda: self.backend,
                 slice_manifest=SLICE,
+                latest_week=LATEST_WEEK,
                 contract=CONTRACT,
                 question=QUESTION,
                 model=live_q1.LiveModel(
@@ -273,7 +277,7 @@ def test_prompt_holds_only_the_four_tables(platform: Platform) -> None:
     catalog = live_q1.slice_catalog(
         SLICE, CONTRACT, platform=platform, database=DATABASES[platform]
     )
-    prompt = live_q1.schema_prompt(catalog, platform=platform, as_of=date(2026, 9, 30))
+    prompt = live_q1.schema_prompt(catalog, platform=platform, latest_week=LATEST_WEEK)
     database = DATABASES[platform]
     names = {
         Platform.DATABRICKS: [f"{database}.{t.split('.', 1)[1]}" for t in SLICE_TABLES],
@@ -290,7 +294,9 @@ def test_prompt_holds_only_the_four_tables(platform: Platform) -> None:
     assert ("TEXT" in prompt) is (platform is Platform.SNOWFLAKE)
     assert ("STRING" in prompt) is (platform is Platform.DATABRICKS)
     assert "Channel code lookup." in prompt
-    assert "2026-09-30" in prompt
+    # The prompt states the last week in the data, not the snapshot date.
+    assert "latest week ends 2026-09-25" in prompt
+    assert SLICE.as_of not in prompt
     assert {Platform.DATABRICKS: "Databricks SQL", Platform.SNOWFLAKE: "Snowflake SQL"}[
         platform
     ] in prompt
@@ -311,7 +317,7 @@ def test_prompt_relationships_and_definitions_match_on_both_platforms() -> None:
             SLICE, CONTRACT, platform=platform, database=database
         )
         prompt = live_q1.schema_prompt(
-            catalog, platform=platform, as_of=date.fromisoformat(SLICE.as_of)
+            catalog, platform=platform, latest_week=LATEST_WEEK
         )
         section = prompt[prompt.index("Join keys:") :]
         for table in catalog.tables:
@@ -323,7 +329,7 @@ def test_prompt_relationships_and_definitions_match_on_both_platforms() -> None:
         assert "market (mkt_def)" in section
         assert "eff_from" in section
         assert "eff_to" in section
-        for rule in ("0.01", "first 4", "last 4", "trend", "2026-06", "2026-09-25"):
+        for rule in ("0.01", "first 4", "last 4", "trend", "2026-06"):
             assert rule not in prompt.lower()
     assert sections[0] == sections[1]
 
@@ -353,9 +359,7 @@ def test_prompt_names_are_three_part_and_folded(
         parts = name.split(".")
         assert len(parts) == 3
         assert all(part.isidentifier() and part == fold(part) for part in parts)
-    prompt = live_q1.schema_prompt(
-        catalog, platform=platform, as_of=date.fromisoformat(SLICE.as_of)
-    )
+    prompt = live_q1.schema_prompt(catalog, platform=platform, latest_week=LATEST_WEEK)
     assert all(name in prompt for name in expected)
 
 
@@ -408,6 +412,8 @@ def test_answered_leg_saves_every_field(store: Path, platform: Platform) -> None
     assert record.tools == ("run_sql",)
     assert record.code == CODE.record()
     assert record.data_revision == SLICE.digest
+    assert record.as_of == SLICE.as_of
+    assert record.latest_week == "2026-09-25"
     assert record.prompt_revision == live_q1.PROMPT_REVISION
     assert len(record.prompt_sha256) == 64
     assert record.model.model == SETTINGS.model
@@ -450,9 +456,7 @@ def record_prompt(platform: Platform) -> str:
     catalog = live_q1.slice_catalog(
         SLICE, CONTRACT, platform=platform, database=DATABASES[platform]
     )
-    return live_q1.schema_prompt(
-        catalog, platform=platform, as_of=date.fromisoformat(SLICE.as_of)
-    )
+    return live_q1.schema_prompt(catalog, platform=platform, latest_week=LATEST_WEEK)
 
 
 def test_both_legs_share_one_store(store: Path) -> None:
@@ -644,6 +648,7 @@ def test_unknown_prices_give_no_estimate(store: Path) -> None:
         ),
         (lambda leg: replace(leg, database="not valid"), "identifier"),
         (lambda leg: replace(leg, comparison_id="has space"), "comparison"),
+        (lambda leg: replace(leg, latest_week=date(2026, 10, 2)), "latest week"),
     ],
 )
 def test_a_mismatched_leg_is_refused_before_any_send(
@@ -655,6 +660,43 @@ def test_a_mismatched_leg_is_refused_before_any_send(
     with pytest.raises(ValueError, match=message):
         leg.run(store, edit=change)
     assert leg.log == []
+
+
+@pytest.mark.parametrize(
+    ("platform", "longest"),
+    [(Platform.DATABRICKS, 300.0), (Platform.SNOWFLAKE, 270.0)],
+)
+def test_the_gateway_timeout_must_fit_the_outer_timeout(
+    store: Path, platform: Platform, longest: float
+) -> None:
+    """Timed steps at their limits leave the unbounded steps 180 of 900 s."""
+    assert live_q1.timed_seconds(platform, longest) == 720
+    refused = make_leg(platform, [tool_call("run_sql"), text(ANSWER)])
+    with pytest.raises(ValueError, match="900 s"):
+        refused.run(store, settings=replace(SETTINGS, timeout_s=longest + 0.5))
+    assert refused.log == []
+    leg = make_leg(platform, [tool_call("run_sql"), text(ANSWER)])
+    record = leg.run(store, "attempt-2", settings=replace(SETTINGS, timeout_s=longest))
+    assert record.status == "answered"
+    assert record.model.timeout_s == longest
+
+
+def test_a_failed_trace_tag_keeps_the_saved_record(
+    store: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*args: object) -> None:
+        raise MlflowException("tag write failed")
+
+    monkeypatch.setattr(mlflow.MlflowClient, "set_trace_tag", refuse)
+    leg = make_leg(Platform.SNOWFLAKE, [tool_call("run_sql"), text(ANSWER)])
+    with pytest.raises(MlflowException, match="tag write failed"):
+        leg.run(store)
+    path = store / "records" / "snowflake-attempt-1.json"
+    record = live_q1.LiveRecord.model_validate_json(path.read_bytes())
+    assert record.status == "answered"
+    assert record.model_requests == 2
+    assert record.estimated_model_usd == pytest.approx(2000 * 4e-6 + 200 * 20e-6)
+    assert record.trace_id is not None
 
 
 def test_a_different_model_name_is_refused(store: Path) -> None:

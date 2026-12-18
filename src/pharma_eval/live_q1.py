@@ -12,14 +12,17 @@ and pick the ``q1-live-comparison`` experiment.
 
 Run each live attempt under an outer timeout, with no input:
 ``timeout 900 uv run pharma-candidate --live <databricks|snowflake> < /dev/null``.
-900 seconds sits above the bounded parts of one attempt: the Databricks
-identity read (60 s, the statement timeout), the one task statement (60 s)
-and two Gateway requests at the route file's ``timeout_s``, which must be at
-most 300 s (600 s), 720 s in all. The OAuth token request, Snowflake sign-in
-and the MLflow writes have no timeout of their own, so the outer timeout is
-their only bound. Exit code 124 means the attempt failed. Under answer 37 the
-operator records the failure and any charge, keeps the store and the evidence
-as they are, and does not retry or start another attempt.
+The timed steps of one attempt must fit in 720 of the 900 seconds. They are
+the two Gateway requests at the route file's ``timeout_s`` and, at the 60 s
+statement timeout, the Databricks identity read and the task statement, or
+the Snowflake role drop, role check and task statement. ``run_leg`` refuses a
+route whose ``timeout_s`` breaks that limit: above 300 s on Databricks or
+270 s on Snowflake. The other 180 seconds are for the OAuth token request,
+the Snowflake sign-in and the MLflow writes, which have no timeout of their
+own, so the outer timeout is their only bound. Exit code 124 means the
+attempt failed. Under answer 37 the operator records the failure and any
+charge, keeps the store and the evidence as they are, and does not retry or
+start another attempt.
 """
 
 from __future__ import annotations
@@ -58,12 +61,18 @@ from pharma_semantic.shared.tool_contract import ROW_LIMIT, TIMEOUT_S, Platform
 from pharma_settings.roles import Role
 
 LABEL: Literal["W with schema supplied"] = "W with schema supplied"
-PROMPT_REVISION = "q1-schema-v2"
+PROMPT_REVISION = "q1-schema-v3"
 CASE_ID = "Q1"
 ROLE = Role.MARKET_ACCESS
 PURPOSES = ("market_share_analysis",)
 EXPERIMENT_NAME = "q1-live-comparison"
 MANUAL_CHECK: Literal["manual Q1 check, x/8"] = "manual Q1 check, x/8"
+OUTER_TIMEOUT_S = 900
+"""The operator's outer ``timeout`` for one attempt."""
+UNTIMED_RESERVE_S = 180
+"""Room left for the steps with no timeout of their own."""
+_TIMED_STATEMENTS = {Platform.DATABRICKS: 2, Platform.SNOWFLAKE: 3}
+"""Steps per attempt bounded by the statement timeout on each platform."""
 CORRELATION_DIGEST = hashlib.sha256(
     json.dumps(
         {"middleware": "gateway_correlation", "revision": "q1-live-v1"}, sort_keys=True
@@ -78,7 +87,7 @@ _PLATFORMS = {
 }
 _TEMPLATE = """\
 You answer a commercial analytics question for a pharmaceutical company. The \
-data is in a {platform} warehouse and runs to {as_of}.
+data is in a {platform} warehouse. Its latest week ends {latest_week}.
 
 You have one tool, run_sql. Call it exactly once, with one read-only \
 {dialect} statement, then answer from its result in plain text. You cannot call \
@@ -181,6 +190,7 @@ class LiveRecord(_Record):
     code: CodeRecord
     data_revision: str
     as_of: str
+    latest_week: str
     prompt_revision: str
     prompt_sha256: str
     tools: tuple[str, ...]
@@ -248,6 +258,8 @@ class LiveLeg:
     principal: Principal
     open_backend: Callable[[], DemoBackend]
     slice_manifest: SliceManifest
+    latest_week: date
+    """The slice's last week, from VerifiedSlice.latest_week()."""
     contract: Catalog
     question: str
     model: LiveModel
@@ -298,7 +310,9 @@ def slice_catalog(
     return TableCatalog.model_validate_json(json.dumps({"tables": tables}))
 
 
-def schema_prompt(catalog: TableCatalog, *, platform: Platform, as_of: date) -> str:
+def schema_prompt(
+    catalog: TableCatalog, *, platform: Platform, latest_week: date
+) -> str:
     """The system prompt: rules, the four tables, join keys and definitions."""
     platform_name, dialect = _PLATFORMS[platform]
     blocks = []
@@ -313,7 +327,7 @@ def schema_prompt(catalog: TableCatalog, *, platform: Platform, as_of: date) -> 
     return _TEMPLATE.format(
         platform=platform_name,
         dialect=dialect,
-        as_of=as_of.isoformat(),
+        latest_week=latest_week.isoformat(),
         row_limit=ROW_LIMIT,
         timeout_s=TIMEOUT_S,
         tables="\n\n".join(blocks),
@@ -321,19 +335,39 @@ def schema_prompt(catalog: TableCatalog, *, platform: Platform, as_of: date) -> 
     )
 
 
-def _check(leg: LiveLeg, store: Path, run_id: str, attempt_id: str) -> Path:
-    """Refuse a leg before any session opens or any request leaves."""
-    if not all(_ID.fullmatch(v) for v in (leg.comparison_id, run_id, attempt_id)):
-        raise ValueError("Invalid comparison_id, run_id or attempt_id")
+def timed_seconds(platform: Platform, gateway_timeout_s: float) -> float:
+    """The longest the timed steps of one attempt can take."""
+    statements = _TIMED_STATEMENTS[platform] * TIMEOUT_S
+    return statements + Limits().answer_requests * gateway_timeout_s
+
+
+def _check_leg(leg: LiveLeg) -> None:
+    """Refuse a leg whose persona, data dates or model settings break the rules."""
     if leg.principal.role is not ROLE:
         raise ValueError("The Q1 leg runs as MARKET_ACCESS")
     if not leg.question.strip():
         raise ValueError("Missing Q1 question text")
+    if leg.latest_week > date.fromisoformat(leg.slice_manifest.as_of):
+        raise ValueError("The latest week is after the slice's snapshot date")
     settings = leg.model.settings
+    if timed_seconds(leg.platform, settings.timeout_s) > (
+        OUTER_TIMEOUT_S - UNTIMED_RESERVE_S
+    ):
+        raise ValueError(
+            f"The Gateway timeout leaves under {UNTIMED_RESERVE_S} s of the "
+            f"{OUTER_TIMEOUT_S} s outer timeout for the untimed steps"
+        )
     if getattr(leg.model.chat, "model_name", None) != settings.model:
         raise ValueError("The bound model differs from the recorded model settings")
     if settings.reasoning_effort is not None or settings.native_structured_output:
         raise ValueError("The Q1 leg leaves reasoning effort and structured output off")
+
+
+def _check(leg: LiveLeg, store: Path, run_id: str, attempt_id: str) -> Path:
+    """Refuse a leg before any session opens or any request leaves."""
+    if not all(_ID.fullmatch(v) for v in (leg.comparison_id, run_id, attempt_id)):
+        raise ValueError("Invalid comparison_id, run_id or attempt_id")
+    _check_leg(leg)
     if stat.S_IMODE(store.stat().st_mode) & 0o077:
         raise ValueError("The store must be a private directory (mode 0700)")
     if mlflow.get_tracking_uri() != f"sqlite:///{store}/tracking.db":
@@ -404,11 +438,7 @@ def run_leg(leg: LiveLeg, *, store: Path, run_id: str, attempt_id: str) -> LiveR
     catalog = slice_catalog(
         leg.slice_manifest, leg.contract, platform=leg.platform, database=leg.database
     )
-    prompt = schema_prompt(
-        catalog,
-        platform=leg.platform,
-        as_of=date.fromisoformat(leg.slice_manifest.as_of),
-    )
+    prompt = schema_prompt(catalog, platform=leg.platform, latest_week=leg.latest_week)
     digest = _comparison_digest(leg)
     experiment = mlflow.set_experiment(EXPERIMENT_NAME)
     checkpoints = store / "checkpoints.db"
@@ -487,16 +517,6 @@ def run_leg(leg: LiveLeg, *, store: Path, run_id: str, attempt_id: str) -> LiveR
     finally:
         backend.close()
     elapsed = time.monotonic() - clock
-    if attempt is not None:
-        client = mlflow.MlflowClient()
-        for key, value in {
-            "comparison_id": leg.comparison_id,
-            "platform": leg.platform.value,
-            "label": LABEL,
-            "scoring": "manual",
-            "prompt_revision": PROMPT_REVISION,
-        }.items():
-            client.set_trace_tag(attempt.trace_id, key, value)
     input_tokens, output_tokens = _tokens(attempt)
     prices = leg.model.prices
     settings = leg.model.settings
@@ -513,6 +533,7 @@ def run_leg(leg: LiveLeg, *, store: Path, run_id: str, attempt_id: str) -> LiveR
         code=leg.code.record(),
         data_revision=leg.slice_manifest.digest,
         as_of=leg.slice_manifest.as_of,
+        latest_week=leg.latest_week.isoformat(),
         prompt_revision=PROMPT_REVISION,
         prompt_sha256=hashlib.sha256(prompt.encode()).hexdigest(),
         tools=tuple(tool.name for tool in inputs.tools),
@@ -546,5 +567,17 @@ def run_leg(leg: LiveLeg, *, store: Path, run_id: str, attempt_id: str) -> LiveR
         trace_id=None if attempt is None else attempt.trace_id,
         mlflow_experiment_id=experiment.experiment_id,
     )
+    # The record, with its charge, is saved before the trace tags, so a failed
+    # tag write cannot lose it.
     _write(path, record)
+    if attempt is not None:
+        client = mlflow.MlflowClient()
+        for key, value in {
+            "comparison_id": leg.comparison_id,
+            "platform": leg.platform.value,
+            "label": LABEL,
+            "scoring": "manual",
+            "prompt_revision": PROMPT_REVISION,
+        }.items():
+            client.set_trace_tag(attempt.trace_id, key, value)
     return record
