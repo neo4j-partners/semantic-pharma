@@ -1,6 +1,6 @@
 # Replace the benchmark runtime with LangGraph and MLflow
 
-**[Start the internal demo](next-assignements/README.md)** with one operator, four scripted cases and an optional comparison of saved public answers. Use the [five-step checklist](next-assignements/DEMO-internal-comparison.md) or [CSV](next-assignements/assignments.csv). The [full cutover plan](next-assignements/CUTOVER.md) is deferred.
+**[Active goal](next-assignements/README.md) — compare the new LangGraph agent live on Azure Databricks and Snowflake.** Complete the [live implementation checklist](next-assignements/DEMO-internal-comparison.md) and record both runs in MLflow. The [CSV](next-assignements/assignments.csv) tracks the assignment. Synthetic and historical results cannot complete it. The [full cutover plan](next-assignements/CUTOVER.md) is deferred.
 
 **[Start here · Setup and run guide](14-setup-and-run.md)** — copy the Mac commands to install the locked environment, run and replay four offline cases, inspect results and preview the next team assignment.
 

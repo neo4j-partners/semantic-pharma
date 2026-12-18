@@ -1,46 +1,49 @@
-# DEMO · Internal walkthrough and approximate comparison
+# DEMO · Compare the live replacement on two warehouses
 
 | Sub-task | Owner | Time | T-shirt size | Finish when |
 | --- | --- | --- | --- | --- |
-| DEMO.1 Run the walkthrough | | 15 min | XS | Four scripted cases complete with zero billed and identical replay. |
-| DEMO.2 Check saved Databricks results | | 20 min | XS | One comparable public answer is identified or marked unavailable. |
-| DEMO.3 Check saved Snowflake results | | 20 min | XS | One comparable public answer is identified or marked unavailable. |
-| DEMO.4 Compare like cases | | 25 min | XS | The table distinguishes observed values from missing or incomparable results. |
-| DEMO.5 Share the takeaway | | 10 min | XS | A short internal summary names the sample size and limitations. |
+| DEMO.1 Build the shared live path | | 120 min | M | One LangGraph workflow can target either warehouse and log the answering attempt to MLflow. |
+| DEMO.2 Connect Azure Databricks | | 120 min | M | The Azure W path and shared Gateway settings pass focused offline checks. |
+| DEMO.3 Connect Snowflake | | 120 min | M | The Snowflake W path verifies Q1 mapping and session roles in offline checks. |
+| DEMO.4 Check limits and run both platforms | | 120 min | M | Two live replacement attempts produce usable Q1 answers and separate traces under the agreed limits. |
+| DEMO.5 Compare the live results | | 45 min | S | Both rows are traceable to the matched live runs and the summary states the limitations. |
 
 ## Scope and dependencies
 
-Use the [existing offline demo](../14-setup-and-run.md) and authorized saved public results only. No new service calls or formal audit. Stop after DEMO.1 for a workflow demo. For a platform comparison, DEMO.2 and DEMO.3 can run in parallel. Fill owner cells when assigning work.
+Follow the [active direction](README.md). Start DEMO.1–3 in parallel after agreeing on the same question, role, model and trace fields. Use these times as initial work estimates. Re-estimate unresolved implementation work before dispatch. The previous 90-minute walkthrough estimate is obsolete. No formal auditor or release review is required.
 
-## DEMO.1 Run the walkthrough
+## DEMO.1 Build the shared live path
 
-- [ ] Run `uv run --locked replacement-project/run.py run`. Show the smoke response, pause, resume and identical replay. Open local MLflow if helpful. Keep raw traces private.
-- [ ] Describe W as warehouse tools and K as tools plus knowledge. Identify the two questions and scripted responses. Treat the four cases as a demonstration of execution and scoring.
+- [ ] opopo owns the shared [candidate entry point](../../src/pharma_eval/candidate.py). Keep the synthetic default separate. Add an explicit live selection for one warehouse at a time. Use the existing LangGraph workflow, W tools, native LangChain configuration and MLflow tracing. Share the same code across both platforms.
+- [ ] Record a common case ID, platform, code and lock, data revision, model settings, answer, elapsed time, available token usage, observed SQL calls and estimated cost. Keep raw inputs and traces private. Use standard structured output only for any blind extraction. Keep keys out of model inputs.
+- [ ] Use simulated services to check routing and failure handling. A simulation cannot satisfy DEMO.4. Document the actual live invocation once implemented.
 
-## DEMO.2 Check saved Databricks results
+## DEMO.2 Connect Azure Databricks
 
-- [ ] Find an authorized saved answer to [public Q1](../../eval/questions/questions.yaml) for MARKET_ACCESS using W. Record the run date, data revision, model settings, tool set and whether it came from the replacement or the previous system.
-- [ ] Capture available elapsed time, input and output tokens, observed app-level SQL calls and estimated cost. State what cost includes. If no matching record exists, mark unavailable and move on.
+- [ ] dbx owns the Azure W path and [Gateway configuration](../../src/pharma_eval/gateway.py) shared by both runs. Verify the Azure workspace, calling identity, model support and generation settings. Preserve deployed governance, masking, row filters and read-only SQL.
+- [ ] Test that an invalid target, failed preflight, redirect or retry cannot silently issue another paid request. Report enforceable usage and compute bounds or identify the missing bound. No independent SQL history collector is needed.
 
-## DEMO.3 Check saved Snowflake results
+## DEMO.3 Connect Snowflake
 
-- [ ] Apply the same criteria and check the Q1 table mapping and answer key. A role login or the December 16 S tool log provides no matching W answer.
-- [ ] Record the same measurements when available. Exclude private rows and identifiers. Do not request an auditor account, export query history or rerun the tool check.
+- [ ] snow owns the [Snowflake path](../../src/pharma_eval/warehouse/sql.py). Confirm the [public Q1](../../eval/questions/questions.yaml#L16-L23) mappings, data snapshot and eight reference facts. Confirm MARKET_ACCESS, effective secondary roles, read-only W access and session cleanup. Exclude the S layer and auditor account.
+- [ ] Test wrong-role refusal, statement limits and cleanup with simulated connections. Identify the maximum setup, compute, cloud services and shutdown costs or flag the unknowns. No EC2 archive search or S tool rerun is needed.
 
-## DEMO.4 Compare like cases
+## DEMO.4 Check limits and run both platforms
 
-- [ ] Compare only matched conditions. Use the [eight public facts](../../eval/b1_schemas/Q1.yaml) and their declared tolerances. Count supported matches out of eight, flag disputed facts and mark absent runs unavailable. Withhold a score for an unreadable answer or known access violation. Preserve unknown policy status. No formal strict score is required.
-- [ ] Fill one row per platform. Keep unmeasured values blank or marked unknown. If models, snapshots, timing boundaries or cost coverage differ, state the difference and omit the affected ranking. Compare latency and cost only for like measurements.
+- [ ] opopo uses a clean integration revision and the same committed lock for both targets. Check the [spending and call limits](../12-pilot-decision.md) against prior spend, remaining headroom and the maximum new charge. Keep automatic retries and redirects off. Test the stop conditions before paid work.
+- [ ] When eligible, run the same public Q1 with MARKET_ACCESS and W, Azure first and then Snowflake. Use one worker, one attempt per platform, at most one physical task SQL submission, two answering requests and one blind extraction request per platform. Verify actual access controls before inference. Preserve charges for failures and stop on ambiguous spend.
+- [ ] If either leg is blocked, record which check failed, who owns it and the next action. Keep the comparison incomplete. Preserve any completed attempt and avoid duplicate charges.
 
-| Platform | Source and date | Facts matched / 8 | Elapsed s | Input / output tokens | Observed SQL calls | Estimated USD | Notes |
+## DEMO.5 Compare the live results
+
+- [ ] Check the [six shares and two trends](../../eval/b1_schemas/Q1.yaml) by hand using [answer 32](FUP-QUESTIONS.md#scoring-and-setup). Use the same timing and cost coverage for both rows. Mark unavailable measurements unknown. Keep the informal count separate from formal strict scores.
+- [ ] Show the two live answers and trace references privately. Summarize one observation and one limitation. State that one question does not establish a general winner.
+
+| Platform | Live run date | Manual Q1 / 8 | Elapsed s | Input / output tokens | Observed SQL calls | Estimated USD | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Databricks | Pending | — | — | — | — | — | |
+| Azure Databricks | Pending | — | — | — | — | — | |
 | Snowflake | Pending | — | — | — | — | — | |
-
-## DEMO.5 Share the takeaway
-
-- [ ] Write one observation, the number of matched cases and one limitation. Keep synthetic examples separate. A single Q1 pair supports an example of a difference, with no general winner or statistical claim.
 
 ## Acceptance and handoff
 
-The operator can finish with the verified walkthrough and an explicit account of missing results. If a real comparison is still needed, identify the missing run and consult the [live limits](../12-pilot-decision.md). Do not start paid work from this checklist.
+Complete only with both matched live replacement results and their comparison. Leave formal replay checks unchanged. Never infer a clean policy verdict from absent history. Historical results, scripted tests and one-platform reports cannot close this task.

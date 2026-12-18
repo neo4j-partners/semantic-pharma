@@ -1,8 +1,13 @@
-opopo, use replacement-project/next-assignements/DEMO-internal-comparison.md.
-Run the existing synthetic demo first. For an approximate comparison, dbx
-and snow can check saved public Q1 results in parallel. Show only comparable
-observations and label missing values. Use Sol and the existing allowance.
+Stay on track. Run the new LangGraph agent live on Azure Databricks and
+Snowflake, trace both runs in MLflow and compare public Q1 under matched
+conditions. Read replacement-project/next-assignements/README.md first.
+Only DEMO-internal-comparison.md and assignments.csv are active.
 
-No separate reviewer, auditor account, query history capture or December 22
-deadline applies to this demo. Leave the release plan deferred. Preserve
-read-only access controls and spending limits. Do not start paid runs.
+opopo owns the shared live path and comparison. dbx and snow can develop
+the read-only paths in parallel. Keep the existing access, call and spending
+limits. Test offline now. Skip any paid operation whose cost cannot be bounded.
+
+No formal auditor, query-history export or release review is needed.
+Synthetic runs only test wiring. Historical answers and a single live run
+cannot complete the comparison. Report any blocker and keep working on
+unblocked tasks.

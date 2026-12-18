@@ -1,10 +1,13 @@
 # Follow-up questions on the handoff README
 
+> [!WARNING]
+> **Current direction. Run the replacement live on both Azure Databricks and Snowflake.** Simplify scoring and review, keep the live agent, real warehouse calls and MLflow traces. Synthetic and legacy results do not meet the goal. [Round 3 answers](#follow-up-questions-round-3) and the [active handoff](README.md) supersede conflicting earlier instructions.
+
 Review of [the original README](CUTOVER.md) on 2026-12-18, against the checkout on `replacement/langgraph-mlflow` at `f8a99617`.
 
 The checks below describe the original snapshot. [Round 2](#follow-up-questions-round-2) adds L1 and updates the [cutover task directory](CUTOVER.md#task-directory).
 
-**Scope update after round 2.** Use the [internal demo handoff](README.md) for current assignments. Ryan clarified that this is an approximate internal comparison. No independent reviewer, auditor account, query-history export or December 22 capture is required. The answers below document the earlier cutover plan. The spending limits, access controls and restrictions on live work still apply.
+**Historical context.** Questions 1–27 concern the earlier cutover plan. Its independent reviewer, auditor account, query-history export and December 22 capture are outside the current demo. Spending and access limits still apply.
 
 ## Checked and consistent
 
@@ -196,3 +199,53 @@ Run `quickstart` in a clean integration checkout first. [The branch check](../ru
 27. **Who folds these answers into README.md, and when?** Several answers change the instructions: task files as tracker, the Sol and Astra rule, the collection step, `team-review` scope and owner names. Builders read the README brief, not this file. Should `opopo` update the README before dispatching A2, B2 and D1? Answer 7 links `team/roster.toml` for the model definitions. That file has only the IDs. The descriptions are in `team/README.md`. Should the README link both?
 
 **`opopo` owns the instructions before dispatch.** I updated the [handoff README](CUTOVER.md#first-shift) in this revision with the interim roles, tracker, worktree policy, [model descriptions](../team/README.md#models-and-skills), [model IDs](../team/roster.toml), L1 and the limits of `team-review`. The incoming coordinator still needs to confirm actual assignees and their starting SHA. No builders were launched by this review.
+
+## Follow-up questions, round 3
+
+**Correction to the plan at `aa6e24bc`.** The 90-minute estimate below covered an offline walkthrough and saved answers. It excluded the live implementation that is now the priority. The original questions and checks are preserved for context. Use the answers below and the revised [DEMO checklist](DEMO-internal-comparison.md) to assign work.
+
+Raised on 2026-12-18 after the demo simplification in `aa6e24bc`. The following checks describe that earlier revision.
+
+- The five DEMO rows total 90 minutes, as the README states. The CSV matches the task file.
+- `run.py run` exists. It pauses, resumes and checks replay on four synthetic cases. `ui` serves MLflow on port 5050 by default.
+- `team/cutover-handoff.txt` and `12-pilot-decision.md` now point at the demo and keep the spending limits.
+
+### What the comparison compares
+
+28. **Is a comparison of the previous system acceptable?** The replacement has never run live, so every saved Q1 answer that DEMO.2 and DEMO.3 can find comes from the previous system. The demo then has two separate parts. Part one shows the new LangGraph and MLflow workflow on synthetic data. Part two compares Databricks and Snowflake using old runs. Is that the intended message for the audience? Or should the summary say plainly that the comparison does not involve the replacement?
+
+**No. Both comparison rows must come from the replacement running live.** The earlier suggestion to combine a synthetic walkthrough with legacy answers was off track. Demonstrate the new LangGraph agent answering public Q1 on both warehouses and inspect the two MLflow traces. Historical results can provide clearly labeled background only.
+
+29. **Does a saved Snowflake W answer to Q1 exist?** The DEMO task already rules out the December 16 S tool log. The two Snowflake folders in `runs-local` do not mention Q1. I did not search the EC2 hosts. If no Snowflake round ran Q1 for MARKET_ACCESS with warehouse tools, DEMO.3 ends as "unavailable" and DEMO.4 has one row. Is a one-platform result acceptable for this demo, or does that outcome mean a live run must be scoped?
+
+**A saved Snowflake answer is unnecessary.** I found no matching W answer in the local Snowflake folders. The [MVP pilot was skipped](../../snowflake.md#L360) and the December 16 S tool check tested a different workload. Build the live Snowflake W path for the same public Q1 case. One live platform is partial progress. If the second is blocked, report the missing prerequisite and owner without claiming a completed comparison.
+
+30. **Where should `dbx` and `snow` look?** The DEMO task asks for "authorized saved" results but names no location. Databricks results sit in git-ignored folders such as `runs-local/set-1`. Snowflake rounds ran on the EC2 hosts. Which folders count as authorized sources, and may the agents read results from the EC2 hosts?
+
+**Work on live connections and execution. Stop searching archives.** `dbx` should use the configured Azure workspace and Gateway. `snow` should verify the Snowflake data mapping and MARKET_ACCESS session. Neither needs to search EC2 hosts or retrieve old transcripts. The five local Q1 candidates under `runs-local/set-1/results/` came from the previous system. This assignment grants no new remote access.
+
+31. **Are models and settings close enough to compare?** DEMO.4 says to omit the ranking when models, snapshots or timing boundaries differ. Earlier Databricks and Snowflake rounds used different harnesses and possibly different models. If no pair matches, the table only lists results side by side. Is that the expected outcome, or should DEMO.2 and DEMO.3 prefer runs that used the same model even when they are older?
+
+**Match the new runs before sending either request.** Use the same tested replacement revision, lock, public question, snapshot, role, W tools, answering and extraction model revisions, settings, time boundaries and spending definitions. Record platform-specific SQL and mapping differences. If a key condition differs, show the observations with the mismatch clearly marked. Leave the matched comparison incomplete and avoid a ranking. Do not spend another attempt to improve the result.
+
+### Scoring and setup
+
+32. **How is "facts matched out of eight" counted?** DEMO.4 asks for a count against `Q1.yaml` tolerances, and the formal replay path needs verified history. Should `opopo` count by hand, or is there an existing offline command that scores one saved answer under value-v2 without history? A hand count is fine for an informal demo but should say so in the notes column.
+
+**A manual check is sufficient.** After each answer is saved, use [Q1.yaml](../../eval/b1_schemas/Q1.yaml). Give one point for each of six correctly labeled channel shares within ±1 percentage point of the key, inclusive. Normalize percentages to fractions before applying the 0.01 tolerance. Give one point each for Commercial trending up and Medicare Part D trending down. Missing, wrong or ambiguous facts earn no point. Withhold the count for a missing or unreadable answer or known access violation.
+
+Label the result “manual Q1 check, x/8” and note discrepancies. This is an informal measure. The [formal replay path](../../src/pharma_eval/evaluation/replay.py) requires verified history. Keep that behavior unchanged and leave unverified policy status unknown. No extra model call is needed for the hand count.
+
+33. **Which checkout runs the demo?** This checkout has the uncommitted PyArrow pin, so `uv run --locked` here uses lock `9fa0a37f...` rather than the committed `12c0bb2b...`. Answer 26 sends builders to a clean worktree. Should `opopo` run DEMO.1 in a clean worktree from `origin/integration/langgraph-mlflow` and record that lock, or is this checkout fine for a demo?
+
+**Use one clean integration build for both live runs.** Start from `origin/integration/langgraph-mlflow`, integrate the live implementation and record the actual tested SHA and committed lock digest. Keep the local PyArrow proposal and other uncommitted changes separate. This working tree is fine for a preliminary synthetic smoke check. A dependency change is unnecessary solely to silence the warning.
+
+### Effects of dropping work
+
+34. **Do you accept losing the December 16 history?** The demo drops the December 22 capture. Snowflake keeps that history for about seven days, so it expires around December 23. After that, the deferred 4C and 4F tasks need a fresh recording, and the Round 3 fallback reruns the S tool check, which uses Snowflake credits. Is that cost acceptable for a future cutover, or should the capture be done anyway before it expires, if its cost is known and small?
+
+**Let the December 16 history expire for this demo.** No December 22 capture, paid history read or S rerun is needed. Preserve any existing material under its current handling rules. If a later cutover needs a fresh fixture, scope and price it then. No future spend is approved by this decision.
+
+35. **Should the cutover files move out of the active folder?** The folder now holds the DEMO task next to 27 deferred task files, including L1, which still says to start Snowflake preparation at intake. Agents who list the folder may pick up the wrong task. Should the cutover files move into a subfolder such as `cutover/`? If so, CUTOVER.md, `cutover-assignments.csv` and the links in FUP-QUESTIONS.md need the same move.
+
+**Keep the current paths for now.** Use only the [active checklist](DEMO-internal-comparison.md) and [active CSV](assignments.csv) for dispatch. [CUTOVER.md](CUTOVER.md), its CSV and the 27 release tasks are deferred, including L1 and R. Their start instructions do not apply. A folder move can wait until after the live comparison.

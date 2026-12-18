@@ -1,10 +1,10 @@
 # Internal demo and live spending limits
 
-**Run the [internal demo](next-assignements/README.md) offline.** Use app traces and any comparable saved public answers for a directional comparison. No separate reviewer, auditor account, query-history export or December 22 recording is required. Keep role-based access, masking and read-only controls. Mark observed measurements, estimates and unknowns separately.
+**The [internal comparison](next-assignements/README.md) requires two live runs of the replacement.** Develop and test the missing live path now. Use actual answers, application traces and available usage records. No separate reviewer, auditor account, query-history export or December 22 recording is required. Keep role-based access, masking and read-only controls. Mark observed measurements, estimates and unknowns separately.
 
 **New paid runs remain on hold.** The replacement command uses simulated services. Current blockers for a fresh comparison include a live execution path, a compatible model route, confirmed remaining budgets and enforceable upper bounds. Removing the auditor does not supply those missing pieces.
 
-If a fresh run becomes feasible, opopo can check the following without a formal review meeting.
+Before dispatch, opopo checks these limits without a formal review meeting.
 
 - Use public Q1, MARKET_ACCESS and warehouse tools only. Check actual roles and required governance before inference. Run Azure first and then eligible Snowflake, one worker and one attempt per platform.
 - Allow at most one physical task SQL submission, two physical answering requests and one physical blind extraction per attempt. Disable retries and redirects. Stop on a second requested tool execution or an uncertain charge.
