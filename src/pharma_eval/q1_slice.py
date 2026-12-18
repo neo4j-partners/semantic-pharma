@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Literal
 
 import duckdb
+import pyarrow as pa
 import pyarrow.parquet as pq
 from pydantic import BaseModel, ConfigDict, ValidationError
 
@@ -217,12 +218,17 @@ def _file_problems(root: Path, manifest: SliceManifest) -> list[str]:
         if not path.is_file():
             problems.append(f"{table.fq_name}: file {table.path} not found")
             continue
-        rows = pq.read_metadata(path).num_rows
-        if rows != table.row_count:
-            problems.append(f"{table.fq_name}: {rows} rows, expected {table.row_count}")
-            continue
         columns = [(c.name, c.type) for c in table.columns]
-        problem = file_problem(table.fq_name, path, table.content_hash, columns)
+        try:
+            rows = pq.read_metadata(path).num_rows
+            if rows != table.row_count:
+                expected = table.row_count
+                problems.append(f"{table.fq_name}: {rows} rows, expected {expected}")
+                continue
+            problem = file_problem(table.fq_name, path, table.content_hash, columns)
+        except pa.ArrowInvalid:
+            problems.append(f"{table.fq_name}: unreadable Parquet file {table.path}")
+            continue
         if problem:
             problems.append(problem)
     return problems

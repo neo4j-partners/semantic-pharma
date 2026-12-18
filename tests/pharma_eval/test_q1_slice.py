@@ -147,6 +147,14 @@ def test_refuses_missing_input(staged: Path) -> None:
         verify(staged)
 
 
+def test_refuses_unreadable_input(staged: Path) -> None:
+    (staged / "databricks/ref/chnl.parquet").write_bytes(b"not parquet")
+    with pytest.raises(
+        SliceError, match=re.escape("pharma_demo.ref.chnl: unreadable Parquet file")
+    ):
+        verify(staged)
+
+
 def test_refuses_altered_input(staged: Path) -> None:
     path = staged / "databricks/core/product.parquet"
     table = pq.read_table(path)
