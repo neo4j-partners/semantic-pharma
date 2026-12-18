@@ -386,6 +386,7 @@ def _comparison_digest(leg: LiveLeg) -> str:
         "case_id": CASE_ID,
         "prompt_revision": PROMPT_REVISION,
         "data_revision": leg.slice_manifest.digest,
+        "latest_week": leg.latest_week.isoformat(),
         "model_digest": leg.model.digest,
         "served_revision": leg.model.served_revision,
         "code": leg.code.record().model_dump(),

@@ -476,6 +476,25 @@ def test_both_legs_share_one_store(store: Path) -> None:
     ]
 
 
+def test_legs_with_different_latest_weeks_are_refused_at_claim(store: Path) -> None:
+    """Both prompts must state the same latest week (answer 36)."""
+    first = make_leg(Platform.DATABRICKS, [tool_call("run_sql"), text(ANSWER)])
+    one = first.run(store, attempt_id="attempt-dbx")
+    second = make_leg(Platform.SNOWFLAKE, [tool_call("run_sql"), text(ANSWER)])
+    earlier = date(2026, 9, 18)
+    with pytest.raises(ValueError, match="manifest"):
+        second.run(
+            store,
+            attempt_id="attempt-sf",
+            edit=lambda leg: replace(leg, latest_week=earlier),
+        )
+    assert second.gateway.bodies == []
+    assert second.backend.executed == []
+    assert sorted(p.name for p in (store / "records").iterdir()) == [
+        f"databricks-{one.attempt_id}.json"
+    ]
+
+
 READER_APP = "11111111-2222-3333-4444-555555555555"
 
 
