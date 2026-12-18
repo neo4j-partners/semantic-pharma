@@ -1,13 +1,14 @@
 # Internal demo and live spending limits
 
-**The [internal comparison](next-assignements/README.md) requires two live runs of the replacement.** Develop and test the missing live path now. Use actual answers, application traces and available usage records. No separate reviewer, auditor account, query-history export or December 22 recording is required. Keep role-based access, masking and read-only controls. Mark observed measurements, estimates and unknowns separately.
+**The [internal comparison](next-assignements/README.md) requires two live runs of the replacement.** Assume empty targets. [Prepare the same four full Q1 tables](next-assignements/SLICE-four-tables.md) and develop the live path in parallel. Use actual answers, application traces and available usage records. No separate reviewer, auditor account, query-history export or December 22 recording is required. Keep role-based access, masking and read-only controls. Mark observed measurements, estimates and unknowns separately.
 
 **New paid runs remain on hold.** The replacement command uses simulated services. Current blockers for a fresh comparison include a live execution path, a compatible model route, confirmed remaining budgets and enforceable upper bounds. Removing the auditor does not supply those missing pieces.
 
-Before dispatch, opopo checks these limits without a formal review meeting.
+Before provisioning, loading or inference, opopo checks the applicable limits without a formal review meeting.
 
+- Bound setup, staging, storage, loading, reference SQL and cleanup before spending. Use separate setup and read-only agent identities. Record these costs separately within each cap. Require matching table counts and six-channel DuckDB reference results from both warehouses before inference.
 - Use public Q1, MARKET_ACCESS and warehouse tools only. Check actual roles and required governance before inference. Run Azure first and then eligible Snowflake, one worker and one attempt per platform.
-- Allow at most one physical task SQL submission, two physical answering requests and one physical blind extraction per attempt. Disable retries and redirects. Stop on a second requested tool execution or an uncertain charge.
+- For each agent attempt allow at most one physical task SQL submission, two physical answering requests and one physical blind extraction per attempt. Disable retries and redirects. Stop on a second requested tool execution or an uncertain charge.
 - Keep cumulative spend within $50 on Databricks including Gateway usage for both platforms and $50 on Snowflake. Include setup, failures, idle time and shutdown. Use verified applicable published rates, reserve before spending and skip unpriced work. No additional paid services.
 - Show the observed fact matches out of eight, elapsed time, tokens, application SQL calls and approximate cost when available. Label the sample size and limitations. Never turn missing policy evidence into a passing formal score.
 

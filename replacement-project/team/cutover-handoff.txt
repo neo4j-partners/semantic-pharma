@@ -1,13 +1,14 @@
-Stay on track. Run the new LangGraph agent live on Azure Databricks and
-Snowflake, trace both runs in MLflow and compare public Q1 under matched
-conditions. Read replacement-project/next-assignements/README.md first.
-Only DEMO-internal-comparison.md and assignments.csv are active.
+First milestone. Start from empty Azure Databricks and Snowflake targets.
+Read replacement-project/next-assignements/README.md. Use SLICE-four-tables.md,
+DEMO-internal-comparison.md and assignments.csv for current work.
 
-opopo owns the shared live path and comparison. dbx and snow can develop
-the read-only paths in parallel. Keep the existing access, call and spending
-limits. Test offline now. Skip any paid operation whose cost cannot be bounded.
+opopo freezes the four complete Q1 tables from seed 42. Keep every row of
+raw_3p.rxt_wkly, biz.mkt_def_driver, core.product and ref.chnl. After that,
+dbx and snow prepare the two targets in parallel while opopo builds the live
+LangGraph path. Verify both loads against DuckDB before spending model calls.
+Run the same public Q1 as MARKET_ACCESS with W on Azure, then Snowflake.
+Compare both live results in MLflow. Local tests alone cannot finish the task.
 
-No formal auditor, query-history export or release review is needed.
-Synthetic runs only test wiring. Historical answers and a single live run
-cannot complete the comparison. Report any blocker and keep working on
-unblocked tasks.
+Budget for setup, validation, model calls and shutdown under the existing
+limits. Skip unpriced work. No formal audit or full-stack rollout is required.
+Expand only after the four-table comparison succeeds.

@@ -1,38 +1,45 @@
-# Run the replacement live on Databricks and Snowflake
+# First milestone · Four tables, one question, two live warehouses
 
 > [!WARNING]
-> **Stay on track. The goal is to run the new LangGraph agent against both live warehouses and compare the results in MLflow.** We simplified the evaluation process. Both live runs are still required.
+> **Stay on track. Start with empty targets. Load the same four complete tables into Azure Databricks and Snowflake, validate them, then run the new LangGraph agent live on both. Compare the results in MLflow.**
 >
-> A synthetic walkthrough, a search for old answers or a single-platform result cannot complete this assignment. If a run is blocked, name the blocker, keep working on the other tasks and report the comparison as incomplete.
+> Reduce scope by selecting tables. Keep every row, including competing products and all payer channels. A local DuckDB check, scripted responses, historical answers or a single live platform cannot complete the comparison.
 
-## What we want to learn
+## The first test
 
-Can the same replacement agent answer the same business question on Azure Databricks and Snowflake? Show where the answers differ, how long each took and roughly what each cost. This is an internal, one-question comparison. Avoid claims about which platform is better overall.
-
-Use [public Q1](../../eval/questions/questions.yaml#L16-L23) on both platforms.
+Ask [public Q1](../../eval/questions/questions.yaml#L16-L23) as MARKET_ACCESS using warehouse tools only (W).
 
 > What is Lacrivia's market share by payer channel over the last 13 weeks, and how is it trending?
 
-Use the same tested code and lock, data snapshot, MARKET_ACCESS role, warehouse-only tools (W), model revision, generation settings and limits. Verify the Snowflake table mapping and key because the source question lists Databricks. Keep the answer key out of the agent's inputs.
+| Logical table | Rows | Purpose |
+| --- | ---: | --- |
+| `raw_3p.rxt_wkly` | 259,059 | Weekly prescriptions across products and channels |
+| `biz.mkt_def_driver` | 12 | Which products count toward the market on each date |
+| `core.product` | 12 | Which products belong to Lacrivia |
+| `ref.chnl` | 6 | Payer channel labels |
+| **Total** | **259,089** | **615,117 bytes of local Parquet files** |
 
-## What to do next
+The seed 42 snapshot is dated 2026-09-30. The last complete week ends 2026-09-25. The four files matched the committed [source](../../contracts/tables.json) and [Snowflake](../../eval/config/tables.snowflake.json) row counts and content hashes locally. Running the [reference calculation](../../src/pharma_data/golden/questions.py#L98-L141) in DuckDB with only these tables reproduced the [Q1 answer](../../eval/golden/golden_answers.json) exactly. **Both warehouse loads and live runs are still pending.**
 
-**Build the missing live path first.** The [current candidate command](../../src/pharma_eval/candidate.py) and `run.py run` use simulated services. Use them for smoke tests only. Adding credentials will not make them live.
+## Work in order
 
-1. **opopo** owns the shared LangGraph execution path, MLflow traces, spending checks and final comparison. Use native LangChain model integrations and standard structured output for blind extraction. Keep the agent's answer free-form. Avoid provider-specific wrappers and a second agent implementation.
-2. **dbx and snow** work in parallel on the two read-only warehouse paths. Use Databricks AI Gateway for both platforms’ model calls. Test failure cases offline while resolving access, route and cost limits.
-3. **opopo** runs the eligible platforms serially, Azure first, then Snowflake. Keep a separate trace for each actual attempt. Show both results in one table with facts matched out of eight, elapsed time, input and output tokens, observed SQL calls, estimated USD and any caveats.
+| Step | Assignment | Finish when |
+| --- | --- | --- |
+| 1 | [SLICE.1 · Prepare the data](SLICE-four-tables.md) | opopo freezes one four-file input list and verifies the local answer. |
+| 2 | [SLICE.2–3 · Prepare both warehouses](SLICE-four-tables.md) and [DEMO.1–3 · Build the live path](DEMO-internal-comparison.md) | dbx and snow set up isolated targets and load the same files. In parallel, opopo builds the shared LangGraph and MLflow workflow. |
+| 3 | [SLICE.4 · Validate parity](SLICE-four-tables.md) | Both warehouses match the expected counts and reproduce the Q1 reference results before inference. |
+| 4 | [DEMO.4–5 · Run and compare](DEMO-internal-comparison.md) | Run Azure first, then Snowflake. Report both live answers, facts matched out of eight, latency, tokens, observed SQL calls and approximate cost. |
 
-[Active checklist](DEMO-internal-comparison.md) · [Assignment CSV](assignments.csv) · [Answers to questions 28–35](FUP-QUESTIONS.md#follow-up-questions-round-3)
+[Active assignment CSV](assignments.csv) · [Scope clarifications](FUP-QUESTIONS.md#follow-up-questions-round-3) · [Spending limits](../12-pilot-decision.md)
 
-## What we simplified
+Initial estimate is **12 h 30 min of effort** across setup and validation (3 h 45 min) and the live workflow (8 h 45 min). These estimates exclude waiting for access or cost information. Use Sol for routine work and reserve Astra for the most complex coding and architecture. Record progress in the two active task files.
 
-- **One operator can review the results.** No independent reviewer, auditor account, query-history export, December 22 capture or formal sign-off is required for the demo.
-- **Use lightweight evidence.** Read the final answers, application traces and available usage records. A manual check against [the eight Q1 facts](../../eval/b1_schemas/Q1.yaml) is sufficient. Label estimates and unknowns. Leave the formal replay and policy checks intact.
-- **Defer unrelated work.** Skip legacy result searches, connector upgrade experiments, release packaging and retirement. The [cutover backlog](CUTOVER.md) is parked. Only the active checklist and CSV drive this assignment.
+## Keep the comparison simple
 
-## Spending and access still apply
+- Use the same tested code, lock, model revisions, settings, timing boundaries and data on both platforms. Use Databricks AI Gateway for both. Keep the agent's answer free-form and the answer key private. Use the existing [offline command](../14-setup-and-run.md) for smoke tests only. The [candidate](../../src/pharma_eval/candidate.py) still needs a live mode.
+- One operator can compare the answers manually against [eight public facts](../../eval/b1_schemas/Q1.yaml). No independent auditor, query-history export, statistical study or formal release review is required. This is one example. The four-table catalog makes discovery easier than in the full benchmark.
+- **Expand only after the matched comparison.** Add the next business question and only its required tables. Defer the full 43-table load, Neo4j, Fabric, Genie, semantic layers, broad campaigns and the [cutover backlog](CUTOVER.md).
 
-**Paid dispatch is on hold until the live path and bounds are verified.** Continue implementation and offline tests now. Keep actual role checks, masking, row filters, read-only SQL and private traces. Follow the [existing limits](../12-pilot-decision.md). Databricks has $50 total including Gateway usage for both platforms. Snowflake has $50 total. Count earlier project use, setup, failures and shutdown. Skip unpriced operations. An approximate cost in the report does not relax the hard caps.
+## Before any paid work
 
-Use Sol for routine work. Reserve Astra for the most complex coding and architecture. Escalate unresolved scope, access or budget decisions to Ryan. A blocked report should say exactly what is missing, who owns it and what would allow the run.
+Paid setup and execution remain on hold until access and costs are bounded. Continue offline work now. Use separate setup and read-only agent identities. Keep applicable masking, filters and role checks. Budget for creation, staging, storage, loading, validation, inference, failures and shutdown. The cumulative limits remain **$50 Databricks including Gateway for both runs** and **$50 Snowflake**. Skip unpriced work. If a step is blocked, name the blocker, owner and next action. Continue independent work and leave the comparison incomplete.

@@ -1,6 +1,6 @@
 # Delivery plan for the replacement
 
-**Deferred for the internal demo.** Use the [current demo checklist](next-assignements/DEMO-internal-comparison.md). The phase reviews, formal audit and release milestones below apply to a future cutover.
+**Deferred for the internal demo.** Start with the [four-table setup](next-assignements/SLICE-four-tables.md), then follow the [live comparison checklist](next-assignements/DEMO-internal-comparison.md). The phase reviews, formal audit and release milestones below apply to a future cutover.
 
 | Task name | Brief summary | Estimated T-shirt size | Time to complete | Percentage complete |
 |---|---|---|---:|---:|

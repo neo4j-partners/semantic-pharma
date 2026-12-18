@@ -1,7 +1,7 @@
 # Follow-up questions on the handoff README
 
 > [!WARNING]
-> **Current direction. Run the replacement live on both Azure Databricks and Snowflake.** Simplify scoring and review, keep the live agent, real warehouse calls and MLflow traces. Synthetic and legacy results do not meet the goal. [Round 3 answers](#follow-up-questions-round-3) and the [active handoff](README.md) supersede conflicting earlier instructions.
+> **Current direction. Start with empty targets and the [four whole Q1 tables](SLICE-four-tables.md). Validate both loads against DuckDB, then run the replacement live on Azure Databricks and Snowflake.** Simplify scoring and review, keep the live agent, real warehouse calls and MLflow traces. Synthetic and legacy results do not meet the goal. [Round 3 answers](#follow-up-questions-round-3) and the [active handoff](README.md) supersede conflicting earlier instructions.
 
 Review of [the original README](CUTOVER.md) on 2026-12-18, against the checkout on `replacement/langgraph-mlflow` at `f8a99617`.
 
@@ -202,7 +202,7 @@ Run `quickstart` in a clean integration checkout first. [The branch check](../ru
 
 ## Follow-up questions, round 3
 
-**Correction to the plan at `aa6e24bc`.** The 90-minute estimate below covered an offline walkthrough and saved answers. It excluded the live implementation that is now the priority. The original questions and checks are preserved for context. Use the answers below and the revised [DEMO checklist](DEMO-internal-comparison.md) to assign work.
+**Correction to the plan at `aa6e24bc`.** The 90-minute estimate below covered an offline walkthrough and saved answers. It excluded the live implementation that is now the priority. The original questions and checks are preserved for context. Use the [SLICE setup](SLICE-four-tables.md) and [DEMO checklist](DEMO-internal-comparison.md) to assign work.
 
 Raised on 2026-12-18 after the demo simplification in `aa6e24bc`. The following checks describe that earlier revision.
 
@@ -222,11 +222,11 @@ Raised on 2026-12-18 after the demo simplification in `aa6e24bc`. The following 
 
 30. **Where should `dbx` and `snow` look?** The DEMO task asks for "authorized saved" results but names no location. Databricks results sit in git-ignored folders such as `runs-local/set-1`. Snowflake rounds ran on the EC2 hosts. Which folders count as authorized sources, and may the agents read results from the EC2 hosts?
 
-**Work on live connections and execution. Stop searching archives.** `dbx` should use the configured Azure workspace and Gateway. `snow` should verify the Snowflake data mapping and MARKET_ACCESS session. Neither needs to search EC2 hosts or retrieve old transcripts. The five local Q1 candidates under `runs-local/set-1/results/` came from the previous system. This assignment grants no new remote access.
+**Start from the same four local Parquet inputs.** Create isolated demo objects on both empty targets, load the complete tables and verify counts and Q1 parity. Stop searching archives. `dbx` should use the configured Azure workspace and Gateway. `snow` should verify the Snowflake data mapping and MARKET_ACCESS session. Neither needs to search EC2 hosts or retrieve old transcripts. The five local Q1 candidates under `runs-local/set-1/results/` came from the previous system. This assignment grants no new remote access.
 
 31. **Are models and settings close enough to compare?** DEMO.4 says to omit the ranking when models, snapshots or timing boundaries differ. Earlier Databricks and Snowflake rounds used different harnesses and possibly different models. If no pair matches, the table only lists results side by side. Is that the expected outcome, or should DEMO.2 and DEMO.3 prefer runs that used the same model even when they are older?
 
-**Match the new runs before sending either request.** Use the same tested replacement revision, lock, public question, snapshot, role, W tools, answering and extraction model revisions, settings, time boundaries and spending definitions. Record platform-specific SQL and mapping differences. If a key condition differs, show the observations with the mismatch clearly marked. Leave the matched comparison incomplete and avoid a ranking. Do not spend another attempt to improve the result.
+**Match the new runs before sending either request.** First compare actual Q1 reference results from both warehouses to DuckDB. Reserve the informal ±1 percentage point tolerance for agent answers only. Use the same tested replacement revision, lock, public question, snapshot, role, W tools, answering and extraction model revisions, settings, time boundaries and spending definitions. Record platform-specific SQL and mapping differences. If a key condition differs, show the observations with the mismatch clearly marked. Leave the matched comparison incomplete and avoid a ranking. Do not spend another attempt to improve the result.
 
 ### Scoring and setup
 
@@ -248,4 +248,4 @@ Label the result “manual Q1 check, x/8” and note discrepancies. This is an i
 
 35. **Should the cutover files move out of the active folder?** The folder now holds the DEMO task next to 27 deferred task files, including L1, which still says to start Snowflake preparation at intake. Agents who list the folder may pick up the wrong task. Should the cutover files move into a subfolder such as `cutover/`? If so, CUTOVER.md, `cutover-assignments.csv` and the links in FUP-QUESTIONS.md need the same move.
 
-**Keep the current paths for now.** Use only the [active checklist](DEMO-internal-comparison.md) and [active CSV](assignments.csv) for dispatch. [CUTOVER.md](CUTOVER.md), its CSV and the 27 release tasks are deferred, including L1 and R. Their start instructions do not apply. A folder move can wait until after the live comparison.
+**Keep the current paths for now.** Use the [four-table setup](SLICE-four-tables.md), [live checklist](DEMO-internal-comparison.md) and [active CSV](assignments.csv) for dispatch. [CUTOVER.md](CUTOVER.md), its CSV and the 27 release tasks are deferred, including L1 and R. Their start instructions do not apply. A folder move can wait until after the live comparison.
