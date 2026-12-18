@@ -128,16 +128,19 @@ def fetch_limited(
     max_rows: int,
     *,
     parameters: Mapping[str, object] | Sequence[object] | None = None,
+    options: Mapping[str, object] | None = None,
 ) -> QueryResult:
     """Execute and fetch at most max_rows rows; flag truncation. ``parameters``
     go to the cursor beside the text, as the DB-API named-parameter dict, or as
-    a list for a driver that binds by position."""
+    a list for a driver that binds by position. ``options`` are the driver's own
+    execute keywords."""
+    extra = dict(options or {})
     if parameters is None:
-        cursor.execute(sql)
+        cursor.execute(sql, **extra)
     elif isinstance(parameters, Mapping):
-        cursor.execute(sql, dict(parameters))
+        cursor.execute(sql, dict(parameters), **extra)
     else:
-        cursor.execute(sql, list(parameters))
+        cursor.execute(sql, list(parameters), **extra)
     columns = [str(col[0]) for col in cursor.description or ()]
     fetched = cursor.fetchmany(max_rows + 1) if columns else []
     kept, truncated = trim_rows(fetched, max_rows)
@@ -201,6 +204,11 @@ class DbApiBackend:
                 self._connections[key] = conn
         return conn
 
+    def open(self, principal: Principal, timeout_s: int) -> None:
+        """Open this thread's session for principal now, so its sign-in and
+        session checks run before any task statement."""
+        self._connection(principal, timeout_s)
+
     def _drop(self, principal: Principal) -> None:
         with self._lock:
             conn = self._connections.pop(self._key(principal), None)
@@ -233,6 +241,10 @@ class DbApiBackend:
         """The text and the parameters as this driver takes them."""
         return sql, parameters
 
+    def _options(self) -> Mapping[str, object]:
+        """The driver's own execute keywords for every statement."""
+        return {}
+
     def execute(
         self,
         sql: str,
@@ -248,7 +260,13 @@ class DbApiBackend:
         try:
             with contextlib.closing(conn.cursor()) as cursor:
                 try:
-                    return fetch_limited(cursor, sql, max_rows, parameters=values)
+                    return fetch_limited(
+                        cursor,
+                        sql,
+                        max_rows,
+                        parameters=values,
+                        options=self._options(),
+                    )
                 except self.driver_errors:
                     # Databricks clears query_id when the cursor closes.
                     statement_id = _statement_id(cursor)
@@ -343,10 +361,19 @@ def snowflake_value(value: object) -> object:
 @dataclass
 class SnowflakeBackend(DbApiBackend):
     """DbApiBackend for Snowflake. It binds parameters on the server, and it
-    turns each Decimal cell into a float."""
+    turns each Decimal cell into a float.
+
+    With no_retry the driver sends each statement once. It then reads a lost
+    reply as an empty response and fails outside its own error types, so any
+    such failure drops the session and ends the run.
+    """
 
     # Bound to this connection pool at construction, never switched per query.
     layer_reader: bool = False
+    no_retry: bool = False
+
+    def _options(self) -> Mapping[str, object]:
+        return {"_no_retry": True} if self.no_retry else {}
 
     def _bound(
         self, sql: str, parameters: Mapping[str, object] | None
@@ -362,9 +389,17 @@ class SnowflakeBackend(DbApiBackend):
         *,
         parameters: Mapping[str, object] | None = None,
     ) -> QueryResult:
-        result = super().execute(
-            sql, principal, max_rows, timeout_s, parameters=parameters
-        )
+        try:
+            result = super().execute(
+                sql, principal, max_rows, timeout_s, parameters=parameters
+            )
+        except (SqlExecutionError, InfraError):
+            raise
+        except Exception as exc:
+            if not self.no_retry:
+                raise
+            self._drop(principal)
+            raise infra_error("Snowflake reply lost or unreadable", exc) from exc
         result.rows = [[snowflake_value(cell) for cell in row] for row in result.rows]
         return result
 
