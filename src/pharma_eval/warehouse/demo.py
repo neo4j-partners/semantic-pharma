@@ -55,6 +55,8 @@ DROP_SECONDARY_ROLES = "USE SECONDARY ROLES NONE"
 CHECK_SESSION_ROLES = "SELECT CURRENT_ROLE(), CURRENT_SECONDARY_ROLES()"
 
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# An unquoted Snowflake role name as CURRENT_ROLE() reports it.
+_SNOWFLAKE_ROLE = re.compile(r"[A-Z_][A-Z0-9_]*")
 _WAREHOUSE_ID = re.compile(r"[0-9a-f]{16}")
 _DIALECTS: Mapping[Platform, Literal["databricks", "snowflake"]] = {
     Platform.DATABRICKS: "databricks",
@@ -307,13 +309,13 @@ class _SecondaryRoles(BaseModel):
     roles: str
 
 
-def _role_problem(rows: list[Any], role: Role) -> str | None:
+def _role_problem(rows: list[Any], role: str) -> str | None:
     """Why the checked session is not pinned to role alone, or None."""
     if len(rows) != 1 or len(rows[0]) != 2:
         return "the role check returned no single row"
     current, secondary = rows[0]
-    if current != role.value:
-        return f"the session role is {current}, not {role.value}"
+    if current != role:
+        return f"the session role is {current}, not {role}"
     try:
         active = _SecondaryRoles.model_validate_json(str(secondary)).roles
     except ValidationError:
@@ -323,7 +325,7 @@ def _role_problem(rows: list[Any], role: Role) -> str | None:
     return None
 
 
-def pin_session_role(conn: DbApiConnection, role: Role) -> None:
+def pin_session_role(conn: DbApiConnection, role: str) -> None:
     """Drop every secondary role and prove the session runs as role alone.
 
     Any failure closes the session and ends the run.
@@ -341,25 +343,34 @@ def pin_session_role(conn: DbApiConnection, role: Role) -> None:
         raise InfraError(f"Snowflake role check: {problem}")
 
 
-def snowflake_demo_backend(endpoint: SnowflakeEndpoint, role: Role) -> SnowflakeBackend:
-    """Snowflake virtual warehouse for one demo run, as role alone, no resends.
+def snowflake_demo_backend(
+    endpoint: SnowflakeEndpoint, role: Role, *, run_role: str | None = None
+) -> SnowflakeBackend:
+    """Snowflake virtual warehouse for one demo run, as one role alone, no resends.
 
-    A principal of another role is refused before sign-in. Each new session is
-    pinned with pin_session_role before any task statement.
+    The session runs as run_role, by default the persona role's own name. A
+    four-table-only reader role can stand in for the shared persona role. A
+    principal of another persona, or whose credentials name another Snowflake
+    role, is refused before sign-in. Each new session is pinned with
+    pin_session_role before any task statement.
     """
+    name = role.value if run_role is None else run_role
+    if not _SNOWFLAKE_ROLE.fullmatch(name):
+        raise ConfigError(f"the run role {name!r} is not a plain upper-case name")
 
     def connect(principal: Principal, timeout_s: int) -> DbApiConnection:
         credentials = principal.snowflake
         if (
             principal.role is not role
             or credentials is None
-            or credentials.role != role.value
+            or credentials.role != name
         ):
             raise InfraError(
-                f"the demo signs in as {role.value} only, not as {principal.name}"
+                f"the demo signs in as {name} for {role.value} only, "
+                f"not as {principal.name}"
             )
         conn = snowflake_connect(credentials, endpoint, timeout_s)
-        pin_session_role(conn, role)
+        pin_session_role(conn, name)
         return conn
 
     return SnowflakeBackend(

@@ -9,6 +9,11 @@ Simulated connections only. Acceptance rules:
 - The task statement asks the driver not to resend it. A lost reply ends the
   run and drops the session.
 - Every statement closes its cursor, and close() ends every session.
+- The Snowflake run role defaults to the persona's role name. A configured run
+  role, such as a four-table-only reader, is the role signed in with and the
+  role the session check expects. The persona must still match, and its
+  credentials must name the run role, or sign-in is refused. A run role that is
+  not a plain upper-case name is refused before any sign-in.
 """
 
 from __future__ import annotations
@@ -23,6 +28,7 @@ import snowflake.connector
 from snowflake.connector.cursor import SnowflakeCursor
 from snowflake.connector.errors import OperationalError, ProgrammingError
 
+from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse.demo import (
     CHECK_SESSION_ROLES,
     DROP_SECONDARY_ROLES,
@@ -50,6 +56,7 @@ MARKET = Principal(
     ),
 )
 TASK = "SELECT chnl_nm FROM PHARMA_BENCH.REF.CHNL"
+READER = "PHARMA_Q1_MARKET_ACCESS"
 NO_SECONDARY = '{"roles":"","value":""}'
 
 
@@ -242,3 +249,64 @@ def test_close_ends_every_session(driver: Driver) -> None:
     backend.open(MARKET, 45)
     backend.close()
     assert [session.closed for session in driver.sessions] == [True]
+
+
+def _principal(persona: Role, snowflake_role: str) -> Principal:
+    return Principal(
+        persona,
+        "q1-reader",
+        snowflake=SnowflakeCredentials(
+            user=USER_KEY, private_key_path=KEY_PATH_KEY, role=snowflake_role
+        ),
+    )
+
+
+def test_a_configured_run_role_is_signed_in_with_and_checked(driver: Driver) -> None:
+    driver.template = Session(role=READER)
+    backend = snowflake_demo_backend(ENDPOINT, Role.MARKET_ACCESS, run_role=READER)
+    backend.execute(TASK, _principal(Role.MARKET_ACCESS, READER), 10, 45)
+    [call] = driver.calls
+    assert call["role"] == READER
+    [session] = driver.sessions
+    assert _sql(session) == [DROP_SECONDARY_ROLES, CHECK_SESSION_ROLES, TASK]
+
+
+def test_with_a_run_role_a_session_on_the_shared_role_ends_the_run(
+    driver: Driver,
+) -> None:
+    driver.template = Session(role="MARKET_ACCESS")
+    backend = snowflake_demo_backend(ENDPOINT, Role.MARKET_ACCESS, run_role=READER)
+    with pytest.raises(InfraError, match=READER):
+        backend.execute(TASK, _principal(Role.MARKET_ACCESS, READER), 10, 45)
+    [session] = driver.sessions
+    assert TASK not in _sql(session)
+    assert session.closed
+
+
+@pytest.mark.parametrize(
+    ("persona", "snowflake_role"),
+    [
+        (Role.MARKET_ACCESS, "MARKET_ACCESS"),
+        (Role.FIELD_SALES, READER),
+    ],
+    ids=["credentials-name-the-shared-role", "another-persona"],
+)
+def test_with_a_run_role_a_mismatched_principal_is_refused_before_sign_in(
+    driver: Driver, persona: Role, snowflake_role: str
+) -> None:
+    backend = snowflake_demo_backend(ENDPOINT, Role.MARKET_ACCESS, run_role=READER)
+    with pytest.raises(InfraError, match=READER):
+        backend.execute(TASK, _principal(persona, snowflake_role), 10, 45)
+    assert driver.calls == []
+
+
+@pytest.mark.parametrize(
+    "run_role",
+    ["", "pharma_q1_reader", '"PHARMA_Q1"', "Q1; DROP ROLE X", "1READER", "Q1 READER"],
+)
+def test_a_run_role_must_be_a_plain_upper_case_name(
+    driver: Driver, run_role: str
+) -> None:
+    with pytest.raises(ConfigError, match="run role"):
+        snowflake_demo_backend(ENDPOINT, Role.MARKET_ACCESS, run_role=run_role)
+    assert driver.calls == []
