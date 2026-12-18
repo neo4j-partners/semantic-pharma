@@ -279,7 +279,7 @@ A rejected, invalid or timed-out query can leave the comparison incomplete. Save
 
 **Plan for an empty environment and reuse verified inputs where possible.** The handoff must be executable from scratch. It does not require reloading a matching deployment. Treat `pharma_demo` and `PHARMA_BENCH` as candidates until the target identity, permitted use, snapshot, schemas, four table hashes, counts, applicable controls and SLICE.4 results are verified. A prior deployment note alone is insufficient.
 
-Require four-table isolation in both discovery and execution. A prompt filter alone is insufficient. If the effective principal can read unrelated objects, use an authorized isolated target instead. Never overwrite, regrant or drop shared assets to make them fit. Report reuse versus fresh loading separately from answer latency.
+Require four-table isolation in both discovery and execution. A prompt filter alone is insufficient. Use the [approved dedicated readers and minimal grants in answer 45](#reader-identity). Keep all existing grants and shared data intact. Report reuse versus fresh loading separately from answer latency.
 
 39. **Which Databricks SQL warehouse should dbx use?** An earlier rule says never to touch warehouse `1ad956697a680c71`. The B2 benchmark used warehouse `581c0f2b3ff0030c`. Should SLICE.2 and DEMO.2 use the B2 warehouse, create a new one, or use another?
 
@@ -305,7 +305,7 @@ Recover the trusted ledger UUID, database and witness if they ever existed. If r
 
 **opopo can release each already-authorized, bounded step without asking Ryan four times.** Before each setup or run, record scope, deployment rights, target, maximum additional cost, remaining headroom and the reservation. For live inference also require parity on both warehouses, verified roles and a tested path that enforces the call limits. Run Azure first and then eligible Snowflake. Recheck shared Gateway headroom before the second leg.
 
-The public pilot approval does not confer additional administrative rights. Escalate a new resource outside approved scope, shared-object changes, additional paid attempts, unpriced work or a requested increase in a cap. Skip any unpriced operation under the current instructions. This answer records who decides and does not clear the current hold.
+The public pilot approval does not confer additional administrative rights. Ryan separately approved [the two demo readers and limited grants](#reader-identity). Escalate a new resource outside approved scope, other shared-object changes, additional paid attempts, unpriced work or a requested increase in a cap. Skip any unpriced operation under the current instructions. This answer records who decides and does not clear the current hold.
 
 ### After the runs
 
@@ -329,10 +329,14 @@ Preserve existing or shared data unchanged. Keep new isolated tables through the
 
     Reusing `pharma_demo` or `PHARMA_BENCH` with the new reader also changes a shared asset. The new reader needs `USE CATALOG` and `USE SCHEMA` on Azure, and `USAGE` on the Snowflake database and schemas, alongside SELECT on the four tables. Answer 38 forbids regranting shared assets, so the plan treats reuse as blocked unless you approve these grants. Without that approval, both platforms use a new isolated target and load the four tables fresh. Do you approve those grants on the existing objects, or should both platforms load fresh?
 
-**Plan fresh loads on both platforms with dedicated demo readers. Access approval is pending.** The checked-in grants are broader than Q1. A new namespace does not narrow the reader’s privileges. Leave `pharma_demo`, `PHARMA_BENCH` and their grants unchanged. Ryan has been asked to decide on reader creation and grants. Until then, both teams can prepare the setup and cleanup scripts and test the bindings offline. Pause live steps requiring those permissions on each platform.
+**Yes. Ryan approved both demo readers and minimal read grants on verified existing tables and their parents on 2026-12-18.** Prefer reuse. No fresh load is required for a matching target. This is the specific exception to answers 38 and 42. Neither platform is waiting for further approval for these grants.
+
+First use authorized setup access to verify the workspace or account, the four exact [SLICE.1 tables](SLICE-four-tables.md#slice1-freeze-the-four-source-files), snapshot, schemas, counts, hashes and applicable controls in `pharma_demo` or `PHARMA_BENCH`. Record the exact grants to add. Where the tables are missing or mismatched, leave shared data untouched and use the fresh-load path only in an authorized isolated namespace. After binding the readers, run SLICE.4 as those readers before inference.
 
 - **dbx** uses a dedicated Azure service principal. Grant only the required compute access, `USE CATALOG`, `USE SCHEMA` on the four parents and table-level `SELECT`. A narrow group cannot remove a principal’s existing broad grants.
 - **snow** assigns the run user a dedicated primary role such as `PHARMA_Q1_MARKET_ACCESS`. Allow only the necessary warehouse, database and schema `USAGE` and four table-level `SELECT` grants. Exclude `PHARMA_DATA_READER`. Verify the primary role and no active secondary roles on each connection or reconnect. Reject role changes from agent SQL.
 - **DEMO.2–3** keep the logical persona `MARKET_ACCESS`. Bind it to the approved physical reader only for Q1 W. [Composition currently requires identical Snowflake role names](../../src/pharma_eval/arms.py#L112-L124). Test the explicit demo mapping, reject a different reader and preserve the default check for all other runs. [Session validation](../../src/pharma_eval/sf/preflight.py#L183-L195) already checks the configured physical role.
 
-Check effective grants including inherited and public access. Verify all four reads and refusal of an unrelated table and a write without modifying any data. Keep the application allowlist. If a reader fails isolation, pause that platform and continue independent work. Answers 41–44 still govern costs, release and cleanup.
+Check effective access including inherited and public grants. Verify the four reads. Use permission checks and offline tests to verify denial of unrelated reads and writes. Keep the application allowlist. If isolation fails, pause that platform and continue independent work.
+
+Keep all existing readers, grants, policies and data unchanged. No broad, future-table, write or ownership grants. At the agreed cleanup point, revoke only the grants and role assignment added for this demo and retire only the dedicated demo readers. Record the changes privately. This access decision leaves the cost and release checks in answers 41–44 in force.

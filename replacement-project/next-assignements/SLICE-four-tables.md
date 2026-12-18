@@ -9,7 +9,9 @@
 
 ## Scope and dependencies
 
-Start with the [four-table contract](README.md#the-first-test) and support a fresh deployment. Reuse verified existing tables under [decisions 38–39](FUP-QUESTIONS.md#targets-and-models) only when the four-table access boundary is enforceable. SLICE.2 and SLICE.3 can proceed in parallel after SLICE.1. Build and test the corresponding [agent connections](DEMO-internal-comparison.md) while access or cost checks are pending. Use existing platform accounts and approved compute where available. Identify missing resources, deployment authority and priced limits before creating anything. No full-stack deployment is required.
+Start with the [four-table contract](README.md#the-first-test). Prefer verified tables in `pharma_demo` and `PHARMA_BENCH`. Ryan approved [dedicated readers and minimal grants](FUP-QUESTIONS.md#reader-identity) on these four tables and their parents. Verify content as the setup identity before adding grants, then validate parity as the dedicated readers. Use an authorized fresh deployment if reuse fails. Leave shared data, policies and pre-existing grants intact.
+
+SLICE.2 and SLICE.3 can proceed in parallel after SLICE.1. Build and test the corresponding [agent connections](DEMO-internal-comparison.md) while access or cost checks are pending. Use existing platform accounts and approved compute where available. Identify missing resources, deployment authority and priced limits before creating anything. No full-stack deployment is required.
 
 ## SLICE.1 Freeze the four source files
 
@@ -28,19 +30,19 @@ Start with the [four-table contract](README.md#the-first-test) and support a fre
 
 ## SLICE.2 Set up and load Azure Databricks
 
-- [ ] dbx verifies the Azure target and setup authority. Prefer the approved benchmark warehouse if it matches the configured Azure workspace and cost limits. Never use shared warehouse `1ad956697a680c71`. Prepare an isolated demo catalog or approved namespace, four schemas and priced SQL compute. Preview the exact objects and cost before writes. Use the [Databricks loader](../../src/pharma_load/databricks_loader.py) where appropriate with the four-file selection.
+- [ ] dbx verifies the Azure target and setup authority. Prefer the approved benchmark warehouse if it matches the configured Azure workspace and cost limits. Never use shared warehouse `1ad956697a680c71`. Preview the exact objects and cost before writes. For a fresh load only, prepare an isolated namespace and four schemas. Use the [Databricks loader](../../src/pharma_load/databricks_loader.py) where appropriate with the four-file selection.
 - [ ] Verify matching existing tables or load each missing table once. Preserve dates, numeric types and product codes including leading zeros. On restart reuse only a verified matching load. Stop on conflicting existing objects. Never overwrite unrelated objects.
 - [ ] Follow [answer 45](FUP-QUESTIONS.md#reader-identity) for reader creation and grant authority. Check effective access for the dedicated Azure principal, including inherited grants. Scope discovery and policy checks to the four tables. The [full governance script](../../semantic/databricks/governance/40_governance.sql) targets tables outside this slice. Verify applicable controls and deny out-of-scope reads without weakening full-run preflight.
 
 ## SLICE.3 Set up and load Snowflake
 
-- [ ] snow verifies the target account, setup authority and priced compute. Prepare an isolated database or approved namespace and the same four schemas. Resolve physical names through the [warehouse mapping](../../src/pharma_eval/warehouse_names.py). The source question names Databricks, so verify every referenced column before using the shared key.
+- [ ] snow verifies the target account, setup authority and priced compute. For a fresh load only, prepare an isolated namespace and the same four schemas. Resolve physical names through the [warehouse mapping](../../src/pharma_eval/warehouse_names.py). The source question names Databricks, so verify every referenced column before using the shared key.
 - [ ] Reuse only verified matching tables. For missing tables, stage and load only the required files. [Full setup](../../scripts/snowflake_setup.py) collects folders and checks a full manifest. Use an explicit selection and isolated staging so sibling files cannot enter the load. Match the source types and refuse duplicate loads or conflicting objects.
 - [ ] Follow [answer 45](FUP-QUESTIONS.md#reader-identity) for reader creation and grant authority. Verify the physical role mapped to MARKET_ACCESS, no active secondary roles, effective read-only grants and the four-table discovery scope on each connection. Keep setup credentials out of the agent. Leave S, N, the auditor and full-dataset checks out of this W-only run. Preserve existing full-run checks.
 
 ## SLICE.4 Validate both warehouses
 
-- [ ] Verify the four logical schemas, per-table row counts and key types on each warehouse. Use the read-only benchmark identity for validation. Record actual counts, mapped names and the snapshot identifier privately.
+- [ ] Verify the four logical schemas, per-table row counts and key types on each warehouse. Use the dedicated read-only Q1 readers for validation. Record actual counts, mapped names and the snapshot identifier privately.
 - [ ] Run the same deterministic reference calculation in each SQL dialect against the fixed window ending 2026-09-25. Compare all six channels, market prescription totals, 13-week shares, first and last four-week shares and trend directions to DuckDB at the reference rounding precision. Use the effective-dated market definition. Keep validation SQL, expected answers and results out of the agent context.
 - [ ] Price and track validation as setup work, separately from the single agent task SQL submission. Stop on any mismatch and fix the data or mapping before inference. Never apply the informal one-point answer tolerance to excuse a load error.
 - [ ] Record owned objects, cleanup steps and any continuing storage or compute cost. Release temporary staging and stop idle compute within the approved bounds. Keep the two validated datasets available for the matched attempts. Agree on bounded retention and cleanup before setup. Preserve all shared objects and only stop authorized, idle demo compute. See [answer 44](FUP-QUESTIONS.md#after-the-runs).

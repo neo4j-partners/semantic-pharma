@@ -23,6 +23,8 @@ The seed 42 snapshot is dated 2026-09-30. The last complete week ends 2026-09-25
 
 ## Work in order
 
+**Reader access approved.** Prefer verified existing tables on each platform. Ryan approved a dedicated Azure service principal and a restricted Snowflake role for the run user, with read access to only the four tables and necessary parent access. Keep existing readers and grants unchanged. Follow [answer 45](FUP-QUESTIONS.md#reader-identity) for the exact scope and cleanup. Paid work still requires the checks below.
+
 | Step | Assignment | Finish when |
 | --- | --- | --- |
 | 1 | [SLICE.1 · Prepare the data](SLICE-four-tables.md) | opopo freezes one four-file input list and verifies the local answer. |
