@@ -2,6 +2,8 @@
 
 Review of [README.md](README.md) on 2026-12-18, against the checkout on `replacement/langgraph-mlflow` at `f8a99617`.
 
+The checks below describe the original snapshot. [Round 2](#follow-up-questions-round-2) adds L1 and updates the [current task directory](README.md#task-directory).
+
 ## Checked and consistent
 
 - The CSV has 93 sub-tasks across 26 task IDs. Each task's CSV total matches the README effort column.
@@ -112,3 +114,83 @@ Use an existing export first. The deadline does not authorize a paid query or re
 16. **Should the folder be renamed?** The folder is `next-assignements`, which is misspelled. Renaming it to `next-assignments` now is cheap. Later it breaks links in the CSV `Specification` column, in trackers and in builder prompts.
 
 **Keep `next-assignements` for this handoff.** It is the path Ryan requested and the published links and prompt already use it. The CSV’s `Specification` values are relative filenames, so a directory rename alone would leave those values intact. Consumers that store the parent path would still need updates. If Ryan chooses the corrected spelling later, do one coordinated rename, update parent links and prompts, and verify tracker imports and links. Maintain one copy.
+
+## Follow-up questions, round 2
+
+Raised on 2026-12-18 after reading the answers above. The cited lines in `snowflake.md`, `snowflake_roles.sql`, `preflight.py`, `snowflake-round-three.md` and `team/roster.toml` match what the answers say.
+
+### Deadline decisions
+
+17. **Is there an existing export of the December 16 history?** Answer 14 says to use an existing export first and not to run a paid query. The Round 3 plan says Snowflake keeps this history for seven days, so the window closes around December 23. If no export exists, the only way to save R3-06 is a live `QUERY_HISTORY_BY_USER` query that Ryan or a designated account operator runs before then. Will Ryan run it, and is it charged to the $50 Snowflake cap or a separate exception? The Round 3 fallback is to rerun the arm S tool check. That uses credits. Answer 14 rules it out. Is it ruled out for good?
+
+**No independent export found in the checked locations.** On this checkout, `runs-local/snowflake-tool-check/20261216T170629Z/` contains `calls.jsonl`, `window.json` and `credits.log`. The [tool check](../../scripts/snowflake_tool_check.py#L376-L400) recorded 308 calls from 17:06:29 to 17:09:15 UTC on December 16. These files do not establish what the auditor saw. Check with the account operator for a separately saved export before requesting another read.
+
+Ryan has not committed to running a query. Ask Ryan or his designated operator to decide by **December 22**. Under the [Round 3 retention assumption](../../docs/plans/snowflake-round-three.md#L56-L59), the earliest records could age out around 17:06 UTC on December 23. Allow time for earlier session setup. A paid pre-review capture needs specific authorization and a defensible ceiling. Count it once against the $50 Snowflake cap unless Ryan expressly authorizes separate funding. No additional funding is recorded. The S rerun remains a possible later fallback with its own approval and cost bound. Do not rerun it automatically.
+
+18. **Can one capture serve both R3-06 and the auditor proof?** Answer 12 needs `PHARMA_AUDITOR_SVC` to show it can read the benchmark user's history for a known execution. The December 16 tool check made 308 known calls as the benchmark user. If the auditor role captures that history, the same result could record R3-06 and prove cross-user visibility. Should `snow` prepare that single query, with its maximum cost, for Ryan to approve before December 22?
+
+**Yes. Have `snow` prepare one bounded auditor capture for both purposes under [L1.1](L1-live-evidence.md).** Start with the recorded window, allow for session setup and completion, and request benchmark-user history as `PHARMA_AUDITOR_SVC` using `PHARMA_AUDITOR`. Preserve proof of the authenticated reader separately from the history rows. Include a filtered P3 and a P8 call, their private template mappings, session setup, roles, execution IDs, times and statuses. Check completeness and truncation. The 308 tool calls are not an expected server row count.
+
+Judge the evidence twice. [4C](4C-snowflake-history.md) needs usable bound-statement examples and session coverage. Cross-user visibility needs the reader identity and a verifiable match to a known benchmark execution. The local call log lacks independent server IDs. If an exact match cannot be substantiated, record that gap even if the fixture is usable. Historical S evidence cannot certify a future W session. Include the maximum charge for setup, history, compute through suspension and cloud services, or explicitly return **unbounded, SKIP**. Preparation does not authorize submission.
+
+### Missing owners
+
+19. **Who is the budget owner?** Answer 13 makes the budget owner reconcile the ledger with independent billing before R. Answer 5 names no budget owner. Is it Ryan, `opopo` or the integration lead?
+
+**`opopo` is accountable for both budgets by default.** The E1 engineer maintains the ledger implementation. The platform specialists supply authoritative usage records. Under [L1.3](L1-live-evidence.md), `opopo` reconciles both accounts, records outstanding exposure and signs the balance calculation. `xol` independently checks it at R. Ryan retains authority to change the caps or scope.
+
+20. **Where are the ledger and `.witness` file?** Answer 13 links to `budget.py`, which is the code. Reconciliation needs the private files. Which path holds the project ledger for this authorization?
+
+**There is no verified project ledger path in this handoff.** [The initializer](../../src/pharma_eval/budget.py#L95-L113) takes a caller-supplied path and generates a UUID. The [witness](../../src/pharma_eval/budget.py#L41-L47) appends `.witness` to the full filename. The [pilot test](../../tests/pharma_eval/replacement/verification/test_pilot.py#L80) uses temporary storage. I found no matching pair in the checkout or the default private run area under `~/.local/share/semantic-pharma`. Other private locations remain unverified.
+
+Have `opopo` obtain the original handle and trusted UUID from the prior custodian. If either file is missing or the UUID is uncertain, stop and reconcile independently. Only after confirming that no ledger was ever initialized and accounting for earlier exposure should the custodian initialize one durable pair outside Git, record the path and UUID privately and share the same handle across both legs. Never create a replacement to clear uncertainty.
+
+21. **Who is the integration lead?** Answer 5 recommends "a designated integration lead" but does not name one. Answer 5 also says the coordinator can integrate. Should `opopo` hold both roles until someone else is named? Several answers send commits to this role, such as the lock commit in answer 3 and merges in answer 2.
+
+**Yes. `opopo` is the interim integration lead** until a named successor acknowledges the handoff. This includes base revision selection, packaging and lock review, merging builder changes and recording acceptance. Keep `xol` independent of implementation and integration. These are assignments for the incoming team, without any assumption that a previous session is still active.
+
+### Scope gaps
+
+22. **Should the live evidence collection get its own task file?** Answer 11 adds a collection step for `dbx` and `snow` outside the 53 h 15 min estimate. Answer 6 makes the task files the tracker. Without a file, this step has no owner cell, finish conditions or completion report. Should `opopo` write one, for example `L1-live-evidence.md`, with an estimate and a CSV row?
+
+**Yes. Added [L1 · Collect platform and budget evidence](L1-live-evidence.md)** with four assignable rows in [the CSV](assignments.csv). Allow 120 minutes of work alongside the offline waves. Start the time-sensitive Snowflake preparation at intake. [6C](6C-pilot-readiness.md) now consumes L1 and E2 together. An explicit, documented gap lets review continue to a SKIP decision. Live execution, approval waits and remediation are outside this estimate. The revised backlog contains 27 tasks, 97 sub-tasks and 55 h 15 min of effort.
+
+23. **Where is the earlier connection-verification authorization recorded?** Answer 11 says it covers free read-only identity and metadata checks. `dbx` and `snow` need a link to its exact wording to know what they may run without a new exception.
+
+**The source is Ryan’s earlier project conversation.** There is no verified shareable transcript URL in the repository. This [authorization record](#connection-authorization-record) quotes the relevant instructions so builders can cite them without copying private session IDs.
+
+#### Connection authorization record
+
+Ryan’s connection request was
+
+> After this can you delegate databricks work to the agent dbx and snowflake work to the agent snow and ping them and ensure they are able to connect to databricks and snowflak
+
+Ryan later approved the workspace-specific change
+
+> Yes, change the workspace MCP profile to azure-rk-knight and verify it. Leave other MCP entries alone.
+
+The spending instruction was
+
+> Use verified published on-demand rates as ceilings where applicable. Skip anything unpriced.
+
+Answer 11 described an interpretation of the connection request. It did not grant standing permission for all metadata calls. Reuse the [Azure verification](../09-dbx-readiness.md#target-verified-through-metadata) and existing Snowflake evidence first. Limit any repeat to necessary, known-free connection verification with the existing identities. New grants, further profile changes, warehouse queries, history reads and model probes require their own applicable authority and cost checks. If the cost is uncertain, skip the operation.
+
+24. **Does D1 grow to cover the Arrow comparison?** Answer 3 asks the D1 owner to compare both PyArrow versions. D1.1 only records whether the warning affects row fetching. Should D1.1 gain a checkbox for the two Arrow versions? Does the 150-minute estimate still hold?
+
+**Keep D1 at 150 minutes.** [D1.1](D1-session-behavior.md#d11-pin-the-connector-lab) now uses its existing 30 minutes to repeat the same row-fetch probe with PyArrow 26.0.1 and 23.0.1 under connector 4.8.1. Hold Python and pandas fixed and keep the 5.4.0 experiment separate. If setup or a failure requires deeper work, report the blocker and estimate a follow-up. The release lock stays unchanged.
+
+### Working setup
+
+25. **Do parallel builders get one worktree each?** Answer 2 says to work on a local branch per builder. `team/README.md` says the launcher uses one shared working tree and does not create branches. A2, B2 and D1 run in parallel. Should each builder get its own worktree from the integration revision, or should they share one tree and rely on file boundaries?
+
+**Use one clean worktree per parallel builder** on separate task branches from the same recorded integration SHA. Give each its own virtual environment and private `PHARMA_RUNS_DIR` so runs cannot overwrite another builder’s selection. Keep the existing [shared-tree launcher](../team/README.md#preview-and-prepare) out of these implementation assignments.
+
+Run `quickstart` in a clean integration checkout first. [The branch check](../run.py#L54-L59) accepts only the two named branches. On task branches use the [offline checks](../14-setup-and-run.md#4-offline-checks) and `run` for rehearsal. The integration lead repeats the full checks on the combined revision.
+
+26. **Should this checkout be cleaned before wave 1?** This checkout holds the uncommitted PyArrow proposal, the `14-setup-and-run.md` edits and untracked docs such as `docs/code-review.md` and `scripts/setup_databricks_mcp.py`. Answer 3 says to keep the proposal in its own checkout. Should those edits move to a separate branch or worktree first, so builders who start here get the committed lock?
+
+**Leave this checkout as it is.** Create the clean worktrees from the committed integration revision. Uncommitted and untracked files stay here. Verify clean status and the [committed lock digest](README.md#baseline-to-preserve) in each new worktree. Do not stash, move, delete or commit the local proposal, setup changes or unrelated files to make room for wave 1.
+
+27. **Who folds these answers into README.md, and when?** Several answers change the instructions: task files as tracker, the Sol and Astra rule, the collection step, `team-review` scope and owner names. Builders read the README brief, not this file. Should `opopo` update the README before dispatching A2, B2 and D1? Answer 7 links `team/roster.toml` for the model definitions. That file has only the IDs. The descriptions are in `team/README.md`. Should the README link both?
+
+**`opopo` owns the instructions before dispatch.** I updated the [handoff README](README.md#first-shift) in this revision with the interim roles, tracker, worktree policy, [model descriptions](../team/README.md#models-and-skills), [model IDs](../team/roster.toml), L1 and the limits of `team-review`. The incoming coordinator still needs to confirm actual assignees and their starting SHA. No builders were launched by this review.

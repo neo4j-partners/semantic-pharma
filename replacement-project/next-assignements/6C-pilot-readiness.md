@@ -9,7 +9,7 @@
 
 ## Scope and dependencies
 
-**Pending, 60 minutes of review after [E2](E2-integration-verification.md).** The original inventory is partially complete. This allowance refreshes it against one integrated candidate. Engineering and external evidence collection are separate. Keep the [existing skip decision](../12-pilot-decision.md) in effect while assembling a dated record for each warehouse. Use existing evidence only.
+**Pending, 60 minutes of review after [E2](E2-integration-verification.md) and [L1](L1-live-evidence.md).** Compare the L1 register against the integrated candidate. Invalidate stale evidence and carry unresolved blockers into the decision. Engineering and external evidence collection are separate. Keep the [existing skip decision](../12-pilot-decision.md) in effect while assembling a dated record for each warehouse. Use existing evidence only.
 
 ## 6C.1 Pin the comparison
 

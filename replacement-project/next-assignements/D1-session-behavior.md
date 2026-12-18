@@ -15,7 +15,7 @@ Pending. Compare locked Snowflake connector 4.8.1 with 5.4.0 in a separate lab. 
 
 - [ ] Record the source SHA, lock digest, Python, connector and Arrow versions. Keep the comparison environment and dependency resolution outside the release environment.
 - [ ] Clear service credentials before collection. Guard sockets or use a local simulated endpoint with outbound traffic denied. Keep the 4.8.1 driver fixtures frozen.
-- [ ] Record whether the optional pandas and Arrow warning affects ordinary cursor row fetching. Repeat a typed row fetch covering decimal, text, boolean and null without suppressing the warning.
+- [ ] Compare PyArrow 26.0.1 and 23.0.1 in two isolated environments with the same Python 3.14 patch, pandas version and Snowflake connector 4.8.1. Record import warnings without suppression. Repeat the same offline cursor row fetch for decimal, text, boolean and null over two batches. Compare values and types. Keep the 5.4.0 lab separate. Report any unresolved environment issue when the 30-minute allowance ends.
 
 ## D1.2 Count physical driver requests
 

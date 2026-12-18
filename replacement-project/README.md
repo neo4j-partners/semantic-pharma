@@ -1,6 +1,6 @@
 # Replace the benchmark runtime with LangGraph and MLflow
 
-**[Incoming team handoff](next-assignements/README.md)** includes 26 task specifications, a [CSV for assignment](next-assignements/assignments.csv), parallel work, review criteria and release decisions. Start with A2, B2 and D1 offline.
+**[Incoming team handoff](next-assignements/README.md)** includes 27 task specifications, a [CSV for assignment](next-assignements/assignments.csv), parallel work, review criteria and release decisions. Start with A2, B2 and D1 offline.
 
 **[Start here · Setup and run guide](14-setup-and-run.md)** — copy the Mac commands to install the locked environment, run and replay four offline cases, inspect results and preview the next team assignment.
 

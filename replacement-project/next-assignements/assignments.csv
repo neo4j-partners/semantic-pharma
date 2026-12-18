@@ -1,4 +1,8 @@
 Sub-task,Owner,Time,T-shirt size,Finish when,Task ID,Task,Wave,Initial state,Prerequisite tasks,Gate,Specification
+L1.1 Prepare Snowflake evidence,,30 min,XS,The operator has a capture plan and separate findings for R3-06 and auditor visibility.,L1,Collect platform and budget evidence,Intake,Ready,,Existing evidence or documented gaps only,L1-live-evidence.md
+L1.2 Verify Azure evidence,,30 min,XS,The evidence identifies the effective target and all unknown route or billing assumptions.,L1,Collect platform and budget evidence,Intake,Ready,,Existing evidence or documented gaps only,L1-live-evidence.md
+L1.3 Reconcile prior exposure,,30 min,XS,Each cap has an independently supported balance or a documented stop.,L1,Collect platform and budget evidence,Intake,Ready,,Existing evidence or documented gaps only,L1-live-evidence.md
+L1.4 Deliver the evidence register,,30 min,XS,Each requirement has a dated source or blocker and a named next action.,L1,Collect platform and budget evidence,Intake,Ready,,Existing evidence or documented gaps only,L1-live-evidence.md
 A2.1 Map physical request boundaries,,30 min,XS,Every Gateway and Databricks request class has a counter and a proposed bound or blocker.,A2,Request counting,1,Ready,,,A2-request-counting.md
 A2.2 Exercise the Gateway transport,,45 min,S,The exact public Q1 payloads send once or stop before dispatch under each tested fault.,A2,Request counting,1,Ready,,,A2-request-counting.md
 A2.3 Exercise the Databricks SQL transport,,60 min,S,"Tests count statement submissions separately from setup, polling, fetching and cleanup.",A2,Request counting,1,Ready,,,A2-request-counting.md
@@ -43,10 +47,10 @@ E2.1 Pin and inventory the integrated candidate,,30 min,XS,"The clean revision, 
 E2.2 Run integrated checks and the offline pilot,,45 min,S,"The actual revision passes the full checks, isolation and gated public Q1 rehearsal.",E2,Integration verification,5,Waiting,P4 D2,,E2-integration-verification.md
 E2.3 Verify the installed wheel,,30 min,XS,Supported installed commands pass outside the checkout with packaged resources.,E2,Integration verification,5,Waiting,P4 D2,,E2-integration-verification.md
 E2.4 Hand off verification to 6C and R,,15 min,XS,"The evidence packet names the verified revision, remaining gaps and each release gate.",E2,Integration verification,5,Waiting,P4 D2,,E2-integration-verification.md
-6C.1 Pin the comparison,,15 min,XS,The package identifies exactly one public W case per proposed leg.,6C,Assemble the public pilot evidence,6,Waiting,E2,,6C-pilot-readiness.md
-6C.2 Check target and evidence coverage,,15 min,XS,"Each required identity, guard and independent record has a proof or a named gap.",6C,Assemble the public pilot evidence,6,Waiting,E2,,6C-pilot-readiness.md
-6C.3 Price the entire attempt,,20 min,XS,Separate ledgers of cost categories sum to defensible platform bounds.,6C,Assemble the public pilot evidence,6,Waiting,E2,,6C-pilot-readiness.md
-6C.4 Send the packet for independent review,,10 min,XS,"The reviewer can reproduce both decisions from dated, sanitized evidence.",6C,Assemble the public pilot evidence,6,Waiting,E2,,6C-pilot-readiness.md
+6C.1 Pin the comparison,,15 min,XS,The package identifies exactly one public W case per proposed leg.,6C,Assemble the public pilot evidence,6,Waiting,E2 L1,,6C-pilot-readiness.md
+6C.2 Check target and evidence coverage,,15 min,XS,"Each required identity, guard and independent record has a proof or a named gap.",6C,Assemble the public pilot evidence,6,Waiting,E2 L1,,6C-pilot-readiness.md
+6C.3 Price the entire attempt,,20 min,XS,Separate ledgers of cost categories sum to defensible platform bounds.,6C,Assemble the public pilot evidence,6,Waiting,E2 L1,,6C-pilot-readiness.md
+6C.4 Send the packet for independent review,,10 min,XS,"The reviewer can reproduce both decisions from dated, sanitized evidence.",6C,Assemble the public pilot evidence,6,Waiting,E2 L1,,6C-pilot-readiness.md
 R.1 Reproduce the candidate checks,,20 min,XS,The reviewer can trace the proposed run to one verified revision.,R,Decide whether each leg may start,7,Waiting,6C,,R-independent-review.md
 R.2 Challenge maximum exposure,,25 min,XS,The reviewer independently reproduces or rejects each proposed ceiling.,R,Decide whether each leg may start,7,Waiting,6C,,R-independent-review.md
 R.3 Record separate decisions,,15 min,XS,Each leg has a signed and scoped PROCEED or SKIP with invalidation conditions.,R,Decide whether each leg may start,7,Waiting,6C,,R-independent-review.md

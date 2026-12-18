@@ -2,23 +2,27 @@
 
 **Start [A2](A2-request-counting.md), [B2](B2-durable-completion.md) and [D1](D1-session-behavior.md) in parallel, offline.** They address physical sends, recovery after interruption and Snowflake connector behavior. Both live pilots remain **SKIP**. Keep the current runtime available.
 
-[Import the 93 sub-tasks as CSV](assignments.csv) · [Set up and run](../14-setup-and-run.md) · [Architecture](../01-architecture.md) · [Acceptance checks](../04-acceptance.md) · [Current live decision](../12-pilot-decision.md)
+[Import the 97 sub-tasks as CSV](assignments.csv) · [Set up and run](../14-setup-and-run.md) · [Architecture](../01-architecture.md) · [Acceptance checks](../04-acceptance.md) · [Current live decision](../12-pilot-decision.md)
 
 ## First shift
 
-1. Name an incoming coordinator, integration owner and independent reviewer. Assign a single owner to each sub-task in the task files or import the CSV into your tracker and manage assignments there. Choose one place for updates. The CSV is a starting snapshot. The Markdown specifications define the requirements.
-2. Start with a clean checkout of `integration/langgraph-mlflow`. Record the actual revision and lock checksum. Use the [setup guide](../14-setup-and-run.md) for `quickstart`, `check` and `isolation`. Expect four synthetic cases, zero billed and byte-identical replay. Investigate drift before changing behavior. Keep local dependency edits, credentials and private results outside the candidate.
-3. Read the [cutover findings](../13-cutover-review.md), then send each builder the [assignment brief](#assignment-brief) and their linked task. Agree on the shared files below before editing. Use Sol for coordination, routine changes, tests, documentation and review. Reserve Astra for the most complex coding or architectural decisions only.
-4. Review evidence at each handoff. Record accepted changes against the integration revision. Release dependent work only after its prerequisites have evidence. A reproducible blocker can complete an investigation while keeping the affected feature disabled.
+1. Confirm the incoming team. `opopo` coordinates, integrates changes and reconciles both budgets until a successor acknowledges the assignment. `xol` reviews independently. `dbx` and `snow` supply platform evidence. Ryan retains authority over budget changes, retirement and release. Verify actual contacts before sending assignments.
+2. Track work in each task file in Git. Fill the owner cells, check off requirements, append a dated [completion report](#completion-report) and have the coordinator record acceptance or blockers. The CSV is an import snapshot. Keep [the original delivery plan](../03-delivery-plan.md) for milestone changes.
+3. Verify a clean `integration/langgraph-mlflow` checkout with [quickstart, check and isolation](../14-setup-and-run.md). Expect four synthetic cases, zero billed and byte-identical replay. Record the actual base SHA and lock checksum. Preserve unrelated local changes in their original checkout.
+4. Give each parallel builder a clean worktree and task branch from that same integration SHA, a separate virtual environment and a private `PHARMA_RUNS_DIR`. Use `run` and focused tests on task branches. [Setup and quickstart](../run.py#L54-L59) require a named integration or replacement branch. Repeat the full checks on the integrated revision.
+5. Send the [assignment brief](#assignment-brief) and confirm shared paths. Start [L1](L1-live-evidence.md) at intake, prioritizing the December 22 Snowflake capture decision. Reuse existing evidence within the [documented authorization](FUP-QUESTIONS.md#connection-authorization-record). A documented gap can complete the inventory while keeping live activity blocked.
 
-The [existing launcher](../team/README.md) uses its own numbered roster and local contacts. Its `team-review` action starts a read-only 6C review using the existing Codex allowance. Assign these new IDs from the files or tracker directly. Do not assume the launcher reads this backlog or that previous agent sessions will receive messages.
+**Models.** Use Sol by default, including coordination, routine implementation, tests, documentation and review. Reserve Astra for the most complex coding and architecture within B2.1–2, C2.2, E1.1–2 and P4.2. See the [tier descriptions](../team/README.md#models-and-skills), [model IDs](../team/roster.toml) and [dispatch decisions](FUP-QUESTIONS.md#people-and-tools). Use the existing Codex allowance only.
+
+**Launcher.** Assign backlog files directly. The [legacy launcher](../team/README.md#preview-and-prepare) uses one shared working tree and its own roster. The optional `team-review` action in [run.py](../run.py) consumes Codex allowance for the earlier read-only inventory. Assign [6C](6C-pilot-readiness.md) separately after E2 and L1. No launcher result authorizes a pilot.
 
 ## Task directory
 
-The 26 specifications cover eight open [review assignments](../13-cutover-review.md#next-assignments), ten unfinished [delivery tasks](../03-delivery-plan.md) and eight proposed implementation tasks. **P1–P4** make live integration work explicit. **M1–M4** separate caller migration from 7D verification. Recheck proposed scope against the checkout, and close already-satisfied items with evidence. P1–P4 here are work IDs. In the Snowflake tool contract, P1 through P8 refer to semantic tools.
+The 27 specifications cover eight open [review assignments](../13-cutover-review.md#next-assignments), ten unfinished [delivery tasks](../03-delivery-plan.md), eight proposed implementation tasks and one evidence collection task. **P1–P4** make live integration work explicit. **M1–M4** separate caller migration from 7D verification. Recheck proposed scope against the checkout, and close already-satisfied items with evidence. P1–P4 here are work IDs. In the Snowflake tool contract, P1 through P8 refer to semantic tools.
 
 | Wave | Task and specification | Effort | Depends on | Initial state | Outcome |
 | --- | --- | ---: | --- | --- | --- |
+| Intake | [L1 · Collect platform and budget evidence](L1-live-evidence.md) | 120 min | None | Ready | Record platform evidence, budget gaps and the time-sensitive capture decision. |
 | 1 | [A2 · Request counting](A2-request-counting.md) | 150 min | None | Ready | Count physical sends and expose retry behavior. |
 | 1 | [B2 · Durable completion](B2-durable-completion.md) | 180 min | None | Ready | Persist one recoverable record before claiming completion. |
 | 1 | [D1 · Snowflake session behavior](D1-session-behavior.md) | 150 min | None | Ready | Isolate driver changes and prove session behavior. |
@@ -30,7 +34,7 @@ The 26 specifications cover eight open [review assignments](../13-cutover-review
 | 3 | [P3 · Snowflake W sessions and independent SQL history](P3-snowflake-evidence.md) | 150 min | D1 D2 E1 | Proposed | Verify Snowflake W roles, public key and query history. |
 | 4 | [P4 · Integrate the guarded public pilot command](P4-pilot-command.md) | 180 min | P1 P2 P3 C2 E1 | Proposed | Connect the gated operator command and rehearse with fakes. |
 | 5 | [E2 · Integration verification](E2-integration-verification.md) | 120 min | P4 D2 | Waiting | Verify the integrated revision and wheel offline. |
-| 6 | [6C · Assemble the public pilot evidence](6C-pilot-readiness.md) | 60 min | E2 | Waiting | Refresh scope, rates and per-platform readiness evidence. |
+| 6 | [6C · Assemble the public pilot evidence](6C-pilot-readiness.md) | 60 min | E2 L1 | Waiting | Refresh scope, rates and per-platform readiness evidence. |
 | 7 | [R · Decide whether each leg may start](R-independent-review.md) | 60 min | 6C | Waiting | Independently decide PROCEED or SKIP for each leg. |
 | 8 | [6A · Run only independently eligible public legs](6A-limited-live-pilot.md) | 90 min | R | Skip | Run only eligible public Q1 legs in sequence. |
 | 9 | [6R · Evaluate outcomes and decide whether to hold](6R-pilot-decision.md) | 60 min | R 6A | Conditional | Classify actual results or document a hold if skipped. |
@@ -52,15 +56,15 @@ The 26 specifications cover eight open [review assignments](../13-cutover-review
 
 | Scope | Person-hours | What the estimate assumes |
 | --- | ---: | --- |
-| Offline work through R | 30 h 30 min | Three builders could reach a decision in 15 h 30 min with perfect scheduling and no rework. SKIP is a valid outcome. |
+| Work through R including L1 | 32 h 30 min | The 15 h 30 min dependency path assumes L1 fits alongside engineering. Shared staff, missing evidence and rework can extend elapsed time. SKIP is a valid outcome. |
 | Conditional pilot and verdict | 2 h 30 min | One operator, serial execution and evidence ready for review. |
 | Deferred caller migration and retirement | 18 h | M1–M4 plus 7D, 7A–7C and 7R. Requires passed 6R and separate retirement sign-off. |
 | Separate Snowflake S and N qualification | 2 h 15 min | Upstream implementations and recorded evidence already available. |
-| **All listed work** | **53 h 15 min** | Excludes external waits, upstream construction, approvals, remediation and any additional qualification. |
+| **All listed work** | **55 h 15 min** | Excludes external waits, upstream construction, approvals, remediation and any additional qualification. |
 
 ## Baseline to preserve
 
-The starting code revision is `f62248707ccf3b5ad4d1fad9f5fc8f4bb67b97a0`. Its committed `uv.lock` SHA-256 is `12c0bb2bb74d22754d9f981990e7cd9bab89764cea44afc7c62cf6c08b8be08b`. [Prior verification](../13-cutover-review.md#verification-after-corrections) includes 783 isolated tests with the original dependencies. The larger working-tree run used a different PyArrow version. E2 must report fresh results on the actual candidate.
+Record the exact commit each builder starts from. The last application-code revision at handoff is `f62248707ccf3b5ad4d1fad9f5fc8f4bb67b97a0`. Its committed `uv.lock` SHA-256 is `12c0bb2bb74d22754d9f981990e7cd9bab89764cea44afc7c62cf6c08b8be08b`. [Prior verification](../13-cutover-review.md#verification-after-corrections) includes 783 isolated tests with the original dependencies. The larger working-tree run used a different PyArrow version. E2 must report fresh results on the actual candidate.
 
 | Completed offline | Preserve | Still open |
 | --- | --- | --- |
