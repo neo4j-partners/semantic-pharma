@@ -27,6 +27,8 @@ The Azure [structured output limitations](https://learn.microsoft.com/en-us/azur
 
 **Acceptance.** Capture the *actual* answering tools and extractor request on a simulated HTTP transport. Check the route's published schema subset, forced-tool behavior, output cap and reasoning settings. Select a compatible, separately pinned extractor through standard LangChain configuration. Keep the task model, extractor model, strategy, resolved schema, single-pass setting and revision in the manifest. Reject incompatible combinations before admission. Do not silently change model, coerce the facts or introduce a provider parser.
 
+**A1 design handoff.** dbx confirmed that all eight public items currently accept an integer, a float, a string or null. The distinction between `0`, `0.0`, `"0"` and `null` survives a strict round trip. A nullable number alone loses valid text, and deciding which fields must be numeric would change the benchmark contract. First qualify the existing v1 schema on a compatible route. If that proves impossible, evaluate a separate v2 with typed slots and a discriminator for each position. Test duplicate positions, inactive slots, absent values, the raw quote and replay parity. No alternate route or schema was approved by this review.
+
 ### 2. A logical call can cause several physical sends
 
 **Blocks both pilots.** The [section scheduler](../src/pharma_eval/benchmark.py#L637) accounts for a synthetic operation per attempt. The [project ledger](../src/pharma_eval/budget.py) has one outstanding reservation at a time. A real warehouse can remain billable while the next inference is needed. Releasing a reservation on SQL return would understate the charge. The [offline integration test](../tests/pharma_eval/replacement/verification/test_pilot.py) supplies immediate synthetic settlements to test call order and blocking. It cannot settle activation, idle time, history reads or shutdown.
@@ -50,6 +52,10 @@ The Azure [structured output limitations](https://learn.microsoft.com/en-us/azur
 
 Keep [SQLite](https://docs.langchain.com/oss/python/langgraph/persistence) for local, synchronous rehearsals. Preserve synchronous checkpoint writes, distinct attempt and section threads and the tested worker drain rules. For distributed execution first prove competing owners cannot acquire the same attempt. A database change alone is insufficient. Use [LangGraph fault handling](https://docs.langchain.com/oss/python/langgraph/fault-tolerance) only for explicitly safe operations. Never retry ambiguous paid work automatically.
 
+**B1 design handoff.** A checkpoint records progress. A read followed by a trace tag update does not reserve ownership. For the local pilot, use one pre-initialized SQLite store shared by all entrants. Bind it to the frozen experiment and insert a unique claim for the manifest and attempt before any trace mutation or dispatch. For continuation, conditionally change exactly one paused row matching the predecessor trace and checkpoint. Commit before inference. Mark the claim paused or terminal only after verifying persisted results. An interrupted claim needs reconciliation. Never expire it automatically. A fresh identifier must also pass the separate lifetime run limit.
+
+Test simultaneous starts, concurrent resumes, a crash immediately after claiming and another after dispatch. Expect one original trace or one successor and no repeated tool call. Verify that unrelated attempt IDs can still proceed. This proposal applies only when all processes share the store.
+
 ### 4. Scoring can accept unsupported evidence
 
 **Blocks publishing new benchmark results.** The [quote check](../src/pharma_eval/evaluation/extract.py#L277) verifies that the cited excerpt appears in the answer. A reviewer reproduced a strict pass with an answer stating 41, a verbatim quote stating 41 and an extracted value of 42 matching the hidden key. This reproduces an existing benchmark limitation. Changing it in-place would invalidate historical comparisons.
@@ -57,6 +63,21 @@ Keep [SQLite](https://docs.langchain.com/oss/python/langgraph/persistence) for l
 For the new experiment, require the evidence to support each claimed value. Test numbers, percentages, units, negation, sets and ranking order. If support cannot be established, withhold the result for review. Pin that policy separately and compare affected denominators against the historical rule. Do not give the extractor the key. This remains open.
 
 **Fixed in this review.** A valid-looking structured response carrying refusal metadata could score. In a separate answering path, text alongside refusal blocks or incomplete metadata could reach tools. [Shared terminal classification](../src/pharma_eval/tool_context.py#L130) now rejects those responses before tool dispatch or scoring, while retaining the reason. Unknown provider SDK exceptions still propagate and need a corresponding unresolved receipt.
+
+#### C1 design handoff
+
+Separate support for an extraction from correctness against the key. Perform the support check blind. Preserve the original observation, disputed position, reason, audit evidence and spend, with no extra inference. Pydantic can validate shape, finite values and consistency with `given`. A type check alone cannot establish subject, sign, units or negation.
+
+| Answer and extraction | Expected outcome under the proposed new policy |
+|---|---|
+| Quote states 41, extracted 42, key 42 | Withhold the answer score because the extraction contradicts its evidence. |
+| Quote states 41, extracted 41, key 42 | Score 0. The extraction faithfully represents a wrong answer. |
+| Quote states 42, extracted 42, key 42 | Score 1 if all other requirements pass. |
+| Value taken from a different cohort, substring of 142, changed sign or mg converted to g without rescaling | Withhold. Require explicit unit and percentage conventions before normalization. |
+| A and B presented as a set or a ranking | Allow reordering only for sets. Require evidence for an empty set. |
+| Explicit negation versus silence | Preserve the distinction between a stated false value and an absent statement. |
+
+**Why measure exclusions.** In a sensitivity check on the [synthetic reference](../tests/fixtures/replacement/baseline-0c.yaml), withholding only `sample-a/K/r1` reduced scored runs from 10 to 9 of 12, paired runs from 6 to 2 and paired questions from 2 to 1. The mean K minus W gap moved from −0.25 to −1.00. The common-question gap stayed at −1.00. This is a hypothetical exclusion. The fixture contains no raw quotes, so it cannot establish the prevalence of unsupported answers. Report common-population and full-population results separately.
 
 ### 5. MLflow owns evidence, but the application still runs the scorer
 
