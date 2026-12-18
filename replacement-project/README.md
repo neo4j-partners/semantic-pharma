@@ -4,7 +4,7 @@
 
 **Portability rule.** The application defines the fields it needs. The framework chooses how a compatible model returns them. A model-specific request format, parser or SDK schema helper does not belong in the benchmark. Keep the model’s answer free-form for the existing experiment and apply structured output in the isolated blind extractor.
 
-**Start with [phase 0](03-delivery-plan.md#phase-0--evaluate-the-replacement).** Three builders can test the native graph, score a stored trace and freeze reference examples in parallel. Then test provider portability and interrupted recovery. The first decision takes an estimated 4½ working hours including review. No cloud calls are needed for this phase.
+**Try the offline candidate.** From a synced checkout, run `uv run --locked pharma-candidate --output-dir <new-directory>` with an unused directory path. This uses synthetic data and model responses. The [delivery plan](03-delivery-plan.md) records which additional checks have passed and what still blocks live use.
 
 | Project measure | Proposed baseline |
 |---|---|
@@ -13,7 +13,7 @@
 | Elapsed working time | 35 hours first pass with up to three builders, lead coordination and independent review. Allow 42–45 hours with contingency. |
 | Excluded time | External waits, approvals, upstream Snowflake graph provisioning and data loads |
 | Status | Implementation underway. See the [tracker and approved limits](03-delivery-plan.md#approved-scope-and-operating-limits). |
-| Reference | `next` at `27a5815f` on 2026-12-17. Recheck the baseline and estimate at the first review. |
+| Reference | `25c02e52`, the same tree as `27a5815f`. See the phase 0 review for lock and fixture digests. |
 
 ## Project documents
 

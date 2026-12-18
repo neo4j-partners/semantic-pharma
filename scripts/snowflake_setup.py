@@ -40,7 +40,6 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from pharma_eval.sf.catalog import NATIVE_CATALOG
 from pharma_eval.sf.plan import (
-    LAYER_SCHEMA,
     PLAN_FILE,
     SNAPSHOT_FILE,
 )
@@ -50,7 +49,11 @@ from pharma_eval.warehouse.principals import (
     load_principals,
     load_snowflake_auditor,
 )
-from pharma_eval.warehouse_names import COMMITTED_DATABASE, TABLES_CONTRACT
+from pharma_eval.warehouse_names import (
+    COMMITTED_DATABASE,
+    LAYER_SCHEMA,
+    TABLES_CONTRACT,
+)
 from pharma_infra.core.context import REPO_DIR, Context, InfraConfigError, InfraError
 from pharma_load.content_hash import file_problem
 from pharma_load.manifest import ManifestError, load_manifest

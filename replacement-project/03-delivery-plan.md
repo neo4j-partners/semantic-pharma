@@ -13,10 +13,10 @@
 | 1B · Experiment design | Create the dataset, seeded schedule, stable identities and manifest. | L | 2 h 30 min | 100% |
 | 1C · Warehouse tools | Implement native discovery and read-only SQL tools for W. | L | 2 h 30 min | 100% |
 | 1R · First complete example | Run one W question through a trace and deterministic score. | S | 1 h | 100% |
-| 2A · Knowledge and Snowflake | Add K prompts and S tools with access checks. | L | 2 h 30 min | 0% |
-| 2B · Neo4j | Port Databricks N and test rejection of unsupported graph and warehouse combinations. | L | 3 h | 0% |
-| 2C · Databricks and Genie | Port D and G, preserving their distinct tool sets. | L | 3 h | 0% |
-| 2R · Arm comparison | Check the warehouse matrix, role isolation and paired tools. | S | 1 h | 0% |
+| 2A · Knowledge and Snowflake | Add K prompts and S tools with access checks. | L | 2 h 30 min | 100% |
+| 2B · Neo4j | Port Databricks N and test rejection of unsupported graph and warehouse combinations. | L | 3 h | 100% |
+| 2C · Databricks and Genie | Port D and G, preserving their distinct tool sets. | L | 3 h | 100% |
+| 2R · Arm comparison | Check the warehouse matrix, role isolation and paired tools. | S | 1 h | 100% |
 | 3A · Attempt lifecycle | Persist graph progress and retain evidence across failures and retries. | L | 3 h | 0% |
 | 3B · Blind extraction | Extract quoted facts and implement deterministic accuracy checks. | L | 3 h | 0% |
 | 3C · SQL policy evidence | Evaluate trace evidence against the benchmark governance rules. | L | 3 h | 0% |
@@ -143,7 +143,7 @@ Trial dependencies are in the development group. Move each production dependency
 - **1C.** Implement native warehouse tools under `tools/`. Preserve read-only checks, role identity, row, size and timeout limits, and ordered SQL evidence. Exercise both dialects using fixtures. For every Databricks run, check deployed governance for all principals before inference, even for W or G alone. Verify a missing mask or row filter stops the run.
 - [x] **1R.** Run W from the new entry point on the [numeric example](04-acceptance.md#first-end-to-end-test). Trace its tool calls and obtain the expected MLflow score using a scripted blind extraction and recorded history. Confirm the new path imports no legacy runtime or evaluator. Capture this as a repeatable smoke test.
 
-**1R evidence.** The candidate built from the integration sources completed an isolated offline wheel smoke test. The synthetic answer was 42, with one MLflow assessment, strict score 1 and no policy break. The manifest, checkpoint and trace experiment identities matched. The 74 affected legacy test modules, statement-ID cases and replacement fixtures yielded 2,144 passing tests. Ruff lint and format passed, mypy checked 527 source files and all ten import contracts passed. The optional Snowflake pandas extra emits a PyArrow warning. The candidate uses the SQL connector directly. The study is synthetic and provides no live accuracy or billing result.
+**1R evidence, milestone `06852d17` on the integration branch.** The candidate built from the integration sources completed an isolated offline wheel smoke test. The synthetic answer was 42, with one MLflow assessment, strict score 1 and no policy break. The manifest, checkpoint and trace experiment identities matched. The 74 affected legacy test modules, statement-ID cases and replacement fixtures yielded 2,144 passing tests. Ruff lint and format passed, mypy checked 527 source files and all ten import contracts passed. The optional Snowflake pandas extra emits a PyArrow warning. The candidate uses the SQL connector directly. The study is synthetic and provides no live accuracy or billing result.
 
 ## Phase 2 · Cover the benchmark arms
 
@@ -154,7 +154,7 @@ Keep one execution graph and vary prompts, capabilities and input sources by arm
 | snow | S in `tools/snowflake.py` | Eight native `sf_*` tools in pair order. All S calls including base tools use the isolated layer reader. |
 | dbx | D in `tools/databricks.py` | Eight UC tools in pair order. Preserve the D base SQL fence. |
 | Neo4j engineer | N in `tools/neo4j.py` | Eight native tools. Keep role-specific P7 execution and reject Snowflake N. |
-| Genie engineer | G in `tools/genie.py` | One native `genie_ask` with scoped identity and attachment evidence. |
+| dbx | G in `tools/genie.py` | One native `genie_ask` with scoped identity and attachment evidence. |
 | Composition engineer | `arms.py` and prompts | Explicit native selection, W and K on both warehouses. Only K receives the shared knowledge text. Reject unsupported or surplus capabilities. |
 | Warehouse engineer | W tool boundary, shared context and restricted evidence | Preserve fences on W, K, N and D. S still requires read-only SQL. Keep principal and SQL evidence in artifacts. |
 | Integration engineer | Dependency and import rules, resources and wheel | Test combined access without importing either legacy package. |
@@ -164,11 +164,17 @@ All native factories take the bound backend and principal and return a tuple of 
 - **2A.** Add K's fixed knowledge text and S's Snowflake tools. Check W and K on both warehouses and S on Snowflake. Confirm role-specific access and tool names.
 - **2B.** Preserve Databricks N’s eight tools and role-specific behavior. Use domain operations directly without a legacy registry. The [current configuration](../eval/config/arms.yaml) permits N only on Databricks. Keep Snowflake N disabled here. The [Round 3 tracker](../docs/plans/snowflake-round-three.md) owns the mapping contract, graph inputs and SF-021 implementation. Coordinate one native implementation and defer its qualification to 4F after the SF-033 matcher.
 - **2C.** Port D and G on Databricks. Remove reliance on global handler configuration and keep scoped execution per principal. Check the [SDK waiter](08-sdk-review.md) against timeout, cancellation and expired results. Confirm G exposes only Genie and handles missing results, truncation and failed statements. Verify the D and N tool pairs. Resolve the older Genie description against the current arm configuration before freezing the fixtures.
-- [ ] **2R.** Compare declared tools, safe outputs and role isolation on every supported combination. Reject unsupported selections before inference. If the Snowflake N contract or graph is unavailable, retain the restriction, record the dependency and proceed with existing combinations. A four-arm Snowflake pilot remains blocked until N passes its own checks.
+- [x] **2R.** Compare declared tools, safe outputs and role isolation on every supported combination. Reject unsupported selections before inference. If the Snowflake N contract or graph is unavailable, retain the restriction, record the dependency and proceed with existing combinations. A four-arm Snowflake pilot remains blocked until N passes its own checks.
+
+**2R evidence.** The integrated run passed 826 tests with sockets disabled, including 220 replacement and reference tests. Ruff checked source formatting, mypy checked 539 files, all ten import contracts passed and dependency checks were clean. An isolated wheel exercised all eight supported warehouse and arm combinations, 31 packaged resources, the 43 mappings and a mocked Neo4j query.
+
+Review caught a mismatched knowledge prompt before inference, differences in public schemas and SQL visibility, missing G-only preflight coverage and a semantic result limit that affected only N. Regression tests now cover each correction. Missing filters or masks stop W and G for every tested principal. D, N and S reject explicit nulls, accept omitted optional arguments and retain a single 50,001-character semantic row. The 200-row semantic limit remains. Snowflake N stays disabled pending 4F. The tests use simulated services and provide no live quality or billing result.
+
+opopo verified the specific corrections requested by xol against the integrated files and tests. This decision covers offline work only.
 
 ## Phase 3 · Preserve evidence and score outcomes
 
-**Pending.** Every attempt leaves evidence, including attempts that never produce a final answer.
+**Offline implementation in progress.** The CLI assigns 3A–3C in parallel. The integration engineer owns experiment records and import boundaries, the replay engineer owns coverage and deterministic MLflow replay, and the composition engineer owns the candidate command and its integrated examples. Every attempt leaves evidence, including attempts that never produce a final answer.
 
 - **3A.** Use native checkpoints with distinct attempt threads. Keep section progress separate. Exercise a model error after SQL, a retry and a restart. Preserve every attempt's trace and usage. Prevent duplicate recovery of the same external action.
 - **3B.** In `evaluation/extract.py` and `evaluation/scorers.py`, bind a strict positional Pydantic schema through `create_agent` and read `structured_response`. Export JSON Schema with its version and digest. Test invalid output, quote retry, transport exhaustion, tolerance, ordering, refusals and unread outcomes. Keep the key isolated. Save validated evidence once for deterministic rescoring.

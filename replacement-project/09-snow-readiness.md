@@ -21,11 +21,11 @@ Assume each statement can cause a separate resume. For arithmetic below allow **
 |---|---:|---:|
 | One [tool statement](../src/pharma_semantic/shared/tool_contract.py#L25) | 60 + 120 | $0.135 |
 | One [auditor history window](../src/pharma_eval/scoring/audit_history.py#L178) | 60 + 120 | $0.135 |
-| One [preflight statement](../src/pharma_eval/agent/snowflake_preflight.py#L87) | 120 + 120 | $0.180 |
+| One [preflight statement](../src/pharma_eval/sf/preflight.py#L90) | 120 + 120 | $0.180 |
 | Base preflight, one W read and one history window | 108 × 240 + 2 × 180 | $19.71 |
 | Layer-inclusive preflight instead, same W read and history | 168 × 240 + 2 × 180 | $30.51 |
 
-The [preflight loops](../src/pharma_eval/agent/snowflake_preflight.py#L501-L524) give 22 fixed calls across four roles and the auditor plus one per non-VG table count and fingerprint. Local `data/manifest.json` and `data/fingerprints.json` each list 43 entries, conservatively counting all. Layer checks add four times eight setup/probe statements plus four times seven functions from the local `runs-local/snowflake-layer/deploy_plan.json`. Recount from frozen inputs. Include every additional connection setup, sample, audit window, retry and reconciliation call. At $3.25 per credit the layer-inclusive example reaches **$49.58** rounded up before cloud services.
+The [preflight loops](../src/pharma_eval/sf/preflight.py#L507-L528) give 22 fixed calls across four roles and the auditor plus one per non-VG table count and fingerprint. Local `data/manifest.json` and `data/fingerprints.json` each list 43 entries, conservatively counting all. Layer checks add four times eight setup/probe statements plus four times seven functions from the local `runs-local/snowflake-layer/deploy_plan.json`. Recount from frozen inputs. Include every additional connection setup, sample, audit window, retry and reconciliation call. At $3.25 per credit the layer-inclusive example reaches **$49.58** rounded up before cloud services.
 
 ## What still prevents dispatch
 

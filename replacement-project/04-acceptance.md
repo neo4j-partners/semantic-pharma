@@ -1,6 +1,6 @@
 # How to prove the replacement works
 
-Use this as the acceptance record for the [delivery plan](03-delivery-plan.md). All checks are **pending**. A passing framework demo proves only that one request completed. Release requires evidence that the experiment still measures the same thing.
+Use this as the acceptance record for the [delivery plan](03-delivery-plan.md). The [phase reviews](03-delivery-plan.md#phase-0--evaluate-the-replacement) record completed checks and open conditions. A passing framework demo proves only that one request completed. Release requires evidence that the experiment still measures the same thing.
 
 ## Establish the reference before changing behavior
 

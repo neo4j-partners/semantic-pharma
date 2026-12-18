@@ -17,18 +17,33 @@ from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import SecretStr, ValidationError
 
+from pharma_eval.arms import ArmInputs
 from pharma_eval.graph import CandidateAgent, build_agent, invoke_candidate
 from pharma_eval.tool_context import AttemptContext
 
 SESSION = AttemptContext(
     run_id="private-run",
-    role="sales",
-    purpose="analysis",
-    warehouse="dbx",
+    role="FIELD_SALES",
+    purposes=("private-analysis", "private-reporting"),
+    warehouse="databricks",
     principal="private-user",
     attempt_id="private-attempt",
+    arm="W",
+    question_id="private-Q1",
 )
 ANSWER = "The total is 42."
+
+
+def inputs(tool: BaseTool) -> ArmInputs:
+    return ArmInputs(
+        system_prompt="Use lookup.",
+        tools=(tool,),
+        knowledge_digest=None,
+        arm=SESSION.arm,
+        role=SESSION.role,
+        warehouse=SESSION.warehouse,
+        principal=SESSION.principal,
+    )
 
 
 def metric_tool(
@@ -157,8 +172,7 @@ def test_portable_agent(provider: str) -> None:
         )
         agent = build_agent(
             model,
-            tools=[metric_tool(calls)],
-            system_prompt="Use lookup.",
+            inputs=inputs(metric_tool(calls)),
             checkpointer=InMemorySaver(),
             thread_limit=2,
         )
@@ -201,8 +215,7 @@ def test_attempt_limit() -> None:
     bound = Mock(wraps=model)
     agent = build_agent(
         model,
-        tools=[metric_tool([])],
-        system_prompt="Read.",
+        inputs=inputs(metric_tool([])),
         checkpointer=InMemorySaver(),
         thread_limit=1,
     )
@@ -222,14 +235,58 @@ def test_attempt_limit() -> None:
     assert state["messages"][-1].response_metadata["stop_reason"] == "refusal"
 
 
+def test_invalid_context_stops_before_inference() -> None:
+    agent = Mock()
+    for invalid in (
+        replace(SESSION, role="sales"),
+        replace(SESSION, arm="S"),
+        replace(SESSION, warehouse="snowflake", arm="N"),
+        replace(SESSION, warehouse="unknown"),
+        replace(SESSION, question_id=""),
+        replace(SESSION, purposes=("",)),
+        replace(SESSION, attempt_id=" "),
+        replace(SESSION, experiment_id=""),
+        replace(SESSION, principal=""),
+    ):
+        with pytest.raises(ValueError):
+            invoke_candidate(agent, question="Total?", context=invalid)
+    agent.get_state.assert_not_called()
+    agent.invoke.assert_not_called()
+
+
+def test_composed_identity_checked_before_prompt() -> None:
+    model = scripted_model()
+    bound = Mock(wraps=model)
+    calls: list[tuple[str, str, AttemptContext]] = []
+    original = inputs(metric_tool(calls))
+    with patch.object(type(model), "bind_tools", return_value=bound):
+        for mismatch in (
+            replace(
+                original,
+                arm="K",
+                system_prompt="Private knowledge",
+                knowledge_digest="a" * 64,
+            ),
+            replace(original, role="MARKET_ACCESS"),
+            replace(original, warehouse="snowflake"),
+            replace(original, principal="other-person"),
+        ):
+            agent = build_agent(
+                model, inputs=mismatch, checkpointer=InMemorySaver(), thread_limit=3
+            )
+            with pytest.raises(ValueError, match="identity"):
+                invoke_candidate(agent, question="Total?", context=SESSION)
+    bound.invoke.assert_not_called()
+    assert not calls
+
+
 @pytest.mark.parametrize("metric", ["units", "other"])
 def test_private_content_rejected(metric: str) -> None:
     model = scripted_model(metric)
     bound = Mock(wraps=model)
     agent = build_agent(
         model,
-        tools=[metric_tool([], leak=True)],
-        system_prompt="Read.",
+        inputs=inputs(metric_tool([], leak=True)),
         checkpointer=InMemorySaver(),
         thread_limit=2,
     )
@@ -247,8 +304,7 @@ def test_timeout_after_read() -> None:
     bound.invoke.side_effect = [model.responses[0], TimeoutError("synthetic")]
     agent = build_agent(
         model,
-        tools=[metric_tool([])],
-        system_prompt="Read.",
+        inputs=inputs(metric_tool([])),
         checkpointer=InMemorySaver(),
         thread_limit=3,
     )
@@ -275,11 +331,18 @@ def test_checkpoint_identity() -> None:
     calls: list[tuple[str, str, AttemptContext]] = []
     saver = InMemorySaver()
 
-    def rebuild() -> CandidateAgent:
+    def rebuild(*, wrong_arm: bool = False) -> CandidateAgent:
+        bound_inputs = inputs(metric_tool(calls))
+        if wrong_arm:
+            bound_inputs = replace(
+                bound_inputs,
+                arm="K",
+                system_prompt="Private knowledge",
+                knowledge_digest="a" * 64,
+            )
         return build_agent(
             model,
-            tools=[metric_tool(calls)],
-            system_prompt="Read.",
+            inputs=bound_inputs,
             checkpointer=saver,
             thread_limit=3,
         )
@@ -290,15 +353,21 @@ def test_checkpoint_identity() -> None:
             invoke_candidate(agent, question=None, context=SESSION)
         with pytest.raises(TimeoutError):
             invoke_candidate(agent, question="Total?", context=SESSION)
+        # A valid W context alone cannot resume with another arm's prompt.
+        with pytest.raises(ValueError, match="composed arm identity"):
+            invoke_candidate(rebuild(wrong_arm=True), question=None, context=SESSION)
         agent = rebuild()
         with pytest.raises(ValueError, match="exists"):
             invoke_candidate(agent, question="Again?", context=SESSION)
         for changed in (
             replace(SESSION, run_id="other"),
-            replace(SESSION, role="other"),
+            replace(SESSION, role="COMP_ANALYST"),
             replace(SESSION, principal="other"),
-            replace(SESSION, purpose="other"),
-            replace(SESSION, warehouse="other"),
+            replace(SESSION, purposes=()),
+            replace(SESSION, purposes=tuple(reversed(SESSION.purposes))),
+            replace(SESSION, arm="K"),
+            replace(SESSION, question_id="Q2"),
+            replace(SESSION, warehouse="snowflake"),
             replace(SESSION, experiment_id="other"),
         ):
             with pytest.raises(ValueError, match="identity"):

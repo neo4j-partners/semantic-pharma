@@ -76,7 +76,7 @@ Use framework checkpoints for recovery and [MLflow traces for evaluation](https:
 
 ### Before the first model call
 
-For every Databricks warehouse run, including W-only and G-only runs, check deployed masks and row filters across all principals. Refuse missing or inconsistent controls. Keep the [deployed governance check](../src/pharma_eval/agent/governance_check.py) distinct from the independent policy definitions used for audit. For Snowflake, validate the approved roles, graph identity where applicable and [session isolation](07-snowflake.md).
+For every Databricks warehouse run, including W-only and G-only runs, check deployed masks and row filters across all principals. Refuse missing or inconsistent controls. Keep the [deployed governance check](../src/pharma_eval/tools/preflight.py) distinct from the independent policy definitions used for audit. For Snowflake, validate the approved roles, graph identity where applicable and [session isolation](07-snowflake.md).
 
 ### What the model sees
 

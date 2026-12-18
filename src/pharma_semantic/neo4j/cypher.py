@@ -12,7 +12,12 @@ import re
 from functools import cache
 from pathlib import Path
 
-CYPHER_DIR = Path(__file__).resolve().parents[3] / "semantic" / "neo4j"
+_BUNDLED_QUERIES = Path(__file__).with_name("_queries")
+CYPHER_DIR = (
+    _BUNDLED_QUERIES
+    if _BUNDLED_QUERIES.is_dir()
+    else Path(__file__).resolve().parents[3] / "semantic" / "neo4j"
+)
 SCHEMA_FILE = "schema.cypher"
 LOAD_FILE = "load.cypher"
 TOOLS_FILE = "tools.cypher"

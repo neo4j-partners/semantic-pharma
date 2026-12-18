@@ -65,6 +65,10 @@ SDK_DEBUG_INFO = re.compile(r"\. (?:Config|Env): .*\Z", re.DOTALL)
 class InfraError(Exception):
     """A platform could not be reached or failed on its side. The run ends here."""
 
+    def __init__(self, message: str, *, statement_id: str | None = None) -> None:
+        super().__init__(message)
+        self.statement_id = statement_id
+
 
 NETWORK_ERRORS = (
     InfraError,

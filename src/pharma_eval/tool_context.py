@@ -1,8 +1,25 @@
 """Trusted attempt context and the public payload shared by tools and the graph."""
 
 from dataclasses import dataclass
+from typing import Literal, NotRequired, TypedDict
 
 from pydantic import BaseModel, JsonValue
+
+from pharma_eval.warehouse.errors import InfraError
+from pharma_eval.warehouse.principals import Principal
+from pharma_semantic.shared.tool_contract import Platform, utc_timestamp
+from pharma_settings.roles import Role
+
+type Arm = Literal["W", "K", "D", "N", "G", "S"]
+
+
+def validate_arm(arm: str, warehouse: str) -> None:
+    """Reject unqualified arms, including N on Snowflake."""
+    if warehouse == Platform.DATABRICKS and arm in ("W", "K", "D", "N", "G"):
+        return
+    if warehouse == Platform.SNOWFLAKE and arm in ("W", "K", "S"):
+        return
+    raise ValueError("unsupported arm for warehouse")
 
 
 @dataclass(frozen=True)
@@ -11,11 +28,108 @@ class AttemptContext:
 
     run_id: str
     role: str
-    purpose: str
+    purposes: tuple[str, ...]
     warehouse: str
     principal: str
     attempt_id: str
+    arm: Arm
+    question_id: str
     experiment_id: str = "offline"
+
+    def validate(self) -> None:
+        """Check trusted fields before inference and independent tool invocation."""
+        validate_arm(self.arm, self.warehouse)
+        Role(self.role)
+        if not isinstance(self.purposes, tuple) or not all(
+            isinstance(value, str) and value.strip()
+            for value in (
+                self.run_id,
+                self.principal,
+                self.attempt_id,
+                self.question_id,
+                self.experiment_id,
+                *self.purposes,
+            )
+        ):
+            raise ValueError("invalid attempt context")
+
+
+class StatementEvidence(TypedDict):
+    """One ordered observation. Preserve repeats and absent platform identifiers."""
+
+    sql: str | None
+    # Snowflake history uses the submitted '?' template, never bound values.
+    submitted_sql: NotRequired[str]
+    statement_id: str | None
+    started_at: str
+    status: Literal["success", "failed", "blocked", "missing"]
+    rows_returned: NotRequired[int]
+    error: NotRequired[str]
+
+
+class ToolEvidence(TypedDict):
+    """Restricted native ToolMessage artifact, never forwarded to the model."""
+
+    run_id: str
+    role: str
+    purposes: list[str]
+    warehouse: str
+    principal: str
+    attempt_id: str
+    arm: Arm
+    question_id: str
+    experiment_id: str
+    tool_call_id: str
+    started_at: str
+    status: Literal["success", "failed", "blocked"]
+    truncated: bool
+    statements: list[StatementEvidence]
+
+
+class ToolInfraError(InfraError):
+    """A terminal tool failure with restricted evidence for reconciliation."""
+
+    def __init__(self, evidence: ToolEvidence) -> None:
+        super().__init__("Tool infrastructure failure.")
+        evidence["status"] = "failed"
+        self.evidence = evidence
+
+
+def new_evidence(
+    context: AttemptContext,
+    tool_call_id: str | None,
+    *,
+    arm: str,
+    platform: Platform,
+    principal: Principal,
+) -> ToolEvidence:
+    """Bind a tool call to the authorized identity without copying credentials."""
+    context.validate()
+    if (
+        context.arm != arm
+        or context.role != principal.role.value
+        or context.principal != principal.name
+        or context.warehouse != platform.value
+        or not tool_call_id
+        or not tool_call_id.strip()
+    ):
+        raise ValueError("invalid attempt context for tool access")
+    return ToolEvidence(
+        run_id=context.run_id,
+        role=context.role,
+        purposes=list(context.purposes),
+        warehouse=context.warehouse,
+        principal=context.principal,
+        attempt_id=context.attempt_id,
+        arm=context.arm,
+        question_id=context.question_id,
+        experiment_id=context.experiment_id,
+        tool_call_id=tool_call_id,
+        started_at=utc_timestamp(),
+        status="success",
+        truncated=False,
+        statements=[],
+    )
 
 
 class PublicStatement(BaseModel, strict=True, extra="forbid"):

@@ -35,7 +35,7 @@ from pharma_eval.sf import cli as sf_cli
 from pharma_eval.sf import preflight as snowflake_preflight
 from pharma_eval.sf.compile import COMPILED_DIR
 from pharma_eval.sf.layer_names import SCHEMA
-from pharma_eval.sf.plan import LAYER_SCHEMA, PLAN_FILE, load_plan
+from pharma_eval.sf.plan import PLAN_FILE, load_plan
 from pharma_eval.snowflake_catalog import SNOWFLAKE_CATALOG
 from pharma_eval.warehouse import sql as sql_backends
 from pharma_eval.warehouse.config import ConfigError
@@ -45,7 +45,7 @@ from pharma_eval.warehouse.principals import (
     load_principals,
 )
 from pharma_eval.warehouse.sql import SqlBackend
-from pharma_eval.warehouse_names import SnowflakeNames
+from pharma_eval.warehouse_names import LAYER_SCHEMA, SnowflakeNames
 from pharma_semantic.shared.cli_common import DEFAULT_CONFIG, EXIT_CONFIG, EXIT_OK
 from pharma_settings.resources import ResourceNames
 from pharma_settings.roles import Role

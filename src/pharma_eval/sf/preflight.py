@@ -44,7 +44,6 @@ from pharma_eval.fingerprints import (
 from pharma_eval.sf.plan import (
     BASE_SCHEMA,
     GOVERNED_VIEWS,
-    LAYER_SCHEMA,
     PLAN_FILE,
     read_plan,
 )
@@ -70,6 +69,7 @@ from pharma_eval.warehouse.sql import (
 from pharma_eval.warehouse_names import (
     COMMITTED_DATABASE,
     LAYER_READER_ROLE,
+    LAYER_SCHEMA,
     SnowflakeNames,
 )
 from pharma_load.dialects import Dialect

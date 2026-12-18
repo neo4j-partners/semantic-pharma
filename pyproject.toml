@@ -84,8 +84,11 @@ packages = [
 ]
 
 [tool.hatch.build.targets.wheel.force-include]
+"contracts/tables.json" = "pharma_semantic/shared/tables.json"
 "semantic/databricks/governance/40_governance.sql" = "pharma_eval/warehouse/40_governance.sql"
-"semantic/shared/knowledge/policies.yaml" = "pharma_eval/warehouse/policies.yaml"
+"semantic/neo4j/tools.cypher" = "pharma_semantic/neo4j/_queries/tools.cypher"
+"semantic/shared/certified" = "pharma_semantic/shared/certified"
+"semantic/shared/knowledge" = "pharma_semantic/shared/_knowledge"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -415,7 +418,8 @@ layers = [
     "agent",
     "candidate",
     "sf | graph",
-    "evaluation | tools",
+    "arms",
+    "evaluation | tools | prompts",
     "experiment",
     "tool_context",
     "fingerprints",
@@ -433,7 +437,9 @@ id = "candidate-blind"
 name = "Execution and design cannot import evaluation, keys or legacy records"
 type = "forbidden"
 source_modules = [
+    "pharma_eval.arms",
     "pharma_eval.graph",
+    "pharma_eval.prompts",
     "pharma_eval.sf",
     "pharma_eval.tools",
     "pharma_eval.experiment",

@@ -7,9 +7,13 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-DEFAULT_KNOWLEDGE_DIR = Path("semantic/shared/knowledge")
-REPO_KNOWLEDGE_DIR = Path(__file__).resolve().parents[3] / DEFAULT_KNOWLEDGE_DIR
-"""The repository's knowledge, for code that runs without a ``--knowledge`` option."""
+_BUNDLED_KNOWLEDGE = Path(__file__).with_name("_knowledge")
+if _BUNDLED_KNOWLEDGE.is_dir():
+    DEFAULT_KNOWLEDGE_DIR = REPO_KNOWLEDGE_DIR = _BUNDLED_KNOWLEDGE
+else:
+    # Local CLIs accept a relative input directory. Tools use the checkout's copy.
+    DEFAULT_KNOWLEDGE_DIR = Path("semantic/shared/knowledge")
+    REPO_KNOWLEDGE_DIR = Path(__file__).resolve().parents[3] / DEFAULT_KNOWLEDGE_DIR
 
 DATABASE_PLACEHOLDER = "${SNOWFLAKE_DATABASE}"
 """Stands for the database name in the native Snowflake files."""

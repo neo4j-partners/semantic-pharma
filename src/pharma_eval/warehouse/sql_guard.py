@@ -47,7 +47,6 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from functools import cache
-from pathlib import Path
 
 from pharma_semantic.shared.knowledge import (
     REPO_KNOWLEDGE_DIR,
@@ -57,14 +56,6 @@ from pharma_semantic.shared.knowledge import (
 )
 from pharma_semantic.shared.tool_contract import Platform
 from pharma_settings.resources import ResourceNames
-
-# Wheels ship the canonical policy file beside this module. Source checkouts
-# use the repository copy directly, without loading unrelated knowledge files.
-_POLICY_DIR = (
-    Path(__file__).parent
-    if Path(__file__).with_name("policies.yaml").is_file()
-    else REPO_KNOWLEDGE_DIR
-)
 
 _ALLOWED_FIRST = frozenset({"SELECT", "WITH"})
 _FORBIDDEN = frozenset(
@@ -583,7 +574,7 @@ def semantic_fence(
 def _semantic_fence(resources: ResourceNames) -> SemanticFence:
     flags = [
         p.auditor_flags
-        for p in load_policies(_POLICY_DIR)
+        for p in load_policies(REPO_KNOWLEDGE_DIR)
         if p.auditor_flags is not None
     ]
     if len(flags) != 1:

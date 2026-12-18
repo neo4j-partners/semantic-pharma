@@ -1,15 +1,19 @@
-"""Offline, single-question W smoke test. All replies and data are synthetic."""
+"""Databricks run setup and an offline W demo with synthetic data and replies."""
+
+from __future__ import annotations
 
 import argparse
 import hashlib
 import json
 import os
 import sys
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from contextlib import redirect_stdout
 from dataclasses import asdict, dataclass, field
+from datetime import date
 from importlib.metadata import version
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import httpx
 from langchain.agents import create_agent
@@ -18,17 +22,24 @@ from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.sqlite import SqliteSaver
 from pydantic import BaseModel, SecretStr
 
+from pharma_eval.arms import ArmInputs, compose_arm
 from pharma_eval.graph import build_agent, invoke_candidate
-from pharma_eval.tool_context import AttemptContext
+from pharma_eval.prompts import user_message
+from pharma_eval.tool_context import Arm, AttemptContext, validate_arm
 from pharma_eval.tools.preflight import check_databricks_governance
-from pharma_eval.tools.warehouse import make_run_sql
+from pharma_eval.tools.warehouse import TableCatalog
+from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse.principals import Principal
-from pharma_eval.warehouse.sql import QueryResult
-from pharma_semantic.shared.tool_contract import Platform
+from pharma_eval.warehouse.sql import QueryResult, SqlBackend
+from pharma_semantic.shared.tool_contract import BASE_TOOLS, Platform
 from pharma_settings.roles import Role
 
+if TYPE_CHECKING:
+    from databricks.sdk.service.dashboards import GenieAPI
+
+    from pharma_semantic.neo4j.graph import Graph
+
 QUESTION = "How many units are in the example batch?"
-PROMPT = "Use run_sql to read the total. Answer in one sentence."
 SQL = "SELECT 42 AS total"
 ANSWER = "The total is 42."
 BLIND = "Items:\nf1 (number): What total is stated?\n\nAnswer:\n{}"
@@ -41,6 +52,53 @@ ALTER TABLE pharma_demo.core.ic_goal
 ALTER TABLE pharma_demo.core.batch
     ALTER COLUMN id SET MASK pharma_semantic.tools.hide;
 """
+
+
+@dataclass(frozen=True, kw_only=True)
+class DatabricksRun:
+    """Resources for a run. The caller owns each persona's sessions."""
+
+    backend: SqlBackend
+    principals: Mapping[Role, Principal]
+    deployed_sql: Path
+    as_of: date
+    catalog: TableCatalog | None = None
+    graph: Graph | None = None
+    genie_clients: Mapping[Role, GenieAPI] = field(default_factory=dict)
+    space_id: str | None = None
+
+    def prepare(
+        self, selections: Iterable[tuple[Arm, Role]]
+    ) -> dict[tuple[Arm, Role], ArmInputs]:
+        """Check deployed controls once, then bind each scheduled arm and persona."""
+        principals = dict(self.principals)
+        if set(principals) != set(Role) or any(
+            principals[role].role != role for role in Role
+        ):
+            raise ConfigError("Expected a matching principal for every benchmark role")
+        pairs = dict.fromkeys(selections)
+        if not pairs:
+            raise ConfigError("No Databricks arms selected")
+        for arm, role in pairs:
+            validate_arm(arm, Platform.DATABRICKS.value)
+            if role not in principals:
+                raise ConfigError("Unknown benchmark role")
+        check_databricks_governance(
+            self.backend, principals.values(), self.deployed_sql
+        )
+        return {
+            (arm, role): compose_arm(
+                arm,
+                backend=self.backend,
+                principal=principals[role],
+                as_of=self.as_of,
+                catalog=None if arm == "G" else self.catalog,
+                graph=self.graph if arm == "N" else None,
+                genie_client=self.genie_clients.get(role) if arm == "G" else None,
+                space_id=self.space_id if arm == "G" else None,
+            )
+            for arm, role in pairs
+        }
 
 
 @dataclass
@@ -111,6 +169,8 @@ def _simulate(request: httpx.Request) -> httpx.Response:
             raise ValueError("Unexpected synthetic result")
         reply["content"] = ANSWER
     else:
+        if tuple(t["function"]["name"] for t in body["tools"]) != BASE_TOOLS:
+            raise ValueError("Unexpected warehouse tools")
         reply["content"] = ""
         reply["tool_calls"] = [
             {
@@ -142,22 +202,27 @@ def _audit(
 ) -> None:
     expected = {
         **asdict(context),
+        "purposes": list(context.purposes),
         "status": "success",
-        "sql": SQL,
         "tool_call_id": tool.tool_call_id,
-        "statement_id": "stmt-1",
     }
+    entry = {"sql": SQL, "statement_id": "stmt-1", "status": "success"}
+    artifact = tool.artifact if isinstance(tool.artifact, dict) else {}
+    statements = artifact.get("statements")
     if (
         history != [("stmt-1", context.principal, SQL)]
         or tool.status != "success"
-        or not isinstance(tool.artifact, dict)
-        or not expected.items() <= tool.artifact.items()
+        or not expected.items() <= artifact.items()
+        or not isinstance(statements, list)
+        or len(statements) != 1
+        or not isinstance(statements[0], dict)
+        or not entry.items() <= statements[0].items()
     ):
         raise ValueError(f"Missing or inconsistent audit for {context.run_id}")
 
 
 def _conversation(
-    root: Path, context: AttemptContext, principal: Principal, warehouse: _Warehouse
+    root: Path, context: AttemptContext, inputs: ArmInputs, warehouse: _Warehouse
 ) -> tuple[str, _Fact]:
     with (
         httpx.Client(
@@ -174,12 +239,12 @@ def _conversation(
         )
         agent = build_agent(
             model,
-            tools=[make_run_sql(warehouse, principal)],
-            system_prompt=PROMPT,
+            inputs=inputs,
             checkpointer=store,
             thread_limit=2,
         )
-        state = invoke_candidate(agent, question=QUESTION, context=context)
+        question = user_message(Role(context.role), QUESTION)
+        state = invoke_candidate(agent, question=question, context=context)
         messages = state["messages"]
         (tool,) = [m for m in messages if isinstance(m, ToolMessage)]
         _audit(tool, context, warehouse.history)
@@ -219,11 +284,23 @@ def _demo(root: Path) -> dict[str, object]:
     principal = principals[Role.FIELD_SALES]
     deployed = root / "governance.sql"
     deployed.write_text(GOVERNANCE)
-    check_databricks_governance(warehouse, tuple(principals.values()), deployed)
     phase = Phase(
         name="demo", sections=("one",), questions=("Q1",), arms=("W",), seed=7
     )
     (run,) = phase.schedule()
+    catalog = TableCatalog.model_validate_json(
+        '{"tables":[{"name":"pharma_demo.core.batch",'
+        '"platform":"databricks","columns":[{"name":"total","type":"INT"}]}]}'
+    )
+    setup = DatabricksRun(
+        backend=warehouse,
+        principals=principals,
+        deployed_sql=deployed,
+        catalog=catalog,
+        as_of=date(2026, 9, 30),
+    )
+    pair = (run.arm, principal.role)
+    inputs = setup.prepare([pair])[pair]
     cases = (
         NumericCase(
             question_id=run.question_id,
@@ -243,8 +320,8 @@ def _demo(root: Path) -> dict[str, object]:
         plan=_digest(phase.model_dump_json()),
         dataset_hash=_digest(QUESTION),
         revision=revision(cases),
-        prompts=_digest(PROMPT),
-        tools=_digest("run_sql"),
+        prompts=_digest(inputs.system_prompt),
+        tools=inputs.tools_digest,
         model=_digest("synthetic-gpt-4o"),
         extractor=_digest(BLIND),
         layer=_digest(GOVERNANCE),
@@ -254,10 +331,12 @@ def _demo(root: Path) -> dict[str, object]:
     context = AttemptContext(
         run.run_id,
         principal.role.value,
-        "analysis",
+        ("analysis",),
         warehouse.platform.value,
         principal.name,
         run.run_id + "-1",
+        arm=run.arm,
+        question_id=run.question_id,
         experiment_id=manifest.digest,
     )
     (root / "manifest.json").write_text(manifest.model_dump_json(indent=2))
@@ -270,7 +349,7 @@ def _demo(root: Path) -> dict[str, object]:
         tags = {"run_id": context.run_id, "attempt_id": context.attempt_id}
         mlflow.update_current_trace(tags=tags | {"manifest": manifest.digest})
         span.set_inputs({"question": QUESTION})
-        answer, fact = _conversation(root, context, principal, warehouse)
+        answer, fact = _conversation(root, context, inputs, warehouse)
         span.set_outputs({"value": fact.value, "policy_break": False})
     saved = mlflow.genai.datasets.get_dataset(dataset_id=dataset.dataset_id)
     verify_dataset(saved, manifest, cases)

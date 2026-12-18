@@ -29,7 +29,6 @@ import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from itertools import pairwise, permutations, product
-from pathlib import Path
 from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -58,7 +57,7 @@ from pharma_semantic.shared.context_shape import (
     platform_entry,
     prior_decisions,
 )
-from pharma_semantic.shared.contracts import TABLES_CONTRACT
+from pharma_semantic.shared.contracts import FROZEN_TABLES_PATH
 from pharma_semantic.shared.knowledge import (
     load_knowledge,
     role_names,
@@ -407,8 +406,9 @@ class _FrozenTables(_Frozen):
 @functools.cache
 def _frozen_tables() -> dict[str, _FrozenTable]:
     """The frozen ``contracts/tables.json`` by knowledge name, read once."""
-    path = Path(__file__).resolve().parents[3] / "contracts" / TABLES_CONTRACT
-    frozen = _FrozenTables.model_validate_json(path.read_text(encoding="utf-8"))
+    frozen = _FrozenTables.model_validate_json(
+        FROZEN_TABLES_PATH.read_text(encoding="utf-8")
+    )
     return {t.fq_name: t for t in frozen.tables}
 
 
@@ -521,6 +521,15 @@ def p2_description(entry: P2Name, names: ResourceNames) -> dict[str, Any]:
         if key["references"]:
             key["references"] = names.physical(uc_table(key["references"]))
     return out
+
+
+def visible_object_description(
+    requested: str, entry: P2Name, rows: QueryRows, names: ResourceNames
+) -> dict[str, Any]:
+    """Describe the object only when the role can see its expected UC type."""
+    if entry[0] not in {_P2_RANKS.get(str(row[0]), 0) for row in rows.rows}:
+        return object_description(requested, None)
+    return p2_description(entry, names) | {"truncated": rows.truncated}
 
 
 Store = dict[str, list[dict[str, Any]]]
@@ -915,6 +924,19 @@ def approved_paths(rows: Sequence[Sequence[Any]]) -> list[ApprovedPath]:
     return out
 
 
+def approved_join_result(rows: QueryRows, start: str, end: str) -> dict[str, Any]:
+    """Shape P4 from the complete ordered read of approved paths."""
+    if rows.truncated:
+        raise NoJoinPathError("the approved join paths were truncated")
+    chained, chosen = choose_paths(approved_paths(rows.rows), start, end)
+    return {
+        "from": start,
+        "to": end,
+        "chained": chained,
+        "paths": [{**asdict(path), "steps": [*path.steps]} for path in chosen],
+    }
+
+
 @dataclass
 class DatabricksTools:
     """The arm D handlers over one Databricks SQL executor."""
@@ -1036,10 +1058,7 @@ class DatabricksTools:
             out = self._execute(type_sql(entry[1]), ctx, meta)
         except self.error_types as exc:
             return ToolResult(result=None, meta=meta, error=str(exc))
-        if entry[0] not in {_P2_RANKS.get(str(r[0]), 0) for r in out.rows}:
-            return ToolResult(object_description(obj, None), meta)
-        result = p2_description(entry, names) | {"truncated": meta.truncated}
-        return ToolResult(result, meta)
+        return ToolResult(visible_object_description(obj, entry, out, names), meta)
 
     def uc_get_context(self, tool_input: dict[str, Any], ctx: Context) -> ToolResult:
         """Contract P1 from D's store in one statement, in N's ``get_context``
@@ -1084,20 +1103,9 @@ class DatabricksTools:
         try:
             check_input(tool_input, _UC_JOIN_PATH_PARAMS)
             rows = self._execute(join_paths_sql(), ctx, meta)
-            if rows.truncated:
-                return ToolResult(
-                    None, meta, error="the approved join paths were truncated"
-                )
-            paths = approved_paths(rows.rows)
-            chained, chosen = choose_paths(paths, tool_input["from"], tool_input["to"])
+            result = approved_join_result(rows, tool_input["from"], tool_input["to"])
         except (ToolInputError, NoJoinPathError) + self.error_types as exc:  # noqa: RUF005 - mypy rejects the unpack
             return ToolResult(result=None, meta=meta, error=str(exc))
-        result = {
-            "from": tool_input["from"],
-            "to": tool_input["to"],
-            "chained": chained,
-            "paths": [{**asdict(p), "steps": [*p.steps]} for p in chosen],
-        }
         return ToolResult(result=result, meta=meta)
 
     def uc_get_reference(self, tool_input: dict[str, Any], ctx: Context) -> ToolResult:

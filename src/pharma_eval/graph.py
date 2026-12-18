@@ -2,9 +2,9 @@
 
 import hashlib
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import asdict
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from langchain.agents import create_agent
 from langchain.agents.middleware import (
@@ -18,7 +18,6 @@ from langchain.agents.middleware.types import (
     InputAgentState,
     OutputAgentState,
 )
-from langchain.tools import BaseTool
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
@@ -27,6 +26,9 @@ from langgraph.graph.state import CompiledStateGraph
 from pydantic import ValidationError
 
 from pharma_eval.tool_context import AttemptContext, PublicMeta, PublicToolResult
+
+if TYPE_CHECKING:
+    from pharma_eval.arms import ArmInputs
 
 type CandidateAgent = CompiledStateGraph[
     AgentState[Any], AttemptContext, InputAgentState, OutputAgentState[Any]
@@ -59,37 +61,37 @@ def _public_message(message: ToolMessage) -> ToolMessage:
     )
 
 
-@wrap_model_call
-def _model_view(
-    request: ModelRequest[AttemptContext],
-    handler: Callable[[ModelRequest[AttemptContext]], ModelResponse],
-) -> ModelResponse:
-    """Keep complete native tool messages in state for restricted audit."""
-    return handler(
-        request.override(
-            messages=[
-                _public_message(m) if isinstance(m, ToolMessage) else m
-                for m in request.messages
-            ]
-        )
-    )
-
-
 def build_agent(
     model: BaseChatModel,
     *,
-    tools: Sequence[BaseTool],
-    system_prompt: str,
+    inputs: "ArmInputs",
     checkpointer: BaseCheckpointSaver[Any],
     thread_limit: int,
 ) -> CandidateAgent:
     """Build a free-form answering agent with a persistent model-turn limit."""
     if thread_limit < 1:
         raise ValueError("thread_limit must be positive")
+
+    @wrap_model_call
+    def _model_view(
+        request: ModelRequest[AttemptContext],
+        handler: Callable[[ModelRequest[AttemptContext]], ModelResponse],
+    ) -> ModelResponse:
+        """Check the bound identity before exposing the prompt, including on resume."""
+        inputs.validate(request.runtime.context)
+        return handler(
+            request.override(
+                messages=[
+                    _public_message(m) if isinstance(m, ToolMessage) else m
+                    for m in request.messages
+                ]
+            )
+        )
+
     return create_agent(
         model,
-        tools=tools,
-        system_prompt=system_prompt,
+        tools=inputs.tools,
+        system_prompt=inputs.system_prompt,
         context_schema=AttemptContext,
         checkpointer=checkpointer,
         middleware=[
@@ -106,10 +108,7 @@ def invoke_candidate(
     context: AttemptContext,
 ) -> OutputAgentState[Any]:
     """Start an attempt with its question or resume its checkpoint with None."""
-    if not context.attempt_id.strip():
-        raise ValueError("An attempt ID is required")
-    if not context.experiment_id.strip():
-        raise ValueError("An experiment ID is required")
+    context.validate()
     config: RunnableConfig = {
         "max_concurrency": 1,
         "configurable": {"thread_id": context.attempt_id},

@@ -9,12 +9,13 @@ from unittest.mock import Mock
 import pytest
 from langchain.tools import BaseTool, ToolRuntime
 from langchain_core.messages import ToolMessage
+from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic import ValidationError
 
-from pharma_eval.tool_context import AttemptContext
+from pharma_eval.tool_context import Arm, AttemptContext, ToolInfraError
 from pharma_eval.tools.warehouse import TableCatalog, make_run_sql, warehouse_tools
 from pharma_eval.warehouse.errors import InfraError
-from pharma_eval.warehouse.principals import Principal
+from pharma_eval.warehouse.principals import Principal, SnowflakeCredentials
 from pharma_eval.warehouse.sql import (
     QueryResult,
     SqlBackend,
@@ -30,7 +31,14 @@ from pharma_settings.roles import Role
 
 USER = Principal(role=Role.FIELD_SALES, name="private-user")
 CTX = AttemptContext(
-    "run", USER.role.value, "analysis", "databricks", USER.name, "try-1"
+    "run",
+    USER.role.value,
+    ("analysis", "reporting"),
+    "databricks",
+    USER.name,
+    "try-1",
+    arm="W",
+    question_id="Q1",
 )
 SQL = "SELECT 42 AS total"
 
@@ -41,7 +49,9 @@ def backend(platform: Platform = Platform.DATABRICKS) -> Mock:
     return db
 
 
-def call(tool: BaseTool, context: AttemptContext = CTX, **args: object) -> ToolMessage:
+def call(
+    tool: BaseTool, context: AttemptContext = CTX, /, **args: object
+) -> ToolMessage:
     runtime: ToolRuntime[AttemptContext] = ToolRuntime(
         state={},
         context=context,
@@ -79,11 +89,21 @@ def test_native_read_and_artifact(platform: Platform) -> None:
             "row_count": 1,
             "truncated": False,
         },
-        "meta": {"truncated": False, "sql": []},
+        "meta": {"truncated": False, "sql": [{"sql": SQL}]},
     }
     audit = result.artifact
     assert audit["status"] == "success" and audit["tool_call_id"] == "t1"
-    assert audit["statement_id"] == "stmt-1" and audit["sql"] == SQL
+    assert audit["statements"] == [
+        {
+            "statement_id": "stmt-1",
+            "sql": SQL,
+            "started_at": audit["started_at"],
+            "status": "success",
+            "rows_returned": 1,
+        }
+    ]
+    assert audit["arm"] == "W" and audit["question_id"] == "Q1"
+    assert audit["purposes"] == ["analysis", "reporting"]
     assert audit["principal"] == USER.name and audit["role"] == USER.role.value
     assert audit["attempt_id"] == CTX.attempt_id and audit["run_id"] == CTX.run_id
     assert audit["warehouse"] == platform.value and audit["started_at"]
@@ -102,7 +122,9 @@ def test_guard_rejections_are_not_executions(sql: str) -> None:
     db = backend(Platform.SNOWFLAKE)
     result = call(make_run_sql(db, USER), replace(CTX, warehouse="snowflake"), sql=sql)
     assert result.status == "error" and result.artifact["status"] == "blocked"
-    assert result.artifact["sql"] == sql and result.artifact["statement_id"] is None
+    (statement,) = result.artifact["statements"]
+    assert statement["sql"] == sql and statement["statement_id"] is None
+    assert statement["status"] == "blocked"
     assert payload(result)["result"] is None
     db.execute.assert_not_called()
 
@@ -111,20 +133,107 @@ def test_identity_and_input_checks_before_dispatch() -> None:
     db = backend()
     run = make_run_sql(db, USER)
     for context in (
-        replace(CTX, role="other"),
+        replace(CTX, role=Role.MARKET_ACCESS.value),
         replace(CTX, principal="other"),
         replace(CTX, warehouse="snowflake"),
-        replace(CTX, purpose=""),
+        replace(CTX, purposes=("analysis", " ")),
+        replace(CTX, question_id=" "),
+        replace(CTX, arm="K"),
     ):
         with pytest.raises(ValueError):
             call(run, context, sql=SQL)
-    with pytest.raises(ValidationError):
-        call(run, sql=SQL, role="other")
+    for field in ("role", "principal", "arm", "question_id", "purposes", "warehouse"):
+        with pytest.raises(ValidationError):
+            call(run, sql=SQL, **{field: "other"})
     with pytest.raises(ValidationError):
         call(run, sql=42)
+    with pytest.raises(ValidationError):
+        call(run)
+    with pytest.raises(TypeError, match="trusted tool runtime"):
+        call(run, sql=SQL, runtime={"context": {}})
     with pytest.raises(ValueError):
         make_run_sql(backend(Platform.FABRIC), USER)
     db.execute.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "arm, platform",
+    [
+        ("W", Platform.DATABRICKS),
+        ("K", Platform.DATABRICKS),
+        ("N", Platform.DATABRICKS),
+        ("D", Platform.DATABRICKS),
+        ("W", Platform.SNOWFLAKE),
+        ("K", Platform.SNOWFLAKE),
+    ],
+)
+def test_base_sql_fence(arm: Arm, platform: Platform) -> None:
+    db = backend(platform)
+    context = replace(CTX, arm=arm, warehouse=platform.value, purposes=())
+    run = make_run_sql(db, USER, arm=arm)
+    result = call(run, context, sql="SELECT * FROM pharma_semantic.metrics.x")
+    assert result.artifact["status"] == "blocked"
+    assert result.artifact["purposes"] == []
+    db.execute.assert_not_called()
+
+
+def test_arm_and_layer_reader_isolation(root: Path) -> None:
+    db = backend(Platform.SNOWFLAKE)
+    credentials = SnowflakeCredentials(
+        user="TEST_USER", private_key_path="TEST_PATH", role="MARKET_ACCESS"
+    )
+    with pytest.raises(ValueError, match="persona"):
+        make_run_sql(db, replace(USER, snowflake=credentials))
+    catalog = TableCatalog.load(
+        root / "eval/config/tables.snowflake.json", {"SNOWFLAKE_DATABASE": "SYNTHETIC"}
+    )
+    for invalid in ("D", "N", "G", "S"):
+        with pytest.raises(ValueError):
+            warehouse_tools(db, USER, catalog, arm=invalid)
+    for invalid_dbx in ("S", "G"):
+        with pytest.raises(ValueError):
+            make_run_sql(backend(), USER, arm=invalid_dbx)
+    db.layer_reader = True
+    for invalid_base in ("W", "K"):
+        with pytest.raises(ValueError):
+            warehouse_tools(db, USER, catalog, arm=invalid_base)
+    ctx = replace(CTX, arm="S", warehouse="snowflake")
+    listing, describe, run = warehouse_tools(db, USER, catalog, arm="S")
+    for base, args in (
+        (listing, {}),
+        (describe, {"table": "bom"}),
+        (run, {"sql": SQL}),
+    ):
+        with pytest.raises(ValueError, match="attempt"):
+            call(base, replace(ctx, arm="W"), **args)
+    for unsafe in ("DELETE FROM x", "SELECT 1; SELECT 2", "SELECT SYSTEM$WAIT(1)"):
+        assert call(run, ctx, sql=unsafe).artifact["status"] == "blocked"
+    db.execute.assert_not_called()
+    assert call(listing, ctx).artifact["statements"] == []
+    assert call(describe, ctx, table="bom").artifact["status"] == "success"
+    sql = "SELECT * FROM pharma_semantic.metrics.x"
+    assert call(run, ctx, sql=sql).artifact["status"] == "success"
+    db.execute.assert_called_with(sql, USER, 200, 60)
+    db.layer_reader = False
+    with pytest.raises(ValueError, match="layer reader"):
+        call(run, ctx, sql=SQL)
+    assert db.execute.call_count == 2
+
+
+def test_repeated_sql_keeps_each_outcome_including_missing_id() -> None:
+    db = backend()
+    db.execute.side_effect = [
+        QueryResult(["total"], [[42]], statement_id="stmt-1"),
+        SqlExecutionError("private", statement_id="stmt-2"),
+        QueryResult(["total"], [[42]]),
+    ]
+    run = make_run_sql(db, USER)
+    statements = [call(run, sql=SQL).artifact["statements"][0] for _ in range(3)]
+    assert [(s["sql"], s["status"], s["statement_id"]) for s in statements] == [
+        (SQL, "success", "stmt-1"),
+        (SQL, "failed", "stmt-2"),
+        (SQL, "success", None),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -151,11 +260,37 @@ def test_failure_keeps_statement_identity_private() -> None:
         db.execute.side_effect = error
         result = call(run, sql=SQL)
         assert result.status == "error" and result.artifact["status"] == "failed"
-        assert result.artifact["statement_id"] == "stmt-failed"
+        (statement,) = result.artifact["statements"]
+        assert statement["statement_id"] == "stmt-failed"
+        assert (
+            statement["status"] == "failed"
+            and statement["error"] == type(error).__name__
+        )
         assert "private" not in str(payload(result))
-    db.execute.side_effect = InfraError("disconnected")
-    with pytest.raises(InfraError):
-        call(run, sql=SQL)
+
+
+def test_infrastructure_failure_stops_after_one_attempt(root: Path) -> None:
+    db = backend()
+    catalog = TableCatalog.load(root / "contracts/tables.json", {})
+    _, describe, run = warehouse_tools(db, USER, catalog)
+    for base, args in ((describe, {"table": "bom"}), (run, {"sql": SQL})):
+        db.execute.reset_mock()
+        db.execute.side_effect = InfraError(
+            "private driver details", statement_id="partial"
+        )
+        with pytest.raises(ToolInfraError) as caught:
+            call(base, CTX, **args)
+        db.execute.assert_called_once()
+        assert "private" not in str(caught.value)
+        assert caught.value.__suppress_context__
+        evidence = caught.value.evidence
+        assert evidence["status"] == "failed" and evidence["principal"] == USER.name
+        (statement,) = evidence["statements"]
+        assert statement["sql"] == db.execute.call_args.args[0]
+        assert (
+            statement["status"] == "failed" and statement["statement_id"] == "partial"
+        )
+        assert statement["error"] == "InfraError"
 
 
 @pytest.mark.parametrize("platform", [Platform.DATABRICKS, Platform.SNOWFLAKE])
@@ -170,8 +305,18 @@ def test_frozen_catalog_and_warehouse_bound_samples(
     listing, describe, run = warehouse_tools(db, USER, catalog)
     schemas = SNOWFLAKE_BASE_TOOL_SCHEMAS if snow else BASE_TOOL_SCHEMAS
     for tool in (listing, describe, run):
-        assert tool.description == schemas[tool.name].description
-        assert set(tool.args) == set(schemas[tool.name].input_schema["properties"])
+        contract = schemas[tool.name]
+        assert tool.args_schema == contract.input_schema
+        assert convert_to_openai_tool(tool)["function"] == {
+            "name": tool.name,
+            "description": contract.description,
+            "parameters": contract.input_schema,
+        }
+    for args in ({}, {"table": 42}, {"table": "bom", "role": "MARKET_ACCESS"}):
+        with pytest.raises(ValidationError):
+            call(describe, ctx, **args)
+    with pytest.raises(ValidationError):
+        call(listing, ctx, sql=SQL)
     listed = payload(call(listing, ctx))["result"]
     assert isinstance(listed, list)
     names = [row["table_name"] for row in listed]
@@ -190,11 +335,15 @@ def test_frozen_catalog_and_warehouse_bound_samples(
         else "SELECT * FROM supply_demo.dbo.bom LIMIT 3"
     )
     db.execute.assert_called_once_with(expected, USER, 3, 60)
-    assert message.artifact["statement_id"] == "sample"
+    (statement,) = message.artifact["statements"]
+    assert statement["statement_id"] == "sample" and statement["sql"] == expected
+    assert payload(message)["meta"] == {"truncated": False, "sql": [{"sql": expected}]}
     data = payload(message)["result"]
     assert isinstance(data, dict)
     assert data["table"] == name and data["sample_rows"] == [{"date": "2026-01-02"}]
     assert data["columns"][0]["column_name"].upper() == "PARENT_MATERIAL_ID"
+    assert call(run, ctx, sql=SQL).status == "success"
+    db.execute.assert_called_with(SQL, USER, 200, 60)
 
 
 def test_catalog_scope_and_sample_controls(tmp_path: Path) -> None:
@@ -217,15 +366,23 @@ def test_catalog_scope_and_sample_controls(tmp_path: Path) -> None:
         warehouse_tools(db, USER, catalog, sample_rows=201)
     _, describe, _ = warehouse_tools(db, USER, catalog)
     assert call(describe, table="items").status == "error"
-    assert call(describe, table="metrics.items").status == "error"
+    blocked = call(describe, table="metrics.items")
+    assert blocked.status == "error"
+    assert payload(blocked)["meta"] == {"truncated": False, "sql": []}
     _, metadata, _ = warehouse_tools(db, USER, catalog, sample_rows=0)
-    info = payload(call(metadata, table="core.items"))["result"]
+    no_sample = payload(call(metadata, table="core.items"))
+    assert no_sample["meta"] == {"truncated": False, "sql": []}
+    info = no_sample["result"]
     assert isinstance(info, dict) and "sample_rows" not in info
     db.execute.assert_not_called()
     db.execute.side_effect = SqlExecutionError("private", statement_id="sample-1")
     msg = call(describe, table="core.items")
     assert msg.artifact["status"] == "failed"
-    assert msg.artifact["statement_id"] == "sample-1"
+    assert msg.artifact["statements"][0]["statement_id"] == "sample-1"
+    assert payload(msg)["meta"] == {
+        "truncated": False,
+        "sql": [{"sql": "SELECT * FROM demo.core.items LIMIT 3"}],
+    }
     info = payload(msg)["result"]
     assert isinstance(info, dict) and info["sample_rows"] == []
-    assert "private" not in str(info)
+    assert "private" not in str(msg.content) and "sample-1" not in str(msg.content)

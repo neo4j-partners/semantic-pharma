@@ -15,8 +15,15 @@ from typing import Any
 
 from pharma_semantic.shared.knowledge import KnowledgeBase
 from pharma_semantic.shared.manifest import Manifest, TableEntry
+from pharma_settings import REPO_DIR
 
 TABLES_CONTRACT = "tables.json"
+_BUNDLED_TABLES = Path(__file__).with_name(TABLES_CONTRACT)
+FROZEN_TABLES_PATH = (
+    _BUNDLED_TABLES
+    if _BUNDLED_TABLES.is_file()
+    else REPO_DIR / "contracts" / TABLES_CONTRACT
+)
 CONTRACT_VERSION = 1
 
 

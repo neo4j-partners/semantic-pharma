@@ -18,7 +18,6 @@ from pharma_semantic.databricks.snapshot import sha256
 from pharma_settings import REPO_DIR
 
 GOVERNANCE_SCRIPT = REPO_DIR / "infra" / "snowflake" / "snowflake_governance.sql"
-LAYER_SCHEMA = "PHARMA_SEMANTIC"
 # snowflake_governance.sql puts a secure view at each of these names, over the
 # table of the same name in BASE_SCHEMA.
 GOVERNED_VIEWS = ("CORE.IC_GOAL", "RAW_3P.PATHPT_LVL")

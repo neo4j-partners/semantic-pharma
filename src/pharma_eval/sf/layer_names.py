@@ -10,8 +10,7 @@ import re
 from dataclasses import dataclass
 from functools import cached_property
 
-from pharma_eval.sf.plan import LAYER_SCHEMA
-from pharma_eval.warehouse_names import LAYER_READER_ROLE, SnowflakeNames
+from pharma_eval.warehouse_names import LAYER_READER_ROLE, LAYER_SCHEMA, SnowflakeNames
 from pharma_settings.resources import ResourceNames
 
 SCHEMA = LAYER_SCHEMA

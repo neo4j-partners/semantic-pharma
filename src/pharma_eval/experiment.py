@@ -10,7 +10,9 @@ from mlflow.genai import datasets
 from mlflow.genai.datasets.evaluation_dataset import EvaluationDataset
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
-type Arm = Literal["W", "K", "D", "N", "G", "S"]
+from pharma_eval.tool_context import Arm as Arm
+from pharma_eval.tool_context import validate_arm
+
 type Name = Annotated[str, Field(min_length=1, pattern=r"\S")]
 type Digest = Annotated[str, Field(pattern="^[0-9a-f]{64}$")]
 
@@ -87,9 +89,8 @@ class Manifest(_Frozen):
 
     @model_validator(mode="after")
     def supported(self) -> Self:
-        unsupported = {"S"} if self.platform == "databricks" else {"N", "D", "G"}
-        if unsupported.intersection(self.phase.arms):
-            raise ValueError(f"unsupported arm for {self.platform}")
+        for arm in self.phase.arms:
+            validate_arm(arm, self.platform)
         return self
 
     @property

@@ -17,6 +17,7 @@ from snowflake.connector import errors as sf
 
 from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse.errors import (
+    InfraError,
     error_text,
     infra_error,
     is_infra_failure,
@@ -200,7 +201,9 @@ class DbApiBackend:
         except self.driver_errors:
             log.warning("closing a broken %s connection failed", self.platform)
 
-    def classify(self, exc: BaseException, timeout_s: int) -> Exception:
+    def classify(
+        self, exc: BaseException, timeout_s: int
+    ) -> InfraError | SqlExecutionError:
         """How a driver error is reported: InfraError or a statement error.
 
         is_infra_failure is the rule. A statement that runs past the time limit is
@@ -242,8 +245,7 @@ class DbApiBackend:
                     raise
         except self.driver_errors as exc:
             error = self.classify(exc, timeout_s)
-            if isinstance(error, SqlExecutionError):
-                error.statement_id = _statement_id(exc) or statement_id
+            error.statement_id = _statement_id(exc) or statement_id
             if isinstance(exc, self.connection_errors) or is_infra_failure(exc):
                 self._drop(principal)
             raise error from exc
@@ -331,6 +333,9 @@ class SnowflakeBackend(DbApiBackend):
     """DbApiBackend for Snowflake. It binds parameters on the server, and it
     turns each Decimal cell into a float."""
 
+    # Bound to this connection pool at construction, never switched per query.
+    layer_reader: bool = False
+
     def _bound(
         self, sql: str, parameters: Mapping[str, object] | None
     ) -> tuple[str, Sequence[object] | None]:
@@ -386,6 +391,7 @@ def snowflake_backend(
 
     return SnowflakeBackend(
         platform=Platform.SNOWFLAKE,
+        layer_reader=layer_reader,
         connect=connect,
         driver_errors=(sf.Error,),
         connection_errors=(sf.InterfaceError, sf.OperationalError),
