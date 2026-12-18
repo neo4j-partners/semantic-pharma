@@ -1,0 +1,8 @@
+opopo, coordinate the offline cutover work in replacement-project/13-cutover-review.md.
+Assign A1 to dbx, B1 to execution and C1 to evaluation in parallel.
+Agree on separate file ownership and tests first. Have peers discuss routine
+questions directly and escalate critical decisions to opopo. Keep the release
+lock unchanged. Collect test evidence and have xol review the integrated work.
+Then coordinate A2/B2/D1 with snow on D1, followed by C2/D2/E1 and E2.
+Use the existing Codex allowance only. No live SQL, model calls, deployments
+or retirement. Report what passed and what still blocks each pilot leg.

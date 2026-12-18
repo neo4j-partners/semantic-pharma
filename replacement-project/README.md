@@ -8,7 +8,7 @@
 
 **Portability rule.** The application defines the fields it needs. The framework chooses how a compatible model returns them. A model-specific request format, parser or SDK schema helper does not belong in the benchmark. Keep the model’s answer free-form for the existing experiment and apply structured output in the isolated blind extractor.
 
-**Try the offline candidate.** From a synced checkout, run `uv run --locked pharma-candidate --output-dir <new-directory>` with an unused directory path. This uses synthetic data and model responses. The [delivery plan](03-delivery-plan.md) records which additional checks have passed and what still blocks live use.
+**Try the offline candidate.** From the repository root, run `uv run --locked replacement-project/run.py quickstart`. This uses synthetic data and model responses. The [delivery plan](03-delivery-plan.md) records which additional checks have passed and what still blocks live use.
 
 | Project measure | Proposed baseline |
 |---|---|
@@ -37,10 +37,9 @@ Use one evaluator per isolated MLflow experiment. Replaying the same evidence se
 With the project environment synced, use a new output path for each rehearsal. The first invocation pauses after one completed case. The next completes the four scheduled cases for W and K. The last rebuilds the paired result from stored evidence without calling a model or warehouse.
 
 ```bash
-run_dir="$(mktemp -d)/section"
-uv run --locked pharma-candidate --output-dir "$run_dir" --section init
-uv run --locked pharma-candidate --output-dir "$run_dir" --section resume
-uv run --locked pharma-candidate --output-dir "$run_dir" --section replay
+uv run --locked replacement-project/run.py init
+uv run --locked replacement-project/run.py resume
+uv run --locked replacement-project/run.py replay
 ```
 
 Keep the whole directory together, including the section database, owner lock, conversation checkpoints, MLflow tracking store and history snapshot. A partial or inconsistent record needs reconciliation. Do not delete a lock or alter a manifest to force a restart.
@@ -89,17 +88,7 @@ Preview the first three assignments from the repository root with `./replacement
 Run this from the repository root in the locked environment. It blocks imports of the legacy runtime and scorer before pytest collects the replacement tests. The separate historical reference tests still need the original implementation.
 
 ```bash
-MLFLOW_DISABLE_TELEMETRY=true LANGSMITH_TRACING=false LANGCHAIN_OPENAI_TCP_KEEPALIVE=0 uv run --locked python - <<'PY'
-import sys
-
-import pytest
-
-retired = ("agent", "bench", "holdout_key", "records", "scoring")
-for name in retired:
-    sys.modules[f"pharma_eval.{name}"] = None
-
-raise SystemExit(pytest.main(["-q", "--disable-socket", "tests/pharma_eval/replacement"]))
-PY
+uv run --locked replacement-project/run.py isolation
 ```
 
 ## Independent review
