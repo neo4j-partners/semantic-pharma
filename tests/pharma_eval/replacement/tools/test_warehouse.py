@@ -386,3 +386,83 @@ def test_catalog_scope_and_sample_controls(tmp_path: Path) -> None:
     info = payload(msg)["result"]
     assert isinstance(info, dict) and info["sample_rows"] == []
     assert "private" not in str(msg.content) and "sample-1" not in str(msg.content)
+
+
+READER_ROLE = "PHARMA_Q1_MARKET_ACCESS"
+
+
+def market_access(signed_in_as: str) -> Principal:
+    credentials = SnowflakeCredentials(
+        user="TEST_USER", private_key_path="TEST_PATH", role=signed_in_as
+    )
+    return Principal(
+        role=Role.MARKET_ACCESS, name="private-user", snowflake=credentials
+    )
+
+
+def pinned_backend(session_role: str | None) -> Mock:
+    db = backend(Platform.SNOWFLAKE)
+    if session_role is not None:
+        db.session_role = session_role
+    return db
+
+
+@pytest.mark.parametrize(
+    ("signed_in_as", "session_role"),
+    [(Role.MARKET_ACCESS.value, None), (READER_ROLE, READER_ROLE)],
+    ids=["persona-default", "pinned-run-role"],
+)
+def test_snowflake_role_matches_the_expected_run_role(
+    signed_in_as: str, session_role: str | None
+) -> None:
+    db = pinned_backend(session_role)
+    principal = market_access(signed_in_as)
+    ctx = replace(CTX, role=Role.MARKET_ACCESS.value, warehouse="snowflake")
+    run = make_run_sql(db, principal)
+    assert call(run, ctx, sql=SQL).artifact["status"] == "success"
+    db.execute.assert_called_once_with(SQL, principal, 200, 60)
+
+
+@pytest.mark.parametrize(
+    ("signed_in_as", "session_role"),
+    [
+        (READER_ROLE, None),
+        (Role.FIELD_SALES.value, None),
+        ("ACCOUNTADMIN", READER_ROLE),
+        (READER_ROLE, "PHARMA_Q1_OTHER"),
+        (Role.MARKET_ACCESS.value, READER_ROLE),
+    ],
+    ids=[
+        "run-role-without-pin",
+        "other-persona-role",
+        "other-role-under-reader-pin",
+        "pin-mismatch",
+        "persona-under-reader-pin",
+    ],
+)
+def test_snowflake_role_refused_before_send(
+    signed_in_as: str, session_role: str | None
+) -> None:
+    db = pinned_backend(session_role)
+    with pytest.raises(ValueError, match="persona"):
+        make_run_sql(db, market_access(signed_in_as))
+    db.execute.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "run_role",
+    [
+        "ACCOUNTADMIN",
+        "SYSADMIN",
+        "PHARMA_Q1_FIELD_SALES",
+        READER_ROLE.lower(),
+        "Pharma_Q1_Market_Access",
+    ],
+)
+def test_pinned_run_role_outside_the_persona_derivation_is_refused(
+    run_role: str,
+) -> None:
+    db = pinned_backend(run_role)
+    with pytest.raises(ValueError, match="persona"):
+        make_run_sql(db, market_access(run_role))
+    db.execute.assert_not_called()

@@ -43,6 +43,7 @@ from pharma_semantic.shared.tool_contract import (
     trim_rows_to_chars,
 )
 from pharma_settings.resources import ResourceNames
+from pharma_settings.roles import expected_run_roles
 
 
 class _Column(BaseModel, frozen=True, strict=True):
@@ -124,12 +125,16 @@ def _check_access(backend: SqlBackend, principal: Principal, arm: Arm) -> None:
         raise ValueError("Genie cannot use base tools")
     if getattr(backend, "layer_reader", False) is not (arm == "S"):
         raise ValueError("only S requires the Snowflake layer reader")
-    if (
-        backend.platform is Platform.SNOWFLAKE
-        and principal.snowflake is not None
-        and principal.snowflake.role != principal.role.value
-    ):
-        raise ValueError("Snowflake sign-in does not match the persona")
+    if backend.platform is Platform.SNOWFLAKE and principal.snowflake is not None:
+        # The expected run role is the role the backend pinned on its sessions,
+        # else the persona role's own name. A pin must be one the persona may
+        # run as; this repeats the backend's own check before any send.
+        pinned = getattr(backend, "session_role", None)
+        if pinned is not None and pinned not in expected_run_roles(principal.role):
+            raise ValueError("the pinned run role is not one this persona may use")
+        expected = principal.role.value if pinned is None else pinned
+        if principal.snowflake.role != expected:
+            raise ValueError("Snowflake sign-in does not match the persona")
 
 
 def _evidence(
