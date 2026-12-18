@@ -1,0 +1,372 @@
+"""The demo W path: four tables, one physical submission, one pinned session.
+
+DEMO.2 and DEMO.3. OneSubmission wraps a warehouse backend for one attempt.
+It lets exactly one statement reach the driver, and only one that reads the
+four Q1 tables. The two factories build sessions that cannot resend a
+statement: on Azure Databricks the driver's retry policy is pinned to zero
+resends, and on Snowflake the task statement is sent with retries off and the
+session is pinned to one role.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import re
+import threading
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any, Literal, Protocol
+
+import sqlglot
+from databricks import sql as dbsql
+from databricks.sdk.core import oauth_service_principal
+from databricks.sdk.errors import DatabricksError
+from databricks.sql.auth.retry import DatabricksRetryPolicy
+from databricks.sql.backend.thrift_backend import ThriftDatabricksClient
+from pydantic import BaseModel, ConfigDict, ValidationError
+from snowflake.connector import errors as sf
+from sqlglot import exp
+
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.errors import InfraError, infra_error
+from pharma_eval.warehouse.principals import Principal, SnowflakeEndpoint
+from pharma_eval.warehouse.sql import (
+    DbApiBackend,
+    DbApiConnection,
+    QueryResult,
+    SnowflakeBackend,
+    SqlExecutionError,
+    snowflake_connect,
+)
+from pharma_semantic.shared.tool_contract import Platform
+from pharma_settings.roles import Role
+
+# The four tables Q1 reads, as schema.table. Nothing else is in scope.
+Q1_TABLES = (
+    "raw_3p.rxt_wkly",
+    "biz.mkt_def_driver",
+    "core.product",
+    "ref.chnl",
+)
+# The workspace's shared warehouse. The demo never runs on it.
+SHARED_WAREHOUSE = "1ad956697a680c71"
+WAREHOUSE_PATH = "/sql/1.0/warehouses/{}"
+DROP_SECONDARY_ROLES = "USE SECONDARY ROLES NONE"
+CHECK_SESSION_ROLES = "SELECT CURRENT_ROLE(), CURRENT_SECONDARY_ROLES()"
+
+_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_WAREHOUSE_ID = re.compile(r"[0-9a-f]{16}")
+_DIALECTS: Mapping[Platform, Literal["databricks", "snowflake"]] = {
+    Platform.DATABRICKS: "databricks",
+    Platform.SNOWFLAKE: "snowflake",
+}
+# Every counter of the driver's urllib3 retry policy. At zero, any further
+# attempt raises MaxRetryError instead of sending the request again.
+_RETRY_COUNTERS = ("total", "connect", "read", "other", "status", "redirect")
+
+
+class ScopeError(SqlExecutionError):
+    """The statement reads outside the four tables. Nothing was sent."""
+
+
+class SubmissionSpentError(InfraError):
+    """The attempt already used its one submission. The run ends here."""
+
+
+def _namespace(name: str) -> str:
+    if not _IDENTIFIER.fullmatch(name):
+        raise ValueError(f"the namespace {name!r} is not a plain identifier")
+    return name
+
+
+@dataclass(frozen=True)
+class TableScope:
+    """The fully qualified tables one platform may read, in its own case."""
+
+    platform: Platform
+    tables: frozenset[str]
+
+    @classmethod
+    def databricks(cls, catalog: str) -> TableScope:
+        """Unity Catalog names fold to lower case."""
+        catalog = _namespace(catalog).lower()
+        return cls(Platform.DATABRICKS, frozenset(f"{catalog}.{t}" for t in Q1_TABLES))
+
+    @classmethod
+    def snowflake(cls, database: str) -> TableScope:
+        """Snowflake folds unquoted names to upper case."""
+        database = _namespace(database).upper()
+        return cls(
+            Platform.SNOWFLAKE,
+            frozenset(f"{database}.{t}".upper() for t in Q1_TABLES),
+        )
+
+    @property
+    def dialect(self) -> Literal["databricks", "snowflake"]:
+        return _DIALECTS[self.platform]
+
+    def _part(self, part: object) -> str:
+        if not isinstance(part, exp.Identifier) or not part.name:
+            raise ScopeError("only plain three-part table names may be read")
+        if self.platform is Platform.DATABRICKS:
+            return part.name.lower()
+        return part.name if part.quoted else part.name.upper()
+
+    def tables_in(self, sql: str) -> frozenset[str]:
+        """Every table the one read-only statement names, fully qualified.
+
+        A name a CTE defines is not a table. A table function, a lateral
+        source or a name that is not three plain parts is refused.
+        """
+        try:
+            statements = [s for s in sqlglot.parse(sql, read=self.dialect) if s]
+        except sqlglot.errors.SqlglotError as exc:
+            raise ScopeError("the statement could not be read") from exc
+        if len(statements) != 1:
+            raise ScopeError("send exactly one statement")
+        [tree] = statements
+        if not isinstance(tree, exp.Query):
+            raise ScopeError("only a query may be sent")
+        if any(tree.find_all(exp.UDTF)):
+            raise ScopeError("table functions may not be read")
+        ctes = {cte.alias_or_name.lower() for cte in tree.find_all(exp.CTE)}
+        found: set[str] = set()
+        for table in tree.find_all(exp.Table):
+            parts = [table.args.get("catalog"), table.args.get("db"), table.this]
+            if parts[:2] == [None, None] and table.name.lower() in ctes:
+                continue
+            found.add(".".join(self._part(part) for part in parts))
+        return frozenset(found)
+
+    def check(self, sql: str) -> None:
+        """Raise ScopeError unless the statement reads only the four tables."""
+        if outside := self.tables_in(sql) - self.tables:
+            names = ", ".join(sorted(outside))
+            raise ScopeError(f"the demo reads only the four Q1 tables, not {names}")
+
+
+class SessionBackend(Protocol):
+    """A warehouse backend whose sessions can be opened ahead of the run."""
+
+    platform: Platform
+
+    def execute(
+        self,
+        sql: str,
+        principal: Principal,
+        max_rows: int,
+        timeout_s: int,
+        *,
+        parameters: Mapping[str, object] | None = None,
+    ) -> QueryResult: ...
+
+    def open(self, principal: Principal, timeout_s: int) -> None: ...
+
+    def close(self) -> None: ...
+
+
+@dataclass
+class OneSubmission:
+    """One attempt's warehouse: at most one statement reaches the driver.
+
+    The slot is spent by the first request, before the scope check, so a
+    refused statement, invalid SQL or a lost reply leaves no second try. A
+    second request raises SubmissionSpentError, which ends the run.
+    """
+
+    inner: SessionBackend
+    scope: TableScope
+    submissions: int = 0
+    _spent: bool = field(default=False, repr=False)
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    def __post_init__(self) -> None:
+        if self.inner.platform is not self.scope.platform:
+            raise ValueError(
+                f"a {self.scope.dialect} dialect scope cannot guard a "
+                f"{self.inner.platform} backend"
+            )
+
+    @property
+    def platform(self) -> Platform:
+        return self.inner.platform
+
+    def execute(
+        self,
+        sql: str,
+        principal: Principal,
+        max_rows: int,
+        timeout_s: int,
+        *,
+        parameters: Mapping[str, object] | None = None,
+    ) -> QueryResult:
+        with self._lock:
+            if self._spent:
+                raise SubmissionSpentError(
+                    "the attempt already used its one warehouse submission"
+                )
+            self._spent = True
+        self.scope.check(sql)
+        with self._lock:
+            self.submissions += 1
+        return self.inner.execute(
+            sql, principal, max_rows, timeout_s, parameters=parameters
+        )
+
+    def open(self, principal: Principal, timeout_s: int) -> None:
+        self.inner.open(principal, timeout_s)
+
+    def close(self) -> None:
+        self.inner.close()
+
+
+def pin_no_resend(conn: DbApiConnection) -> None:
+    """Set every retry counter of the session's driver policy to zero.
+
+    databricks-sql-connector retries a lost reply to ExecuteStatement even at
+    its lowest attempt count, so a statement could run twice. The pin reaches
+    into the driver's Thrift client. A session on any other client is closed
+    and ends the run, so the demo never runs on an unpinned driver.
+    """
+    backend = getattr(getattr(conn, "session", None), "backend", None)
+    policy = getattr(backend, "retry_policy", None)
+    transport = getattr(backend, "_transport", None)
+    if not (
+        isinstance(backend, ThriftDatabricksClient)
+        and isinstance(policy, DatabricksRetryPolicy)
+        and getattr(transport, "retry_policy", None) is policy
+    ):
+        conn.close()
+        raise InfraError(
+            "the Databricks session is not on the Thrift client whose retry "
+            "policy the demo pins, so no statement is sent"
+        )
+    for counter in _RETRY_COUNTERS:
+        setattr(policy, counter, 0)
+
+
+def databricks_demo_backend(
+    *, host: str, http_path: str, warehouse_id: str, catalog: str
+) -> DbApiBackend:
+    """Azure Databricks SQL warehouse for one demo run, with no resends.
+
+    The target is checked before sign-in: the path must be the configured
+    warehouse's, and never the shared warehouse. Each principal signs in with
+    its role's OAuth client from the environment.
+    """
+    if not _WAREHOUSE_ID.fullmatch(warehouse_id) or warehouse_id == SHARED_WAREHOUSE:
+        raise ConfigError(f"the demo cannot run on warehouse {warehouse_id!r}")
+    if http_path != WAREHOUSE_PATH.format(warehouse_id):
+        raise ConfigError(
+            f"the HTTP path {http_path!r} is not warehouse {warehouse_id}'s"
+        )
+    if not _IDENTIFIER.fullmatch(catalog):
+        raise ConfigError(f"the catalog {catalog!r} is not a plain identifier")
+    url = f"https://{host}"
+
+    def connect(principal: Principal, timeout_s: int) -> DbApiConnection:
+        if (profile := principal.databricks) is None:
+            raise ConfigError(
+                f"principal {principal.name} has no Databricks credentials"
+            )
+        config = profile.sdk_config(url)
+
+        def credentials_provider() -> object:
+            return oauth_service_principal(config)
+
+        conn: DbApiConnection = dbsql.connect(
+            server_hostname=host,
+            http_path=http_path,
+            credentials_provider=credentials_provider,
+            catalog=catalog,
+            session_configuration={"STATEMENT_TIMEOUT": str(timeout_s)},
+            # One Thrift attempt, no resend on any status, and no telemetry
+            # requests. pin_no_resend closes the urllib3 retries.
+            _retry_stop_after_attempts_count=1,
+            _retry_dangerous_codes=[],
+            _respect_server_retry_after_header=True,
+            enable_telemetry=False,
+        )
+        pin_no_resend(conn)
+        return conn
+
+    return DbApiBackend(
+        platform=Platform.DATABRICKS,
+        connect=connect,
+        driver_errors=(dbsql.exc.Error,),
+        connect_errors=(ConfigError, DatabricksError),
+        connection_errors=(dbsql.exc.InterfaceError, dbsql.exc.OperationalError),
+    )
+
+
+class _SecondaryRoles(BaseModel):
+    """CURRENT_SECONDARY_ROLES() output, such as {"roles":"","value":""}."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    roles: str
+
+
+def _role_problem(rows: list[Any], role: Role) -> str | None:
+    """Why the checked session is not pinned to role alone, or None."""
+    if len(rows) != 1 or len(rows[0]) != 2:
+        return "the role check returned no single row"
+    current, secondary = rows[0]
+    if current != role.value:
+        return f"the session role is {current}, not {role.value}"
+    try:
+        active = _SecondaryRoles.model_validate_json(str(secondary)).roles
+    except ValidationError:
+        return "the secondary roles could not be read"
+    if active:
+        return f"secondary roles {active} are still active"
+    return None
+
+
+def pin_session_role(conn: DbApiConnection, role: Role) -> None:
+    """Drop every secondary role and prove the session runs as role alone.
+
+    Any failure closes the session and ends the run.
+    """
+    try:
+        with contextlib.closing(conn.cursor()) as cursor:
+            cursor.execute(DROP_SECONDARY_ROLES)
+            cursor.execute(CHECK_SESSION_ROLES)
+            rows = cursor.fetchmany(2)
+    except sf.Error as exc:
+        conn.close()
+        raise infra_error("Snowflake role check", exc) from exc
+    if (problem := _role_problem(rows, role)) is not None:
+        conn.close()
+        raise InfraError(f"Snowflake role check: {problem}")
+
+
+def snowflake_demo_backend(endpoint: SnowflakeEndpoint, role: Role) -> SnowflakeBackend:
+    """Snowflake virtual warehouse for one demo run, as role alone, no resends.
+
+    A principal of another role is refused before sign-in. Each new session is
+    pinned with pin_session_role before any task statement.
+    """
+
+    def connect(principal: Principal, timeout_s: int) -> DbApiConnection:
+        credentials = principal.snowflake
+        if (
+            principal.role is not role
+            or credentials is None
+            or credentials.role != role.value
+        ):
+            raise InfraError(
+                f"the demo signs in as {role.value} only, not as {principal.name}"
+            )
+        conn = snowflake_connect(credentials, endpoint, timeout_s)
+        pin_session_role(conn, role)
+        return conn
+
+    return SnowflakeBackend(
+        platform=Platform.SNOWFLAKE,
+        connect=connect,
+        driver_errors=(sf.Error,),
+        connection_errors=(sf.InterfaceError, sf.OperationalError),
+        timeout_markers=(),
+        no_retry=True,
+    )

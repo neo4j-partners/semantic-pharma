@@ -1,0 +1,205 @@
+"""The demo W path reads four tables and submits at most one statement.
+
+DEMO.2 and DEMO.3 acceptance rules, both dialects, fake backends only:
+
+- A statement that names any table outside the four, or that cannot be read
+  as one statement, is refused before the warehouse sees it.
+- One attempt gets one physical submission. Invalid SQL, an extra tool request
+  or a lost reply cannot cause a second one. A second request ends the run.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+
+import pytest
+
+from pharma_eval.warehouse.demo import (
+    Q1_TABLES,
+    OneSubmission,
+    ScopeError,
+    SubmissionSpentError,
+    TableScope,
+)
+from pharma_eval.warehouse.errors import InfraError
+from pharma_eval.warehouse.principals import Principal
+from pharma_eval.warehouse.sql import QueryResult, SqlExecutionError
+from pharma_semantic.shared.tool_contract import Platform
+from pharma_settings.roles import Role
+
+MARKET = Principal(Role.MARKET_ACCESS, "market-access-demo")
+DBX = TableScope.databricks("pharma_demo")
+SNOW = TableScope.snowflake("PHARMA_BENCH")
+Q1_DBX = (
+    "WITH x AS (SELECT r.wk_end_dt, c.chnl_nm, "
+    "SUM(CASE WHEN p.brand_nm = 'LACRIVIA' THEN r.trx_qty ELSE 0 END) AS lac, "
+    "SUM(r.trx_qty) AS mkt FROM pharma_demo.raw_3p.rxt_wkly r "
+    "JOIN pharma_demo.biz.mkt_def_driver m ON m.prod_ndc11 = r.prod_ndc11 "
+    "AND m.mkt_def = 'DRY_EYE' AND r.wk_end_dt BETWEEN m.eff_from AND m.eff_to "
+    "JOIN pharma_demo.core.product p ON p.prod_ndc11 = r.prod_ndc11 "
+    "JOIN pharma_demo.ref.chnl c ON c.chnl_cd = r.chnl_cd "
+    "WHERE r.wk_end_dt >= DATE '2026-07-03' GROUP BY 1, 2) "
+    "SELECT chnl_nm, SUM(lac) / SUM(mkt) AS share_13w FROM x GROUP BY 1"
+)
+Q1_SNOW = Q1_DBX.replace("pharma_demo.", "pharma_bench.")
+
+
+@dataclass
+class FakeBackend:
+    """Counts what reaches the driver. Fails or loses the reply on request."""
+
+    platform: Platform
+    error: Exception | None = None
+    sent: list[str] = field(default_factory=list)
+    opened: list[Principal] = field(default_factory=list)
+    closed: bool = False
+
+    def execute(
+        self,
+        sql: str,
+        principal: Principal,
+        max_rows: int,
+        timeout_s: int,
+        *,
+        parameters: Mapping[str, object] | None = None,
+    ) -> QueryResult:
+        self.sent.append(sql)
+        if self.error is not None:
+            raise self.error
+        return QueryResult(["n"], [[1]])
+
+    def open(self, principal: Principal, timeout_s: int) -> None:
+        self.opened.append(principal)
+
+    def close(self) -> None:
+        self.closed = True
+
+
+CASES = [
+    pytest.param(Platform.DATABRICKS, DBX, Q1_DBX, id="databricks"),
+    pytest.param(Platform.SNOWFLAKE, SNOW, Q1_SNOW, id="snowflake"),
+]
+
+
+@pytest.mark.parametrize(("platform", "scope", "q1"), CASES)
+def test_q1_reads_only_the_four_tables(
+    platform: Platform, scope: TableScope, q1: str
+) -> None:
+    assert scope.tables_in(q1) == scope.tables
+
+
+@pytest.mark.parametrize(
+    ("scope", "sql"),
+    [
+        (DBX, "SELECT * FROM pharma_demo.core.hcp"),
+        (DBX, "SELECT * FROM pharma_semantic.core.product"),
+        (DBX, "SELECT * FROM core.product"),
+        (DBX, "SELECT * FROM product"),
+        (DBX, "SELECT * FROM pharma_demo.information_schema.tables"),
+        (DBX, "SELECT * FROM read_files('/Volumes/x')"),
+        (DBX, "SELECT 1; SELECT * FROM pharma_demo.core.product"),
+        (DBX, "SELECT * FROM (((("),
+        (DBX, "WITH product AS (SELECT 1) SELECT * FROM pharma_demo.core.hcp"),
+        (DBX, "DELETE FROM pharma_demo.core.product"),
+        (DBX, "SELECT * FROM pharma_demo.core.product LATERAL VIEW explode(x) t"),
+        (SNOW, "SELECT * FROM PHARMA_BENCH.CORE.HCP"),
+        (SNOW, 'SELECT * FROM PHARMA_BENCH.CORE."product"'),
+        (SNOW, "SELECT * FROM NEO4J_FIELD_SEMANTIC_PHARMA.CORE.PRODUCT"),
+        (SNOW, "SELECT * FROM TABLE(RESULT_SCAN(LAST_QUERY_ID()))"),
+        (SNOW, "SELECT * FROM PHARMA_BENCH.INFORMATION_SCHEMA.TABLES"),
+    ],
+)
+def test_a_statement_outside_the_four_tables_is_refused(
+    scope: TableScope, sql: str
+) -> None:
+    with pytest.raises(ScopeError):
+        scope.check(sql)
+
+
+def test_identifier_case_follows_each_platform() -> None:
+    DBX.check("SELECT * FROM `PHARMA_DEMO`.`Core`.`PRODUCT`")
+    SNOW.check('SELECT * FROM pharma_bench.core.product, "PHARMA_BENCH"."REF"."CHNL"')
+
+
+def test_the_scope_needs_a_namespace_identifier() -> None:
+    with pytest.raises(ValueError, match="namespace"):
+        TableScope.databricks("pharma_demo; DROP")
+    with pytest.raises(ValueError, match="namespace"):
+        TableScope.snowflake("")
+
+
+def test_the_four_tables_are_the_q1_tables() -> None:
+    assert Q1_TABLES == (
+        "raw_3p.rxt_wkly",
+        "biz.mkt_def_driver",
+        "core.product",
+        "ref.chnl",
+    )
+    assert DBX.tables == frozenset(f"pharma_demo.{t}" for t in Q1_TABLES)
+    assert SNOW.tables == frozenset(f"PHARMA_BENCH.{t}".upper() for t in Q1_TABLES)
+
+
+@pytest.mark.parametrize(("platform", "scope", "q1"), CASES)
+def test_one_statement_reaches_the_driver(
+    platform: Platform, scope: TableScope, q1: str
+) -> None:
+    inner = FakeBackend(platform)
+    backend = OneSubmission(inner, scope)
+    assert backend.execute(q1, MARKET, 10, 30).rows == [[1]]
+    with pytest.raises(SubmissionSpentError):
+        backend.execute(q1, MARKET, 10, 30)
+    assert inner.sent == [q1]
+    assert backend.submissions == 1
+    assert isinstance(SubmissionSpentError("x"), InfraError)
+
+
+@pytest.mark.parametrize(("platform", "scope", "q1"), CASES)
+@pytest.mark.parametrize(
+    "first",
+    [
+        pytest.param(SqlExecutionError("syntax error"), id="invalid-sql"),
+        pytest.param(InfraError("connection reset"), id="lost-reply"),
+    ],
+)
+def test_a_failed_submission_spends_the_attempt(
+    platform: Platform, scope: TableScope, q1: str, first: Exception
+) -> None:
+    inner = FakeBackend(platform, error=first)
+    backend = OneSubmission(inner, scope)
+    with pytest.raises(type(first)):
+        backend.execute(q1, MARKET, 10, 30)
+    inner.error = None
+    with pytest.raises(SubmissionSpentError):
+        backend.execute(q1, MARKET, 10, 30)
+    assert inner.sent == [q1]
+
+
+@pytest.mark.parametrize(("platform", "scope", "q1"), CASES)
+def test_a_refused_statement_sends_nothing_and_spends_the_attempt(
+    platform: Platform, scope: TableScope, q1: str
+) -> None:
+    inner = FakeBackend(platform)
+    backend = OneSubmission(inner, scope)
+    with pytest.raises(ScopeError):
+        backend.execute("SELECT * FROM somewhere.else.entirely", MARKET, 10, 30)
+    with pytest.raises(SubmissionSpentError):
+        backend.execute(q1, MARKET, 10, 30)
+    assert inner.sent == []
+    assert backend.submissions == 0
+
+
+def test_a_wrapper_needs_a_matching_platform() -> None:
+    with pytest.raises(ValueError, match="dialect"):
+        OneSubmission(FakeBackend(Platform.SNOWFLAKE), DBX)
+
+
+def test_open_and_close_reach_the_session_without_a_submission() -> None:
+    inner = FakeBackend(Platform.DATABRICKS)
+    backend = OneSubmission(inner, DBX)
+    backend.open(MARKET, 30)
+    backend.close()
+    assert inner.opened == [MARKET]
+    assert inner.closed
+    assert inner.sent == []
+    assert backend.submissions == 0

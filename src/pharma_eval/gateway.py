@@ -6,7 +6,8 @@ import math
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
-from typing import Any, Literal
+from pathlib import Path
+from typing import Any, Literal, Self
 from urllib.parse import urlsplit
 
 import httpx
@@ -26,6 +27,7 @@ from langchain.agents.structured_output import (
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from langchain_openai import ChatOpenAI
 from langgraph.typing import ContextT
+from pydantic import BaseModel, ConfigDict, PositiveFloat, PositiveInt, model_validator
 
 from pharma_eval.tool_context import Arm
 
@@ -149,6 +151,58 @@ def gateway_extractor_digest(  # noqa: PLR0913
         single_pass,
     ]
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+
+
+class GatewayRoute(BaseModel):
+    """One answering route, read from configuration, used on both legs.
+
+    Only the workspace host, the model, its served revision and the two
+    request limits are configurable. Reasoning effort stays unset and native
+    structured answering stays off, so they are not fields.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
+
+    workspace_host: str
+    model: str
+    served_revision: str
+    max_output_tokens: PositiveInt
+    timeout_s: PositiveFloat
+
+    @model_validator(mode="after")
+    def _route(self) -> Self:
+        if not self.served_revision.strip():
+            raise ValueError("Expected Gateway model revision")
+        _https_origin(f"https://{self.workspace_host}", ("",))
+        _validate_settings(self.settings())
+        return self
+
+    def settings(self) -> GatewayModelSettings:
+        return GatewayModelSettings(
+            base_url=f"https://{self.workspace_host}{_PATH}",
+            model=self.model,
+            max_output_tokens=self.max_output_tokens,
+            timeout_s=self.timeout_s,
+        )
+
+    def digest(self) -> str:
+        return gateway_model_digest(self.settings(), revision=self.served_revision)
+
+
+def load_gateway_route(path: Path) -> GatewayRoute:
+    """The answering route in a JSON file. A missing or invalid file raises."""
+    return GatewayRoute.model_validate_json(path.read_bytes())
+
+
+def gateway_http_client(timeout_s: float) -> httpx.Client:
+    """A caller-owned client for bind_gateway_model: no redirects, no transport
+    retries and no proxy or certificate settings from the environment."""
+    return httpx.Client(
+        transport=httpx.HTTPTransport(retries=0),
+        follow_redirects=False,
+        timeout=timeout_s,
+        trust_env=False,
+    )
 
 
 def bind_gateway_model(
