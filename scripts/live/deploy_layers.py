@@ -1,13 +1,15 @@
 """Approved live action: build and deploy both layers.
 
 With no argument it deploys and then runs the key check. After
-guard.require_ready() it refuses the shared warehouse, as the configured
-warehouse or as the Genie space's, before any write. It then runs the
+guard.require_ready() and guard.require_data() it refuses the shared
+warehouse, as the configured warehouse or as the Genie space's, before any
+write. It then runs the
 Databricks deploy as four calls, with every input path absolute under the
 repository root: the build phase, the metadata phase, the domains and the Genie
 space. The knowledge pages stay out. A failed call exits nonzero before any
 later call and the key check. With --key-check-only it skips the four deploy
-calls but keeps every refusal before the key check.
+calls and the data check, since the key check writes nothing, but keeps every
+other refusal before the key check.
 
 With --databricks-only it redeploys arm D's layer and grants it, never touching
 Genie or running the key check. After guard.require_ready() it calls
@@ -31,7 +33,9 @@ slow, with no compare, and a query that raises marks it fail.
 Each question prints `<id> pass|fail|slow, skipped <n>`. The results JSON and
 the log in the scratch live-keycheck/ folder hold ids, statuses, platforms and
 seconds only, never SQL, a key, a value or question text. The last line is the
-results path. It exits 0 when no question fails, slow ones included, else 1.
+results path. It exits 0 when it checked at least one question and none failed,
+slow ones included. It exits 1 when one fails, when the sealed folder is missing
+and when every question was dropped or none exists.
 """
 
 import argparse
@@ -208,10 +212,14 @@ def check_file(
 
 
 def key_check(ctx: Context) -> int:
-    """Check every sealed question live, and 1 when one fails."""
+    """Check every sealed question live. It returns 1 when one fails, when the
+    sealed folder is missing and when no question was checked."""
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     log_path = OUT_DIR / f"live_keycheck_{stamp}.log"
+    if not SEALED.is_dir():
+        log(log_path, f"no sealed question folder at {SEALED}")
+        return 1
     outcomes = []
     ctx.default_env("FABRIC_LAKEHOUSE_NAME", DEFAULT_LAKEHOUSE)
     with databricks_sql(ctx.env) as dbx, fabric_sql(ctx.env) as fab:
@@ -227,6 +235,9 @@ def key_check(ctx: Context) -> int:
     results = OUT_DIR / f"live_keycheck_{stamp}.json"
     rows = [{"id": o.id, "status": o.status, "seconds": o.seconds} for o in outcomes]
     results.write_text(json.dumps(rows, indent=2) + "\n")
+    if not outcomes:
+        log(log_path, "no question was checked")
+        return 1
     log(log_path, str(results))
     return int(any(o.status == "fail" for o in outcomes))
 
@@ -247,9 +258,9 @@ def deploy_argv(
     return [["deploy", *inputs, *selection] for selection in selections]
 
 
-def _step(name: str, call: Callable[[], object]) -> None:
+def step(name: str, call: Callable[[], object], script: str = "databricks-only") -> str:
     """Run one step with its output held back, print one line, and exit nonzero
-    when it fails."""
+    when it fails. It returns the held output of a step that passed."""
     held = io.StringIO()
     try:
         with redirect_stdout(held), redirect_stderr(held):
@@ -264,13 +275,15 @@ def _step(name: str, call: Callable[[], object]) -> None:
     if code is None or code:
         if code:
             print(f"{name}: exit {code}")
-        sys.exit(f"databricks-only stopped at {name}")
+        sys.exit(f"{script} stopped at {name}")
     print(f"{name}: ok")
+    return held.getvalue()
 
 
-def databricks_only() -> None:
-    """Redeploy and grant arm D's layer in the catalogs of the live env file.
-    Arm D reads the same file, so their catalogs match by construction."""
+def live_context() -> Context:
+    """The context of a Databricks-only live run, after the refusals. It refuses
+    a data folder that differs from its pin, an env file other than the live one,
+    a missing or shared warehouse and a warehouse whose name does not check."""
     guard.require_data()
     named = os.environ.get(ENV_FILE_VAR)
     if not named or Path(named).expanduser().resolve() != guard.LIVE_ENV_FILE.resolve():
@@ -287,10 +300,17 @@ def databricks_only() -> None:
         verify_named_warehouse(ctx, warehouse_id)
     except (DatabricksError, InfraError, ValueError):
         sys.exit("deploy could not check the warehouse name")
+    return ctx
+
+
+def databricks_only() -> None:
+    """Redeploy and grant arm D's layer in the catalogs of the live env file.
+    Arm D reads the same file, so their catalogs match by construction."""
+    ctx = live_context()
     print("checks passed")
     for call in deploy_argv(DATABRICKS_ONLY):
-        _step(f"deploy {call[-1]}", partial(cli.main, call))
-    _step("grants", partial(grants.run, ctx, semantic_only=True))
+        step(f"deploy {call[-1]}", partial(cli.main, call))
+    step("grants", partial(grants.run, ctx, semantic_only=True))
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -303,6 +323,8 @@ def main(argv: list[str] | None = None) -> None:
     if args.databricks_only:
         databricks_only()
         return
+    if not args.key_check_only:
+        guard.require_data()
     require_openssl3()
     ctx = Context.create(dry_run=False, assume_yes=False)
     try:

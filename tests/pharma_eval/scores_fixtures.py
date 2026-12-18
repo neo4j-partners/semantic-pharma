@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Mapping
 from pathlib import Path
@@ -10,6 +11,9 @@ from pharma_eval.scoring.report import SKILL_GROUPS, Tags
 
 _GOLDEN_KEY = Path(__file__).resolve().parents[2] / "eval/golden/golden_answers.json"
 _MANIFEST_HASH = json.loads(_GOLDEN_KEY.read_text())["manifest_hash"]
+# A run records the SHA-256 of its run manifest file, as check_manifest returns it,
+# not the dataset hash an answer key carries.
+RUN_MANIFEST_HASH = hashlib.sha256(b'{"commit": "run manifest"}').hexdigest()
 QIDS = [f"S{i:02d}" for i in range(1, 41)]
 UNITS = {"name": "units", "type": "value", "tolerance": "exact", "key": 4217}
 UNITS |= {"weight": "main", "key_source": "sql", "prompt": "How many?"}
@@ -37,7 +41,7 @@ def _record(
     doc: dict[str, Any] = {"run_id": run_id, "batch": "B1", "arm": arm}
     doc |= {"question_id": qid, "category": "commercial", "role": Role.FIELD_SALES}
     doc |= {"replicate": 1, "holdout": False, "model": "claude-opus-5-5"}
-    doc |= {"manifest_hash": _MANIFEST_HASH, "layer_snapshot": "none"}
+    doc |= {"manifest_hash": RUN_MANIFEST_HASH, "layer_snapshot": "none"}
     doc |= {"started_at": "2026-11-01T12:00:00+00:00", "latency_s": 10.0}
     doc |= {"model_turns": 3, "tool_calls": 2, "sql_queries": 1, "sql_errors": 0}
     doc |= {"genie_calls": 0, "genie_sql_statements": 0, "cost_usd": 0.1}

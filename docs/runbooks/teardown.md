@@ -8,7 +8,7 @@ This runbook stops the cloud bill at the end of each working day, and deletes ev
 - **Settings:** The commands read the root `.env`. A variable set in the shell wins over the file.
 - **Prompts:** Each command prints what it does and asks for confirmation. Add `--yes` to skip the question.
 - **Dry runs:** Every command takes `--dry-run`. A dry run prints each command and runs nothing.
-- **Aura:** Both Aura instances stay running. Nobody pauses or deletes them. No step here touches Aura.
+- **Aura:** Both Aura instances stay running. No step here touches Aura unless you pass `--delete-aura`. `pharma-infra neo4j aura pause` and `delete` exist and ask first.
 - **Shared warehouse:** No command stops or deletes the shared warehouse `1ad956697a680c71`.
 - **Cost:** The daily stop ends the hourly charges of the capacity and the warehouse. The full delete stops every charge. It resumes a paused capacity first, which bills for the few minutes the teardown takes.
 
@@ -40,7 +40,7 @@ uv run pharma-infra databricks warehouse show
 
 The `state` field in the JSON reads `STOPPED` or `STOPPING`.
 
-**Aura:** Leave both Aura instances running. Aura is never paused, so run no `aura pause`. Both instances keep billing at their tier's rate.
+**Aura:** Leave both Aura instances running unless the plan says otherwise. Both instances keep billing at their tier's rate. `uv run pharma-infra neo4j aura pause` stops the cost after one confirm for both, and `resume` brings both back.
 
 ## Delete everything
 
@@ -88,7 +88,7 @@ databricks genie trash-space "$GENIE_SPACE_ID"
 
 ### 5. Run the full teardown
 
-First confirm that `AURA_INSTANCE_ID` is empty in `.env`. That is the second guard that keeps Aura. Then read the dry run, and run the real teardown. It asks you to type `delete everything`.
+First decide about Aura. Without `--delete-aura` the teardown keeps both instances. With it, the teardown deletes instance 1 only. Then read the dry run, and run the real teardown. It asks you to type `delete everything`.
 
 **Cost:** The teardown stops every charge except Aura.
 
@@ -99,7 +99,7 @@ uv run pharma-infra teardown all
 
 The teardown deletes, in order: the smoke objects, the Aura instance only with `--delete-aura`, the OneLake federation objects and access connector, the Databricks role principals and groups, the Fabric role principals with the `pharma-fabric-sps` group, both UC catalogs, the SQL warehouse, the Fabric workspace with the Lakehouse, and the Fabric capacity. Each step runs the owning command's `delete`. A failed step does not stop the others. The command lists every failed step at the end and exits 1.
 
-- **Aura kept:** Without `--delete-aura`, the run and the dry run print `WARN: Step skipped: Aura instance: Aura is kept. Pass --delete-aura to delete it.` The summary lists that skip. Never pass `--delete-aura`. With an empty `AURA_INSTANCE_ID` it stops with exit 2 before anything runs.
+- **Aura kept:** Without `--delete-aura`, the run and the dry run print `WARN: Step skipped: Aura instance: Aura is kept. Pass --delete-aura to delete it.` The summary lists that skip. `--delete-aura` deletes instance 1 only. The teardown's one confirm covers it, so there is no second prompt. Instance 2 stays until `uv run pharma-infra neo4j aura delete --only dev`. With an empty `AURA_INSTANCE_ID` it stops with exit 2 before anything runs.
 - **Target settings:** The teardown first reads the Fabric target from the settings. When `FABRIC_WORKSPACE_ID` is set and `FABRIC_WORKSPACE_NAME` is not, it stops with exit 2 and sends no request. When `FABRIC_WORKSPACE_ID` is unset, it logs one line and skips the target check.
 - **Resume:** It then reads the capacity state and resumes a paused capacity. A failed state read stops the teardown with exit 1. A failed resume is a failed step, and the teardown goes on.
 - **Target check:** The `Verify Fabric target` step reads the workspace by `FABRIC_WORKSPACE_ID` and the Lakehouse by `FABRIC_LAKEHOUSE_ID`. The ids match in any case. The display names must match `FABRIC_WORKSPACE_NAME` and `FABRIC_LAKEHOUSE_NAME` exactly. A mismatch stops the whole teardown with exit 1, and the message ends `Nothing was deleted.` A failed read, such as a 404, is a failed step, and the deletes still run.
@@ -143,7 +143,7 @@ After the daily stop, the portals show this:
 
 - **Azure portal:** The Fabric capacity shows the status Paused.
 - **Databricks workspace:** SQL Warehouses shows the warehouse in `DATABRICKS_WAREHOUSE_ID` as Stopped.
-- **Aura console:** Both Aura instances show Running. If one shows Paused, it paused itself. Resume it in the Aura console, and run the arm N reset in [run-eval.md](run-eval.md) before the next scored phase.
+- **Aura console:** Both Aura instances show Running. If one shows Paused, it paused itself or you paused it. Run `uv run pharma-infra neo4j aura resume`, and run the arm N reset in [run-eval.md](run-eval.md) before the next scored phase.
 
 After the full delete, the portals show this:
 
@@ -152,7 +152,7 @@ After the full delete, the portals show this:
 - **Fabric portal:** The workspace is gone.
 - **Databricks account console:** Service principals shows no `pharma-sp-*`. Groups shows no role group. A principal or group that `principals delete` kept still shows, and its WARN names it.
 - **Databricks workspace:** Catalog Explorer shows no `pharma_demo`, `pharma_semantic` or `supply_demo`. SQL Warehouses shows no `pharma-serverless`. A reused shared warehouse is still there. Genie shows no semantic-pharma space.
-- **Aura console:** Both Aura instances are still there. The teardown never deletes them.
+- **Aura console:** Both Aura instances are still there. The teardown deletes instance 1 only with `--delete-aura`, and never deletes instance 2.
 
 ```bash
 uv run pharma-infra fabric capacity show
@@ -173,7 +173,7 @@ uv run pharma-infra env check
 | `WARN: Step skipped: Fabric capacity: the Fabric workspace was kept. ...` from `teardown all`, exit 1 | `FABRIC_WORKSPACE_ID` names a workspace with another name. The workspace step failed with `Get Fabric workspace for FABRIC_WORKSPACE_ID: expected displayName '...', got '...'`, and the capacity is kept. | Fix `FABRIC_WORKSPACE_ID` or `FABRIC_WORKSPACE_NAME`, then run `uv run pharma-infra teardown all` again. |
 | `warehouse stop` or `warehouse delete` refuses the warehouse | The warehouse is the shared `1ad956697a680c71`, or it lacks the tag `project=semantic-pharma`. | Leave it. The shared warehouse stops by its own auto-stop. |
 | `Confirmation needed and stdin is not a terminal` | A command needs a `yes` answer and has no terminal. | Run it from a terminal, or add `--yes`. |
-| An Aura instance shows Paused | It paused itself when idle. | Resume it in the Aura console. Run the arm N reset in [run-eval.md](run-eval.md) before the next scored phase. |
+| An Aura instance shows Paused | It paused itself when idle. | Run `uv run pharma-infra neo4j aura resume`. Run the arm N reset in [run-eval.md](run-eval.md) before the next scored phase. |
 
 ## Notes
 

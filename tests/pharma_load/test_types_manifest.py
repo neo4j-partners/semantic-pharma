@@ -14,6 +14,7 @@ from pharma_load.fingerprint import (
     ColumnStats,
     TableFingerprint,
     diff_fingerprints,
+    normalize_sum,
     normalize_value,
 )
 from pharma_load.manifest import ManifestError, load_manifest
@@ -171,4 +172,26 @@ def test_diff_fingerprints() -> None:
         "NDC.dash_count expected 3, got 0",
     ]
     assert want.digest() == TableFingerprint(3, want.columns).digest()
+    assert want.digest() != got.digest()
+
+
+@pytest.mark.parametrize(
+    ("value", "text", "expected"),
+    [
+        (None, "INT", None),
+        (4_000_001_030, "BIGINT", "4000001030"),
+        (Decimal("1238.0000"), "DECIMAL(12,2)", "1238"),
+        (2.0000000000004, "DOUBLE", "2"),  # float sums differ in the last digits
+        (1.9731, "DOUBLE", "1.9731"),
+    ],
+)
+def test_normalize_sum(value: object, text: str, expected: str | None) -> None:
+    assert normalize_sum(value, parse_type(text)) == expected
+
+
+def test_diff_fingerprints_reports_a_changed_sum() -> None:
+    want = TableFingerprint(4, (ColumnStats("trx", 0, 4, "30", "400", total="1680"),))
+    got = TableFingerprint(4, (ColumnStats("trx", 0, 4, "30", "400", total="1681"),))
+    assert diff_fingerprints(want, want) == []
+    assert diff_fingerprints(want, got) == ["trx.total expected '1680', got '1681'"]
     assert want.digest() != got.digest()

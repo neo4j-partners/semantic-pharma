@@ -945,7 +945,7 @@ metrics:
     - share of market
     format: percent
     source: "WITH brand_market AS (\n  SELECT DISTINCT d.mkt_def, p.brand_nm AS share_brand\n  FROM pharma_demo.biz.mkt_def_driver AS d\n  JOIN pharma_demo.core.product AS p ON d.prod_ndc11 = p.prod_ndc11\n)\nSELECT\n  x.wk_end_dt, x.prod_ndc11, x.plan_id, x.chnl_cd, x.prscrbr_me, x.trx_qty,\n  x.nrx_qty, p.brand_nm, d.mkt_def, bm.share_brand, pr.terr_id\nFROM pharma_demo.raw_3p.rxt_wkly AS x\nJOIN pharma_demo.biz.mkt_def_driver AS d\n  ON x.prod_ndc11 = d.prod_ndc11\n  AND x.wk_end_dt BETWEEN d.eff_from AND COALESCE(d.eff_to, DATE'9999-12-31')\nJOIN brand_market AS bm ON d.mkt_def = bm.mkt_def\nLEFT JOIN pharma_demo.core.product AS p ON x.prod_ndc11 = p.prod_ndc11\nLEFT JOIN pharma_demo.core.prescriber AS pr ON x.prscrbr_me = pr.prscrbr_me"
-    measure: SUM(CASE WHEN brand_nm = share_brand THEN trx_qty ELSE 0 END) / NULLIF(SUM(trx_qty), 0)
+    measure: CASE WHEN COUNT(DISTINCT share_brand) = 1 THEN SUM(CASE WHEN brand_nm = share_brand THEN trx_qty ELSE 0 END) / NULLIF(SUM(trx_qty), 0) END
     dimensions:
     - name: brand
       expr: share_brand
@@ -982,10 +982,11 @@ metrics:
       display_name: Territory
       synonyms:
       - terr
-    usage: Every prescription row repeats once per brand in its market, so always group or filter by brand.
+    usage: Every prescription row repeats once per brand in its market, so always group or filter by brand. Null means the group holds more than one brand, not zero.
     notes:
     - The knowledge expression uses :brand and names the market join in a SQL comment. The view fans each row out to the brands of its market and measures share per brand.
     - Market rows join on eff_from to eff_to holding the week.
+    - The measure is NULL unless the rows hold one brand, since without a brand it gives one over the brand count.
   paid_rate:
     display_name: Paid rate
     synonyms:
@@ -1400,10 +1401,12 @@ metrics:
       display_name: Fiscal quarter
       synonyms:
       - quarter
-    usage: Group by rep, goal brand and fiscal quarter. Elapsed weeks are the weeks with data in the quarter.
+    measure: CASE WHEN COUNT(DISTINCT rep_id) = 1 AND COUNT(DISTINCT goal_brand) = 1 AND COUNT(DISTINCT fqtr) = 1 THEN SUM(trx_qty) / (MAX(trx_goal) * COUNT(DISTINCT wk_end_dt) / 13) END
+    usage: Group by rep, goal brand and fiscal quarter. Elapsed weeks are the weeks with data in the quarter. Null means the group spans more than one rep, goal brand or fiscal quarter, not zero.
     notes:
     - TEAL and CORAL reps match prescribers on terr_id. INDIGO reps match every territory in their district.
     - The fiscal quarter is assumed to equal the calendar quarter of wk_end_dt.
+    - The measure is the knowledge expression for one rep, goal brand and fiscal quarter, and NULL for any wider group, where it would divide all sales by one goal.
   call_plan_adherence:
     display_name: Call plan adherence
     synonyms:
@@ -1508,10 +1511,12 @@ metrics:
     - name: material_type
       expr: material_typ
       display_name: Material type
-    usage: Group by DC and material. On hand is the latest snapshot. Demand is wholesaler shipments in the 28 days to 2026-09-30.
+    measure: CASE WHEN COUNT(DISTINCT dc_id) = 1 AND COUNT(DISTINCT material_id) = 1 THEN MAX(on_hand_units) / (SUM(units) / 28.0) END
+    usage: Group by DC and material. Null means the group spans more than one DC or material, not zero. On hand is the latest snapshot. Demand is wholesaler shipments in the 28 days to 2026-09-30.
     notes:
     - The latest snapshot and the 28-day shipment window come from a UNION ALL source, so the knowledge expression applies unchanged.
     - The 28-day window ends at the manifest as-of date 2026-09-30, not today.
+    - The measure is the knowledge expression for one DC and material, and NULL for any wider group, where it would divide the largest stock level by all demand.
   qualified_supplier_count:
     display_name: Qualified supplier count
     synonyms:

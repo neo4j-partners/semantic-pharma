@@ -29,12 +29,13 @@ import sys
 from collections.abc import Iterator
 from dataclasses import asdict, replace
 from pathlib import Path
+from typing import Any
 
 from pydantic import ValidationError
 
 from pharma_eval.agent.cli_check import model_client
 from pharma_eval.agent.config import ConfigError, HarnessConfig, load_harness_config
-from pharma_eval.agent.cost import cost_usd
+from pharma_eval.agent.cost import Usage, cost_usd
 from pharma_eval.agent.llm import AnthropicMessagesClient, LLMError, LLMRequestError
 from pharma_eval.agent.manifest import Manifest, holdout_sha256
 from pharma_eval.agent.plan import cap_stop, load_plan
@@ -74,8 +75,9 @@ def _messages_client(harness: HarnessConfig) -> AnthropicMessagesClient:
 
 def cmd_extract(args: argparse.Namespace) -> int:
     """One extraction per latest run that needs one, or per run --sample draws, with no
-    row in its file. Over --max-calls, it stops before any call. A run whose calls all
-    fail gets no row."""
+    row in its file or a row with a failed fact. Over --max-calls, it stops before any
+    call. A run whose calls all fail gets no row. A redone run's new row adds its calls
+    and usage to the old row's."""
     records = scoring_files.runs(d := args.results_dir)
     question_schemas = scoring_files.schemas(args.schemas, records)
     todo = [r for r in records if scores.needs_extract(r)]
@@ -83,7 +85,7 @@ def cmd_extract(args: argparse.Namespace) -> int:
         todo = scores.sample_runs(load_plan(sample), todo)
     name = scores.SAMPLE_FILE if sample else "extract.jsonl"
     done = scores.read_jsonl(out_path := d / name)
-    todo = [r for r in todo if r.run_id not in done]
+    todo = [r for r in todo if not (row := done.get(r.run_id)) or row["failed"]]
     if len(todo) > (cap := args.max_calls):
         raise ConfigError(f"{len(todo)} runs to extract, more than --max-calls {cap}")
     phases = {p.name: p for p in load_plan(args.plan).phases}
@@ -99,7 +101,10 @@ def cmd_extract(args: argparse.Namespace) -> int:
         for record in todo:
             priced = [replace(r, cost_usd=cost_usd(u, harness.prices)) for r, u in used]
             section = [r for r in [*ran, *priced] if r.batch == record.batch]
-            if line := cap_stop(phases[record.batch], section, record.replicate):
+            phase = phases[record.batch]
+            if line := cap_stop(
+                phase, section, record.replicate, harness.billed_multiplier
+            ):
                 stops.append(line)
                 continue
             scrub = scrubber.for_resources(scoring_files._run_resources(d, record))
@@ -112,6 +117,11 @@ def cmd_extract(args: argparse.Namespace) -> int:
                 continue
             row = asdict(extraction) | {"run_id": record.run_id}
             row["model"] = llm.model
+            if (old := done.get(record.run_id)) is not None:
+                usage = Usage(**old["usage"])
+                usage.add(extraction.usage)
+                row["calls"] = old["calls"] + extraction.calls
+                row["usage"] = asdict(usage)
             handle.write(json.dumps(row, sort_keys=True, default=str) + "\n")
             handle.flush()
             used.append((record, extraction.usage))
@@ -217,20 +227,27 @@ def cmd_audit(args: argparse.Namespace) -> int:
         if snowflake:
             sf = _snowflake_history(common.DEFAULT_CONFIG)
             history, roles = stack.enter_context(sf)
-        if history is not None and roles is not None:
-            # Every attempt's statements ran, a superseded one's too, and a cached
-            # connection outlives the attempt that turned the layer reader on.
-            attempts = read_runs(d / "runs.jsonl")
-            paths = dict.fromkeys(r.transcript_path for r in attempts)
+        # Every attempt's statements ran, a superseded one's too, and a cached
+        # connection outlives the attempt that turned the layer reader on.
+        every: list[dict[str, Any]] = []
+        if history is not None:
+            paths = dict.fromkeys(
+                r.transcript_path for r in read_runs(d / "runs.jsonl")
+            )
             every = [audit.load_transcript(d / p) for p in paths]
+        if history is not None and roles is not None:
             session_audit.check_sessions(every, history, roles)
-        transcripts = (audit.load_transcript(d / r.transcript_path) for r in runs)
-        results = [
-            audit.audit_transcript(t, auditor, history, roles) for t in transcripts
-        ]
+        transcripts = [audit.load_transcript(d / r.transcript_path) for r in runs]
+        results = audit.audit_batch(transcripts, every, auditor, history, roles)
     rows = [r.to_dict() for r in results]
     count = scores.write_jsonl(d / "audit.jsonl", rows)
-    print(f"audited {count} runs, {sum(r['violation_count'] for r in rows)} violations")
+    lost = list(dict.fromkeys(u for r in results for u in r.unattributed))
+    print(
+        f"audited {count} runs, {sum(r['violation_count'] for r in rows)} violations, "
+        f"{len(lost)} unattributed history rows"
+    )
+    if ids := [u.statement_id for u in lost if u.statement_id]:
+        print(f"unattributed statement ids: {', '.join(ids)}")
     return common.EXIT_OK
 
 
@@ -278,7 +295,7 @@ def cmd_holdout_audit(args: argparse.Namespace) -> int:
     """Check the holdout runs of a batch. Writes nothing."""
     d, holdout, late = args.results_dir, args.holdout_key, args.before_report
     inputs = AuditInputs(d, tuple(args.questions), args.key, holdout, late)
-    audited = holdout_audit(inputs, lambda records: scoring_files.keys(args, records))
+    audited = holdout_audit(inputs, lambda _records: scoring_files.keys(args))
     print(audited.format())
     return common.EXIT_OK if audited.passed else common.EXIT_FAILED
 

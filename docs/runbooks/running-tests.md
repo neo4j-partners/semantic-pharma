@@ -87,6 +87,14 @@ uv run mypy
 
 `uv run ruff format` without `--check` rewrites the files in place.
 
+## Run the offline preflight
+
+The script runs `pytest`, `ruff check`, `ruff format --check`, `mypy` and `lint-imports` in that order. It stops at the first one that fails and exits with that step's code, or 124 when a step times out. Each step has its own timeout and runs with stdin closed. It prints one line per step and writes each step's output to a mode 600 log in `dev-preflight/` under `SCRATCH`. Run it before any live step.
+
+```bash
+uv run python scripts/dev/preflight.py
+```
+
 ## Run the same checks as CI
 
 The "Offline checks" job in `.github/workflows/ci.yml` runs on every push to `main` and on every pull request. A pull request into `main` needs it to pass. This is the full list in CI order:

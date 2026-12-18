@@ -4,7 +4,7 @@ This folder holds the Cypher files of the arm N layer, all written by hand. `sch
 
 ## What the graph holds
 
-The graph holds metadata only: the catalog of tables and columns, the shared knowledge, the imported reference sets and the certified queries. The build reads no row from a Fabric or Databricks source table. Each file in `semantic/shared/certified/` is a `CertifiedQuery` node keyed by its file name, with its `description`, `text` and `inputs`, and a `READS` relationship to each `Table` its text reads. A warehouse reference set is a `ReferenceSet` node with its source table, key, fields and join, and no rows. A graph built before the supply data left the build still holds its old supply nodes, because the prune step leaves alone the labels the plan does not manage, so rebuild it from empty with the steps in "Rebuild from empty" below.
+The graph holds metadata only: the catalog of tables and columns, the shared knowledge, the imported reference sets and the certified queries. The build reads no row from a Fabric or Databricks source table. Each file in `semantic/shared/certified/` is a `CertifiedQuery` node keyed by its file name, with its `description`, `text` and `inputs`, and a `READS` relationship to each `Table` its text reads. A warehouse reference set is a `ReferenceSet` node with its source table, key, fields and join, and no rows. Every build starts from empty: it deletes every node and relationship in the target database before the load, so no node from an earlier build stays.
 
 Arm N has these tools: `get_context`, `get_reference`, `check_policy`, `join_path`, `describe_object`, `trace_supply_exposure` and `shortest_bom_path`. `get_reference` returns an imported set's rows, and for a warehouse set the table to query. `join_path` applies the P4 rule of `docs/b3/tool-contract.md` to the `JoinPath` nodes. `describe_object` describes one `Table`, `Metric` or `CertifiedQuery` node. `trace_supply_exposure` and `shortest_bom_path` read their `CertifiedQuery` node's text and run it on the warehouse with the runner the harness passes in, so they run warehouse SQL, not graph walks. The text keeps its `:name` markers, and the inputs go to the runner as named parameters, never into the text.
 
@@ -34,33 +34,33 @@ The same failure can happen when one entry takes a name that another entry gives
 
 ## An id change that keeps its name needs one too
 
-The reverse case fails as well. Suppose a Concept or DataProduct gets a new `id` in the knowledge but keeps its `name`. The load MERGEs on the new id, so it creates a second node with the same name. The node with the old id still holds that name, because the prune step runs last. In `src/pharma_semantic/neo4j/build.py:121`, `load` calls `prune` only after every load batch. The `concept_name_unique` or `data_product_name_unique` constraint then fails, and the build stops before the prune can remove the old node.
+The reverse case fails as well. Suppose a Concept or DataProduct gets a new `id` in the knowledge but keeps its `name`. The load MERGEs on the new id, so it creates a second node with the same name. The node with the old id still holds that name, because the prune step runs last. In `src/pharma_semantic/neo4j/build.py:124`, `load` calls `prune` only after every load batch. The `concept_name_unique` or `data_product_name_unique` constraint then fails, and the build stops before the prune can remove the old node.
 
 ## Rebuild from empty
 
-`pharma-neo build` has no reset flag. Its options are `--data`, `--manifest`, `--knowledge`, `--batch-size` and `--dry-run`. Its prune step removes nodes whose ids left the knowledge. That does not help with a swap, because both swapped ids are still there. It does not help with an id change either, because the load fails before the prune runs. To load either change, empty the graph first, then build again.
+`pharma-neo build` empties the graph before it loads, so every build is a rebuild from empty. A swap and an id change then load cleanly, and no old relationship or property stays behind. The build first reads the `db.info()` id and refuses before any write unless it equals `--expect-db-id`. The id check, the wipe and the load run on one connection. The wipe deletes every node and relationship. The constraints and indexes stay, and the build reuses them. `--dry-run` needs no id and never connects.
 
 ### Neo4j Aura
 
 ```bash
-neo4j-cli query "MATCH (n) DETACH DELETE n" --credential semantic-pharma-aura --rw
-uv run pharma-neo build
+: "${SCRATCH:?set SCRATCH to your scratch folder}"
+uv run pharma-neo build --expect-db-id "$(cat "$SCRATCH/aura-1.dbid")"
 uv run pharma-neo check
 ```
 
-The first command is the wipe step of the Aura runbook, `docs/runbooks/neo4j-aura.md`. It deletes every node and relationship. The constraints and indexes stay, and the next build reuses them. Load the connection settings for `pharma-neo` as the runbook describes before you build.
+The id file comes from the "Record the instance ids" step of the Aura runbook, `docs/runbooks/neo4j-aura.md`. Load the connection settings for `pharma-neo` as the runbook describes before you build. Scored work on instance 1 uses the arm N reset instead, which also writes the snapshot.
 
 ### Local Docker
 
-Arm N runs on the local Docker container `semantic-pharma-neo4j` for now. Its settings are the `NEO4J_*` variables in the root `.env`, which `.env.sample` documents. `NEO4J_URI` there is `bolt://127.0.0.1:47687`. `pharma-neo` has no wipe command, so run the wipe with `cypher-shell` inside the container:
+Arm N runs on the local Docker container `semantic-pharma-neo4j` for now. Its settings are the `NEO4J_*` variables in the root `.env`, which `.env.sample` documents. `NEO4J_URI` there is `bolt://127.0.0.1:47687`. Read the container's database id with `cypher-shell`, then build with it:
 
 ```bash
 set -a; source .env; set +a
-docker exec semantic-pharma-neo4j cypher-shell \
+DB_ID="$(docker exec semantic-pharma-neo4j cypher-shell \
   -u "$NEO4J_USERNAME" -p "$NEO4J_PASSWORD" -d "${NEO4J_DATABASE:-neo4j}" \
-  "MATCH (n) DETACH DELETE n"
-uv run pharma-neo build
+  --format plain "CALL db.info() YIELD id RETURN id" | tail -n 1 | tr -d '"')"
+uv run pharma-neo build --expect-db-id "$DB_ID"
 uv run pharma-neo check
 ```
 
-The first line exports the root `.env` into the shell, so `cypher-shell` and the two `pharma-neo` commands see the same settings. Every `pharma-*` command also reads `.env` by itself at start. To start the container, run `uv run pharma-infra neo4j local start`. `cypher-shell` runs inside the container, so it connects to the container's own port 7687, not to the published port 47687. The wipe deletes every node and relationship. The constraints and indexes stay, as they do on Aura.
+The first line exports the root `.env` into the shell, so `cypher-shell` and the two `pharma-neo` commands see the same settings. Every `pharma-*` command also reads `.env` by itself at start. To start the container, run `uv run pharma-infra neo4j local start`. `cypher-shell` runs inside the container, so it connects to the container's own port 7687, not to the published port 47687.

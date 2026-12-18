@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -151,7 +152,7 @@ def test_cli_genie_uses_configured_space_id(
 
 
 def test_live_genie_section_writes_only_the_configured_space(
-    fake_workspace: FakeWorkspace, monkeypatch: pytest.MonkeyPatch
+    fake_workspace: FakeWorkspace, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     def refuse(*args: object, **kwargs: object) -> None:
         pytest.fail("the genie section listed or created a space")
@@ -162,8 +163,10 @@ def test_live_genie_section_writes_only_the_configured_space(
     monkeypatch.setenv("PHARMA_GENIE_SPACE_ID", "configured-space")
     monkeypatch.delenv("GENIE_PARENT_PATH", raising=False)
     inputs = ["--manifest", str(FIXTURES / "manifest.json"), "--data", str(FIXTURES)]
-    inputs += ["--knowledge", str(DEFAULT_KNOWLEDGE_DIR)]
+    inputs += ["--knowledge", str(DEFAULT_KNOWLEDGE_DIR.resolve())]
     inputs += ["--dev-questions", str(DEV_QUESTIONS)]
+    # A manifest deploy keeps its record under the working folder: keep it here.
+    monkeypatch.chdir(tmp_path)
     assert main(["deploy", *inputs, "--section", "genie"]) == 0
     assert fake_workspace.genie.listed == []
     assert [c["space_id"] for c in fake_workspace.genie.updated] == ["configured-space"]
@@ -353,3 +356,121 @@ def test_cli_dry_run_honours_the_step_filter(
         f"(PATCH {plan['steps'][index]['update_path']} when it exists)"
     )
     assert "# 1 steps" in captured.err
+
+
+# The deploy record arm D's run checks
+
+
+ALL_VARS = [f"WAREHOUSE_ID={WH}", "PARENT_PATH=/Users/me", "PAGE_OWNER_ID=owner-1"]
+OTHER_LAYER = '{"layer_snapshot": "sha256:' + "0" * 64 + '"}'
+
+
+@pytest.fixture
+def layer(compiled: Path, tmp_path: Path) -> Path:
+    """A copy of the compiled layer, so a deploy record stays in this test."""
+    out = tmp_path / "layer"
+    shutil.copytree(compiled, out)
+    return out
+
+
+def _deploy(layer: Path, *extra: str) -> int:
+    variables = [arg for value in ALL_VARS for arg in ("--var", value)]
+    return main(
+        ["deploy", "--plan", str(layer / "deploy_plan.json"), *variables, *extra]
+    )
+
+
+def _record(layer: Path) -> dict[str, Any] | None:
+    path = layer / "deployed.json"
+    return json.loads(path.read_text()) if path.is_file() else None
+
+
+def _compiled_snapshot(layer: Path) -> str:
+    snapshot: str = json.loads((layer / "snapshot.json").read_text())["layer_snapshot"]
+    return snapshot
+
+
+def test_a_live_deploy_records_the_layer_it_applied(
+    layer: Path, fake_workspace: FakeWorkspace
+) -> None:
+    assert _deploy(layer) == 0
+    assert _record(layer) == {"layer_snapshot": _compiled_snapshot(layer)}
+
+
+def test_a_dry_run_records_nothing(layer: Path) -> None:
+    assert main(["deploy", "--dry-run", "--plan", str(layer / "deploy_plan.json")]) == 0
+    assert _record(layer) is None
+
+
+def test_a_part_deploy_keeps_the_record_of_its_own_layer(
+    layer: Path, fake_workspace: FakeWorkspace
+) -> None:
+    assert _deploy(layer) == 0
+    assert _deploy(layer, "--only", "metadata") == 0
+    assert _record(layer) == {"layer_snapshot": _compiled_snapshot(layer)}
+
+
+@pytest.mark.parametrize(
+    ("extra", "fail_on", "code"),
+    [
+        (["--only", "metadata"], None, 0),
+        (["--step", "0"], None, 0),
+        ([], "CREATE SCHEMA", 1),
+    ],
+    ids=["part deploy", "one step", "failed deploy"],
+)
+def test_a_deploy_drops_the_record_of_another_layer(
+    layer: Path,
+    fake_workspace: FakeWorkspace,
+    extra: list[str],
+    fail_on: str | None,
+    code: int,
+) -> None:
+    """The live layer is no longer the recorded one, and not yet all this one."""
+    (layer / "deployed.json").write_text(OTHER_LAYER)
+    fake_workspace.statement_execution.fail_on = fail_on
+    assert _deploy(layer, *extra) == code
+    assert _record(layer) is None
+
+
+def test_a_plan_without_its_compiled_layer_drops_the_record(
+    layer: Path, fake_workspace: FakeWorkspace
+) -> None:
+    """Without snapshot.json the deploy cannot say which layer it applied."""
+    (layer / "deployed.json").write_text(OTHER_LAYER)
+    (layer / "snapshot.json").unlink()
+    assert _deploy(layer) == 0
+    assert _record(layer) is None
+
+
+def test_a_manifest_deploy_records_its_layer_where_the_run_reads(
+    compiled: Path,
+    fake_workspace: FakeWorkspace,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    inputs = ["--manifest", str(FIXTURES / "manifest.json"), "--data", str(FIXTURES)]
+    inputs += ["--knowledge", str(DEFAULT_KNOWLEDGE_DIR.resolve())]
+    inputs += ["--dev-questions", str(DEV_QUESTIONS)]
+    variables = [arg for value in ALL_VARS for arg in ("--var", value)]
+    monkeypatch.chdir(tmp_path)
+    assert main(["deploy", *inputs, *variables]) == 0
+    assert _record(tmp_path / "data/semantic/databricks") == {
+        "layer_snapshot": _compiled_snapshot(compiled)
+    }
+
+
+def test_a_stale_plan_is_not_deployed(
+    layer: Path, fake_workspace: FakeWorkspace, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A plan whose SQL differs from its snapshot.json matches no compiled layer."""
+    (layer / "deployed.json").write_text(OTHER_LAYER)
+    path = layer / "deploy_plan.json"
+    plan = json.loads(path.read_text())
+    step = next(s for s in plan["steps"] if s["section"] == "functions")
+    step["sql"] += "\n-- edited after compile"
+    path.write_text(json.dumps(plan))
+    assert _deploy(layer) == 2
+    assert "is stale" in capsys.readouterr().err
+    assert fake_workspace.call_count() == 0
+    assert _record(layer) == json.loads(OTHER_LAYER)

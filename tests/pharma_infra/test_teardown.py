@@ -90,6 +90,7 @@ from pharma_load.azure_auth import AzureAuth
 from pharma_load.fabric_api import FabricApiError, FabricNotFoundError
 from pharma_load.report import LoadError
 from pharma_settings import read_env_file
+from pharma_settings.neo4j_instance import Neo4jInstance
 
 from ..azure_replay import (
     Fixture,
@@ -596,6 +597,7 @@ class Steps:
     calls: list[str] = field(default_factory=list)
     fail: set[str] = field(default_factory=set)
     escape: dict[str, BaseException] = field(default_factory=dict)
+    only: dict[str, object] = field(default_factory=dict)
 
 
 @pytest.fixture
@@ -604,10 +606,11 @@ def steps(monkeypatch) -> Steps:  # type: ignore[no-untyped-def]
     recorded = Steps()
 
     def recorder(name: str):  # type: ignore[no-untyped-def]
-        def run(ctx, action: str) -> int:  # type: ignore[no-untyped-def]
+        def run(ctx, action: str, only=None) -> int:  # type: ignore[no-untyped-def]
             assert ctx.assume_yes
             label = f"{name} {action}"
             recorded.calls.append(label)
+            recorded.only[label] = only
             if label in recorded.fail:
                 raise InfraError(f"{label} broke")
             if label in recorded.escape:
@@ -669,6 +672,7 @@ def test_teardown_all_deletes_aura_once_with_the_flag(make_ctx, steps, capsys) -
     assert cli.main(["teardown", "all", "--delete-aura", "--yes"], lambda **_: ctx) == 0
     assert steps.calls == ORDER
     assert steps.calls.count("aura delete") == 1
+    assert steps.only["aura delete"] is Neo4jInstance.SCORED
     err = capsys.readouterr().err
     assert "=== Aura instance" in err
     assert "Aura is kept" not in err

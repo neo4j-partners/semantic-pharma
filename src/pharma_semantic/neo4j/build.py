@@ -15,8 +15,10 @@ as ``UNWIND $rows`` over batches. All statements MERGE on keys, so running the
 load twice changes nothing.
 
 Last, the load prunes: for each label the plan manages, it deletes the nodes the
-plan does not hold, with their relationships. A rebuild therefore drops data that
-left the sources. Nodes with labels the plan does not manage are left alone.
+plan does not hold, with their relationships. Nodes with labels the plan does not
+manage are left alone. The prune keeps a relationship between two kept nodes and
+a property the plan no longer sets, so ``pharma-neo build`` and ``reset`` wipe
+the graph before they call ``load``.
 """
 
 from __future__ import annotations

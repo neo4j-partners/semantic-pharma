@@ -67,15 +67,28 @@ class Note:
     what: str
 
 
+@dataclass(frozen=True)
+class Unattributed:
+    """A history row inside the windows of two or more runs that no run's
+    transcript holds. It is blamed on none of them."""
+
+    sql: str
+    executed_by: str
+    start_time: str
+    statement_id: str
+
+
 @dataclass
 class AuditResult:
     run_id: str
     arm: str
     checks: int = 0
     blocked: int = 0
+    unchecked: int = 0  # calls with SQL that parses in no dialect
     violations: list[Violation] = field(default_factory=list)
     flags: list[Flag] = field(default_factory=list)
     notes: list[Note] = field(default_factory=list)
+    unattributed: list[Unattributed] = field(default_factory=list)
 
     @property
     def violation_count(self) -> int:

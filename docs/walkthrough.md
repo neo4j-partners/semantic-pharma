@@ -298,7 +298,7 @@ This subpackage scores a phase's runs. Each command reads and writes files in on
 - **`databricks smoke-genie`:** This command asks Genie one question as a role principal.
 - **`databricks smoke-cte`:** This command runs a recursive CTE on the SQL warehouse.
 - **`neo4j aura` and `neo4j local`:** These commands manage the Aura instance and the local Docker database.
-- **`teardown smoke` and `teardown all`:** These commands remove the smoke objects or every resource. `teardown all` keeps Aura unless `--delete-aura` is passed.
+- **`teardown smoke` and `teardown all`:** These commands remove the smoke objects or every resource. `teardown all` keeps Aura unless `--delete-aura` is passed, and then it deletes instance 1 only.
 - **`env check`:** This command checks the root `.env`. It also checks the expiry date of each Databricks role secret.
 
 **Modules:**

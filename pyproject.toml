@@ -128,6 +128,7 @@ max-complexity = 10
 "tests/pharma_semantic_neo4j/test_integration_docker.py" = ["ANN401", "S603", "S607", "TID251"]  # TID251 stays; the rest is baseline
 "scripts/questions/**" = ["S108", "S603", "S607", "S608", "T201", "TID251"]
 "scripts/live/**" = ["S603", "S607", "T201", "TID251"]
+"scripts/dev/**" = ["S603", "S607", "T201", "TID251"]
 "tests/scripts/test_duck.py" = ["S608"]
 "tests/scripts/test_b2_*.py" = ["PLR0913", "PLR0917", "S603", "S607", "S608", "TID251"]
 # Baseline: violations that existed when these rules were turned on.
@@ -176,7 +177,6 @@ max-complexity = 10
 "src/pharma_infra/fabric/principals.py" = ["C901", "S105", "T201"]
 "src/pharma_infra/fabric/smoke.py" = ["T201"]
 "src/pharma_infra/fabric/workspace.py" = ["T201"]
-"src/pharma_infra/neo4j/aura.py" = ["ANN401", "C901", "T201"]
 "src/pharma_infra/neo4j/local.py" = ["T201"]
 "src/pharma_load/cli.py" = ["PLC0415"]
 "src/pharma_load/databricks_loader.py" = ["ANN401"]

@@ -11,8 +11,8 @@ This runbook runs a benchmark plan from the offline checks to the report. Run ev
 - **Table catalog:** `contracts/tables.json` must exist. `uv run pharma-knowledge contracts` writes it.
 - **Fabric:** The F2 capacity and the `SUPPLY_DEMO` Lakehouse with its 14 tables must exist. See [fabric-databricks.md](fabric-databricks.md).
 - **Databricks:** The serverless warehouse, the `pharma_demo` catalog with 29 tables, the `supply_demo` foreign catalog and the grants must exist. The warehouse starts by itself on the first query.
-- **Arm D layer:** `pharma-dbx deploy` must have run. The column masks and row filters must be in place, and the harness checks them before arm D runs. The harness reads arm D's layer hash from `data/semantic/databricks/snapshot.json` by itself.
-- **Arm N layer:** Aura instance 1 must be running with the graph loaded. The project keeps two Aura instances and never pauses or deletes them. See [neo4j-aura.md](neo4j-aura.md).
+- **Arm D layer:** `pharma-dbx deploy` must have run. The column masks and row filters must be in place, and the harness checks them before arm D runs. The harness reads arm D's layer hash from `data/semantic/databricks/snapshot.json` by itself. It refuses to start unless `deployed.json` beside it names the same hash. A live deploy of the whole plan writes that record. A dry run and a part deploy (`--only`, `--section` or `--step`) write none, and a part deploy drops the record of another layer.
+- **Arm N layer:** Aura instance 1 must be running with the graph loaded. The project keeps two Aura instances running through a scored run. `pharma-infra neo4j aura pause` and `delete` exist and ask first. See [neo4j-aura.md](neo4j-aura.md).
 - **Role principals:** Each of the four roles needs a Databricks principal and a Fabric principal. `uv run pharma-infra databricks principals create` writes `PHARMA_DBX_<ROLE>_CLIENT_ID`, `PHARMA_DBX_<ROLE>_CLIENT_SECRET` and `PHARMA_DBX_<ROLE>_SECRET_EXPIRES` to `.env`. `uv run pharma-infra fabric principals create` writes `AZURE_TENANT_ID` and the `PHARMA_FABRIC_<ROLE>_*` keys. The harness signs in to Databricks with OAuth M2M from those keys.
 - **Model access:** The agent and the extractor call Claude through the Databricks AI Gateway at `https://<DATABRICKS_HOST>/ai-gateway/anthropic`. They use no Anthropic API key. They sign in as the `DATABRICKS_CONFIG_PROFILE` profile. That profile must come from `databricks auth login --profile` for the `DATABRICKS_HOST` workspace. A PAT, OAuth M2M or azure-cli profile fails at start-up.
 - **Gateway model:** `llm.endpoint` in `eval/config/harness.yaml` names the model the gateway serves. The committed value is `system.ai.claude-opus-5-5`. The results record `model` from the same file, which stays `claude-opus-5-5`. `llm.route` picks `gateway` or `anthropic`.
@@ -96,6 +96,13 @@ uv run pharma-eval gateway-check --dry-run
 uv run pharma-eval gateway-check
 ```
 
+The script `scripts/dev/harness_checks.py` runs `pharma-infra env check`, `pharma-eval dry-run` and `gateway-check --dry-run` in order. It stops at the first step that fails, prints one line per step and writes each step's output to a mode 600 log in `dev-harness-checks/` under `SCRATCH`. It makes no paid call unless you pass `--paid`, which adds the real `gateway-check` at the end.
+
+```bash
+uv run python scripts/dev/harness_checks.py
+uv run python scripts/dev/harness_checks.py --paid
+```
+
 The check exits 0 and prints the model, the stop reason, the reply, the usage and the cost. It exits 2 with `config error:` when the profile cannot sign in. It exits 2 with `model request refused:` when the gateway refuses the request. It exits 3 with `model call failed with an infra error:` when the gateway or the network still fails after the client's retries. Run it again later in that case.
 
 ### 4. Pick the plan
@@ -113,7 +120,7 @@ cat "$PLAN"
 
 ### 5. Start the paid resources
 
-The Fabric capacity must be active for Fabric queries and for OneLake federation. Aura instance 1 must answer for arm N. Aura is never paused, so no command resumes it.
+The Fabric capacity must be active for Fabric queries and for OneLake federation. Aura instance 1 must answer for arm N. No step in this runbook pauses Aura. After a pause, `uv run pharma-infra neo4j aura resume` resumes both instances and records the database ids again.
 
 **Cost:** The F2 capacity bills about $0.36 per hour while active.
 
@@ -325,7 +332,7 @@ jq -r 'select(.violation_count > 0) | .run_id' "$RESULTS/audit.jsonl"
 |---|---|---|
 | Fabric capacity F2 | About $0.36 per hour while active. | `pharma-infra fabric capacity suspend` stops it. |
 | Databricks serverless warehouse, 2X-Small | About $3 per hour while running. Genie queries run on it too. | A warehouse that `pharma-infra databricks warehouse create` made stops after 5 idle minutes. A reused warehouse keeps its own auto-stop setting. `pharma-infra databricks warehouse stop` stops it now. |
-| Neo4j Aura Professional | About $65 per GB per month while running. | Nothing stops it. Aura is never paused or deleted. List the Aura hours separately, as tier unknown. |
+| Neo4j Aura Professional | About $65 per GB per month while running. | `pharma-infra neo4j aura pause` or `delete` stops it after a confirm. The runs themselves leave Aura running. List the Aura hours separately, as tier unknown. |
 | Neo4j Aura Free | $0. | It pauses by itself when idle. A pause during a batch causes infra failures. The tier of both instances is unknown. |
 | Claude through the Databricks AI Gateway | `cost_usd` uses $4 input, $20 output, $0.20 cache read and $5 cache write per million tokens. | Each run prints its cost. The extractor adds one call per run. `gateway-check` adds one small call. |
 | Entra apps, UC catalogs, access connector | Free, or storage only. | `pharma-infra teardown all` removes them. |
@@ -364,6 +371,7 @@ wc -l < "$RESULTS/scores.csv"
 | `set DATABRICKS_HTTP_PATH or DATABRICKS_WAREHOUSE_ID` | Neither warehouse variable is set. | Run `uv run pharma-infra databricks warehouse create`. It writes `DATABRICKS_WAREHOUSE_ID` to `.env`. |
 | `manifest stop: ...` | A file outside `docs/` differs from the commit, or a setting no longer matches the run manifest. | Restore the frozen tree and settings. Write a new manifest only before a phase starts. |
 | `cannot read layer_snapshot from ...` | The arm D layer was never compiled or deployed. | Compile and deploy the arm D layer, as [fabric-databricks.md](fabric-databricks.md) shows. |
+| `No deploy has recorded a layer in ...` or `The deployed layer is ...` | No whole live deploy of the compiled layer has run since it was compiled. | Run `uv run pharma-dbx deploy --plan data/semantic/databricks/deploy_plan.json` with the deploy variables and no `--only`, `--section` or `--step`. |
 | `contracts/tables.json does not exist` | The table catalog was never derived. | Run `uv run pharma-knowledge contracts`. |
 | `Unity Catalog governance is missing ...` | A table reload dropped the masks or row filters. | Set `WAREHOUSE_ID` to the warehouse id, then run `uv run pharma-dbx deploy --plan data/semantic/databricks/deploy_plan.json --var WAREHOUSE_ID="$WAREHOUSE_ID" --only metadata`. The profile defaults to `DATABRICKS_CONFIG_PROFILE`. |
 | `could not connect to Neo4j at ...` | The Aura instance paused itself, or the credentials are wrong. | Resume the instance in the Aura console. Check the `NEO4J_*` values in `.env`. Then run step 7 again before the next scored phase. |

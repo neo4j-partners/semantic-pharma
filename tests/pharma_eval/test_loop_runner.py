@@ -25,7 +25,7 @@ from pharma_eval.agent.fakes import (
     tool_use,
 )
 from pharma_eval.agent.llm import LLMContextTooLongError, LLMError, LLMResponse
-from pharma_eval.agent.loop import MODEL_CONTEXT_WINDOW_EXCEEDED, run_agent
+from pharma_eval.agent.loop import MODEL_CONTEXT_WINDOW_EXCEEDED, AgentRun, run_agent
 from pharma_eval.agent.prompts import (
     FINAL_ANSWER,
     KNOWLEDGE_HEADER,
@@ -41,6 +41,7 @@ from pharma_eval.records import (
     CONTEXT_TOO_LONG,
     Arm,
     Role,
+    RunRecord,
     ToolUse,
     read_runs,
 )
@@ -150,13 +151,50 @@ def test_runner_writes_record_and_transcript(root: Path, tmp_path: Path) -> None
     assert transcript["tool_calls"][0]["envelope"]["meta"]["sql"]
 
 
+LAYER = "sha256:" + "ab" * 32
+
+
+def _deployed(layer: Path, deployed: str | None = LAYER) -> Path:
+    """A compiled layer of hash LAYER, and the record a deploy of ``deployed``
+    wrote. Returns the governance file path the run reads the layer from."""
+    (layer / "snapshot.json").write_text(json.dumps({"layer_snapshot": LAYER, "x": 1}))
+    if deployed is not None:
+        (layer / "deployed.json").write_text(json.dumps({"layer_snapshot": deployed}))
+    return layer / "sql/a.sql"
+
+
 def test_arm_d_records_carry_the_layer_snapshot(root: Path, tmp_path: Path) -> None:
-    (tmp_path / "snapshot.json").write_text('{"layer_snapshot": "sha256:ab", "x": 1}')
     runner = _runner(root, tmp_path, ScriptedLLM([text_response("")] * 2))
-    runner.layer_snapshot = read_layer_snapshot(list(Arm), tmp_path / "sql/a.sql")
+    runner.layer_snapshot = read_layer_snapshot(list(Arm), _deployed(tmp_path))
     question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
     specs = [RunSpec("B1", arm, question, 1) for arm in (Arm.DATABRICKS, Arm.WAREHOUSE)]
-    assert [r.layer_snapshot for r in runner.run_all(specs)] == ["sha256:ab", "none"]
+    assert [r.layer_snapshot for r in runner.run_all(specs)] == [LAYER, "none"]
+
+
+@pytest.mark.parametrize(
+    ("deployed", "why"),
+    [
+        (None, "No deploy has recorded"),
+        ("sha256:" + "cd" * 32, "The deployed layer is sha256:cdcd"),
+    ],
+)
+def test_arm_d_refuses_a_layer_no_deploy_recorded(
+    tmp_path: Path, deployed: str | None, why: str
+) -> None:
+    governance = _deployed(tmp_path, deployed)
+    assert read_layer_snapshot([Arm.WAREHOUSE], governance) == "none"
+    with pytest.raises(ConfigError, match=why) as caught:
+        read_layer_snapshot([Arm.DATABRICKS], governance)
+    [message] = str(caught.value).splitlines()
+    assert str(tmp_path / "deployed.json") in message
+
+
+def test_a_bad_deploy_record_stops_arm_d_setup(tmp_path: Path) -> None:
+    governance = _deployed(tmp_path, "secret")
+    with pytest.raises(ConfigError, match="should match pattern") as caught:
+        read_layer_snapshot([Arm.DATABRICKS], governance)
+    [message] = str(caught.value).splitlines()
+    assert "deployed.json" in message and "secret" not in message
 
 
 BAD_SNAPSHOTS = {None: "No such file", "{secret": "Invalid JSON"}
@@ -287,6 +325,60 @@ def test_runner_goes_on_after_a_run_over_the_context_window(
     assert capsys.readouterr().out.rstrip().endswith(f" {CONTEXT_TOO_LONG}")
 
 
+class FailsOnTheSecondCallLLM:
+    """Answers the first call with a SQL tool call, then fails like a dropped
+    stream."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def create(self, **kwargs: object) -> LLMResponse:
+        self.calls += 1
+        if self.calls == 1:
+            return tool_response(tool_use("run_sql", {"sql": "SELECT 1"}))
+        raise LLMError("ReadTimeout: read timed out")
+
+
+def test_a_run_that_fails_keeps_what_the_loop_did_before(ctx: ToolContext) -> None:
+    run = AgentRun()
+    with pytest.raises(LLMError):
+        run_agent(
+            llm=FailsOnTheSecondCallLLM(),
+            registry=_registry(),
+            system="sys",
+            user="q",
+            ctx=ctx,
+            run=run,
+        )
+    assert [m["role"] for m in run.messages] == ["user", "assistant", "user"]
+    assert (run.model_turns, [c.name for c in run.tool_calls]) == (1, ["run_sql"])
+    assert run.usage.output_tokens > 0
+    assert [e["type"] for e in run.events] == ["model", "tool"]
+
+
+def test_an_attempt_that_fails_keeps_its_sql_and_transcript(
+    root: Path, tmp_path: Path
+) -> None:
+    runner = _runner(root, tmp_path, FailsOnTheSecondCallLLM())
+    question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
+    record = runner.run_one(RunSpec("B1", Arm.WAREHOUSE, question, 1))
+    assert record.infra_error == "LLMError: ReadTimeout: read timed out"
+    assert (record.stop_reason, record.model_turns) == ("infra_error", 1)
+    assert (record.tool_calls, record.sql_queries) == (1, 1)
+    assert [s.sql for s in record.executed_sql] == ["SELECT 1"]
+    assert record.cost_usd > 0
+    transcript = json.loads((tmp_path / record.transcript_path).read_text())
+    assert [m["role"] for m in transcript["messages"]] == ["user", "assistant", "user"]
+    assert [c["name"] for c in transcript["tool_calls"]] == ["run_sql"]
+    raw = (tmp_path / record.raw_path).read_text().splitlines()
+    assert [json.loads(line)["type"] for line in raw] == [
+        "start",
+        "model",
+        "tool",
+        "end",
+    ]
+
+
 def test_dry_run_cli(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -329,22 +421,175 @@ def test_rerun_refuses_changed_batch_inputs(
     assert (llm.requests, read_runs(retry.runs_path)) == ([], [previous])
 
 
-def test_rerun_accepts_a_transcript_written_before_model_settings_were_recorded(
-    root: Path, tmp_path: Path
-) -> None:
+TRANSCRIPT_INPUTS = (
+    "catalog_settings",
+    "effort",
+    "model_endpoint",
+    "max_turns",
+    "max_tokens",
+    "thinking_display",
+)
+
+
+def _failed_first_run(root: Path, tmp_path: Path) -> tuple[RunSpec, RunRecord]:
     question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
     spec = RunSpec("B1", Arm.WAREHOUSE, question, 1)
     failed = _runner(root, tmp_path, FailingLLM()).run_one(spec)
-    transcript_path = tmp_path / failed.transcript_path
-    legacy = json.loads(transcript_path.read_text())
-    for field in ("model_endpoint", "max_turns", "max_tokens", "thinking_display"):
-        del legacy[field]
-    transcript_path.write_text(json.dumps(legacy))
+    assert failed.infra_error
+    return spec, failed
+
+
+def _refused_resume(
+    root: Path, tmp_path: Path, spec: RunSpec, failed: RunRecord, match: str
+) -> None:
+    llm = ScriptedLLM([text_response("unexpected")])
+    retry = _runner(root, tmp_path, llm)
+    with pytest.raises(ConfigError, match=match):
+        retry.run_all([spec])
+    assert (llm.requests, read_runs(retry.runs_path)) == ([], [failed])
+
+
+@pytest.mark.parametrize("key", TRANSCRIPT_INPUTS)
+def test_rerun_refuses_a_transcript_missing_an_input(
+    key: str, root: Path, tmp_path: Path
+) -> None:
+    spec, failed = _failed_first_run(root, tmp_path)
+    path = tmp_path / failed.transcript_path
+    header = json.loads(path.read_text())
+    del header[key]
+    path.write_text(json.dumps(header))
+    _refused_resume(root, tmp_path, spec, failed, key)
+
+
+def test_rerun_refuses_a_transcript_input_of_the_wrong_type(
+    root: Path, tmp_path: Path
+) -> None:
+    spec, failed = _failed_first_run(root, tmp_path)
+    path = tmp_path / failed.transcript_path
+    header = json.loads(path.read_text())
+    header["max_turns"] = str(header["max_turns"])
+    path.write_text(json.dumps(header))
+    _refused_resume(root, tmp_path, spec, failed, "max_turns")
+
+
+def test_rerun_refuses_when_the_transcript_is_missing(
+    root: Path, tmp_path: Path
+) -> None:
+    spec, failed = _failed_first_run(root, tmp_path)
+    (tmp_path / failed.transcript_path).unlink()
+    _refused_resume(root, tmp_path, spec, failed, f"{failed.run_id}.*no readable")
+
+
+@pytest.mark.parametrize("text", ["{not json", "[]", ""])
+def test_rerun_refuses_a_transcript_that_is_not_a_json_object(
+    text: str, root: Path, tmp_path: Path
+) -> None:
+    spec, failed = _failed_first_run(root, tmp_path)
+    (tmp_path / failed.transcript_path).write_text(text)
+    _refused_resume(root, tmp_path, spec, failed, f"{failed.run_id}.*not a JSON object")
+
+
+def _arm_runner(
+    root: Path, tmp_path: Path, llm: object, arm: Arm, **layer: str
+) -> Runner:
+    """A runner for one arm. layer sets the snapshot fields the arm records."""
+    runner = _runner(root, tmp_path, llm)
+    runner.arm_prompts = {arm: ARM_PROMPTS[arm]}
+    runner.registries = {arm: _registry()}
+    for name, value in layer.items():
+        setattr(runner, name, value)
+    return runner
+
+
+ARM_PROMPTS = {
+    Arm.DATABRICKS: "databricks",
+    Arm.NEO4J: "neo4j",
+    Arm.KNOWLEDGE: "knowledge",
+}
+LAYER_ARMS = [
+    pytest.param(Arm.DATABRICKS, "layer_snapshot", id="D"),
+    pytest.param(Arm.NEO4J, "graph_snapshot", id="N"),
+]
+
+
+@pytest.mark.parametrize(("arm", "field"), LAYER_ARMS)
+def test_an_arm_records_its_layer_version(
+    arm: Arm, field: str, root: Path, tmp_path: Path
+) -> None:
+    question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
+    runner = _arm_runner(root, tmp_path, FailingLLM(), arm, **{field: "sha256:aa"})
+    assert runner.run_one(RunSpec("B1", arm, question, 1)).layer_snapshot == "sha256:aa"
+
+
+@pytest.mark.parametrize(("arm", "field"), LAYER_ARMS)
+def test_rerun_refuses_a_changed_layer_version(
+    arm: Arm, field: str, root: Path, tmp_path: Path
+) -> None:
+    question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
+    spec = RunSpec("B1", arm, question, 1)
+    first = _arm_runner(root, tmp_path, FailingLLM(), arm, **{field: "sha256:aa"})
+    failed = first.run_one(spec)
+    llm = ScriptedLLM([text_response("unexpected")])
+    other = _arm_runner(root, tmp_path, llm, arm, **{field: "sha256:bb"})
+    with pytest.raises(ConfigError, match="layer_snapshot"):
+        other.run_all([spec])
+    assert (llm.requests, read_runs(other.runs_path)) == ([], [failed])
+    same = _arm_runner(
+        root, tmp_path, ScriptedLLM([text_response("ok")]), arm, **{field: "sha256:aa"}
+    )
+    [record] = same.run_all([spec])
+    assert record.final_answer == "ok"
+
+
+def test_rerun_refuses_an_arm_n_batch_started_before_the_graph_was_recorded(
+    root: Path, tmp_path: Path
+) -> None:
+    question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
+    spec = RunSpec("B1", Arm.NEO4J, question, 1)
+    first = _arm_runner(root, tmp_path, FailingLLM(), Arm.NEO4J)  # records "none"
+    first.run_one(spec)
+    other = _arm_runner(
+        root, tmp_path, FailingLLM(), Arm.NEO4J, graph_snapshot="sha256:aa"
+    )
+    with pytest.raises(ConfigError, match="layer_snapshot"):
+        other.run_all([spec])
+
+
+def test_rerun_refuses_a_changed_knowledge_text(root: Path, tmp_path: Path) -> None:
+    question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
+    spec = RunSpec("B1", Arm.KNOWLEDGE, question, 1)
+    first = _arm_runner(root, tmp_path, FailingLLM(), Arm.KNOWLEDGE)
+    first.run_one(spec)
+    other = _arm_runner(root, tmp_path, FailingLLM(), Arm.KNOWLEDGE)
+    other.as_of = "2026-09-01"
+    with pytest.raises(ConfigError, match="layer_snapshot"):
+        other.run_all([spec])
+
+
+def test_a_layer_version_of_an_arm_that_is_not_running_is_not_compared(
+    root: Path, tmp_path: Path
+) -> None:
+    question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
+    first = _arm_runner(
+        root, tmp_path, FailingLLM(), Arm.NEO4J, graph_snapshot="sha256:aa"
+    )
+    first.run_one(RunSpec("B1", Arm.NEO4J, question, 1))
+    warehouse = _runner(root, tmp_path, ScriptedLLM([text_response("ok")]))
+    [record] = warehouse.run_all([RunSpec("B1", Arm.WAREHOUSE, question, 1)])
+    assert record.final_answer == "ok"
+
+
+def test_rerun_accepts_a_transcript_whose_inputs_all_match(
+    root: Path, tmp_path: Path
+) -> None:
+    spec, failed = _failed_first_run(root, tmp_path)
     retry = _runner(root, tmp_path, ScriptedLLM([text_response("recovered")]))
     [record] = retry.run_all([spec])
     assert record.final_answer == "recovered"
     assert record.transcript_path != failed.transcript_path
     assert read_runs(retry.runs_path) == [failed, record]
     transcript = json.loads((tmp_path / record.transcript_path).read_text())
+    for key in TRANSCRIPT_INPUTS:
+        assert key in transcript
     assert transcript["model_endpoint"] == retry.harness.llm.endpoint
     assert transcript["max_turns"] == retry.harness.max_turns

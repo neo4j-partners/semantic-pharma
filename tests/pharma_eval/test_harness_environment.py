@@ -21,7 +21,6 @@ from pharma_eval.agent.config import (
     require_environment,
     resolve_application_ids,
 )
-from pharma_eval.questions import load_questions
 from pharma_eval.records import Arm, Role
 
 from ._harness_fakes import (
@@ -31,7 +30,6 @@ from ._harness_fakes import (
     EVERYTHING,
     HOST,
     PHASE,
-    QUESTIONS,
     SECRET,
     _harness,
     _keys_of,
@@ -142,15 +140,13 @@ def _arms(root: Path) -> dict[Arm, ArmConfig]:
 def test_run_needs_signs_in_as_the_question_roles(root: Path) -> None:
     roles = {Role.FIELD_SALES}
     # Every run calls the model through the AI Gateway, which signs in as no role.
-    assert cli.run_needs(_arms(root), [Arm.WAREHOUSE], roles) == {
-        Service.AI_GATEWAY: frozenset(),
-        Service.DATABRICKS_SQL: frozenset(roles),
-    }
-    # Arm D's governance guard reads Unity Catalog as every principal.
-    assert cli.run_needs(_arms(root), [Arm.DATABRICKS], roles) == {
-        Service.AI_GATEWAY: frozenset(),
-        Service.DATABRICKS_SQL: EVERY_ROLE,
-    }
+    # The governance guard reads Unity Catalog as every principal, so a run on the
+    # Databricks warehouse signs in as every role whatever its arm.
+    for arm in (Arm.WAREHOUSE, Arm.DATABRICKS):
+        assert cli.run_needs(_arms(root), [arm], roles) == {
+            Service.AI_GATEWAY: frozenset(),
+            Service.DATABRICKS_SQL: EVERY_ROLE,
+        }
 
 
 @pytest.mark.parametrize("missing", NEO4J_KEYS)
@@ -210,7 +206,7 @@ DBX_SPACE = {"DATABRICKS_CONFIG_PROFILE", "PHARMA_GENIE_SPACE_ID"}
             ["DATABRICKS_HOST", "DATABRICKS_HTTP_PATH"],
             {"DATABRICKS_CONFIG_PROFILE"},
         ),
-        ("G", [], DBX_SPACE | {"DATABRICKS_HOST"}),
+        ("G", [], DBX | {"PHARMA_GENIE_SPACE_ID"}),
     ],
 )
 def test_run_requires_only_what_its_arm_uses(
@@ -219,13 +215,12 @@ def test_run_requires_only_what_its_arm_uses(
     no_credentials: dict[Role, Principal],
     case: tuple[str, list[str], set[str]],
 ) -> None:
-    """One error names every unset setting and key, and no set value. Arms W and N
-    sign in as Q1's role, and arm D's guard signs in as every role."""
+    """One error names every unset setting and key, and no set value. The reload
+    guard signs in as every role on every Databricks run."""
     arm, set_names, expected = case
     for name in set_names:
         monkeypatch.setenv(name, SECRET)
-    role = load_questions(QUESTIONS).by_id("Q1").role
-    signs_in = no_credentials.values() if arm == "D" else [no_credentials[role]]
+    signs_in = no_credentials.values()
     plan = _plan(tmp_path, phases=[PHASE | {"arms": [arm]}])
     with pytest.raises(ConfigError) as exc:
         bench.cmd_run(bench.build_parser().parse_args(["run", "--plan", str(plan)]))

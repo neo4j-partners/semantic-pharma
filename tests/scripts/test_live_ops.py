@@ -13,7 +13,7 @@ from pharma_infra.core.context import Context
 from pharma_infra.databricks.warehouse import SHARED_WAREHOUSE_ID
 from pharma_semantic.databricks import cli as dbx_cli
 from pharma_semantic.databricks import deploy
-from pharma_semantic.databricks.compile import METADATA_SECTIONS
+from pharma_semantic.databricks.compile import METADATA_SECTIONS, BuiltLayer
 
 _LIVE = Path(__file__).resolve().parents[2] / "scripts" / "live"
 _DATA = _LIVE.parents[1] / "data"
@@ -85,13 +85,19 @@ def _patch_settings(
             "reload_warehouses",
             True,
             (SHARED_WAREHOUSE_ID, ""),
-            (f"{SHARED_WAREHOUSE_ID} is the shared warehouse", ["guard", "settings"]),
+            (
+                f"{SHARED_WAREHOUSE_ID} is the shared warehouse",
+                ["guard", "data", "settings"],
+            ),
         ),
         (
             "redeploy_genie",
             True,
             (SHARED_WAREHOUSE_ID, "wh-bench"),
-            (f"{SHARED_WAREHOUSE_ID} is the shared warehouse", ["guard", "settings"]),
+            (
+                f"{SHARED_WAREHOUSE_ID} is the shared warehouse",
+                ["guard", "data", "settings"],
+            ),
         ),
         (
             "redeploy_genie",
@@ -99,7 +105,7 @@ def _patch_settings(
             ("wh-bench", SHARED_WAREHOUSE_ID),
             (
                 f"space-1 runs on {SHARED_WAREHOUSE_ID}, the shared warehouse",
-                ["guard", "settings", "sign in"],
+                ["guard", "data", "settings", "sign in"],
             ),
         ),
     ],
@@ -124,6 +130,7 @@ def test_guard_and_shared_warehouse_refuse_before_any_write(
             sys.exit("live script refused: test")
 
     monkeypatch.setattr(script.guard, "require_ready", guard)
+    monkeypatch.setattr(script.guard, "require_data", lambda: calls.append("data"))
     env = {**_ENV, "DATABRICKS_WAREHOUSE_ID": configured}
     _patch_settings(monkeypatch, script, env, space_warehouse, calls)
     cli = "pharma_load" if name == "reload_warehouses" else "pharma_dbx"
@@ -131,6 +138,29 @@ def test_guard_and_shared_warehouse_refuse_before_any_write(
     with pytest.raises(SystemExit, match=message):
         script.main()
     assert calls == steps
+
+
+@pytest.mark.parametrize("name", ["reload_warehouses", "redeploy_genie"])
+def test_a_data_refusal_stops_before_the_settings_and_any_write(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """The data check runs right after the guard, so data that is not the pinned
+    version stops the script before it loads settings or runs a command."""
+    script = _load(monkeypatch, name)
+    calls: list[str] = []
+
+    def data() -> None:
+        calls.append("data")
+        sys.exit("live script refused: data")
+
+    monkeypatch.setattr(script.guard, "require_ready", lambda: calls.append("guard"))
+    monkeypatch.setattr(script.guard, "require_data", data)
+    _patch_settings(monkeypatch, script, _ENV, "wh-bench", calls)
+    cli = "pharma_load" if name == "reload_warehouses" else "pharma_dbx"
+    monkeypatch.setattr(script, cli, lambda argv: calls.append(f"run {argv[0]}"))
+    with pytest.raises(SystemExit, match="refused: data"):
+        script.main()
+    assert calls == ["guard", "data"]
 
 
 def _manifest_args(command: str) -> list[str]:
@@ -155,6 +185,7 @@ def test_reload_loads_databricks_then_fabric_then_verifies_and_stops_on_a_failur
 ) -> None:
     script = _load(monkeypatch, "reload_warehouses")
     monkeypatch.setattr(script.guard, "require_ready", lambda: None)
+    monkeypatch.setattr(script.guard, "require_data", lambda: None)
     _patch_settings(monkeypatch, script, _ENV, "", [])
     argvs: list[list[str]] = []
     results = iter(codes)
@@ -211,10 +242,13 @@ _PLAN = {
 
 
 def test_redeploy_runs_only_the_genie_step_of_a_plan_built_from_root_data(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
 ) -> None:
     script = _load(monkeypatch, "redeploy_genie")
     monkeypatch.setattr(script.guard, "require_ready", lambda: None)
+    monkeypatch.setattr(script.guard, "require_data", lambda: None)
     calls: list[str] = []
     _patch_settings(monkeypatch, script, _ENV, "wh-bench", calls)
     inputs: list[Path | None] = []
@@ -223,12 +257,14 @@ def test_redeploy_runs_only_the_genie_step_of_a_plan_built_from_root_data(
         inputs.extend((manifest, knowledge, data))
         return "ctx"
 
-    def build_plan(ctx: str, dev_questions: Path) -> dict[str, object]:
+    def build_layer(ctx: str, dev_questions: Path) -> BuiltLayer:
         inputs.append(dev_questions)
-        return _PLAN
+        return BuiltLayer(_PLAN, "sha256:" + "0" * 64)
 
     monkeypatch.setattr(dbx_cli, "load_context", load_context)
-    monkeypatch.setattr(dbx_cli, "build_plan", build_plan)
+    monkeypatch.setattr(dbx_cli, "build_layer", build_layer)
+    # A part deploy may drop a deploy record: keep that out of the checkout.
+    monkeypatch.setattr(dbx_cli, "DEFAULT_OUT", tmp_path)
     monkeypatch.setattr(
         deploy, "workspace_client", lambda profile: _workspace("wh-bench", calls)
     )

@@ -3,7 +3,12 @@ from pathlib import Path
 
 import pytest
 
-from pharma_eval.agent.config import Prices, load_harness_config, load_principals
+from pharma_eval.agent.config import (
+    ConfigError,
+    Prices,
+    load_harness_config,
+    load_principals,
+)
 from pharma_eval.agent.cost import Usage, call_cost
 from pharma_eval.agent.fakes import ScriptedLLM, text_response, tool_response, tool_use
 from pharma_eval.agent.registry import ToolRegistry
@@ -21,6 +26,22 @@ def test_only_the_haiku_file_has_a_long_card() -> None:
     assert HAIKU.prices == Prices(0.1, 0.5, 0.01, 0.125, Prices(0.5, 2.5, 0.05, 0.625))
     opus = load_harness_config(CONFIG / "harness.yaml")
     assert (opus.prices.long_context, SONNET.prices.long_context) == (None, None)
+
+
+def test_the_gateway_bills_opus_above_the_list_price() -> None:
+    """Only the Opus file names the multiplier the caps use. Sonnet and Haiku read
+    1.0 until their own billed multiplier is measured."""
+    opus = load_harness_config(CONFIG / "harness.yaml")
+    assert (opus.billed_multiplier, SONNET.billed_multiplier) == (1.651, 1.0)
+    assert HAIKU.billed_multiplier == 1.0
+
+
+@pytest.mark.parametrize("value", ["0", "-1.5", "nan", "inf", "many"])
+def test_a_bad_billed_multiplier_is_a_config_error(tmp_path: Path, value: str) -> None:
+    path = tmp_path / "harness.yaml"
+    path.write_text(f"billed_multiplier: {value}\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="billed_multiplier"):
+        load_harness_config(path)
 
 
 @pytest.mark.parametrize(

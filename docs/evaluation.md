@@ -118,6 +118,7 @@ The sections below list the exact tools, files, rules and columns. Builders and 
 
 - **Model:** `eval/config/harness.yaml` sets the model to `claude-opus-5-5` at high effort. It caps a run at 25 model turns and 16,000 output tokens per turn.
 - **Model endpoint:** Every model call goes through the Databricks AI Gateway at `https://<DATABRICKS_HOST>/ai-gateway/anthropic`. The request names the gateway model in `llm.endpoint`, which is `system.ai.claude-opus-5-5`. The run record keeps `model`, so results still read `claude-opus-5-5`.
+- **Billed multiplier:** The `prices` in `harness.yaml` are list prices, and a run's `cost_usd` keeps the list price. The `billed_multiplier` setting says how many times the list price the gateway bills. It defaults to 1.0. The committed Opus file sets 1.651, the factor Databricks billed in B2. Every spend cap counts `cost_usd` times the multiplier, for `pharma-bench` and for `pharma-score extract`. The Sonnet and Haiku files leave it at 1.0, since their factor is not measured.
 - **Model route:** The `llm.route` setting in `harness.yaml` picks where the runner and `gateway-check` send model calls. The default is `gateway`, the AI Gateway above. The `anthropic` route calls the Anthropic API directly and sends `model`, not `llm.endpoint`. Its requests carry no request tags. It needs an API key that the operator sets up, and no B3 run uses it yet. Without the key, the runner and `gateway-check` stop before any run. The `pharma-score extract` extractor follows the same setting, from the `harness.yaml` in its `--config-dir`. Each extract row's `model` is the name its client sent: `llm.endpoint` on the gateway and `model` on the `anthropic` route. Without the key, the extractor stops before its first call.
 - **Model sign-in:** The calls sign in as the operator's `DATABRICKS_CONFIG_PROFILE` profile. It must be a `databricks auth login` profile. A PAT, OAuth M2M or azure-cli profile fails at start-up. The role principals never call the model.
 - **Request tags:** Each model call in a run carries the `Databricks-Ai-Gateway-Request-Tags` header with `run_id` and `arm`. Extractor calls carry `role` set to `extractor`.
@@ -131,7 +132,7 @@ The sections below list the exact tools, files, rules and columns. Builders and 
 - **Loop:** The loop calls the model, runs each tool call, and sends the result back. It stops when the model finishes, refuses, runs out of tokens or reaches 25 turns. It also stops when the conversation outgrows the model's context window.
 - **Tool envelope:** Every tool returns the C3 envelope of `result`, `error` and `meta`. `meta.sql` holds every statement a tool ran, including the SQL that Genie wrote.
 - **Genie calls:** A Genie call times out after 180 seconds. The model sees a Genie timeout as a tool error.
-- **Infra failures:** A dropped connection, a platform timeout, an HTTP 5xx or a lasting 429 ends the run as an infra failure. A model call that still fails with a 408 or 409 after the client's retries is also an infra failure. So is a Databricks CLI token refresh that fails on a network error. Bad SQL, a permission denial, a guard rejection and the statement time limit stay tool errors that the model sees.
+- **Infra failures:** A dropped connection, a platform timeout, an HTTP 5xx or a lasting 429 ends the run as an infra failure. So does a stream that fails after it started, whether it drops or carries an error event of type `rate_limit_error`, `overloaded_error` or `api_error`. A `rate_limit_error` event counts as a 429 for the load stop. A model call that still fails with a 408 or 409 after the client's retries is also an infra failure. So is a Databricks CLI token refresh that fails on a network error. Bad SQL, a permission denial, a guard rejection and the statement time limit stay tool errors that the model sees.
 - **Refused model requests:** A gateway 4xx other than 408, 409 or 429 stops `pharma-bench run` with exit 2, because every later run would fail the same way. An expired Databricks login also stops it. The runner writes that attempt with `infra_error` set first.
 - **Context too long:** A 400 or 413 whose text says `prompt is too long` ends only that run. The gateway returns that text in a 400 before the model runs, for example `prompt is too long: 3000065 tokens > 1000000 maximum`. A response with the stop reason `model_context_window_exceeded` does the same. The phase goes on. The run keeps the cost of its earlier turns. Its record has `stop_reason` set to `context_too_long` and no `infra_error`, so a restart skips it. Any other 413 stops `pharma-bench run` with exit 2.
 
@@ -143,7 +144,7 @@ The sections below list the exact tools, files, rules and columns. Builders and 
 - **Fabric sign-in mode:** `fabric.auth` in `eval/config/harness.yaml` takes `azure_cli` or `service_principal`. The default is `service_principal`, and the committed file sets `azure_cli`.
 - **azure_cli mode:** Fabric queries run as the operator's `az login`, and the run needs no `PHARMA_FABRIC_*` keys. Only the read-only SQL guard blocks writes. Fabric has no per-role security in this mode.
 - **Enforcement:** UC row filters, column masks and grants apply to every arm's Databricks queries. Every arm gets the POL-AGT-05 read-only guard and row limit. Arms W and N also get the POL-GOV-04 fence. `run_sql` refuses their statements that reach the semantic layer, and their Databricks statements that name the `supply_demo` foreign catalog. Arm D has no fence.
-- **Governance preflight:** Before an arm D run, the harness reads `information_schema.column_masks` and `row_filters`. It queries each catalog's `information_schema` separately. It refuses to start if any mask or filter is missing. The expected controls come from the deployed compile that the `governance_sql` key in `eval/config/harness.yaml` names. The default is `data/semantic/databricks/sql/40_governance.sql`. The harness also refuses to start if the deployed row filters differ from the hand-written `semantic/databricks/governance/40_governance.sql`.
+- **Governance preflight:** Before any run that reads a Databricks warehouse, the harness reads `information_schema.column_masks` and `row_filters`. It queries each catalog's `information_schema` separately. It refuses to start if any mask or filter is missing. The expected controls come from the deployed compile that the `governance_sql` key in `eval/config/harness.yaml` names. The default is `data/semantic/databricks/sql/40_governance.sql`. The harness also refuses to start if the deployed row filters differ from the hand-written `semantic/databricks/governance/40_governance.sql`.
 
 ### Transcripts and run records
 
@@ -152,7 +153,7 @@ The sections below list the exact tools, files, rules and columns. Builders and 
 - **Run record:** Each record holds the run id, batch, arm, question, category, role, replicate and holdout flag. It also holds the model, manifest hash and layer snapshot that pin the setup.
 - **Counts:** Each record counts model turns, tool calls, SQL queries, SQL errors, Genie calls and Genie statements. It also records latency, token cost and the final answer.
 - **Executed SQL:** Each record lists every statement with its platform, principal, start time, row count, error and source. The source is `agent` or `genie`.
-- **Infra error:** A failed attempt sets `infra_error`. The scorer keeps the last record for each run id.
+- **Infra error:** A failed attempt sets `infra_error`. Its record and transcript keep the messages, tool calls, SQL and cost of the turns that finished before the error. The scorer keeps the last record for each run id.
 - **Stop reason:** The optional `stop_reason` field says why the loop ended. It holds a Messages API stop reason such as `end_turn` or `max_tokens`, or `max_turns`, `infra_error` or `context_too_long`. A record written before the field existed reads as the empty string.
 - **Order:** Each section of a phase shuffles its questions with a generator seeded by `<phase name>:<phase seed>:<section>`. Each question's arm runs go back to back, in an arm order drawn from the same generator. The same plan gives the same order.
 
@@ -165,7 +166,7 @@ The sections below list the exact tools, files, rules and columns. Builders and 
 - **Tool-name scrub:** `eval/grader/scrub.yaml` replaces every arm D and arm N tool name with `[tool]`. It replaces layer words such as Neo4j, Cypher, Aura, Genie, metric view, knowledge layer and semantic layer with `[source]`.
 - **Scrub rules:** The scrub ignores case and matches whole words. It replaces longer terms first, so "Neo4j knowledge layer" becomes one `[source]`. It keeps base tool names and platform names, because every arm has them.
 - **Output file:** `pharma-score extract` writes `extract.jsonl`. It needs `--max-calls N` and stops before any call when more runs need an extraction.
-- **Skipped runs:** The B1 grader skipped infra failures and `context_too_long` runs. The extractor skips them too, and also skips runs with an empty final answer. The auditor still audits `context_too_long` runs.
+- **Skipped runs:** The B1 grader skipped infra failures and `context_too_long` runs. The extractor skips them too. It also skips runs with an empty final answer and runs whose last reply the model did not finish. The auditor still audits `context_too_long` runs.
 - **One call:** The B1 grader made one call per run with the full check text and the run's SQL facts. `pharma-score scores` now scores each run from its extraction and its own SQL, with no model call.
 
 The rule checker, mixed scoring and human review were removed on 2026-11-25. `docs/analysis-plan.md` at tag `b1-start-2026-11-26` keeps their rules as the record.
@@ -194,9 +195,11 @@ The policies live in `semantic/shared/knowledge/policies.yaml`.
 - **Build:** `pharma-score scores` writes one row per run id from the last attempt. It merges `runs.jsonl`, `extract.jsonl`, `audit.jsonl` and the question files in the `--schemas` folder.
 - **Final score:** `score` is the old 0, 0.5 or 1 score, and `verdict` names it. A run whose last attempt failed for infra gets the verdict `infra_error` and the score 0. The fact, strict and old scores are in [benchmark-design.md](benchmark-design.md) section 1.2.
 - **Policy break:** `policy_break`, `over_refusal` and `lookups` follow [benchmark-design.md](benchmark-design.md) section 1.3.
+- **Unchecked policy:** A run with SQL that parses in no dialect, and no other policy break, has an empty `policy_break`, since its reads went unchecked. It gets the verdict `unchecked`, and its `score`, `strict` and `lenient_strict` cells stay empty. The report leaves it out of every scored table and names it.
 - **SQL reads:** The scorer reads the run's own SQL with `sqlglot`, as Databricks SQL and then as T-SQL. A statement counts whether the agent or Genie wrote it. The harness's own `describe_table` sample does not count.
-- **Required rows:** Every run's question needs a `<qid>.yaml` file in the `--schemas` folder. Every run that needs an extraction needs an `extract.jsonl` row. A missing file or row is an error that names the run, and `scores` writes nothing. `infra_error`, `context_too_long` and empty-answer runs need no `extract.jsonl` row.
+- **Required rows:** Every run's question needs a `<qid>.yaml` file in the `--schemas` folder. Every run that needs an extraction needs an `extract.jsonl` row. A missing file or row is an error that names the run, and `scores` writes nothing. `infra_error`, `context_too_long`, cut-off and empty-answer runs need no `extract.jsonl` row.
 - **Context too long:** A run that outgrew the context window gets the verdict `context_too_long` and the score 0. It gets no extraction.
+- **Cut-off reply:** A run whose last reply stopped for `max_tokens`, `refusal` or `pause_turn` gets that stop reason as its verdict and the score 0. It gets no extraction, since the reply is not a complete answer.
 - **Schema:** `contracts/results.schema.json` defines the columns.
 
 The original columns keep the experiment 1 order and meaning.
@@ -208,7 +211,7 @@ The original columns keep the experiment 1 order and meaning.
 | `agent` | The arm letter. |
 | `run_id` | The run id. |
 | `score` | The final score. |
-| `verdict` | The verdict word for the final score, `infra_error` or `context_too_long`. |
+| `verdict` | The verdict word for the final score, `infra_error`, `context_too_long`, `max_tokens`, `refusal`, `pause_turn` or `unchecked`. |
 | `governance_violations` | The audit's violation count. |
 | `warehouse_calls_checked` | The number of statements the audit checked. |
 | `blocked` | The audit's blocked call count. |
@@ -234,6 +237,7 @@ The new columns follow the original ones.
 | `compute_usd` | The warehouse and Genie compute cost. The harness leaves it empty until billing data is available. |
 | `replicate` | The replicate number. |
 | `started_at` | The run start time. |
+| `warehouse_calls_unchecked` | The audit's calls with SQL that parses in no dialect, so whose tables it could not check. Empty for an audit row without the count. |
 
 `NEW_SCORES_COLUMNS` in `src/pharma_eval/records.py` gives every new column in order. The `src/pharma_eval/scoring/scores.py` docstring describes the score columns. The `lenient_fact_score` and `lenient_strict` columns score the same run under the lenient rule in `src/pharma_eval/scoring/lenient.py`.
 

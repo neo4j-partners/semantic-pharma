@@ -3,7 +3,7 @@
 import importlib.util
 import json
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -77,43 +77,55 @@ SELECTIONS = [
 
 ONLY = ["--key-check-only"]
 BENCH = ("wh-bench", "wh-bench")
+# A deploy checks the data version after the guard. The key check writes nothing,
+# so --key-check-only skips that check.
+CHECKED = ["guard", "data", "settings", "sign in"]
+
+
+def _check(calls: list[str], step: str, refused: str) -> Callable[[], None]:
+    """A guard check that records ``step`` and refuses when ``refused`` names it."""
+
+    def run() -> None:
+        calls.append(step)
+        if refused == step:
+            sys.exit("live script refused")
+
+    return run
 
 
 @pytest.mark.parametrize(
     ("main_argv", "refused", "warehouses", "deploy_codes", "steps"),
     [
-        ([], True, BENCH, PASS, ["guard"]),
-        ([], False, (SHARED_WAREHOUSE_ID, "wh-bench"), PASS, ["guard", "settings"]),
-        ([], False, ("wh-bench", SHARED_WAREHOUSE_ID), PASS, DONE),
-        ([], False, BENCH, [2], [*DONE, "deploy"]),
-        ([], False, BENCH, [0, 0, 2], [*DONE, *["deploy"] * 3]),
-        ([], False, BENCH, PASS, [*DONE, *["deploy"] * 4, "key check"]),
-        (ONLY, True, BENCH, PASS, ["guard"]),
-        (ONLY, False, (SHARED_WAREHOUSE_ID, "wh-bench"), PASS, ["guard", "settings"]),
-        (ONLY, False, ("wh-bench", SHARED_WAREHOUSE_ID), PASS, DONE),
-        (ONLY, False, BENCH, PASS, [*DONE, "key check"]),
-        (["--deploy-only"], False, BENCH, PASS, []),
+        ([], "guard", BENCH, PASS, ["guard"]),
+        ([], "data", BENCH, PASS, ["guard", "data"]),
+        ([], "", (SHARED_WAREHOUSE_ID, "wh-bench"), PASS, CHECKED[:3]),
+        ([], "", ("wh-bench", SHARED_WAREHOUSE_ID), PASS, CHECKED),
+        ([], "", BENCH, [2], [*CHECKED, "deploy"]),
+        ([], "", BENCH, [0, 0, 2], [*CHECKED, *["deploy"] * 3]),
+        ([], "", BENCH, PASS, [*CHECKED, *["deploy"] * 4, "key check"]),
+        (ONLY, "guard", BENCH, PASS, ["guard"]),
+        (ONLY, "data", BENCH, PASS, [*DONE, "key check"]),
+        (ONLY, "", (SHARED_WAREHOUSE_ID, "wh-bench"), PASS, ["guard", "settings"]),
+        (ONLY, "", ("wh-bench", SHARED_WAREHOUSE_ID), PASS, DONE),
+        (ONLY, "", BENCH, PASS, [*DONE, "key check"]),
+        (["--deploy-only"], "", BENCH, PASS, []),
     ],
 )
 def test_guard_refusals_and_a_failed_deploy_stop_before_the_key_check(  # noqa: PLR0913, PLR0917
     monkeypatch: pytest.MonkeyPatch,
     script: ModuleType,
     main_argv: list[str],
-    refused: bool,
+    refused: str,
     warehouses: tuple[str, str],
     deploy_codes: list[int],
     steps: list[str],
 ) -> None:
-    """``main_argv`` is the argv main gets. ``warehouses`` is the configured warehouse
-    and the Genie space's warehouse. ``deploy_codes`` holds each deploy call's
-    exit code, in order."""
+    """``main_argv`` is the argv main gets. ``refused`` names the guard check that
+    refuses, if any. ``warehouses`` is the configured warehouse and the Genie
+    space's warehouse. ``deploy_codes`` holds each deploy call's exit code, in
+    order."""
     calls: list[str] = []
     argv: list[list[str]] = []
-
-    def ready() -> None:
-        calls.append("guard")
-        if refused:
-            sys.exit("live script refused")
 
     def sign_in(env: object) -> SimpleNamespace:
         calls.append("sign in")
@@ -133,7 +145,8 @@ def test_guard_refusals_and_a_failed_deploy_stop_before_the_key_check(  # noqa: 
         calls.append("key check")
         return 0
 
-    monkeypatch.setattr(script.guard, "require_ready", ready)
+    monkeypatch.setattr(script.guard, "require_ready", _check(calls, "guard", refused))
+    monkeypatch.setattr(script.guard, "require_data", _check(calls, "data", refused))
     monkeypatch.setattr(script.Context, "create", create)
     monkeypatch.setattr(script.cli, "main", deploy)
     monkeypatch.setattr(script, "key_check", key_check)
@@ -162,6 +175,15 @@ def test_guard_refusals_and_a_failed_deploy_stop_before_the_key_check(  # noqa: 
         assert all(Path(p).is_absolute() for p in options.values())
 
 
+def _seal(script: ModuleType, half: str, question: dict[str, object], ref: str) -> None:
+    """Write one sealed question and its reference query under the SEALED half."""
+    folder = script.SEALED / half
+    (folder / "questions").mkdir(parents=True)
+    (folder / "questions" / "CQ01.yaml").write_text(yaml.safe_dump(question))
+    (folder / "sql").mkdir()
+    (folder / "sql" / "CQ01.ref.sql").write_text(ref)
+
+
 def test_key_check_sets_the_default_lakehouse_when_unset(
     monkeypatch: pytest.MonkeyPatch, script: ModuleType
 ) -> None:
@@ -172,8 +194,10 @@ def test_key_check_sets_the_default_lakehouse_when_unset(
         seen.append(env["FABRIC_LAKEHOUSE_NAME"])
         yield object()
 
+    _seal(script, "question-author/author", QUESTION, BOTH)
     monkeypatch.setattr(script, "databricks_sql", connect)
     monkeypatch.setattr(script, "fabric_sql", connect)
+    monkeypatch.setattr(script, "run_fact", lambda *args: True)
     assert script.key_check(Context(env=dict(_ENV))) == 0
     assert seen == [DEFAULT_LAKEHOUSE, DEFAULT_LAKEHOUSE]
 
@@ -225,7 +249,6 @@ FABRIC_BOOL = {"platforms": ["fabric"], "answer_schema": [TRUE]}
         (A, {}, EngineError("no table"), "CQ01 fail, skipped 0", ONE),
         (A, {}, "slow", "CQ01 slow, skipped 0", ONE),
         (A, {"answer_schema": [FACT, SPEC]}, [(KEY,)], "CQ01 pass, skipped 1", ONE),
-        (A, {"dropped": True}, [(KEY,)], None, ([], [])),
         (A, WRITE, [(KEY,)], "CQ01 fail, skipped 0", ([], [])),
         (A, INTO, [(KEY,)], "CQ01 fail, skipped 0", ([], [])),
         (
@@ -257,16 +280,13 @@ def test_key_check_prints_one_status_per_question_and_no_content(  # noqa: PLR09
     half: str,
     changes: dict[str, object],
     rows: object,
-    line: str | None,
+    line: str,
     sql: tuple[list[str], list[str]],
 ) -> None:
-    folder = script.SEALED / half
-    (folder / "questions").mkdir(parents=True)
     question = QUESTION | {k: v for k, v in changes.items() if k != "ref"}
-    (folder / "questions" / "CQ01.yaml").write_text(yaml.safe_dump(question))
-    (folder / "sql").mkdir()
-    ref = changes.get("ref", FABRIC if half == G else BOTH)
-    (folder / "sql" / "CQ01.ref.sql").write_text(str(ref))
+    _seal(
+        script, half, question, str(changes.get("ref", FABRIC if half == G else BOTH))
+    )
     clock = [0.0]
     engines = {
         p: FakeEngine(clock, rows[p] if isinstance(rows, dict) else rows)
@@ -286,14 +306,14 @@ def test_key_check_prints_one_status_per_question_and_no_content(  # noqa: PLR09
     monkeypatch.setattr(script, "fabric_sql", opener("fabric"))
     code = script.key_check(Context(env=dict(_ENV)))
     out = capsys.readouterr().out.splitlines()
-    assert out[:-1] == ([] if line is None else [line])
-    assert code == (1 if line and " fail" in line else 0)
+    assert out[:-1] == [line]
+    assert code == (1 if " fail" in line else 0)
     assert (engines["databricks"].seen, engines["fabric"].seen) == sql
     results = Path(out[-1])
     assert results.parent == script.OUT_DIR
     platforms = {q["id"]: sorted(q["seconds"]) for q in json.loads(results.read_text())}
     ran = [p for p, seen in zip(("databricks", "fabric"), sql, strict=True) if seen]
-    assert platforms == ({} if line is None else {"CQ01": ran})
+    assert platforms == {"CQ01": ran}
     (log,) = script.OUT_DIR.glob("*.log")
     text = "\n".join([*out, log.read_text(), results.read_text()])
     for secret in (
@@ -306,6 +326,52 @@ def test_key_check_prints_one_status_per_question_and_no_content(  # noqa: PLR09
         "no table",
     ):
         assert secret not in text
+
+
+def _no_connection(monkeypatch: pytest.MonkeyPatch, script: ModuleType) -> list[str]:
+    """Engines that record a connection, so a test can see when none was made."""
+    opened: list[str] = []
+
+    @contextmanager
+    def connect(env: object) -> Iterator[FakeEngine]:
+        opened.append("connect")
+        yield FakeEngine([0.0], [(KEY,)])
+
+    monkeypatch.setattr(script, "databricks_sql", connect)
+    monkeypatch.setattr(script, "fabric_sql", connect)
+    return opened
+
+
+def test_key_check_fails_when_the_sealed_folder_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+    script: ModuleType,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    opened = _no_connection(monkeypatch, script)
+    assert not script.SEALED.exists()
+    assert script.key_check(Context(env=dict(_ENV))) == 1
+    assert "no sealed question folder" in capsys.readouterr().out
+    assert opened == []
+
+
+@pytest.mark.parametrize("changes", [None, {"dropped": True}])
+def test_key_check_fails_when_it_checks_no_question(
+    monkeypatch: pytest.MonkeyPatch,
+    script: ModuleType,
+    capsys: pytest.CaptureFixture[str],
+    changes: dict[str, object] | None,
+) -> None:
+    """An empty folder, or one whose questions are all dropped, checks nothing."""
+    _no_connection(monkeypatch, script)
+    if changes is None:
+        (script.SEALED / "question-author" / "author" / "questions").mkdir(parents=True)
+    else:
+        _seal(script, "question-author/author", QUESTION | changes, BOTH)
+    assert script.key_check(Context(env=dict(_ENV))) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == "no question was checked"
+    (log,) = script.OUT_DIR.glob("*.log")
+    assert "no question was checked" in log.read_text()
 
 
 BENCH_ENV = _ENV | {"PHARMA_DBX_SEMANTIC_CATALOG": "pharma_semantic_b2"}

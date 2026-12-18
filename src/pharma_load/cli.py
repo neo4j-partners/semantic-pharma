@@ -51,8 +51,8 @@ RELOAD_WARNING = (
     "comments, tags, constraints, column masks and row filters. Run "
     "`uv run pharma-dbx deploy --manifest data/manifest.json --data data "
     "--profile <admin profile> --var WAREHOUSE_ID=<warehouse id> --only metadata` "
-    "before any arm D run. The harness refuses arm D until the masks and row "
-    "filters are back."
+    "before any run on Databricks. The harness refuses to start until the masks "
+    "and row filters are back."
 )
 
 

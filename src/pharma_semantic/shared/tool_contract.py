@@ -9,6 +9,7 @@ input schema; the harness registry and the arm D mirrored functions derive from 
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
@@ -18,10 +19,15 @@ from typing import Any, NamedTuple
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
 ROW_LIMIT = 200
+RESULT_CHAR_LIMIT = 50_000
+"""The most characters of row JSON one run_sql result returns, so one large cell
+cannot pass the row limit. The largest result seen so far was about 34,000."""
 TIMEOUT_S = 60
 INPUT_WHITESPACE = " \t\n\r"
 """The characters both arms' check_policy trim from the ends of the role and the
-purpose. A role or purpose that holds nothing else counts as missing."""
+purpose. A role or purpose that holds nothing else counts as missing. Every
+check_policy, Python or SQL, trims these and no other characters from each dotted
+part of a table name."""
 
 D_TOOL_PREFIX = "uc_"
 _D_P7_FUNCTION = f"{DEFAULT_NAMES.semantic_catalog}.tools.get_reference"
@@ -441,6 +447,19 @@ class StatementStamp:
 def trim_rows[T](rows: Sequence[T], limit: int = ROW_LIMIT) -> tuple[list[T], bool]:
     """The first ``limit`` rows, and whether any were cut."""
     return list(rows[:limit]), len(rows) > limit
+
+
+def trim_rows_to_chars[T](
+    rows: Sequence[T], limit: int = RESULT_CHAR_LIMIT
+) -> tuple[list[T], bool]:
+    """The first rows whose JSON adds up to at most ``limit`` characters, and
+    whether any were cut. A first row longer than that alone leaves no rows."""
+    used = 0
+    for count, row in enumerate(rows):
+        used += len(json.dumps(row, default=str))
+        if used > limit:
+            return list(rows[:count]), True
+    return list(rows), False
 
 
 @dataclass

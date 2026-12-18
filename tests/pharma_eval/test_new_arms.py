@@ -140,11 +140,11 @@ def test_per_arm_needs_and_layer_snapshot(
     one, every = frozenset({question.role}), frozenset(Role)
     sql, genie, neo = Service.DATABRICKS_SQL, Service.GENIE, Service.NEO4J
     expected = {
-        Arm.WAREHOUSE: ({sql: one}, "none"),
+        Arm.WAREHOUSE: ({sql: every}, "none"),
         Arm.DATABRICKS: ({sql: every}, D_LAYER),
-        Arm.NEO4J: ({sql: one, neo: one}, "none"),
-        Arm.GENIE: ({genie: one}, "none"),
-        Arm.KNOWLEDGE: ({sql: one}, knowledge_snapshot("2025-12-31")),
+        Arm.NEO4J: ({sql: every, neo: one}, "none"),
+        Arm.GENIE: ({sql: every, genie: one}, "none"),
+        Arm.KNOWLEDGE: ({sql: every}, knowledge_snapshot("2025-12-31")),
         Arm.SNOWFLAKE: ({Service.SNOWFLAKE: one}, D_LAYER),
     }
     got = {}

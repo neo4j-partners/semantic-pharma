@@ -55,6 +55,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from pydantic import BaseModel, ValidationError
+
 from pharma_eval.agent.config import (
     ConfigError,
     HarnessConfig,
@@ -78,6 +80,7 @@ from pharma_eval.agent.registry import ToolContext, ToolRegistry
 from pharma_eval.agent.sql_backends import SQL_TIMEOUT_TEXT
 from pharma_eval.records import (
     DATABRICKS_LAYER_ARMS,
+    NEO4J_ARMS,
     SNOWFLAKE_LAYER_ARMS,
     Arm,
     ExecutedStatement,
@@ -220,6 +223,22 @@ class _Pool:
         return out.record
 
 
+class TranscriptInputs(BaseModel, frozen=True, strict=True, extra="ignore"):
+    """The batch inputs a transcript records at its top level.
+
+    A resume reads them back and compares them with the current run's. Every field
+    is required, so a transcript that lacks one fails validation and counts as a
+    mismatch.
+    """
+
+    catalog_settings: dict[str, str]
+    effort: str
+    model_endpoint: str
+    max_turns: int
+    max_tokens: int
+    thinking_display: str
+
+
 @dataclass
 class Runner:
     """Runs specs and writes their outputs. Clients come in from outside."""
@@ -232,7 +251,8 @@ class Runner:
     llm: LLMClient
     as_of: str
     manifest_hash: str = "unknown"
-    layer_snapshot: str = "none"  # Arms D and T: the compiled layer. K: its text hash.
+    layer_snapshot: str = "none"  # Arms D and S: the compiled layer.
+    graph_snapshot: str = "none"  # Arm N: the hash of the graph's Cypher export.
     arms_config: Path = ARMS_CONFIG
     workers: int = 1
     warehouse_source: WarehouseSource = WarehouseSource.DATABRICKS
@@ -241,29 +261,72 @@ class Runner:
     def runs_path(self) -> Path:
         return self.results_dir / "runs.jsonl"
 
-    def _transcript_inputs(self) -> dict[str, Any]:
-        return {
-            "catalog_settings": ResourceNames.from_env().catalog_settings(),
-            "effort": self.harness.effort,
-            "model_endpoint": self.harness.llm.endpoint,
-            "max_turns": self.harness.max_turns,
-            "max_tokens": self.harness.max_tokens,
-            "thinking_display": self.harness.thinking_display,
-        }
+    def _transcript_inputs(self) -> TranscriptInputs:
+        return TranscriptInputs(
+            catalog_settings=ResourceNames.from_env().catalog_settings(),
+            effort=self.harness.effort,
+            model_endpoint=self.harness.llm.endpoint,
+            max_turns=self.harness.max_turns,
+            max_tokens=self.harness.max_tokens,
+            thinking_display=self.harness.thinking_display,
+        )
+
+    def _layer_version(self, arm: Arm) -> str:
+        """The layer version this run records for arm: the compiled layer for D and
+        S, the graph hash for N, the knowledge text hash for K, else "none"."""
+        if arm in NEO4J_ARMS:
+            return self.graph_snapshot
+        if arm is Arm.KNOWLEDGE:
+            return knowledge_snapshot(
+                self.as_of, warehouse_source=self.warehouse_source
+            )
+        if arm in DATABRICKS_LAYER_ARMS | SNOWFLAKE_LAYER_ARMS:
+            return self.layer_snapshot
+        return "none"
+
+    def _transcript_changes(self, record: RunRecord) -> list[str]:
+        """The inputs the record's transcript lacks or holds with another value.
+
+        Raises ``ConfigError`` when there is no readable transcript, because then
+        nothing shows which inputs the run used.
+        """
+        path = self.results_dir / record.transcript_path
+        stop = "Restore it or start a new batch."
+        try:
+            found = TranscriptInputs.model_validate_json(path.read_bytes())
+        except OSError as exc:
+            why = exc.strerror or type(exc).__name__
+            raise ConfigError(
+                f"{record.run_id} has no readable transcript at {path}: {why}. {stop}"
+            ) from exc
+        except ValidationError as exc:
+            errors = exc.errors()
+            if any(not error["loc"] for error in errors):
+                raise ConfigError(
+                    f"The transcript of {record.run_id} at {path} is not a JSON "
+                    f"object. {stop}"
+                ) from exc
+            bad = {str(error["loc"][0]) for error in errors}
+            return [name for name in TranscriptInputs.model_fields if name in bad]
+        expected = self._transcript_inputs()
+        return [
+            name
+            for name in TranscriptInputs.model_fields
+            if getattr(found, name) != getattr(expected, name)
+        ]
 
     def _check_batch_inputs(
         self, schedule: list[RunSpec], previous: list[RunRecord]
     ) -> None:
         batches = {spec.batch for spec in schedule}
-        expected = self._transcript_inputs()
         for record in [r for r in previous if r.batch in batches]:
             pairs = {"manifest_hash": (record.manifest_hash, self.manifest_hash)}
             pairs["model"] = (record.model, self.harness.model)
-            changed = [name for name, (old, current) in pairs.items() if old != current]
-            path = self.results_dir / record.transcript_path
-            if path.is_file():
-                transcript = json.loads(path.read_text(encoding="utf-8"))
-                changed += [k for k, v in expected.items() if transcript.get(k, v) != v]
+            if record.arm in self.registries:
+                current = self._layer_version(record.arm)
+                pairs["layer_snapshot"] = (record.layer_snapshot, current)
+            changed = [name for name, (old, new) in pairs.items() if old != new]
+            changed += self._transcript_changes(record)
             if changed:
                 fields = ", ".join(changed)
                 why = f"{record.run_id} used different batch inputs ({fields})"
@@ -379,8 +442,9 @@ class Runner:
         start_event["tools"] = registry.names()
         infra_error: str | None = None
         fatal: LLMRequestError | None = None
+        run = AgentRun()
         try:
-            run = run_agent(
+            run_agent(
                 llm=(llm := _Metered(self.llm, prices := self.harness.prices)),
                 registry=registry,
                 system=system,
@@ -388,6 +452,7 @@ class Runner:
                 ctx=ctx,
                 max_turns=self.harness.max_turns,
                 tags={"run_id": spec.run_id, "arm": spec.arm.value},
+                run=run,
             )
         except Exception as exc:
             # The run boundary. A refused request is written, then stops the batch.
@@ -402,7 +467,8 @@ class Runner:
                 infra_error = f"{LOAD_STOP}{SQL_TIMEOUT}: {exc}"
             elif self.workers > 1 and is_rate_limit(exc):
                 infra_error = f"{LOAD_STOP}{RATE_LIMIT}: {infra_error}"
-            run = AgentRun(stop_reason="infra_error", usage=llm.usage)
+            # The run keeps the turns and tool calls that finished before the error.
+            run.stop_reason, run.usage = "infra_error", llm.usage
         stem = spec.run_id if attempt == 1 else f"{spec.run_id}.attempt{attempt}"
         # A long tier prices each call on its own card, never the summed usage.
         cost = cost_usd(run.usage, prices) if prices.long_context is None else llm.cost
@@ -425,15 +491,6 @@ class Runner:
         secs = sum(e["elapsed_s"] for e in run.events if e.get("tool") in GENIE_TOOLS)
         stmts = sum(len(c.envelope.get("meta", {}).get("sql", [])) for c in genie_calls)
         u = run.usage
-        snapshot = (
-            self.layer_snapshot
-            if spec.arm in DATABRICKS_LAYER_ARMS | SNOWFLAKE_LAYER_ARMS
-            else "none"
-        )
-        if spec.arm is Arm.KNOWLEDGE:
-            snapshot = knowledge_snapshot(
-                self.as_of, warehouse_source=self.warehouse_source
-            )
         return RunRecord(
             run_id=spec.run_id,
             batch=spec.batch,
@@ -445,7 +502,7 @@ class Runner:
             holdout=spec.question.holdout,
             model=self.harness.model,
             manifest_hash=self.manifest_hash,
-            layer_snapshot=snapshot,
+            layer_snapshot=self._layer_version(spec.arm),
             started_at=started_at,
             latency_s=run.latency_s,
             model_turns=run.model_turns,
@@ -486,7 +543,8 @@ class Runner:
         transcript |= {"qid": question.id, "question": question.question}
         transcript["role"] = question.role.value
         transcript["principal"] = start_event["principal"]
-        transcript |= {"principal_id": principal_id, **self._transcript_inputs()}
+        transcript |= {"principal_id": principal_id}
+        transcript |= self._transcript_inputs().model_dump()
         transcript |= {"purpose": list(question.purpose), "model": self.harness.model}
         ending: dict[str, Any] = {"answer": run.answer, "stop_reason": run.stop_reason}
         ending |= {"model_turns": run.model_turns}

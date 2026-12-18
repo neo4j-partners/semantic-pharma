@@ -18,8 +18,12 @@ from pharma_semantic.shared.tool_contract import SAMPLE_TOOLS, Platform
 # The stop_reason of a run whose conversation outgrew the model's context window.
 # It is a completed run that scores 0, not an infra failure.
 CONTEXT_TOO_LONG = "context_too_long"
-# The failed-run classes: infra error, context too long, turn limit, empty answer.
-FAILURES = ("F1", "F3", "F4", "F5")
+# The stop reasons of a reply the model did not finish: it ran out of tokens, it
+# refused, or it paused. Such a run has no complete answer to score.
+CUT_OFF_STOPS = frozenset({"max_tokens", "refusal", "pause_turn"})
+# The failed-run classes: infra error, context too long, cut-off reply, turn limit,
+# empty answer.
+FAILURES = ("F1", "F3", "F8", "F4", "F5")
 
 
 class Arm(StrEnum):
@@ -67,6 +71,7 @@ NEW_SCORES_COLUMNS += ("cached_input_tokens", "uncached_input_tokens", "layer_ca
 NEW_SCORES_COLUMNS += ("first_data_turn", "genie_latency_s", "first_sql_ok")
 NEW_SCORES_COLUMNS += ("sql_origins", "gov04_deprecated", "gov04_sandbox")
 NEW_SCORES_COLUMNS += ("lenient_fact_score", "lenient_strict")
+NEW_SCORES_COLUMNS += ("warehouse_calls_unchecked",)
 
 SCORES_COLUMNS: tuple[str, ...] = ORIGINAL_SCORES_COLUMNS + NEW_SCORES_COLUMNS
 
@@ -140,8 +145,8 @@ class RunRecord:
     # principal in executed_sql says. Records written before the field existed
     # read as service_principal.
     fabric_auth: str = "service_principal"
-    # Why the agent loop ended: end_turn, max_turns, context_too_long, infra_error
-    # and so on. Records written before the field existed read as "".
+    # Why the agent loop ended: end_turn, max_turns, max_tokens, context_too_long,
+    # infra_error and so on. Records written before the field existed read as "".
     stop_reason: str = ""
     # Model input tokens read from the prompt cache. Older records read as 0.
     cached_input_tokens: int = 0
@@ -161,10 +166,15 @@ class RunRecord:
         return self.infra_error is None and self.stop_reason == CONTEXT_TOO_LONG
 
     @property
+    def cut_off(self) -> bool:
+        """True for a completed run whose last reply the model did not finish."""
+        return self.infra_error is None and self.stop_reason in CUT_OFF_STOPS
+
+    @property
     def failure(self) -> str:
         """The first class in FAILURES that fits the run's last attempt, or ""."""
         turns, empty = self.stop_reason == "max_turns", not self.final_answer.strip()
-        fits = (self.infra_error, self.context_too_long, turns, empty)
+        fits = (self.infra_error, self.context_too_long, self.cut_off, turns, empty)
         return next((f for f, fit in zip(FAILURES, fits, strict=True) if fit), "")
 
     def to_json(self) -> str:

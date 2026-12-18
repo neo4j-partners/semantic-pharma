@@ -88,6 +88,16 @@ def test_snowflake_write_forms_are_rejected(sql: str) -> None:
         "SELECT * FROM TABLE(result_scan('01a2b3c4-0000-0000-0000-000000000000'))",
         "WITH r AS (SELECT * FROM TABLE(RESULT_SCAN(LAST_QUERY_ID(-2))))"
         " SELECT * FROM r",
+        # Query history, which holds the SQL of other runs on the shared user.
+        "SELECT query_text FROM TABLE(INFORMATION_SCHEMA.QUERY_HISTORY())",
+        "SELECT * FROM TABLE(information_schema.query_history_by_user("
+        "USER_NAME => 'BENCH'))",
+        "SELECT * FROM TABLE(QUERY_HISTORY_BY_SESSION())",
+        "SELECT * FROM TABLE(INFORMATION_SCHEMA.QUERY_HISTORY_BY_WAREHOUSE())",
+        "SELECT query_text FROM SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY",
+        'SELECT * FROM TABLE(INFORMATION_SCHEMA."QUERY_HISTORY"())',
+        "WITH h AS (SELECT * FROM TABLE(INFORMATION_SCHEMA.QUERY_HISTORY()))"
+        " SELECT * FROM h",
     ],
 )
 def test_reads_hidden_inside_a_select_are_rejected(sql: str) -> None:
@@ -102,6 +112,7 @@ def test_reads_hidden_inside_a_select_are_rejected(sql: str) -> None:
         "SELECT 'SYSTEM$WHITELIST' AS note",
         "SELECT x FROM core.t -- not GET_DDL or RESULT_SCAN or @stage",
         "SELECT system_id, ddl_text, scan_result FROM core.t",
+        "SELECT 'QUERY_HISTORY' AS note, last_query_history FROM core.t",
         'SELECT "a@b" FROM core.t',
         "SELECT x FROM CORE.IC_GOAL WHERE y = 1",
     ],

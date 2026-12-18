@@ -46,6 +46,7 @@ from pharma_semantic.shared.tool_contract import (
     ToolMeta,
     ToolResult,
     ToolSchema,
+    trim_rows_to_chars,
 )
 from pharma_settings.resources import ResourceNames
 
@@ -249,14 +250,15 @@ class BaseTools:
         except SqlExecutionError as exc:
             meta.sql.append(stamp.failed(str(exc)))
             return ToolResult(result=None, meta=meta, error=str(exc))
-        meta.rows_returned = len(out.rows)
-        meta.truncated = out.truncated
-        meta.sql.append(stamp.ok(len(out.rows)))
+        rows, cut = trim_rows_to_chars(out.rows)
+        meta.rows_returned = len(rows)
+        meta.truncated = out.truncated or cut
+        meta.sql.append(stamp.ok(len(rows)))
         result = {
             "columns": out.columns,
-            "rows": out.rows,
-            "row_count": len(out.rows),
-            "truncated": out.truncated,
+            "rows": rows,
+            "row_count": len(rows),
+            "truncated": meta.truncated,
         }
         return ToolResult(result=result, meta=meta)
 

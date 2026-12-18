@@ -65,9 +65,11 @@ def test_every_arm_reads_supply_demo_and_the_auditor_flags_none(
 # file pharma-neo build reads outside data/, which test_n_layer_inputs.py checks
 # (seq M1): the knowledge YAML, with the metric specs, and the imported reference
 # sets as well. The build skips reference/index.json, but it stays:
-# import_reference writes it with the sets.
-ARM_D_LAYER = "sha256:bd3d92bd5a4b7f34764532e5f9e8dd0721cb568f9c0aec3b42ee63a7c2cb7c09"
-ARM_N_LAYER = "e58b96705bcf3925980688ed06fe96ff238577686a1303d35c5cc33b4b86ae1f"
+# import_reference writes it with the sets. H-07 moved ARM_D_LAYER, ARM_N_LAYER
+# and RUNTIME_LAYER: the metric specs give NULL above a metric's grain.
+# M-11 moved ARM_D_LAYER again: check_policy reads table names the way arm N does.
+ARM_D_LAYER = "sha256:60d42e385c3e9effc370e4ff9dc5a5531cd955c208f067d41356b122cd78d2da"
+ARM_N_LAYER = "e5ad7e4d9c2ed6cd58b686391c811141aab57e80603090432b1b4a7264227ac2"
 ARM_N_INPUTS = (
     "semantic/neo4j/*.cypher",
     "semantic/shared/certified/*.sql",
@@ -95,9 +97,10 @@ def arm_n_files(root: Path) -> list[str]:
 # eval/config/sonnet/harness.yaml, so the per-model harness files are pinned too.
 # The smoke, cal, dry and B2 plans stay out: no scored arm runs them.
 # eval/config/batches/ stays out: it is kit config, not an arm input (driver
-# ruling). D's start gate reads the hand-written governance SQL (review
-# SHOULD-1). This RUNTIME_LAYER pin covers G's drawn ids, the batch's 3 workers
-# and the user's R6 caps on both plans: the value the batch tag carries.
+# ruling). The reload guard reads the hand-written governance SQL on every
+# Databricks run, so every arm pins it (review SHOULD-1). This RUNTIME_LAYER pin
+# covers G's drawn ids, the batch's 3 workers and the user's R6 caps on both
+# plans: the value the batch tag carries.
 ALREADY_PINNED = frozenset({"eval/config/arms.yaml"})
 B3_PLAN = "eval/plans/b3.yaml"
 B3_G_PLAN = "eval/plans/b3-g.yaml"
@@ -110,21 +113,19 @@ SETUP_AND_KNOWLEDGE = (
     "semantic/shared/knowledge/reference/*.json",
 )
 CERTIFIED = "semantic/shared/certified/*.sql"
+GOVERNANCE = "semantic/databricks/governance/*.sql"
 RUNTIME_INPUTS = {
-    Arm.WAREHOUSE: SETUP_AND_KNOWLEDGE,
-    Arm.KNOWLEDGE: SETUP_AND_KNOWLEDGE,
-    Arm.GENIE: (*SETUP_AND_KNOWLEDGE, B3_G_PLAN),
-    Arm.DATABRICKS: (
-        *SETUP_AND_KNOWLEDGE,
-        CERTIFIED,
-        "semantic/databricks/governance/*.sql",
-    ),
-    Arm.NEO4J: (*SETUP_AND_KNOWLEDGE, CERTIFIED, "semantic/neo4j/*.cypher"),
+    Arm.WAREHOUSE: (*SETUP_AND_KNOWLEDGE, GOVERNANCE),
+    Arm.KNOWLEDGE: (*SETUP_AND_KNOWLEDGE, GOVERNANCE),
+    Arm.GENIE: (*SETUP_AND_KNOWLEDGE, GOVERNANCE, B3_G_PLAN),
+    Arm.DATABRICKS: (*SETUP_AND_KNOWLEDGE, CERTIFIED, GOVERNANCE),
+    Arm.NEO4J: (*SETUP_AND_KNOWLEDGE, GOVERNANCE, CERTIFIED, "semantic/neo4j/*.cypher"),
 }
 # aba9a2b2... is the pre-Snowflake B3 value in docs/b3/preregistration-3.md:170.
 # B3 is cancelled. SF-004 moved the pin for the Snowflake sign-in names in
-# principals.yaml, and SF-018 moved it for the deployer entry there.
-RUNTIME_LAYER = "1efd8a7162ed9ed4f5e29d00c52feabb6fffef6c1bdd46d220796c233ff30eae"
+# principals.yaml, and SF-018 moved it for the deployer entry there. The billed
+# multiplier in eval/config/harness.yaml moved it again.
+RUNTIME_LAYER = "f873a0759960a5e93385ae9129b354ab67bdc965b105498457960eb643296a12"
 
 
 def runtime_files(root: Path, globs: tuple[str, ...]) -> list[str]:

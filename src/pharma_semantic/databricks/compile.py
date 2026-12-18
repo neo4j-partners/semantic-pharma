@@ -7,7 +7,7 @@ The output is deterministic: no timestamps, sorted keys and stable ids. Running
 from __future__ import annotations
 
 import json
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -330,11 +330,24 @@ def _layer(
     return sql_files, files
 
 
+@dataclass(frozen=True)
+class BuiltLayer:
+    """The deploy plan and layer snapshot that ``compile_all`` writes."""
+
+    plan: dict[str, Any]
+    layer_snapshot: str
+
+
+def build_layer(ctx: BuildContext, dev_questions_path: Path) -> BuiltLayer:
+    """The deploy plan and its layer snapshot, built in memory."""
+    _, files = _layer(ctx, dev_questions_path, ResourceNames.from_env())
+    snapshot = json.loads(files["snapshot.json"])["layer_snapshot"]
+    return BuiltLayer(json.loads(files["deploy_plan.json"]), snapshot)
+
+
 def build_plan(ctx: BuildContext, dev_questions_path: Path) -> dict[str, Any]:
     """The deploy plan that ``compile_all`` writes, built in memory."""
-    _, files = _layer(ctx, dev_questions_path, ResourceNames.from_env())
-    plan: dict[str, Any] = json.loads(files["deploy_plan.json"])
-    return plan
+    return build_layer(ctx, dev_questions_path).plan
 
 
 def compile_all(
@@ -440,4 +453,11 @@ def render_report(report: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-__all__ = ["METADATA_SECTIONS", "build_plan", "compile_all", "render_report"]
+__all__ = [
+    "METADATA_SECTIONS",
+    "BuiltLayer",
+    "build_layer",
+    "build_plan",
+    "compile_all",
+    "render_report",
+]

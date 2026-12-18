@@ -204,6 +204,75 @@ def test_check_skips_a_role_with_no_secret(make_ctx, shell, tmp_path, capsys) ->
     assert expiry_lines == [f"RESULT PASS: {EXPIRES}: the secret expires in 21 days"]
 
 
+FABRIC_EXPIRES = "PHARMA_FABRIC_FIELD_SALES_SECRET_EXPIRES"
+FABRIC_SECRET = "PHARMA_FABRIC_FIELD_SALES_CLIENT_SECRET"
+
+
+def _check_fabric_expiry(make_ctx, tmp_path, expires: str) -> int:  # type: ignore[no-untyped-def]
+    """Run check over a private .env with FIELD_SALES's Fabric secret set."""
+    (tmp_path / ".env").write_text(
+        f"{FABRIC_SECRET}=fabric-secret\n{FABRIC_EXPIRES}={expires}\n"
+    )
+    (tmp_path / ".env").chmod(0o600)
+    ctx = make_ctx({"PHARMA_SECRETS_DIR": str(tmp_path / "none")})
+    return env.check(ctx, today=TODAY)
+
+
+def test_check_passes_a_fabric_secret_far_from_expiry(  # type: ignore[no-untyped-def]
+    make_ctx, tmp_path, capsys
+) -> None:
+    assert _check_fabric_expiry(make_ctx, tmp_path, "2027-02-23") == 0
+    out = capsys.readouterr().out
+    assert f"RESULT PASS: {FABRIC_EXPIRES}: the secret expires in 15 days" in out
+    assert "fabric-secret" not in out
+
+
+def test_check_warns_before_a_fabric_secret_expires(  # type: ignore[no-untyped-def]
+    make_ctx, tmp_path, capsys
+) -> None:
+    assert _check_fabric_expiry(make_ctx, tmp_path, "2027-02-22") == 0
+    out = capsys.readouterr().out
+    assert (
+        f"RESULT WARN: {FABRIC_EXPIRES}: the secret expires in 14 days. Empty "
+        f"{FABRIC_SECRET} in .env and run pharma-infra fabric principals create "
+        "for a new secret." in out
+    )
+    assert "fabric-secret" not in out
+
+
+def test_check_fails_an_expired_fabric_secret(make_ctx, tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+    assert _check_fabric_expiry(make_ctx, tmp_path, "2027-02-05") == 1
+    out = capsys.readouterr().out
+    assert (
+        f"RESULT FAIL: {FABRIC_EXPIRES}: the secret expired 3 days ago. Run "
+        "pharma-infra fabric principals create for a new secret." in out
+    )
+
+
+def test_check_fails_a_fabric_secret_that_never_expires(  # type: ignore[no-untyped-def]
+    make_ctx, tmp_path, capsys
+) -> None:
+    """An Entra secret always has an end date, and create would replace this one."""
+    assert _check_fabric_expiry(make_ctx, tmp_path, "never") == 1
+    out = capsys.readouterr().out
+    assert f"RESULT FAIL: {FABRIC_EXPIRES} is not a date in YYYY-MM-DD form." in out
+
+
+def test_check_fails_a_malformed_fabric_expiry(make_ctx, tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+    assert _check_fabric_expiry(make_ctx, tmp_path, "soon") == 1
+    out = capsys.readouterr().out
+    assert f"RESULT FAIL: {FABRIC_EXPIRES} is not a date in YYYY-MM-DD form" in out
+
+
+def test_check_lists_an_empty_fabric_expiry(make_ctx, tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+    assert _check_fabric_expiry(make_ctx, tmp_path, "") == 0
+    out = capsys.readouterr().out
+    assert (
+        f"RESULT INFO: {FABRIC_EXPIRES} is empty. Run pharma-infra fabric "
+        "principals create to fill it." in out
+    )
+
+
 def test_cli_parses_env() -> None:
     args = cli.build_parser().parse_args(["env", "migrate", "--from", "/x"])
     assert (args.command, args.source) == ("migrate", Path("/x"))

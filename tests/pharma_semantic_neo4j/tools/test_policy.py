@@ -113,6 +113,14 @@ def test_normalize_table_name() -> None:
     assert normalize_table_name('"SUPPLY_DEMO"."dbo"."BOM"') == "supply_demo.dbo.bom"
     assert normalize_table_name("[dbo].[SUPPLIER]") == "dbo.supplier"
     assert normalize_table_name("raw_3p . pathpt_lvl") == "raw_3p.pathpt_lvl"
+    assert normalize_table_name("raw_3p\t.\r\npathpt_lvl\n") == "raw_3p.pathpt_lvl"
+
+
+def test_normalize_table_name_trims_only_the_input_whitespace() -> None:
+    """The SQL arms trim only these characters, so other spaces stay in the name."""
+    for space in ("\u00a0", "\u2003", "\u3000", "\x0b", "\x0c"):
+        name = f"{space}raw_3p.pathpt_lvl{space}"
+        assert normalize_table_name(name) == name
 
 
 def test_check_policy_normalizes_names_and_reports_unknown() -> None:

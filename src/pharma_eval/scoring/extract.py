@@ -14,7 +14,8 @@ given is None for a value or ranked list, False for a boolean and [] for a set.
 An infra error is retried twice, then the run stays unscored. A failed quote, or a
 reply that does not fit the schema, runs the whole extraction once more. After that
 a failed quote leaves its fact not given, and a reply that still does not fit
-leaves every fact not given. Either way the fact names are reported as failed.
+leaves every fact not given. Either way the fact names are reported as failed. The
+scores step marks such a run unread, not wrong, and the extract step redoes it.
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ import yaml
 from anthropic import transform_schema
 from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 
+from pharma_eval.agent.config import ConfigError
 from pharma_eval.agent.cost import Usage
 from pharma_eval.agent.llm import LLMClient, LLMError, LLMResponse
 from pharma_eval.scoring.answer_schema import AnswerSchema, Fact, KeyValue
@@ -51,6 +53,22 @@ EXTRACTIONS = 2
 UNSCORED = "the extractor call failed {} times; the run stays unscored"
 
 
+class ScrubFile(BaseModel):
+    """scrub.yaml: the arm tool names and the layer terms, both required."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    tools: tuple[str, ...]
+    terms: tuple[str, ...]
+
+    @classmethod
+    def read(cls, path: Path, text: str) -> ScrubFile:
+        try:
+            return cls.model_validate(yaml.safe_load(text))
+        except (yaml.YAMLError, ValidationError) as error:
+            raise ConfigError(f"{path}: {error}") from error
+
+
 @dataclass(frozen=True)
 class Scrubber:
     """Replaces arm tool names with [tool] and layer terms with [source]."""
@@ -64,14 +82,15 @@ class Scrubber:
 
         scrub.yaml names the default catalog literally, so a catalog renamed only
         in the env is added here. A run with no catalog_settings is then scrubbed.
+        A file without both lists, or with another key, is a ConfigError.
         """
         text = path.read_text(encoding="utf-8")
         names = ResourceNames.from_env()
-        data = yaml.safe_load(names.render(text))
-        historical = yaml.safe_load(DEFAULT_NAMES.render(text))
+        data = ScrubFile.read(path, names.render(text))
+        historical = ScrubFile.read(path, DEFAULT_NAMES.render(text))
         renamed = {names.semantic_catalog} - {DEFAULT_NAMES.semantic_catalog}
-        terms = [*data.get("terms", []), *historical.get("terms", []), *renamed]
-        return cls(tuple(data.get("tools", [])), tuple(dict.fromkeys(terms)))
+        terms = [*data.terms, *historical.terms, *renamed]
+        return cls(data.tools, tuple(dict.fromkeys(terms)))
 
     def for_resources(self, resources: ResourceNames) -> Scrubber:
         """Include the semantic catalog recorded with an archived answer."""

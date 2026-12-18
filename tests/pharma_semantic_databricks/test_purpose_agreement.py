@@ -50,6 +50,8 @@ _DIALECT: tuple[tuple[str, str], ...] = (
     (r"\bSTARTSWITH\(", "starts_with("),
     (r"SUBSTRING_INDEX\((\w+), '\.', -1\)", r"split_part(\1, '.', -1)"),
     (r"\bEXPLODE\(", "unnest("),
+    # SPLIT takes a Java regex, as regexp_split_to_array does.
+    (r"\bSPLIT\(", "regexp_split_to_array("),
     (r"\braise_error\(", "error("),
     # RLIKE finds a Java regex anywhere in the text, as regexp_matches does.
     (r"(LOWER\(COALESCE\(\$purpose, ''\)\)) RLIKE (k\.\w+)", r"regexp_matches(\1, \2)"),
@@ -175,6 +177,13 @@ EDGES = (
     Case("market share", tables=("core.ic_goal",), role="field_sales"),
     Case("market share", tables=("bom_flat_legacy", "dbo.bom"), decision="deny"),
     Case("bonus", tables=("pharma_demo.raw_3p.pathpt_lvl",), decision="deny"),
+    Case("bonus", tables=(" `raw_3p`.`pathpt_lvl` ",), decision="deny"),
+    Case("bonus", tables=('"raw_3p"."pathpt_lvl"',), decision="deny"),
+    Case("bonus", tables=("[raw_3p].[PATHPT_LVL]",), decision="deny"),
+    Case("bonus", tables=("raw_3p . pathpt_lvl",), decision="deny"),
+    Case("market share", tables=("[dbo].[BOM]",), decision="allow"),
+    Case("bonus", tables=("\u00a0raw_3p.pathpt_lvl",), decision="unknown"),
+    Case("bonus", tables=("raw_3p.pathpt_lvl\u2003",), decision="unknown"),
 )
 
 

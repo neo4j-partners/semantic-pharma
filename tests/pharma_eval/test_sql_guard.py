@@ -335,3 +335,96 @@ def test_fence_refusal_names_every_table_it_reached() -> None:
         "permission denied: this agent cannot use "
         "system.query.history, pharma_demo.information_schema.tables"
     )
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT * FROM ${catalog}.core.product",
+        "SELECT ${n} AS n",
+        "SELECT x FROM t WHERE y = '${v}'",
+        "SELECT 1 -- ${v}\nFROM t",
+        "WITH t AS (SELECT 1 AS a) SELECT a FROM t WHERE a = ${a}",
+    ],
+)
+def test_variable_substitution_is_rejected(sql: str) -> None:
+    with pytest.raises(ReadOnlyViolationError, match="variable substitution"):
+        check_read_only(sql)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        # Databricks AI functions.
+        "SELECT ai_query('endpoint', 'hello') AS a",
+        "SELECT AI_SUMMARIZE(note) FROM t",
+        "SELECT ai_classify (note, ARRAY('a', 'b')) FROM t",
+        "WITH t AS (SELECT 1 AS a) SELECT ai_gen('x') FROM t",
+        "SELECT * FROM VECTOR_SEARCH(index => 'i', query_text => 'q')",
+        "SELECT `ai_query`('endpoint', 'hello') AS a",
+        # Snowflake AI and Cortex functions.
+        "SELECT AI_COMPLETE('model', 'hello')",
+        "SELECT SNOWFLAKE.CORTEX.COMPLETE('model', 'hello')",
+        "SELECT snowflake . cortex . sentiment(note) FROM t",
+        "SELECT CORTEX.SUMMARIZE(note) FROM t",
+        "SELECT \"AI_COMPLETE\"('model', 'hello')",
+        "SELECT SNOWFLAKE.\"CORTEX\".COMPLETE('model', 'hello')",
+        # A comment between a quoted name and its call is whitespace to the engine.
+        "SELECT \"AI_COMPLETE\"/* c */('m', 'x')",
+        "SELECT `ai_query` /* c */ ('e', 'x')",
+        "SELECT SNOWFLAKE.\"CORTEX\"/**/.COMPLETE('m','x')",
+        "SELECT \"AI_COMPLETE\" -- c\n('m', 'x')",
+    ],
+)
+def test_model_calls_are_rejected(sql: str) -> None:
+    with pytest.raises(ReadOnlyViolationError, match="calls a model"):
+        check_read_only(sql)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT 'ai_query(x)' AS a, 'CORTEX.COMPLETE' AS b",
+        "SELECT ai_score, cortex_flag, vector_search_id FROM t",
+        "SELECT x FROM t -- ai_query( and cortex.complete(",
+        "SELECT '$' || '{v}' AS a, price$ FROM t",
+        'SELECT my_ai_score(x), retail_ai_x(1), "my_ai_score"(x) FROM t',
+    ],
+)
+def test_model_and_variable_lookalikes_pass(sql: str) -> None:
+    check_read_only(sql)
+
+
+# Every word the read-only check forbids, written out so that dropping one from
+# the guard fails its own case. Each hides after a WITH, so the first-word rule
+# cannot be what rejects it.
+FORBIDDEN_WORDS = (
+    "INSERT", "UPDATE", "DELETE", "MERGE", "CREATE", "DROP", "ALTER", "TRUNCATE",
+    "GRANT", "REVOKE", "DENY", "COPY", "PUT", "CALL", "EXEC", "EXECUTE",
+    "OPTIMIZE", "VACUUM", "REFRESH", "RESTORE", "INTO", "USE", "SET", "DECLARE",
+    "BACKUP", "BULK", "OPENROWSET", "SP_EXECUTESQL", "WAITFOR", "DBCC", "KILL",
+    "SHUTDOWN", "RECONFIGURE",
+)  # fmt: skip
+
+
+@pytest.mark.parametrize("word", FORBIDDEN_WORDS)
+def test_each_forbidden_word_is_rejected_after_with(word: str) -> None:
+    sql = f"WITH s AS (SELECT 1 AS n) SELECT n FROM s {word.lower()} t"  # noqa: S608
+    with pytest.raises(ReadOnlyViolationError, match=f"keyword {word} is not"):
+        check_read_only(sql)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "WITH s AS (SELECT 1 AS n) INSERT INTO pharma_demo.core.t SELECT n FROM s",
+        "WITH s AS (SELECT 1 AS n) DELETE FROM pharma_demo.core.t",
+        "WITH s AS (SELECT 1 AS n) MERGE INTO t USING s ON t.n = s.n"
+        " WHEN MATCHED THEN UPDATE SET n = s.n",
+        "WITH s AS (SELECT 1 AS n) SELECT n INTO t FROM s",
+        "WITH s AS (SELECT 1 AS n) SELECT n FROM s; DROP TABLE t",
+    ],
+)
+def test_writes_hidden_after_with_are_rejected(sql: str) -> None:
+    with pytest.raises(ReadOnlyViolationError):
+        check_read_only(sql)

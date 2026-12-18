@@ -14,7 +14,7 @@ from neo4j.exceptions import ServiceUnavailable
 
 from pharma_semantic.neo4j import cli
 from pharma_semantic.neo4j.build import BATCH_SIZE, BuildInputs, load
-from pharma_semantic.neo4j.cli import main, run_reset
+from pharma_semantic.neo4j.cli import main, run_build, run_reset
 from pharma_semantic.neo4j.config import Neo4jSettings, SettingsError
 from pharma_semantic.neo4j.model import LoadPlan
 from pharma_semantic.neo4j.reset import (
@@ -516,3 +516,117 @@ def test_an_out_that_cannot_be_checked_is_refused(
         locked.chmod(0o755)
     assert "cannot check --out" in str(refusal)
     assert isinstance(refusal.__cause__, PermissionError)
+
+
+# pharma-neo build: the same identity gate, then a wipe, so a rebuild keeps no
+# old relationship or property.
+
+
+def _expected_build_steps(plan: LoadPlan) -> list[Step]:
+    build = ResetGraph()
+    load(build, plan, BATCH_SIZE)
+    return [("read", "db_id"), ("write", "wipe"), *build.steps]
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        _settings(Neo4jInstance.DEV),
+        _settings(Neo4jInstance.SCORED),
+        _settings(None),
+        _settings(None, uri="bolt://127.0.0.1:47687"),
+    ],
+    ids=["dev", "scored", "unset", "local"],
+)
+def test_build_reads_the_id_then_wipes_and_loads(
+    settings: Neo4jSettings, plan: LoadPlan, capsys: pytest.CaptureFixture[str]
+) -> None:
+    graph = ResetGraph()
+    connect = FakeConnect(graph)
+    runs = run_build(settings, plan, DB_ID, batch_size=BATCH_SIZE, connect_fn=connect)
+    assert graph.steps == _expected_build_steps(plan)
+    assert runs == len(graph.writes) - 1
+    assert connect.calls == [settings]
+    printed = capsys.readouterr().out
+    instance = settings.instance.value if settings.instance else "unset"
+    assert printed.splitlines()[0] == (
+        f"build: instance {instance}, database id {DB_ID}"
+    )
+    assert HIDDEN not in printed
+    assert "urlpass" not in printed
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [[{"id": "another-db"}], [{"id": DB_ID.upper()}], [], [{"id": DB_ID}] * 2],
+)
+def test_build_with_another_id_writes_nothing(
+    rows: list[dict[str, Any]], plan: LoadPlan
+) -> None:
+    graph = ResetGraph(id_rows=rows)
+    with pytest.raises(ResetRefusedError):
+        run_build(
+            _settings(),
+            plan,
+            DB_ID,
+            batch_size=BATCH_SIZE,
+            connect_fn=FakeConnect(graph),
+        )
+    assert graph.steps == [("read", "db_id")]
+
+
+def test_build_after_a_failed_id_read_writes_nothing(plan: LoadPlan) -> None:
+    graph = ResetGraph(read_error=ServiceUnavailable("gone"))
+    with pytest.raises(ServiceUnavailable):
+        run_build(
+            _settings(),
+            plan,
+            DB_ID,
+            batch_size=BATCH_SIZE,
+            connect_fn=FakeConnect(graph),
+        )
+    assert graph.steps == [("read", "db_id")]
+
+
+@pytest.mark.parametrize("selector", [None, "scored", "dev"])
+def test_the_build_command_gates_wipes_and_loads_on_one_connection(
+    selector: str | None,
+    cli_env: CliEnv,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.delenv(INSTANCE_VAR, raising=False)
+    if selector:
+        monkeypatch.setenv(INSTANCE_VAR, selector)
+    assert main(["build", "--expect-db-id", DB_ID]) == 0
+    assert len(cli_env.made) == 1
+    assert cli_env.connect.calls == cli_env.made
+    assert cli_env.connect.graph.steps == _expected_build_steps(cli_env.plan)
+    lines = capsys.readouterr().out.splitlines()
+    assert f"build: instance {selector or 'unset'}, database id {DB_ID}" in lines
+
+
+def test_the_build_command_without_the_id_connects_to_nothing(
+    cli_env: CliEnv, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["build"]) == 2
+    assert "--expect-db-id" in capsys.readouterr().err
+    assert cli_env.made == []
+    assert cli_env.connect.calls == []
+
+
+def test_the_build_command_with_another_id_writes_nothing(
+    cli_env: CliEnv, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["build", "--expect-db-id", "another-db"]) == 2
+    assert "another-db" in capsys.readouterr().err
+    assert cli_env.connect.graph.steps == [("read", "db_id")]
+
+
+def test_a_build_dry_run_needs_no_id_and_never_connects(
+    cli_env: CliEnv, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["build", "--dry-run"]) == 0
+    assert cli_env.made == []
+    assert cli_env.connect.calls == []
+    assert "database id" not in capsys.readouterr().out

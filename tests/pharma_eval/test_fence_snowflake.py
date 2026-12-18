@@ -31,7 +31,8 @@ SNOWFLAKE_ONLY = [
     ("SELECT * FROM staging.product", "staging"),
     ("SELECT * FROM NEO4J_FIELD_SEMANTIC_PHARMA.VG.PRODUCT_NODE", "vg"),
     ("SELECT * FROM vg.product_node", "vg"),
-    ("SELECT * FROM SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY", "snowflake"),
+    # Query history would stop at the read-only check first, so another view.
+    ("SELECT * FROM SNOWFLAKE.ACCOUNT_USAGE.LOGIN_HISTORY", "snowflake"),
     ('SELECT * FROM "SNOWFLAKE"."ACCOUNT_USAGE"."GRANTS_TO_ROLES"', "snowflake"),
 ]
 POL_GOV_04 = [

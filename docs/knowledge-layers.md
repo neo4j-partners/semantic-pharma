@@ -94,7 +94,7 @@ The rich metadata does not reach the agent through the base `describe_table`. Th
 ## Neo4j layer: pharma-neo
 
 - **`pharma-neo render`:** The command renders `semantic/neo4j/schema.cypher` and the three `load_*.cypher` files from `src/pharma_semantic/neo4j/model.py`. The model defines 39 node labels, each with one key and a uniqueness constraint. Tests validate the named statements and their parameters.
-- **`pharma-neo build`:** The command builds a plan, then loads it into the graph. The plan adds a `Layer` node with the as-of date, manifest hash and seed. It then adds the catalog, the semantics, the supply network and the reference sets.
+- **`pharma-neo build`:** The command builds a plan. It checks the database id against `--expect-db-id`, empties the graph, then loads the plan. The plan adds a `Layer` node with the as-of date, manifest hash and seed. It then adds the catalog, the semantics, the supply network and the reference sets.
 - **`pharma-neo check`:** The command compares the graph with the plan and with the source row counts.
 - **`pharma-neo snapshot`:** The command writes a deterministic Cypher export to `semantic/neo4j/snapshot/layer.cypher`. It also records the SHA-256 of that export.
 - **`pharma-neo serve`:** The command answers arm N tool calls as JSON lines on stdio. The harness itself calls the same tools in process.
@@ -106,7 +106,7 @@ The rich metadata does not reach the agent through the base `describe_table`. Th
 - **Supply:** The supply part adds the bill of materials from the Fabric tables. Rows whose validity has ended become `WAS_COMPONENT_OF`. All other rows become `COMPONENT_OF`.
 - **Reference:** The reference part adds typed nodes such as `SupplyContract`, `State`, `LeadTime` and `DecisionTrace`. It reads the imported reference files. The build fails with `ReferenceDataError` when `pharma-knowledge import-reference` has not run.
 
-The load runs `schema.cypher` first, then nodes, then relationships. Each load uses UNWIND batches of 1000 rows. Every write is a MERGE on the node key, so a rebuild is safe. A final prune deletes managed nodes that are no longer in the plan.
+The load runs `schema.cypher` first, then nodes, then relationships. Each load uses UNWIND batches of 1000 rows. Every write is a MERGE on the node key. A final prune deletes managed nodes that are no longer in the plan. The build empties the graph before the load, because the prune keeps a relationship between kept nodes and a property the plan no longer sets.
 
 `semantic/neo4j/tools.cypher` holds the queries behind the arm N tools. `checks.cypher` and `snapshot.cypher` hold the check and export queries. The connection comes from `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD` and `NEO4J_DATABASE`.
 
