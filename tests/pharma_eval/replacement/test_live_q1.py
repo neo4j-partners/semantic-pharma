@@ -1,0 +1,660 @@
+"""The live Q1 leg on simulated services: one warehouse, four tables, one query."""
+
+import json
+import stat
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass, field, replace
+from datetime import date
+from functools import partial
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
+
+import httpx
+import mlflow
+import pytest
+from tests.pharma_eval.replacement.gateway.test_gateway import auth
+
+from pharma_eval import candidate, live_q1
+from pharma_eval.gateway import GatewayModelSettings, bind_gateway_model
+from pharma_eval.prompts import user_message
+from pharma_eval.q1_slice import SLICE_TABLES, SliceColumn, SliceManifest, SliceTable
+from pharma_eval.snowflake_catalog import Catalog
+from pharma_eval.tools.warehouse import warehouse_tools
+from pharma_eval.warehouse.errors import InfraError
+from pharma_eval.warehouse.principals import Principal, SnowflakeEndpoint
+from pharma_eval.warehouse.sql import QueryResult, SqlExecutionError
+from pharma_semantic.shared.tool_contract import Platform
+from pharma_settings import REPO_DIR
+from pharma_settings.roles import Role
+
+QUESTION = (
+    "What is Lacrivia's market share by payer channel over the last 13 weeks, "
+    "and how is it trending?"
+)
+SETTINGS = GatewayModelSettings(
+    base_url="https://workspace.invalid/ai-gateway/mlflow/v1",
+    model="system.ai.claude-opus-5-5",
+    max_output_tokens=4096,
+    timeout_s=120.0,
+)
+PRICES = live_q1.TokenPrices(input_usd_per_m=4.0, output_usd_per_m=20.0)
+CODE = live_q1.CodeRevision(commit="0" * 40, clean=True, lock_sha256="1" * 64)
+DATABASES = {Platform.DATABRICKS: "demo_q1", Platform.SNOWFLAKE: "DEMO_Q1"}
+SQL = "SELECT 1 AS share"
+ANSWER = "Commercial 0.40 up."
+# Values only the grader holds. None may reach the model.
+ANSWER_KEY = ("Medicare Part D (down)", "within ±1.0 pt", "trend direction")
+
+
+def _contract(name: str) -> Catalog:
+    return Catalog.model_validate_json((REPO_DIR / name).read_bytes())
+
+
+CONTRACT = _contract("contracts/tables.json")
+
+
+def _slice() -> SliceManifest:
+    snowflake = _contract("eval/config/tables.snowflake.json")
+    tables = []
+    for fq_name in SLICE_TABLES:
+        entry = next(t for t in CONTRACT.tables if t.fq_name == fq_name)
+        twin = next(t for t in snowflake.tables if t.path == entry.path)
+        tables.append(
+            SliceTable(
+                fq_name=entry.fq_name,
+                snowflake_name=twin.fq_name,
+                path=entry.path,
+                row_count=entry.row_count,
+                content_hash=entry.content_hash,
+                columns=tuple(
+                    SliceColumn(name=c.name, type=c.type) for c in entry.columns
+                ),
+            )
+        )
+    return SliceManifest(
+        slice="Q1-four-tables",
+        version=1,
+        parent_manifest_hash=CONTRACT.manifest_hash,
+        as_of=CONTRACT.as_of,
+        seed=CONTRACT.seed,
+        tables=tuple(tables),
+    )
+
+
+SLICE = _slice()
+
+
+@dataclass
+class FakeBackend:
+    """Stands in for one OneSubmission-wrapped session. Records every step."""
+
+    platform: Platform
+    log: list[str]
+    fail: Exception | None = None
+    fail_open: Exception | None = None
+    executed: list[str] = field(default_factory=list)
+
+    def open(self, principal: Principal, timeout_s: int) -> None:
+        self.log.append("open")
+        if self.fail_open is not None:
+            raise self.fail_open
+
+    def execute(
+        self,
+        sql: str,
+        principal: Principal,
+        max_rows: int,
+        timeout_s: int,
+        *,
+        parameters: Mapping[str, object] | None = None,
+    ) -> QueryResult:
+        self.log.append("execute")
+        self.executed.append(sql)
+        if self.fail is not None:
+            raise self.fail
+        return QueryResult(["share"], [[1]], statement_id="stmt-1")
+
+    def close(self) -> None:
+        self.log.append("close")
+
+
+def tool_call(*names: str) -> dict[str, object]:
+    return {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+            {
+                "id": f"call-{i}",
+                "type": "function",
+                "function": {"name": name, "arguments": json.dumps({"sql": SQL})},
+            }
+            for i, name in enumerate(names, 1)
+        ],
+    }
+
+
+def text(content: str) -> dict[str, object]:
+    return {"role": "assistant", "content": content}
+
+
+@dataclass
+class FakeGateway:
+    """Scripted chat completions at the HTTP boundary. Records each request."""
+
+    replies: list[dict[str, object] | Exception]
+    log: list[str]
+    bodies: list[dict[str, Any]] = field(default_factory=list)
+    headers: list[str] = field(default_factory=list)
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.log.append("model")
+        self.bodies.append(json.loads(request.content))
+        self.headers.append(
+            request.headers.get("Databricks-Ai-Gateway-Request-Tags", "")
+        )
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return httpx.Response(
+            200,
+            json={
+                "id": "synthetic",
+                "object": "chat.completion",
+                "created": 0,
+                "model": SETTINGS.model,
+                "usage": {
+                    "prompt_tokens": 1000,
+                    "completion_tokens": 100,
+                    "total_tokens": 1100,
+                },
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": reply,
+                        "finish_reason": "tool_calls"
+                        if "tool_calls" in reply
+                        else "stop",
+                    }
+                ],
+            },
+        )
+
+
+@pytest.fixture
+def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    root = tmp_path / "store"
+    root.mkdir(mode=0o700)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("MLFLOW_EXPERIMENT_ID", raising=False)
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", f"sqlite:///{root}/tracking.db")
+    monkeypatch.setenv("MLFLOW_ENABLE_ASYNC_TRACE_LOGGING", "false")
+    reset: Callable[[], None] = mlflow.tracing.reset
+    reset()
+    try:
+        yield root
+    finally:
+        reset()
+
+
+@dataclass
+class Leg:
+    backend: FakeBackend
+    gateway: FakeGateway
+    log: list[str]
+
+    def run(
+        self,
+        store: Path,
+        attempt_id: str = "attempt-1",
+        *,
+        settings: GatewayModelSettings = SETTINGS,
+        prices: live_q1.TokenPrices | None = PRICES,
+        edit: Callable[[live_q1.LiveLeg], live_q1.LiveLeg] | None = None,
+    ) -> live_q1.LiveRecord:
+        with httpx.Client(
+            transport=httpx.MockTransport(self.gateway), trust_env=False
+        ) as client:
+            chat = bind_gateway_model(SETTINGS, auth=auth(), http_client=client)
+            leg = live_q1.LiveLeg(
+                platform=self.backend.platform,
+                database=DATABASES[self.backend.platform],
+                principal=Principal(Role.MARKET_ACCESS, "demo-market-access"),
+                open_backend=lambda: self.backend,
+                slice_manifest=SLICE,
+                contract=CONTRACT,
+                question=QUESTION,
+                model=live_q1.LiveModel(
+                    chat=chat,
+                    settings=settings,
+                    digest="2" * 64,
+                    served_revision="served-1",
+                    prices=prices,
+                ),
+                code=CODE,
+                comparison_id="cmp-1",
+            )
+            if edit is not None:
+                leg = edit(leg)
+            return live_q1.run_leg(
+                leg, store=store, run_id=f"run-{attempt_id}", attempt_id=attempt_id
+            )
+
+
+def make_leg(
+    platform: Platform,
+    replies: list[dict[str, object] | Exception],
+    *,
+    fail: Exception | None = None,
+    fail_open: Exception | None = None,
+) -> Leg:
+    log: list[str] = []
+    return Leg(
+        FakeBackend(platform, log, fail=fail, fail_open=fail_open),
+        FakeGateway(list(replies), log),
+        log,
+    )
+
+
+def saved(store: Path, record: live_q1.LiveRecord) -> live_q1.LiveRecord:
+    path = store / "records" / f"{record.platform}-{record.attempt_id}.json"
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    return live_q1.LiveRecord.model_validate_json(path.read_bytes())
+
+
+@pytest.mark.parametrize("platform", list(DATABASES))
+def test_prompt_holds_only_the_four_tables(platform: Platform) -> None:
+    catalog = live_q1.slice_catalog(
+        SLICE, CONTRACT, platform=platform, database=DATABASES[platform]
+    )
+    prompt = live_q1.schema_prompt(catalog, platform=platform, as_of=date(2026, 9, 30))
+    database = DATABASES[platform]
+    names = {
+        Platform.DATABRICKS: [f"{database}.{t.split('.', 1)[1]}" for t in SLICE_TABLES],
+        Platform.SNOWFLAKE: [
+            f"{database}.{t.snowflake_name.split('.', 1)[1]}" for t in SLICE.tables
+        ],
+    }[platform]
+    assert [t.name for t in catalog.tables] == names
+    for name in names:
+        assert name in prompt
+    for table in SLICE.tables:
+        for column in table.columns:
+            assert column.name in prompt
+    assert ("TEXT" in prompt) is (platform is Platform.SNOWFLAKE)
+    assert ("STRING" in prompt) is (platform is Platform.DATABRICKS)
+    assert "Channel code lookup." in prompt
+    assert "2026-09-30" in prompt
+    assert {Platform.DATABRICKS: "Databricks SQL", Platform.SNOWFLAKE: "Snowflake SQL"}[
+        platform
+    ] in prompt
+    other = {t.name for t in CONTRACT.tables} - {
+        t.fq_name.rsplit(".", 1)[1] for t in SLICE.tables
+    }
+    assert other
+    assert not any(f".{name}\n" in prompt or f".{name} " in prompt for name in other)
+    for hint in (*ANSWER_KEY, "pharma_demo", "SELECT", "Lacrivia"):
+        assert hint not in prompt
+
+
+@pytest.mark.parametrize(
+    ("platform", "database"),
+    [
+        (Platform.DATABRICKS, "Demo_Q1"),
+        (Platform.SNOWFLAKE, "demo_q1"),
+    ],
+)
+def test_prompt_names_are_three_part_and_folded(
+    platform: Platform, database: str
+) -> None:
+    """Names TableScope reads as in scope: database.schema.table, folded."""
+    catalog = live_q1.slice_catalog(
+        SLICE, CONTRACT, platform=platform, database=database
+    )
+    fold = str.lower if platform is Platform.DATABRICKS else str.upper
+    mapped = [
+        t.fq_name if platform is Platform.DATABRICKS else t.snowflake_name
+        for t in SLICE.tables
+    ]
+    expected = [fold(f"{database}.{name.split('.', 1)[1]}") for name in mapped]
+    assert [t.name for t in catalog.tables] == expected
+    for name in expected:
+        parts = name.split(".")
+        assert len(parts) == 3
+        assert all(part.isidentifier() and part == fold(part) for part in parts)
+    prompt = live_q1.schema_prompt(
+        catalog, platform=platform, as_of=date.fromisoformat(SLICE.as_of)
+    )
+    assert all(name in prompt for name in expected)
+
+
+def test_catalog_refuses_a_bad_database_name() -> None:
+    with pytest.raises(ValueError, match="identifier"):
+        live_q1.slice_catalog(
+            SLICE, CONTRACT, platform=Platform.DATABRICKS, database="demo; DROP"
+        )
+
+
+@pytest.mark.parametrize("platform", list(DATABASES))
+def test_answered_leg_records_one_query_and_two_requests(
+    store: Path, platform: Platform
+) -> None:
+    leg = make_leg(platform, [tool_call("run_sql"), text(ANSWER)])
+    with patch.object(live_q1, "warehouse_tools", wraps=warehouse_tools) as tools:
+        leg.run(store)
+    assert tools.call_args.kwargs["sample_rows"] == 0
+    assert leg.log == ["open", "model", "execute", "model", "close"]
+    assert leg.backend.executed == [SQL]
+    first, second = leg.gateway.bodies
+    assert [t["function"]["name"] for t in first["tools"]] == ["run_sql"]
+    system, user = first["messages"]
+    assert system["content"] == record_prompt(platform)
+    assert user["content"] == user_message(Role.MARKET_ACCESS, QUESTION)
+    sent = json.dumps(leg.gateway.bodies)
+    assert not any(hint in sent for hint in ANSWER_KEY)
+    assert second["messages"][-1]["role"] == "tool"
+    tags = [json.loads(h) for h in leg.gateway.headers]
+    assert [t["logical_call_id"] for t in tags] == [
+        "attempt-1.agent.1",
+        "attempt-1.agent.2",
+    ]
+    assert {t["operation"] for t in tags} == {"agent"}
+
+
+@pytest.mark.parametrize("platform", list(DATABASES))
+def test_answered_leg_saves_every_field(store: Path, platform: Platform) -> None:
+    record = make_leg(platform, [tool_call("run_sql"), text(ANSWER)]).run(store)
+    assert record == saved(store, record)
+    assert record.label == "W with schema supplied"
+    assert record.platform == platform.value
+    assert record.database == DATABASES[platform]
+    assert record.status == "answered"
+    assert record.answer == ANSWER
+    assert record.scoring == "manual"
+    assert record.manual_check == "manual Q1 check, x/8"
+    assert record.case_id == "Q1"
+    assert record.role == "MARKET_ACCESS"
+    assert record.tools == ("run_sql",)
+    assert record.code == CODE.record()
+    assert record.data_revision == SLICE.digest
+    assert record.prompt_revision == live_q1.PROMPT_REVISION
+    assert len(record.prompt_sha256) == 64
+    assert record.model.model == SETTINGS.model
+    assert record.model.reasoning_effort is None
+    assert record.model.native_structured_output is False
+    assert record.model.digest == "2" * 64
+    assert record.model.served_revision == "served-1"
+    assert record.limits == live_q1.Limits()
+    assert record.limits.answer_requests == 2
+    assert record.limits.task_sql == 1
+    assert record.limits.extraction_requests == 0
+    assert record.limits.sample_rows == 0
+    assert record.model_requests == 2
+    assert (record.input_tokens, record.output_tokens) == (2000, 200)
+    assert record.estimated_model_usd == pytest.approx(2000 * 4e-6 + 200 * 20e-6)
+    (statement,) = record.statements
+    assert statement.sql == SQL
+    assert statement.status == "success"
+    assert statement.statement_id == "stmt-1"
+    assert statement.rows_returned == 1
+    assert record.elapsed_s >= 0
+
+
+@pytest.mark.parametrize("platform", list(DATABASES))
+def test_answered_leg_tags_its_trace(store: Path, platform: Platform) -> None:
+    record = make_leg(platform, [tool_call("run_sql"), text(ANSWER)]).run(store)
+    trace = mlflow.get_trace(record.trace_id or "")
+    assert trace is not None
+    assert trace.info.tags["comparison_id"] == "cmp-1"
+    assert trace.info.tags["platform"] == platform.value
+    assert trace.info.tags["scoring"] == "manual"
+    assert trace.info.tags["label"] == "W with schema supplied"
+    assert trace.info.experiment_id == record.mlflow_experiment_id
+    experiment = mlflow.get_experiment(record.mlflow_experiment_id)
+    assert experiment is not None
+    assert experiment.name == live_q1.EXPERIMENT_NAME
+
+
+def record_prompt(platform: Platform) -> str:
+    catalog = live_q1.slice_catalog(
+        SLICE, CONTRACT, platform=platform, database=DATABASES[platform]
+    )
+    return live_q1.schema_prompt(
+        catalog, platform=platform, as_of=date.fromisoformat(SLICE.as_of)
+    )
+
+
+def test_both_legs_share_one_store(store: Path) -> None:
+    first = make_leg(Platform.DATABRICKS, [tool_call("run_sql"), text(ANSWER)])
+    second = make_leg(Platform.SNOWFLAKE, [tool_call("run_sql"), text(ANSWER)])
+    one = first.run(store, attempt_id="attempt-dbx")
+    two = second.run(store, attempt_id="attempt-sf")
+    assert one.comparison_id == two.comparison_id == "cmp-1"
+    assert one.comparison_digest == two.comparison_digest
+    assert one.attempt_id != two.attempt_id
+    assert one.mlflow_experiment_id == two.mlflow_experiment_id
+    assert one.prompt_revision == two.prompt_revision
+    assert one.prompt_sha256 != two.prompt_sha256
+    assert sorted(p.name for p in (store / "records").iterdir()) == [
+        "databricks-attempt-dbx.json",
+        "snowflake-attempt-sf.json",
+    ]
+
+
+def test_backend_factories_match_the_declared_interfaces(store: Path) -> None:
+    """Each leg opens its session through a factory shaped like DEMO.2/3's."""
+    calls: list[tuple[object, ...]] = []
+    legs = {p: make_leg(p, [tool_call("run_sql"), text(ANSWER)]) for p in DATABASES}
+
+    def databricks(
+        *, host: str, http_path: str, warehouse_id: str, catalog: str
+    ) -> FakeBackend:
+        calls.append((host, http_path, warehouse_id, catalog))
+        return legs[Platform.DATABRICKS].backend
+
+    def snowflake(
+        endpoint: SnowflakeEndpoint, role: Role, *, run_role: str | None = None
+    ) -> FakeBackend:
+        calls.append((endpoint, role, run_role))
+        return legs[Platform.SNOWFLAKE].backend
+
+    open_databricks: candidate.DatabricksBackendFactory = databricks
+    open_snowflake: candidate.SnowflakeBackendFactory = snowflake
+    endpoint = SnowflakeEndpoint("acct", "wh", "DEMO_Q1")
+
+    def databricks_session() -> live_q1.DemoBackend:
+        return open_databricks(
+            host="h",
+            http_path="/sql/1.0/warehouses/w",
+            warehouse_id="w",
+            catalog="demo_q1",
+        )
+
+    def snowflake_session() -> live_q1.DemoBackend:
+        return open_snowflake(
+            endpoint, Role.MARKET_ACCESS, run_role="PHARMA_Q1_MARKET_ACCESS"
+        )
+
+    openers = {
+        Platform.DATABRICKS: databricks_session,
+        Platform.SNOWFLAKE: snowflake_session,
+    }
+    for platform, leg in legs.items():
+        record = leg.run(
+            store,
+            f"attempt-{platform.value}",
+            edit=partial(replace, open_backend=openers[platform]),
+        )
+        assert record.status == "answered"
+        assert leg.log == ["open", "model", "execute", "model", "close"]
+    assert calls == [
+        ("h", "/sql/1.0/warehouses/w", "w", "demo_q1"),
+        (endpoint, Role.MARKET_ACCESS, "PHARMA_Q1_MARKET_ACCESS"),
+    ]
+
+
+def test_a_reused_attempt_id_is_refused(store: Path) -> None:
+    make_leg(Platform.DATABRICKS, [tool_call("run_sql"), text(ANSWER)]).run(store)
+    again = make_leg(Platform.DATABRICKS, [tool_call("run_sql"), text(ANSWER)])
+    with pytest.raises(FileExistsError):
+        again.run(store)
+    assert again.backend.executed == []
+    assert again.gateway.bodies == []
+
+
+@pytest.mark.parametrize("platform", list(DATABASES))
+def test_a_failed_query_is_not_retried(store: Path, platform: Platform) -> None:
+    leg = make_leg(
+        platform,
+        [tool_call("run_sql"), tool_call("run_sql")],
+        fail=SqlExecutionError("syntax error"),
+    )
+    record = leg.run(store)
+    assert leg.backend.executed == [SQL]
+    assert record.model_requests == 2
+    assert record.status == "failed"
+    assert record.answer is None
+    (statement,) = record.statements
+    assert statement.status == "failed"
+    assert statement.error == "SqlExecutionError"
+    assert leg.log[-1] == "close"
+
+
+def test_an_answer_after_a_failed_query_is_kept(store: Path) -> None:
+    leg = make_leg(
+        Platform.SNOWFLAKE,
+        [tool_call("run_sql"), text("The query failed.")],
+        fail=SqlExecutionError("syntax error"),
+    )
+    record = leg.run(store)
+    assert record.status == "answered"
+    assert record.answer == "The query failed."
+    assert [s.status for s in record.statements] == ["failed"]
+
+
+def test_two_tool_calls_in_one_turn_send_nothing(store: Path) -> None:
+    leg = make_leg(Platform.DATABRICKS, [tool_call("run_sql", "run_sql")])
+    record = leg.run(store)
+    assert leg.backend.executed == []
+    assert record.status == "failed"
+    assert record.model_requests == 1
+    assert record.statements == ()
+
+
+def test_a_discovery_tool_never_reaches_the_warehouse(store: Path) -> None:
+    leg = make_leg(
+        Platform.DATABRICKS, [tool_call("list_tables"), tool_call("describe_table")]
+    )
+    record = leg.run(store)
+    assert leg.backend.executed == []
+    assert record.status == "failed"
+    assert record.model_requests == 2
+
+
+def test_a_lost_query_reply_ends_the_attempt(store: Path) -> None:
+    leg = make_leg(
+        Platform.SNOWFLAKE,
+        [tool_call("run_sql"), text(ANSWER)],
+        fail=InfraError("connection reset"),
+    )
+    record = leg.run(store)
+    assert record.status == "infra_error"
+    assert leg.backend.executed == [SQL]
+    assert record.model_requests == 1
+    assert [s.status for s in record.statements] == ["failed"]
+
+
+def test_a_lost_model_reply_is_not_resent(store: Path) -> None:
+    leg = make_leg(Platform.DATABRICKS, [httpx.ConnectError("reset"), text(ANSWER)])
+    record = leg.run(store)
+    assert record.status == "infra_error"
+    assert record.model_requests == 1
+    assert len(leg.gateway.bodies) == 1
+    assert leg.backend.executed == []
+    assert (record.input_tokens, record.estimated_model_usd) == (None, None)
+
+
+def test_a_failed_preflight_sends_nothing(store: Path) -> None:
+    leg = make_leg(
+        Platform.SNOWFLAKE,
+        [tool_call("run_sql"), text(ANSWER)],
+        fail_open=InfraError("secondary roles active"),
+    )
+    record = leg.run(store)
+    assert leg.log == ["open", "close"]
+    assert record.status == "infra_error"
+    assert record.model_requests == 0
+    assert record.trace_id is None
+    assert record == saved(store, record)
+
+
+def test_unknown_prices_give_no_estimate(store: Path) -> None:
+    leg = make_leg(Platform.DATABRICKS, [tool_call("run_sql"), text(ANSWER)])
+    record = leg.run(store, prices=None)
+    assert record.input_tokens == 2000
+    assert record.estimated_model_usd is None
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (
+            lambda leg: replace(leg, principal=Principal(Role.FIELD_SALES, "x")),
+            "MARKET_ACCESS",
+        ),
+        (lambda leg: replace(leg, database="not valid"), "identifier"),
+        (lambda leg: replace(leg, comparison_id="has space"), "comparison"),
+    ],
+)
+def test_a_mismatched_leg_is_refused_before_any_send(
+    store: Path,
+    change: Callable[[live_q1.LiveLeg], live_q1.LiveLeg],
+    message: str,
+) -> None:
+    leg = make_leg(Platform.DATABRICKS, [tool_call("run_sql"), text(ANSWER)])
+    with pytest.raises(ValueError, match=message):
+        leg.run(store, edit=change)
+    assert leg.log == []
+
+
+def test_a_different_model_name_is_refused(store: Path) -> None:
+    leg = make_leg(Platform.DATABRICKS, [tool_call("run_sql"), text(ANSWER)])
+    with pytest.raises(ValueError, match="model"):
+        leg.run(store, settings=replace(SETTINGS, model="system.ai.other"))
+    assert leg.log == []
+
+
+def test_a_shared_tracking_server_is_refused(
+    store: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", "databricks")
+    leg = make_leg(Platform.DATABRICKS, [tool_call("run_sql"), text(ANSWER)])
+    with pytest.raises(ValueError, match="local"):
+        leg.run(store)
+    assert leg.log == []
+
+
+def test_an_open_store_is_refused(store: Path) -> None:
+    store.chmod(0o755)
+    leg = make_leg(Platform.DATABRICKS, [tool_call("run_sql"), text(ANSWER)])
+    with pytest.raises(ValueError, match="private"):
+        leg.run(store)
+    assert leg.log == []
+
+
+@pytest.mark.parametrize("platform", ["databricks", "snowflake"])
+def test_cli_live_refuses_until_services_are_configured(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], platform: str
+) -> None:
+    out = tmp_path / "live"
+    with pytest.raises(SystemExit) as exit_info:
+        candidate.main(["--live", platform, "--output-dir", str(out)])
+    assert exit_info.value.code == 2
+    assert "live services are not configured" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_cli_live_takes_one_warehouse(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        candidate.main(["--live", "fabric", "--output-dir", str(tmp_path / "x")])
+    assert exit_info.value.code == 2

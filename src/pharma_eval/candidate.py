@@ -12,7 +12,7 @@ from contextlib import redirect_stdout
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 import httpx
 from langchain_core.messages import AIMessage, ToolMessage
@@ -22,12 +22,13 @@ from pydantic import SecretStr
 
 from pharma_eval.arms import ArmInputs, compose_arm
 from pharma_eval.graph import CandidateAgent, build_agent
+from pharma_eval.live_q1 import DemoBackend
 from pharma_eval.prompts import user_message
 from pharma_eval.tool_context import Arm, AttemptContext, terminal_stop, validate_arm
 from pharma_eval.tools.preflight import check_databricks_governance
 from pharma_eval.tools.warehouse import TableCatalog
 from pharma_eval.warehouse.config import ConfigError
-from pharma_eval.warehouse.principals import Principal
+from pharma_eval.warehouse.principals import Principal, SnowflakeEndpoint
 from pharma_eval.warehouse.sql import QueryResult, SqlBackend
 from pharma_semantic.shared.tool_contract import BASE_TOOLS, Platform
 from pharma_settings.roles import Role
@@ -55,6 +56,22 @@ ALTER TABLE pharma_demo.core.ic_goal
 ALTER TABLE pharma_demo.core.batch
     ALTER COLUMN id SET MASK pharma_semantic.tools.hide;
 """
+
+
+class DatabricksBackendFactory(Protocol):
+    """Opens the live Q1 Databricks session (DEMO.2/3's databricks_demo_backend)."""
+
+    def __call__(
+        self, *, host: str, http_path: str, warehouse_id: str, catalog: str
+    ) -> DemoBackend: ...
+
+
+class SnowflakeBackendFactory(Protocol):
+    """Opens the live Q1 Snowflake session (DEMO.2/3's snowflake_demo_backend)."""
+
+    def __call__(
+        self, endpoint: SnowflakeEndpoint, role: Role, *, run_role: str | None = None
+    ) -> DemoBackend: ...
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -448,7 +465,15 @@ def main(argv: list[str] | None = None) -> int:
         choices=("init", "resume", "replay"),
         help="Pause after one W/K case, finish the section, or rescore it offline.",
     )
+    parser.add_argument(
+        "--live",
+        choices=("databricks", "snowflake"),
+        help="Run the live Q1 leg on one warehouse instead of the synthetic demo.",
+    )
     args = parser.parse_args(argv)
+    if args.live is not None:
+        # The live backends and Gateway route are wired in with DEMO.2/3.
+        parser.error("live services are not configured in this build")
     root = args.output_dir.resolve()
     if args.section in ("resume", "replay"):
         if not all(

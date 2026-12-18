@@ -1,0 +1,536 @@
+"""The live Q1 comparison leg, "W with schema supplied", on one warehouse.
+
+One attempt answers Q1 from the four slice tables only. The first model request
+holds their schema. The model may submit one SQL statement through run_sql and
+then answers. Scoring is manual. Each attempt writes a private record and a
+trace into one local MLflow store that both warehouse legs share.
+
+The store is a private directory (mode 0700) holding tracking.db,
+checkpoints.db and records/. Open it with
+``mlflow ui --backend-store-uri sqlite:///<store>/tracking.db --port 5050``
+and pick the ``q1-live-comparison`` experiment.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import stat
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from pathlib import Path
+from typing import Literal, Protocol
+
+import mlflow
+from langchain.agents.middleware import ModelRequest
+from langchain_core.language_models import BaseChatModel
+from langgraph.checkpoint.sqlite import SqliteSaver
+from pydantic import BaseModel, ConfigDict
+
+from pharma_eval.arms import ArmInputs
+from pharma_eval.benchmark import create_attempt_store, run_attempt
+from pharma_eval.gateway import GatewayCall, GatewayModelSettings, gateway_correlation
+from pharma_eval.graph import build_agent
+from pharma_eval.prompts import user_message
+from pharma_eval.q1_slice import SliceManifest
+from pharma_eval.snowflake_catalog import Catalog, snowflake_type
+from pharma_eval.tool_context import AttemptContext, AttemptResult, AttemptStatus
+from pharma_eval.tools.warehouse import TableCatalog, warehouse_tools
+from pharma_eval.warehouse.errors import InfraError
+from pharma_eval.warehouse.principals import Principal
+from pharma_eval.warehouse.sql import QueryResult
+from pharma_semantic.shared.tool_contract import ROW_LIMIT, TIMEOUT_S, Platform
+from pharma_settings.roles import Role
+
+LABEL: Literal["W with schema supplied"] = "W with schema supplied"
+PROMPT_REVISION = "q1-schema-v1"
+CASE_ID = "Q1"
+ROLE = Role.MARKET_ACCESS
+PURPOSES = ("market_share_analysis",)
+EXPERIMENT_NAME = "q1-live-comparison"
+MANUAL_CHECK: Literal["manual Q1 check, x/8"] = "manual Q1 check, x/8"
+CORRELATION_DIGEST = hashlib.sha256(
+    json.dumps(
+        {"middleware": "gateway_correlation", "revision": "q1-live-v1"}, sort_keys=True
+    ).encode()
+).hexdigest()
+
+_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}")
+_IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_PLATFORMS = {
+    Platform.DATABRICKS: ("Databricks", "Databricks SQL"),
+    Platform.SNOWFLAKE: ("Snowflake", "Snowflake SQL"),
+}
+_TEMPLATE = """\
+You answer a commercial analytics question for a pharmaceutical company. The \
+data is in a {platform} warehouse and runs to {as_of}.
+
+You have one tool, run_sql. Call it exactly once, with one read-only \
+{dialect} statement, then answer from its result in plain text. You cannot call \
+it again, and there is no other tool. A result holds at most {row_limit} rows, \
+and a statement stops after {timeout_s} seconds.
+
+Only these four tables exist for this question. Use the fully qualified names \
+exactly as written.
+
+{tables}
+
+Join keys:
+- prod_ndc11 joins {rxt_wkly}, {mkt_def_driver} and {product}.
+- chnl_cd joins {rxt_wkly} and {chnl}.
+
+Definitions:
+- trx_qty is total prescriptions (TRx). nrx_qty is new prescriptions (NRx).
+- wk_end_dt is the date a week ends. "The last N weeks" means the N most recent \
+weeks in the data.
+- A product's market share is its prescriptions divided by the prescriptions of \
+all products in its market over the same weeks, as a fraction between 0 and 1.
+
+State the numbers your answer rests on."""
+
+
+class DemoBackend(Protocol):
+    """One warehouse session that allows a single task submission per attempt."""
+
+    platform: Platform
+
+    def open(self, principal: Principal, timeout_s: int) -> None: ...
+
+    def execute(
+        self,
+        sql: str,
+        principal: Principal,
+        max_rows: int,
+        timeout_s: int,
+        *,
+        parameters: Mapping[str, object] | None = None,
+    ) -> QueryResult: ...
+
+    def close(self) -> None: ...
+
+
+class _Record(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class CodeRecord(_Record):
+    commit: str
+    clean: bool
+    lock_sha256: str
+
+
+class ModelRecord(_Record):
+    base_url: str
+    model: str
+    max_output_tokens: int
+    timeout_s: float
+    reasoning_effort: str | None
+    forced_tool_choice: bool
+    native_structured_output: bool
+    digest: str
+    served_revision: str
+
+
+class Limits(_Record):
+    answer_requests: Literal[2] = 2
+    task_sql: Literal[1] = 1
+    extraction_requests: Literal[0] = 0
+    sample_rows: Literal[0] = 0
+    row_limit: int = ROW_LIMIT
+    sql_timeout_s: int = TIMEOUT_S
+
+
+class StatementRecord(_Record):
+    sql: str | None
+    status: str
+    statement_id: str | None
+    rows_returned: int | None
+    error: str | None
+
+
+class LiveRecord(_Record):
+    """One attempt on one warehouse. Holds no result rows."""
+
+    label: Literal["W with schema supplied"]
+    comparison_id: str
+    comparison_digest: str
+    case_id: str
+    role: str
+    platform: str
+    database: str
+    run_id: str
+    attempt_id: str
+    code: CodeRecord
+    data_revision: str
+    as_of: str
+    prompt_revision: str
+    prompt_sha256: str
+    tools: tuple[str, ...]
+    tools_digest: str
+    model: ModelRecord
+    limits: Limits
+    scoring: Literal["manual"]
+    manual_check: Literal["manual Q1 check, x/8"]
+    status: AttemptStatus
+    error: str | None
+    answer: str | None
+    started_at: datetime
+    elapsed_s: float
+    model_requests: int
+    input_tokens: int | None
+    output_tokens: int | None
+    estimated_model_usd: float | None
+    statements: tuple[StatementRecord, ...]
+    trace_id: str | None
+    mlflow_experiment_id: str
+
+
+@dataclass(frozen=True)
+class TokenPrices:
+    """List prices in USD per million tokens."""
+
+    input_usd_per_m: float
+    output_usd_per_m: float
+
+    def estimate(self, input_tokens: int, output_tokens: int) -> float:
+        return (
+            input_tokens * self.input_usd_per_m + output_tokens * self.output_usd_per_m
+        ) / 1_000_000
+
+
+@dataclass(frozen=True)
+class CodeRevision:
+    commit: str
+    clean: bool
+    lock_sha256: str
+
+    def record(self) -> CodeRecord:
+        return CodeRecord(
+            commit=self.commit, clean=self.clean, lock_sha256=self.lock_sha256
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class LiveModel:
+    """The bound answering model and the settings it was bound from."""
+
+    chat: BaseChatModel
+    settings: GatewayModelSettings
+    digest: str
+    served_revision: str
+    prices: TokenPrices | None
+
+
+@dataclass(frozen=True, kw_only=True)
+class LiveLeg:
+    """Everything one warehouse leg needs. open_backend gives a fresh session."""
+
+    platform: Platform
+    database: str
+    principal: Principal
+    open_backend: Callable[[], DemoBackend]
+    slice_manifest: SliceManifest
+    contract: Catalog
+    question: str
+    model: LiveModel
+    code: CodeRevision
+    comparison_id: str
+
+
+def slice_catalog(
+    slice_manifest: SliceManifest,
+    contract: Catalog,
+    *,
+    platform: Platform,
+    database: str,
+) -> TableCatalog:
+    """The four slice tables under database, with the platform's column types."""
+    if not _IDENT.fullmatch(database):
+        raise ValueError("The database must be a plain SQL identifier")
+    if platform not in _PLATFORMS:
+        raise ValueError(f"No live Q1 leg for {platform.value}")
+    # Fold unquoted names the way each platform does, so the names the model
+    # sees are the names the single-submission scope check admits.
+    fold = str.lower if platform is Platform.DATABRICKS else str.upper
+    comments = {table.fq_name: table.comment for table in contract.tables}
+    tables = []
+    for table in slice_manifest.tables:
+        if table.fq_name not in comments:
+            raise ValueError(f"{table.fq_name} is not in the table contract")
+        source = (
+            table.fq_name if platform is Platform.DATABRICKS else table.snowflake_name
+        )
+        tables.append(
+            {
+                "name": fold(f"{database}.{source.split('.', 1)[1]}"),
+                "platform": platform.value,
+                "comment": comments[table.fq_name],
+                "row_count": table.row_count,
+                "columns": [
+                    {
+                        "name": column.name,
+                        "type": column.type
+                        if platform is Platform.DATABRICKS
+                        else snowflake_type(column.type),
+                    }
+                    for column in table.columns
+                ],
+            }
+        )
+    return TableCatalog.model_validate_json(json.dumps({"tables": tables}))
+
+
+def schema_prompt(catalog: TableCatalog, *, platform: Platform, as_of: date) -> str:
+    """The system prompt: rules, the four tables, join keys and definitions."""
+    platform_name, dialect = _PLATFORMS[platform]
+    blocks = []
+    short = {}
+    for table in catalog.tables:
+        short[table.name.rsplit(".", 1)[1].lower()] = table.name
+        head = f"{table.name} ({table.row_count} rows)."
+        if table.comment:
+            head += f" {table.comment}"
+        columns = "\n".join(f"  {c.name} {c.type}" for c in table.columns)
+        blocks.append(f"{head}\n{columns}")
+    return _TEMPLATE.format(
+        platform=platform_name,
+        dialect=dialect,
+        as_of=as_of.isoformat(),
+        row_limit=ROW_LIMIT,
+        timeout_s=TIMEOUT_S,
+        tables="\n\n".join(blocks),
+        **short,
+    )
+
+
+def _check(leg: LiveLeg, store: Path, run_id: str, attempt_id: str) -> Path:
+    """Refuse a leg before any session opens or any request leaves."""
+    if not all(_ID.fullmatch(v) for v in (leg.comparison_id, run_id, attempt_id)):
+        raise ValueError("Invalid comparison_id, run_id or attempt_id")
+    if leg.principal.role is not ROLE:
+        raise ValueError("The Q1 leg runs as MARKET_ACCESS")
+    if not leg.question.strip():
+        raise ValueError("Missing Q1 question text")
+    settings = leg.model.settings
+    if getattr(leg.model.chat, "model_name", None) != settings.model:
+        raise ValueError("The bound model differs from the recorded model settings")
+    if settings.reasoning_effort is not None or settings.native_structured_output:
+        raise ValueError("The Q1 leg leaves reasoning effort and structured output off")
+    if stat.S_IMODE(store.stat().st_mode) & 0o077:
+        raise ValueError("The store must be a private directory (mode 0700)")
+    if mlflow.get_tracking_uri() != f"sqlite:///{store}/tracking.db":
+        raise ValueError("Tracking must use the store's local tracking.db")
+    record = store / "records" / f"{leg.platform.value}-{attempt_id}.json"
+    if record.exists():
+        raise FileExistsError(f"{record.name} already exists")
+    return record
+
+
+def _comparison_digest(leg: LiveLeg) -> str:
+    """The same for both legs of one comparison: no platform values."""
+    payload = {
+        "comparison_id": leg.comparison_id,
+        "label": LABEL,
+        "case_id": CASE_ID,
+        "prompt_revision": PROMPT_REVISION,
+        "data_revision": leg.slice_manifest.digest,
+        "model_digest": leg.model.digest,
+        "served_revision": leg.model.served_revision,
+        "code": leg.code.record().model_dump(),
+        "limits": Limits().model_dump(),
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+
+
+def _statements(attempt: AttemptResult | None) -> tuple[StatementRecord, ...]:
+    if attempt is None:
+        return ()
+    return tuple(
+        StatementRecord(
+            sql=statement["sql"],
+            status=statement["status"],
+            statement_id=statement["statement_id"],
+            rows_returned=statement.get("rows_returned"),
+            error=statement.get("error"),
+        )
+        for evidence in attempt.artifacts
+        for statement in evidence["statements"]
+    )
+
+
+def _tokens(attempt: AttemptResult | None) -> tuple[int | None, int | None]:
+    if attempt is None or not attempt.usage or None in attempt.usage:
+        return None, None
+    return (
+        sum(u["input_tokens"] for u in attempt.usage if u is not None),
+        sum(u["output_tokens"] for u in attempt.usage if u is not None),
+    )
+
+
+def _write(path: Path, record: LiveRecord) -> None:
+    path.parent.mkdir(mode=0o700, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as out:
+        out.write(record.model_dump_json(indent=2) + "\n")
+
+
+def run_leg(leg: LiveLeg, *, store: Path, run_id: str, attempt_id: str) -> LiveRecord:
+    """Run one attempt on one warehouse and write its record. Never retries.
+
+    The caller sets MLFLOW_TRACKING_URI to the store's tracking.db. The backend
+    session opens once before the first model request: a failed preflight ends
+    the attempt with no model request and no SQL.
+    """
+    store = store.absolute()
+    path = _check(leg, store, run_id, attempt_id)
+    catalog = slice_catalog(
+        leg.slice_manifest, leg.contract, platform=leg.platform, database=leg.database
+    )
+    prompt = schema_prompt(
+        catalog,
+        platform=leg.platform,
+        as_of=date.fromisoformat(leg.slice_manifest.as_of),
+    )
+    digest = _comparison_digest(leg)
+    experiment = mlflow.set_experiment(EXPERIMENT_NAME)
+    checkpoints = store / "checkpoints.db"
+    if not checkpoints.exists():
+        create_attempt_store(checkpoints, experiment_id=digest)
+    requests = 0
+
+    def resolve(request: ModelRequest[AttemptContext]) -> GatewayCall:
+        nonlocal requests
+        requests += 1
+        context = request.runtime.context
+        return GatewayCall(
+            run_id=context.run_id,
+            attempt_id=context.attempt_id,
+            arm="W",
+            operation="agent",
+            logical_call_id=f"{context.attempt_id}.agent.{requests}",
+        )
+
+    started_at = datetime.now(UTC)
+    clock = time.monotonic()
+    attempt: AttemptResult | None = None
+    status: AttemptStatus
+    error = None
+    backend = leg.open_backend()
+    try:
+        if backend.platform is not leg.platform:
+            raise ValueError("The backend serves a different warehouse")
+        (run_sql,) = (
+            tool
+            for tool in warehouse_tools(
+                backend, leg.principal, catalog, sample_rows=0, arm="W"
+            )
+            if tool.name == "run_sql"
+        )
+        inputs = ArmInputs(
+            system_prompt=prompt,
+            tools=(run_sql,),
+            knowledge_digest=None,
+            arm="W",
+            warehouse=leg.platform.value,
+            role=ROLE.value,
+            principal=leg.principal.name,
+        )
+        try:
+            backend.open(leg.principal, TIMEOUT_S)
+        except InfraError as exc:
+            status, error = "infra_error", type(exc).__name__
+        else:
+            with SqliteSaver.from_conn_string(str(checkpoints)) as saver:
+                agent = build_agent(
+                    leg.model.chat,
+                    inputs=inputs,
+                    checkpointer=saver,
+                    thread_limit=Limits().answer_requests,
+                    single_tool=True,
+                    model_middleware=gateway_correlation(resolve),
+                    middleware_digest=CORRELATION_DIGEST,
+                )
+                attempt = run_attempt(
+                    agent,
+                    question=user_message(ROLE, leg.question),
+                    context=AttemptContext(
+                        run_id,
+                        ROLE.value,
+                        PURPOSES,
+                        leg.platform.value,
+                        leg.principal.name,
+                        attempt_id,
+                        arm="W",
+                        question_id=CASE_ID,
+                        experiment_id=digest,
+                    ),
+                )
+            status = attempt.status
+    finally:
+        backend.close()
+    elapsed = time.monotonic() - clock
+    if attempt is not None:
+        client = mlflow.MlflowClient()
+        for key, value in {
+            "comparison_id": leg.comparison_id,
+            "platform": leg.platform.value,
+            "label": LABEL,
+            "scoring": "manual",
+            "prompt_revision": PROMPT_REVISION,
+        }.items():
+            client.set_trace_tag(attempt.trace_id, key, value)
+    input_tokens, output_tokens = _tokens(attempt)
+    prices = leg.model.prices
+    settings = leg.model.settings
+    record = LiveRecord(
+        label=LABEL,
+        comparison_id=leg.comparison_id,
+        comparison_digest=digest,
+        case_id=CASE_ID,
+        role=ROLE.value,
+        platform=leg.platform.value,
+        database=leg.database,
+        run_id=run_id,
+        attempt_id=attempt_id,
+        code=leg.code.record(),
+        data_revision=leg.slice_manifest.digest,
+        as_of=leg.slice_manifest.as_of,
+        prompt_revision=PROMPT_REVISION,
+        prompt_sha256=hashlib.sha256(prompt.encode()).hexdigest(),
+        tools=tuple(tool.name for tool in inputs.tools),
+        tools_digest=inputs.tools_digest,
+        model=ModelRecord(
+            base_url=settings.base_url,
+            model=settings.model,
+            max_output_tokens=settings.max_output_tokens,
+            timeout_s=settings.timeout_s,
+            reasoning_effort=settings.reasoning_effort,
+            forced_tool_choice=settings.forced_tool_choice,
+            native_structured_output=settings.native_structured_output,
+            digest=leg.model.digest,
+            served_revision=leg.model.served_revision,
+        ),
+        limits=Limits(),
+        scoring="manual",
+        manual_check=MANUAL_CHECK,
+        status=status,
+        error=error,
+        answer=None if attempt is None else attempt.answer,
+        started_at=started_at,
+        elapsed_s=elapsed,
+        model_requests=requests,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        estimated_model_usd=None
+        if prices is None or input_tokens is None or output_tokens is None
+        else prices.estimate(input_tokens, output_tokens),
+        statements=_statements(attempt),
+        trace_id=None if attempt is None else attempt.trace_id,
+        mlflow_experiment_id=experiment.experiment_id,
+    )
+    _write(path, record)
+    return record
