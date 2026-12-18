@@ -1,7 +1,7 @@
 # First milestone · Four tables, one question, two live warehouses
 
 > [!WARNING]
-> **Stay on track. Start with empty targets. Load the same four complete tables into Azure Databricks and Snowflake, validate them, then run the new LangGraph agent live on both. Compare the results in MLflow.**
+> **Stay on track. Support empty targets. Load or verify the same four complete tables in Azure Databricks and Snowflake, then run the new LangGraph agent live on both. Compare the results in MLflow.**
 >
 > Reduce scope by selecting tables. Keep every row, including competing products and all payer channels. A local DuckDB check, scripted responses, historical answers or a single live platform cannot complete the comparison.
 
@@ -19,27 +19,28 @@ Ask [public Q1](../../eval/questions/questions.yaml#L16-L23) as MARKET_ACCESS us
 | `ref.chnl` | 6 | Payer channel labels |
 | **Total** | **259,089** | **615,117 bytes of local Parquet files** |
 
-The seed 42 snapshot is dated 2026-09-30. The last complete week ends 2026-09-25. The four files matched the committed [source](../../contracts/tables.json) and [Snowflake](../../eval/config/tables.snowflake.json) row counts and content hashes locally. Running the [reference calculation](../../src/pharma_data/golden/questions.py#L98-L141) in DuckDB with only these tables reproduced the [Q1 answer](../../eval/golden/golden_answers.json) exactly. **Both warehouse loads and live runs are still pending.**
+The seed 42 snapshot is dated 2026-09-30. The last complete week ends 2026-09-25. The four files matched the committed [source](../../contracts/tables.json) and [Snowflake](../../eval/config/tables.snowflake.json) row counts and content hashes locally. Running the [reference calculation](../../src/pharma_data/golden/questions.py#L98-L141) in DuckDB with only these tables reproduced the [Q1 answer](../../eval/golden/golden_answers.json) exactly. **Both targets still need verification and live runs.** Reuse a permitted existing load only if its content, access isolation and reference results match.
 
 ## Work in order
 
 | Step | Assignment | Finish when |
 | --- | --- | --- |
 | 1 | [SLICE.1 · Prepare the data](SLICE-four-tables.md) | opopo freezes one four-file input list and verifies the local answer. |
-| 2 | [SLICE.2–3 · Prepare both warehouses](SLICE-four-tables.md) and [DEMO.1–3 · Build the live path](DEMO-internal-comparison.md) | dbx and snow set up isolated targets and load the same files. In parallel, opopo builds the shared LangGraph and MLflow workflow. |
+| 2 | [SLICE.2–3 · Prepare both warehouses](SLICE-four-tables.md) and [DEMO.1–3 · Build the live path](DEMO-internal-comparison.md) | dbx and snow verify isolated matching data or load the same files. In parallel, opopo builds the shared LangGraph and MLflow workflow. |
 | 3 | [SLICE.4 · Validate parity](SLICE-four-tables.md) | Both warehouses match the expected counts and reproduce the Q1 reference results before inference. |
 | 4 | [DEMO.4–5 · Run and compare](DEMO-internal-comparison.md) | Run Azure first, then Snowflake. Report both live answers, facts matched out of eight, latency, tokens, observed SQL calls and approximate cost. |
 
-[Active assignment CSV](assignments.csv) · [Scope clarifications](FUP-QUESTIONS.md#follow-up-questions-round-3) · [Spending limits](../12-pilot-decision.md)
+[Active assignment CSV](assignments.csv) · [Operating decisions 36–44](FUP-QUESTIONS.md#follow-up-questions-round-4) · [Spending limits](../12-pilot-decision.md)
 
 Initial estimate is **12 h 30 min of effort** across setup and validation (3 h 45 min) and the live workflow (8 h 45 min). These estimates exclude waiting for access or cost information. Use Sol for routine work and reserve Astra for the most complex coding and architecture. Record progress in the two active task files.
 
 ## Keep the comparison simple
 
-- Use the same tested code, lock, model revisions, settings, timing boundaries and data on both platforms. Use Databricks AI Gateway for both. Keep the agent's answer free-form and the answer key private. Use the existing [offline command](../14-setup-and-run.md) for smoke tests only. The [candidate](../../src/pharma_eval/candidate.py) still needs a live mode.
-- One operator can compare the answers manually against [eight public facts](../../eval/b1_schemas/Q1.yaml). No independent auditor, query-history export, statistical study or formal release review is required. This is one example. The four-table catalog makes discovery easier than in the full benchmark.
+- Supply the four-table schema up front. Allow one read-only SQL tool call, no discovery or samples, then one final answer. Keep the two-request ceiling. Label the result “W with schema supplied”.
+- Use the same tested code, lock, answering model revision, settings, timing boundaries and data on both platforms. Use Databricks AI Gateway for both. Keep the agent's answer free-form and the answer key private. Use the existing [offline command](../14-setup-and-run.md) for smoke tests only. The [candidate](../../src/pharma_eval/candidate.py) still needs a live mode.
+- Use local open-source MLflow for both live traces. Skip automated extraction for this comparison. One operator compares the answers manually against [eight public facts](../../eval/b1_schemas/Q1.yaml). No independent auditor, query-history export, statistical study or formal release review is required. This tests SQL generation and interpretation on a supplied schema. It does not measure table discovery.
 - **Expand only after the matched comparison.** Add the next business question and only its required tables. Defer the full 43-table load, Neo4j, Fabric, Genie, semantic layers, broad campaigns and the [cutover backlog](CUTOVER.md).
 
 ## Before any paid work
 
-Paid setup and execution remain on hold until access and costs are bounded. Continue offline work now. Use separate setup and read-only agent identities. Keep applicable masking, filters and role checks. Budget for creation, staging, storage, loading, validation, inference, failures and shutdown. The cumulative limits remain **$50 Databricks including Gateway for both runs** and **$50 Snowflake**. Skip unpriced work. If a step is blocked, name the blocker, owner and next action. Continue independent work and leave the comparison incomplete.
+opopo releases in-scope steps once access, prior spend and maximum costs are verified and reserved. Paid setup and execution stay on hold until then. Continue offline work now. Use separate setup and read-only agent identities. Keep applicable masking, filters and role checks. Budget for creation, staging, storage, loading, validation, inference, failures and shutdown. The cumulative limits remain **$50 Databricks including Gateway for both runs** and **$50 Snowflake**. Skip unpriced work. If a step is blocked, name the blocker, owner and next action. Continue independent work and leave the comparison incomplete.
