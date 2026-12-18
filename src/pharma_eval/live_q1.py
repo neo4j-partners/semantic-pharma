@@ -9,6 +9,17 @@ The store is a private directory (mode 0700) holding tracking.db,
 checkpoints.db and records/. Open it with
 ``mlflow ui --backend-store-uri sqlite:///<store>/tracking.db --port 5050``
 and pick the ``q1-live-comparison`` experiment.
+
+Run each live attempt under an outer timeout, with no input:
+``timeout 900 uv run pharma-candidate --live <databricks|snowflake> < /dev/null``.
+900 seconds sits above the bounded parts of one attempt: the Databricks
+identity read (60 s, the statement timeout), the one task statement (60 s)
+and two Gateway requests at the route file's ``timeout_s``, which must be at
+most 300 s (600 s), 720 s in all. The OAuth token request, Snowflake sign-in
+and the MLflow writes have no timeout of their own, so the outer timeout is
+their only bound. Exit code 124 means the attempt failed. Under answer 37 the
+operator records the failure and any charge, keeps the store and the evidence
+as they are, and does not retry or start another attempt.
 """
 
 from __future__ import annotations
@@ -47,7 +58,7 @@ from pharma_semantic.shared.tool_contract import ROW_LIMIT, TIMEOUT_S, Platform
 from pharma_settings.roles import Role
 
 LABEL: Literal["W with schema supplied"] = "W with schema supplied"
-PROMPT_REVISION = "q1-schema-v1"
+PROMPT_REVISION = "q1-schema-v2"
 CASE_ID = "Q1"
 ROLE = Role.MARKET_ACCESS
 PURPOSES = ("market_share_analysis",)
@@ -82,6 +93,8 @@ exactly as written.
 Join keys:
 - prod_ndc11 joins {rxt_wkly}, {mkt_def_driver} and {product}.
 - chnl_cd joins {rxt_wkly} and {chnl}.
+- Market membership: {mkt_def_driver} places a product (prod_ndc11) in a \
+market (mkt_def) for the period from eff_from to eff_to.
 
 Definitions:
 - trx_qty is total prescriptions (TRx). nrx_qty is new prescriptions (NRx).
@@ -96,7 +109,8 @@ State the numbers your answer rests on."""
 class DemoBackend(Protocol):
     """One warehouse session that allows a single task submission per attempt."""
 
-    platform: Platform
+    @property
+    def platform(self) -> Platform: ...
 
     def open(self, principal: Principal, timeout_s: int) -> None: ...
 

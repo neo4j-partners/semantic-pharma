@@ -94,6 +94,7 @@ class FakeBackend:
     fail: Exception | None = None
     fail_open: Exception | None = None
     executed: list[str] = field(default_factory=list)
+    session_role: str | None = None
 
     def open(self, principal: Principal, timeout_s: int) -> None:
         self.log.append("open")
@@ -119,7 +120,7 @@ class FakeBackend:
         self.log.append("close")
 
 
-def tool_call(*names: str) -> dict[str, object]:
+def tool_call(*names: str, sql: str = SQL) -> dict[str, object]:
     return {
         "role": "assistant",
         "content": "",
@@ -127,7 +128,7 @@ def tool_call(*names: str) -> dict[str, object]:
             {
                 "id": f"call-{i}",
                 "type": "function",
-                "function": {"name": name, "arguments": json.dumps({"sql": SQL})},
+                "function": {"name": name, "arguments": json.dumps({"sql": sql})},
             }
             for i, name in enumerate(names, 1)
         ],
@@ -183,6 +184,11 @@ class FakeGateway:
 
 @pytest.fixture
 def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    yield from private_store(tmp_path, monkeypatch)
+
+
+def private_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """A 0700 store with MLflow tracking pointed at its own tracking.db."""
     root = tmp_path / "store"
     root.mkdir(mode=0o700)
     monkeypatch.chdir(tmp_path)
@@ -295,6 +301,31 @@ def test_prompt_holds_only_the_four_tables(platform: Platform) -> None:
     assert not any(f".{name}\n" in prompt or f".{name} " in prompt for name in other)
     for hint in (*ANSWER_KEY, "pharma_demo", "SELECT", "Lacrivia"):
         assert hint not in prompt
+
+
+def test_prompt_relationships_and_definitions_match_on_both_platforms() -> None:
+    """Market membership is stated, the same way, with no answer-key rules."""
+    sections = []
+    for platform, database in DATABASES.items():
+        catalog = live_q1.slice_catalog(
+            SLICE, CONTRACT, platform=platform, database=database
+        )
+        prompt = live_q1.schema_prompt(
+            catalog, platform=platform, as_of=date.fromisoformat(SLICE.as_of)
+        )
+        section = prompt[prompt.index("Join keys:") :]
+        for table in catalog.tables:
+            section = section.replace(table.name, table.name.rsplit(".", 1)[1].lower())
+        sections.append(section)
+        assert "Market membership: mkt_def_driver places a product (prod_ndc11)" in (
+            section
+        )
+        assert "market (mkt_def)" in section
+        assert "eff_from" in section
+        assert "eff_to" in section
+        for rule in ("0.01", "first 4", "last 4", "trend", "2026-06", "2026-09-25"):
+            assert rule not in prompt.lower()
+    assert sections[0] == sections[1]
 
 
 @pytest.mark.parametrize(
@@ -441,15 +472,23 @@ def test_both_legs_share_one_store(store: Path) -> None:
     ]
 
 
+READER_APP = "11111111-2222-3333-4444-555555555555"
+
+
 def test_backend_factories_match_the_declared_interfaces(store: Path) -> None:
     """Each leg opens its session through a factory shaped like DEMO.2/3's."""
     calls: list[tuple[object, ...]] = []
     legs = {p: make_leg(p, [tool_call("run_sql"), text(ANSWER)]) for p in DATABASES}
 
     def databricks(
-        *, host: str, http_path: str, warehouse_id: str, catalog: str
+        *,
+        host: str,
+        http_path: str,
+        warehouse_id: str,
+        catalog: str,
+        reader_application_id: str,
     ) -> FakeBackend:
-        calls.append((host, http_path, warehouse_id, catalog))
+        calls.append((host, http_path, warehouse_id, catalog, reader_application_id))
         return legs[Platform.DATABRICKS].backend
 
     def snowflake(
@@ -468,6 +507,7 @@ def test_backend_factories_match_the_declared_interfaces(store: Path) -> None:
             http_path="/sql/1.0/warehouses/w",
             warehouse_id="w",
             catalog="demo_q1",
+            reader_application_id=READER_APP,
         )
 
     def snowflake_session() -> live_q1.DemoBackend:
@@ -488,7 +528,7 @@ def test_backend_factories_match_the_declared_interfaces(store: Path) -> None:
         assert record.status == "answered"
         assert leg.log == ["open", "model", "execute", "model", "close"]
     assert calls == [
-        ("h", "/sql/1.0/warehouses/w", "w", "demo_q1"),
+        ("h", "/sql/1.0/warehouses/w", "w", "demo_q1", READER_APP),
         (endpoint, Role.MARKET_ACCESS, "PHARMA_Q1_MARKET_ACCESS"),
     ]
 

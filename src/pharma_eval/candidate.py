@@ -7,7 +7,7 @@ import fcntl
 import json
 import os
 import sys
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import redirect_stdout
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -22,12 +22,18 @@ from pydantic import SecretStr
 
 from pharma_eval.arms import ArmInputs, compose_arm
 from pharma_eval.graph import CandidateAgent, build_agent
-from pharma_eval.live_q1 import DemoBackend
 from pharma_eval.prompts import user_message
 from pharma_eval.tool_context import Arm, AttemptContext, terminal_stop, validate_arm
 from pharma_eval.tools.preflight import check_databricks_governance
 from pharma_eval.tools.warehouse import TableCatalog
 from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.demo import (
+    OneSubmission,
+    SessionBackend,
+    TableScope,
+    databricks_demo_backend,
+    snowflake_demo_backend,
+)
 from pharma_eval.warehouse.principals import Principal, SnowflakeEndpoint
 from pharma_eval.warehouse.sql import QueryResult, SqlBackend
 from pharma_semantic.shared.tool_contract import BASE_TOOLS, Platform
@@ -38,6 +44,7 @@ if TYPE_CHECKING:
 
     from pharma_eval.evaluation.audit import AttemptAudit
     from pharma_eval.evaluation.databricks_history import DatabricksHistoryRow
+    from pharma_eval.live_q1 import DemoBackend
     from pharma_eval.tool_context import AttemptResult
     from pharma_semantic.neo4j.graph import Graph
 
@@ -62,8 +69,14 @@ class DatabricksBackendFactory(Protocol):
     """Opens the live Q1 Databricks session (DEMO.2/3's databricks_demo_backend)."""
 
     def __call__(
-        self, *, host: str, http_path: str, warehouse_id: str, catalog: str
-    ) -> DemoBackend: ...
+        self,
+        *,
+        host: str,
+        http_path: str,
+        warehouse_id: str,
+        catalog: str,
+        reader_application_id: str,
+    ) -> SessionBackend: ...
 
 
 class SnowflakeBackendFactory(Protocol):
@@ -71,7 +84,53 @@ class SnowflakeBackendFactory(Protocol):
 
     def __call__(
         self, endpoint: SnowflakeEndpoint, role: Role, *, run_role: str | None = None
-    ) -> DemoBackend: ...
+    ) -> SessionBackend: ...
+
+
+# Opens one attempt's warehouse session. Each call gives a fresh one.
+type SessionOpener = Callable[[], DemoBackend]
+
+
+def databricks_opener(  # noqa: PLR0913
+    *,
+    host: str,
+    http_path: str,
+    warehouse_id: str,
+    catalog: str,
+    reader_application_id: str,
+    factory: DatabricksBackendFactory = databricks_demo_backend,
+) -> SessionOpener:
+    """Sessions on the demo warehouse that send one statement on the four tables.
+
+    Each session signs in as the four-table reader named by reader_application_id.
+    """
+
+    def open_session() -> DemoBackend:
+        backend = factory(
+            host=host,
+            http_path=http_path,
+            warehouse_id=warehouse_id,
+            catalog=catalog,
+            reader_application_id=reader_application_id,
+        )
+        return OneSubmission(backend, TableScope.databricks(catalog))
+
+    return open_session
+
+
+def snowflake_opener(
+    endpoint: SnowflakeEndpoint,
+    *,
+    run_role: str | None = None,
+    factory: SnowflakeBackendFactory = snowflake_demo_backend,
+) -> SessionOpener:
+    """MARKET_ACCESS sessions that send one statement on the four tables."""
+
+    def open_session() -> DemoBackend:
+        backend = factory(endpoint, Role.MARKET_ACCESS, run_role=run_role)
+        return OneSubmission(backend, TableScope.snowflake(endpoint.database))
+
+    return open_session
 
 
 @dataclass(frozen=True, kw_only=True)
