@@ -5,11 +5,13 @@ from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 import httpx
 import mlflow
 import pytest
 from langchain_openai import ChatOpenAI
+from mlflow.entities import AssessmentSource, AssessmentSourceType
 from mlflow.genai.datasets.evaluation_dataset import EvaluationDataset
 from pydantic import SecretStr
 
@@ -717,6 +719,13 @@ def test_replay_is_idempotent(dataset: EvaluationDataset) -> None:
         assert outcome.trace_id == last and outcome.attempt_id == "a2"
     assert not strict_values(first) and not strict_values(paused)
     assert strict_values(last) == [0]
+    stored = mlflow.get_trace(last)
+    assert stored
+    (feedback,) = stored.info.assessments
+    assert feedback.source == AssessmentSource(
+        source_type=AssessmentSourceType.CODE, source_id="pharma_eval.strict.v1"
+    )
+    assert feedback.span_id is None and feedback.valid
     mlflow.log_feedback(trace_id=last, name="strict", value=0)
     with pytest.raises(ValueError, match="assessment"):
         replay(
@@ -728,6 +737,75 @@ def test_replay_is_idempotent(dataset: EvaluationDataset) -> None:
             audits=audits,
             observations={},
         )
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "legacy",
+        "human",
+        "other_code",
+        "span",
+        "bool",
+        "float",
+        "override",
+        "error",
+        "metadata",
+    ],
+)
+def test_strict_feedback_provenance(dataset: EvaluationDataset, kind: str) -> None:
+    tid = segment()
+
+    def rescore() -> None:
+        replay(
+            manifest=MANIFEST,
+            dataset=dataset,
+            history=dbx("a1"),
+            cases=CASES,
+            attempts={ID: (tid,)},
+            audits=(AUDIT,),
+            observations={},
+        )
+
+    # Capture the actual evidence digest before a competing writer logs feedback.
+    with (
+        patch.object(mlflow, "log_feedback") as log,
+        pytest.raises(ValueError, match="Missing strict assessment"),
+    ):
+        rescore()
+    metadata = log.call_args.kwargs["metadata"]
+    if kind == "metadata":
+        metadata = {**metadata, "additional": "unexpected"}
+    trace = mlflow.get_trace(tid)
+    assert trace
+    source = {
+        "human": AssessmentSource(source_type=AssessmentSourceType.HUMAN),
+        "other_code": AssessmentSource(
+            source_type=AssessmentSourceType.CODE, source_id="other"
+        ),
+    }.get(kind)
+    stored = mlflow.log_feedback(
+        trace_id=tid,
+        name="strict",
+        value={"bool": False, "float": 0.0, "error": None}.get(kind, 0),
+        source=source,
+        error=ValueError("synthetic") if kind == "error" else None,
+        span_id=trace.data.spans[0].span_id if kind == "span" else None,
+        metadata=metadata,
+    )
+    if kind == "legacy":
+        rescore()
+        assert strict_values(tid) == [0]
+        return
+    if kind == "override":
+        assert stored.assessment_id
+        mlflow.override_feedback(
+            trace_id=tid, assessment_id=stored.assessment_id, value=0, metadata=metadata
+        )
+    before = strict_values(tid)
+    with pytest.raises(ValueError, match="Unexpected strict assessment"):
+        rescore()
+    assert strict_values(tid) == before
 
 
 def test_resume_requires_both_links_and_frozen_manifest(

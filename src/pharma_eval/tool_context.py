@@ -1,8 +1,10 @@
 """Trusted attempt context and the public payload shared by tools and the graph."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal, NotRequired, TypedDict
 
+from langchain_core.messages import AIMessage
 from langchain_core.messages.ai import UsageMetadata
 from pydantic import BaseModel, JsonValue
 
@@ -100,17 +102,49 @@ class ToolEvidence(TypedDict):
     reference_source: NotRequired[Literal["graph", "warehouse"]]
 
 
-type AttemptStatus = Literal[
-    "answered",
-    "interrupted",
-    "infra_error",
-    "turn_limit",
-    "empty",
-    "cutoff",
-    "refusal",
-    "context_overflow",
-    "failed",
-]
+type TerminalStatus = Literal["cutoff", "refusal", "context_overflow"]
+type AttemptStatus = (
+    TerminalStatus
+    | Literal[
+        "answered",
+        "interrupted",
+        "infra_error",
+        "turn_limit",
+        "empty",
+        "failed",
+    ]
+)
+
+TERMINAL_REASONS: Mapping[str, TerminalStatus] = {
+    "refusal": "refusal",
+    "content_filter": "refusal",
+    "model_context_window_exceeded": "context_overflow",
+    "length": "cutoff",
+    "max_tokens": "cutoff",
+    "max_output_tokens": "cutoff",
+    "pause_turn": "cutoff",
+    "incomplete": "cutoff",
+}
+
+
+def terminal_stop(message: AIMessage) -> tuple[TerminalStatus, str] | None:
+    """Keep the specific stop reason for replay, without logging refusal text."""
+    meta = message.response_metadata
+    details = meta.get("incomplete_details")
+    for reason in (
+        meta.get("stop_reason"),
+        meta.get("finish_reason"),
+        details.get("reason") if isinstance(details, dict) else None,
+    ):
+        if isinstance(reason, str) and reason in TERMINAL_REASONS:
+            return TERMINAL_REASONS[reason], reason
+    if message.additional_kwargs.get("refusal") or any(
+        block["type"] == "refusal" for block in message.content_blocks
+    ):
+        return "refusal", "refusal"
+    if meta.get("status") == "incomplete":
+        return "cutoff", "incomplete"
+    return None
 
 
 @dataclass(frozen=True)

@@ -2,15 +2,18 @@
 
 import hashlib
 import json
+import re
 from collections.abc import Callable
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any, cast
 
 from langchain.agents import create_agent
 from langchain.agents.middleware import (
+    AgentMiddleware,
     ModelCallLimitMiddleware,
     ModelRequest,
     ModelResponse,
+    ToolCallLimitMiddleware,
     after_model,
     wrap_model_call,
 )
@@ -29,9 +32,9 @@ from pydantic import ValidationError
 
 from pharma_eval.tool_context import (
     AttemptContext,
-    AttemptStatus,
     PublicMeta,
     PublicToolResult,
+    terminal_stop,
 )
 
 if TYPE_CHECKING:
@@ -68,21 +71,6 @@ def _public_message(message: ToolMessage) -> ToolMessage:
     )
 
 
-def terminal_stop(message: AIMessage) -> tuple[AttemptStatus, str] | None:
-    """Keep the provider reason distinct even for stops sharing a verdict."""
-    if message.additional_kwargs.get("refusal"):
-        return "refusal", "refusal"
-    for key in ("stop_reason", "finish_reason"):
-        reason = message.response_metadata.get(key)
-        if reason in ("refusal", "content_filter"):
-            return "refusal", reason
-        if reason == "model_context_window_exceeded":
-            return "context_overflow", reason
-        if reason in ("length", "max_tokens", "pause_turn"):
-            return "cutoff", reason
-    return None
-
-
 @after_model(can_jump_to=["end"])
 def _stop_before_tools(
     state: AgentState[Any], runtime: Runtime[AttemptContext]
@@ -93,16 +81,32 @@ def _stop_before_tools(
     return None
 
 
-def build_agent(
+def build_agent(  # noqa: PLR0913
     model: BaseChatModel,
     *,
     inputs: "ArmInputs",
     checkpointer: BaseCheckpointSaver[Any],
     thread_limit: int,
+    single_tool: bool = False,
+    model_middleware: AgentMiddleware[AgentState[Any], AttemptContext] | None = None,
+    middleware_digest: str | None = None,
 ) -> CandidateAgent:
-    """Build a free-form answering agent with a persistent model-turn limit."""
+    """Build a free-form agent. Tool and model limits are independent.
+
+    A pilot must also set thread_limit=2 and enforce spend and retry limits
+    at the service boundaries. single_tool restricts only tool requests.
+    When supplying model middleware, pin the SHA-256 digest of its trusted,
+    versioned, secret-free policy settings. Update it on every policy change.
+    """
     if thread_limit < 1:
         raise ValueError("thread_limit must be positive")
+    if (model_middleware is None) != (middleware_digest is None):
+        raise ValueError("Supply model_middleware and middleware_digest together")
+    if middleware_digest is not None and (
+        not isinstance(middleware_digest, str)
+        or not re.fullmatch(r"[0-9a-f]{64}", middleware_digest)
+    ):
+        raise ValueError("middleware_digest must be a lowercase SHA-256 hex digest")
 
     @wrap_model_call
     def _model_view(
@@ -120,21 +124,31 @@ def build_agent(
             )
         )
 
+    middleware: list[AgentMiddleware[Any, AttemptContext]] = [
+        _stop_before_tools,
+        ModelCallLimitMiddleware(thread_limit=thread_limit, exit_behavior="error"),
+        _model_view,
+    ]
+    if model_middleware is not None:
+        middleware.append(model_middleware)
+    if single_tool:
+        # The native error path rejects the entire turn before dispatch. The
+        # "end" path would inject an assistant message that resembles an answer.
+        middleware.append(
+            ToolCallLimitMiddleware(thread_limit=1, exit_behavior="error")
+        )
+
     agent = create_agent(
         model,
         tools=inputs.tools,
         system_prompt=inputs.system_prompt,
         context_schema=AttemptContext,
         checkpointer=checkpointer,
-        middleware=[
-            _stop_before_tools,
-            ModelCallLimitMiddleware(thread_limit=thread_limit, exit_behavior="error"),  # type: ignore[list-item]  # Adds counters to AgentState.
-            _model_view,
-        ],
+        middleware=middleware,
     )
 
     # Only non-secret model identity belongs in the checkpoint fingerprint.
-    binding = (
+    binding: list[object] = [
         inputs.system_prompt,
         inputs.tools_digest,
         inputs.knowledge_digest,
@@ -143,7 +157,16 @@ def build_agent(
         getattr(model, "model_name", None),
         getattr(model, "model", None),
         thread_limit,
-    )
+    ]
+    if single_tool:
+        binding.append({"single_tool": True})
+    if model_middleware is not None:
+        binding.append(
+            {
+                "model_middleware": model_middleware.name,
+                "middleware_digest": middleware_digest,
+            }
+        )
     return agent.with_config(
         recursion_limit=5 * thread_limit + 10,
         metadata={"binding": hashlib.sha256(json.dumps(binding).encode()).hexdigest()},

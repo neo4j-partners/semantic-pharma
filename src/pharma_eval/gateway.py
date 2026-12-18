@@ -70,13 +70,24 @@ def _https_origin(url: str, paths: tuple[str, ...]) -> str:
     raise ValueError("Invalid Databricks Gateway route or workspace")
 
 
+def _check_http_client(http_client: httpx.Client) -> None:
+    if not isinstance(http_client, httpx.Client):
+        raise TypeError("A caller-owned sync http_client is required")
+    if http_client.follow_redirects is not False:
+        raise ValueError("Databricks Gateway http_client must disable redirects")
+
+
 def bind_gateway_model(
     settings: GatewayModelSettings,
     *,
     auth: Config,
-    http_client: httpx.Client | None = None,
+    http_client: httpx.Client,
 ) -> ChatOpenAI:
-    """Bind the native model to the workspace associated with the CLI profile."""
+    """Bind the native model for synchronous use with a caller-owned client.
+
+    Keep redirects disabled and use a transport that does not retry requests.
+    """
+    _check_http_client(http_client)
     if auth.auth_type != "databricks-cli" or not (auth.profile or "").strip():
         raise ValueError("A named Databricks CLI profile is required")
     origin = _https_origin(settings.base_url, (_PATH,))
@@ -93,6 +104,7 @@ def bind_gateway_model(
         raise ValueError("Positive Gateway output and timeout limits are required")
 
     def token() -> str:
+        _check_http_client(http_client)
         try:
             value = auth.oauth_token().access_token
         except (ValueError, OSError, RuntimeError):

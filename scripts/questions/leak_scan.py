@@ -10,7 +10,8 @@ in a set: dev question or a PUBLIC doc is not a leak.
 
 It scans every file git ls-files tracks under SCANNED: semantic/, with the
 knowledge inputs, both compiled layers, the certified SQL and the parity list,
-plus the agent prompts and the tool definitions.
+plus both generations of agent prompts, tool definitions and catalog schemas.
+Only tracked source text is checked. Live tool replies are outside this scan.
 
 It prints one sorted `<qid> <path>` line per hit, never a term. It exits 0 with
 no hit, 1 with any hit and 2 when it cannot run. The exit 2 message names only
@@ -39,7 +40,22 @@ PUBLIC = tuple(
 SCANNED = (
     "semantic/",
     "src/pharma_eval/agent/prompts.py",
+    "src/pharma_eval/prompts.py",
+    "src/pharma_eval/arms.py",
+    "src/pharma_eval/graph.py",
+    "src/pharma_eval/tool_context.py",
+    "src/pharma_eval/tools/",
+    "src/pharma_eval/warehouse/sql_guard.py",
+    "src/pharma_eval/sf/layer*.py",
+    "src/pharma_semantic/databricks/genie*.py",
+    "src/pharma_semantic/databricks/tools.py",
+    "src/pharma_semantic/neo4j/tool*.py",
+    "src/pharma_semantic/shared/context_shape.py",
+    "src/pharma_semantic/shared/tags_constraints.py",
     "src/pharma_semantic/shared/tool_contract.py",
+    "eval/config/arms.yaml",
+    "eval/config/tables*.json",
+    "contracts/tables.json",
     "contracts/tools.md",
 )
 

@@ -38,7 +38,6 @@ from pharma_eval.experiment import (
     revision,
     verify_dataset,
 )
-from pharma_eval.graph import terminal_stop
 from pharma_eval.reporting import (
     AttemptSpend,
     QuestionRoute,
@@ -47,7 +46,7 @@ from pharma_eval.reporting import (
     SectionEvidence,
     build_secondary_report,
 )
-from pharma_eval.tool_context import AttemptResult
+from pharma_eval.tool_context import AttemptResult, terminal_stop
 from pharma_settings.roles import Role
 
 if TYPE_CHECKING:

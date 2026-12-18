@@ -1,6 +1,7 @@
 """Behavior of scripts/questions/leak_scan.py, the G5 leak scan."""
 
 import importlib.util
+import os
 import subprocess  # noqa: TID251 - the fixture tree needs git ls-files
 import sys
 from pathlib import Path
@@ -28,6 +29,26 @@ def _load() -> ModuleType:
 
 
 leak_scan = _load()
+
+
+@pytest.fixture
+def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    # A parent hook can export its index or working tree. Use only the fixture.
+    for key in tuple(os.environ):
+        if key.startswith("GIT_"):
+            monkeypatch.delenv(key)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    root = tmp_path / "repo"
+    root.mkdir()
+    monkeypatch.setattr(leak_scan, "ROOT", root)
+    monkeypatch.setattr(leak_scan, "PUBLIC", (tmp_path / "spec.md",))
+    return root
+
+
+def _track(repo: Path) -> None:
+    for args in (["init", "-q"], ["add", "."]):
+        subprocess.run(["git", *args], cwd=repo, check=True)  # noqa: S603, S607
 
 
 def _file(
@@ -91,28 +112,72 @@ ROWS = {
 @pytest.mark.parametrize("row", ROWS.values(), ids=ROWS.keys())
 def test_leak_scan(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    repo: Path,
     capsys: pytest.CaptureFixture[str],
     row: tuple[str, dict[str, dict[str, object]] | None, str, int, str],
 ) -> None:
     scanned, files, public, code, out = row
-    repo = tmp_path / "repo"
-    (repo / "semantic").mkdir(parents=True)
+    (repo / "semantic").mkdir()
     (repo / "semantic" / "x.md").write_text(scanned)
     (repo / "outside.md").write_text(scanned)
-    for args in (["init", "-q"], ["add", "semantic", "outside.md"]):
-        subprocess.run(["git", *args], cwd=repo, check=True)  # noqa: S603, S607
+    _track(repo)
     (tmp_path / "spec.md").write_text(public)
     folder = tmp_path / "schemas"
     if files is not None:
         folder.mkdir()
         for qid, data in files.items():
             (folder / f"{qid}.yaml").write_text(yaml.safe_dump(data))
-    monkeypatch.setattr(leak_scan, "ROOT", repo)
-    monkeypatch.setattr(leak_scan, "PUBLIC", (tmp_path / "spec.md",))
 
     got = leak_scan.main(["--schemas", str(folder)])
 
     captured = capsys.readouterr()
     assert (got, captured.out) == (code, out), captured.err
     assert captured.err == (f"cannot run: {folder}\n" if code == 2 else "")
+
+
+def test_model_inputs(
+    tmp_path: Path, repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Detect tracked prompt and tool canaries without emitting the terms."""
+    targets = (
+        "semantic/shared/knowledge/domain.yaml",
+        "src/pharma_eval/agent/prompts.py",
+        "src/pharma_eval/prompts.py",
+        "src/pharma_eval/arms.py",
+        "src/pharma_eval/graph.py",
+        "src/pharma_eval/tool_context.py",
+        "src/pharma_eval/tools/warehouse.py",
+        "src/pharma_eval/tools/databricks.py",
+        "src/pharma_eval/tools/neo4j.py",
+        "src/pharma_eval/tools/snowflake.py",
+        "src/pharma_eval/tools/genie.py",
+        "src/pharma_eval/warehouse/sql_guard.py",
+        "src/pharma_eval/sf/layer_tables.py",
+        "src/pharma_semantic/databricks/genie_instructions.py",
+        "src/pharma_semantic/databricks/tools.py",
+        "src/pharma_semantic/neo4j/tool_describe.py",
+        "src/pharma_semantic/shared/context_shape.py",
+        "src/pharma_semantic/shared/tags_constraints.py",
+        "src/pharma_semantic/shared/tool_contract.py",
+        "contracts/tools.md",
+        "contracts/tables.json",
+        "eval/config/arms.yaml",
+        "eval/config/tables.snowflake.json",
+        "eval/config/tables.snowflake.native.json",
+    )
+    excluded = ("tests/example.py", "eval/questions/example.yaml")
+    key = "Velvet river shipment"
+    for rel in (*targets, *excluded):
+        path = repo / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(key)
+    _track(repo)
+    (repo / "src/pharma_eval/tools/untracked.py").write_text(key)
+    (tmp_path / "spec.md").write_text("")
+    folder = tmp_path / "schemas"
+    folder.mkdir()
+    (folder / "EQ1.yaml").write_text(yaml.safe_dump(_file(SHORT, key)))
+    assert leak_scan.main(["--schemas", str(folder)]) == 1
+    captured = capsys.readouterr()
+    assert not captured.err
+    assert captured.out.splitlines() == [f"EQ1 {path}" for path in sorted(targets)]

@@ -13,7 +13,7 @@ from langchain.agents import create_agent
 from langchain.agents.middleware import ModelRequest
 from langchain.agents.structured_output import ToolStrategy
 from langchain_openai import ChatOpenAI
-from openai import InternalServerError
+from openai import APIStatusError
 from pydantic import BaseModel
 
 from pharma_eval.gateway import (
@@ -156,14 +156,15 @@ def test_native_model_auth_and_correlation_with_strict_extraction() -> None:
         assert "synthetic-first" not in value and "synthetic-second" not in value
 
 
-def test_wire_error_does_not_retry() -> None:
+@pytest.mark.parametrize("status", [401, 429, 503])
+def test_wire_error_does_not_retry(status: int) -> None:
     credentials = auth()
     attempts = 0
 
     def transport(_: httpx.Request) -> httpx.Response:
         nonlocal attempts
         attempts += 1
-        return httpx.Response(503, json={"error": {"message": "Unavailable"}})
+        return httpx.Response(status, json={"error": {"message": "Synthetic failure"}})
 
     with httpx.Client(
         transport=httpx.MockTransport(transport), trust_env=False
@@ -172,11 +173,84 @@ def test_wire_error_does_not_retry() -> None:
         agent = create_agent(
             model, context_schema=GatewayCall, middleware=[gateway_correlation(trusted)]
         )
-        with pytest.raises(InternalServerError):
+        with pytest.raises(APIStatusError) as failure:
             agent.invoke(
                 {"messages": [{"role": "user", "content": "synthetic"}]}, context=CALL
             )
+        assert failure.value.status_code == status
     assert attempts == credentials.oauth_token.call_count == 1
+
+
+@pytest.mark.parametrize("status", [307, 308])
+@pytest.mark.parametrize("prior_success", [False, True])
+def test_redirect_stops_at_the_original_post(status: int, prior_success: bool) -> None:
+    credentials = auth()
+    requests: list[tuple[str, str]] = []
+    route = SETTINGS.base_url + "/chat/completions"
+
+    def transport(request: httpx.Request) -> httpx.Response:
+        requests.append((request.method, str(request.url)))
+        if prior_success and len(requests) == 1:
+            return response({"role": "assistant", "content": "synthetic"}, "stop")
+        if str(request.url) != route:
+            pytest.fail("Gateway client followed a redirect")
+        return httpx.Response(status, headers={"Location": f"{HOST}/different"})
+
+    with httpx.Client(
+        transport=httpx.MockTransport(transport),
+        follow_redirects=False,
+        trust_env=False,
+    ) as client:
+        model = bind_gateway_model(SETTINGS, auth=credentials, http_client=client)
+        if prior_success:
+            model.invoke("first request")
+        with pytest.raises(APIStatusError) as failure:
+            model.invoke("redirected request")
+        assert failure.value.status_code == status
+        assert not client.is_closed
+    assert requests == [("POST", route)] * (1 + prior_success)
+    assert credentials.oauth_token.call_count == len(requests)
+
+
+@pytest.mark.parametrize("status", [307, 308])
+def test_rejects_redirect_following_client_before_auth_or_send(status: int) -> None:
+    credentials = auth()
+    send = Mock(return_value=httpx.Response(status, headers={"Location": "/second"}))
+    with httpx.Client(
+        transport=httpx.MockTransport(send), follow_redirects=True, trust_env=False
+    ) as client:
+        with pytest.raises(ValueError, match="redirect"):
+            bind_gateway_model(SETTINGS, auth=credentials, http_client=client)
+        assert not client.is_closed
+    send.assert_not_called()
+    credentials.oauth_token.assert_not_called()
+
+
+def test_requires_caller_owned_http_client() -> None:
+    credentials = auth()
+    with pytest.raises(TypeError, match="http_client"):
+        bind_gateway_model(SETTINGS, auth=credentials)  # type: ignore[call-arg]
+    credentials.oauth_token.assert_not_called()
+
+
+def test_rejects_redirects_enabled_after_binding_before_next_send() -> None:
+    credentials = auth()
+    send = Mock(
+        side_effect=[
+            response({"role": "assistant", "content": "synthetic"}, "stop"),
+            httpx.Response(307, headers={"Location": "/second"}),
+        ]
+    )
+    with httpx.Client(
+        transport=httpx.MockTransport(send), follow_redirects=False, trust_env=False
+    ) as client:
+        model = bind_gateway_model(SETTINGS, auth=credentials, http_client=client)
+        model.invoke("first request")
+        client.follow_redirects = True
+        with pytest.raises(ValueError, match="redirect"):
+            model.invoke("next request")
+    send.assert_called_once()
+    credentials.oauth_token.assert_called_once()
 
 
 @pytest.mark.parametrize(
@@ -199,8 +273,11 @@ def test_wire_error_does_not_retry() -> None:
 )
 def test_rejects_invalid_route_or_model(settings: GatewayModelSettings) -> None:
     credentials = auth()
-    with pytest.raises(ValueError):
-        bind_gateway_model(settings, auth=credentials)
+    with (
+        httpx.Client(trust_env=False) as client,
+        pytest.raises(ValueError),
+    ):
+        bind_gateway_model(settings, auth=credentials, http_client=client)
     credentials.oauth_token.assert_not_called()
 
 
@@ -210,8 +287,11 @@ def test_rejects_invalid_route_or_model(settings: GatewayModelSettings) -> None:
 def test_requires_explicit_cli_profile(attribute: str, value: str) -> None:
     credentials = auth()
     setattr(credentials, attribute, value)
-    with pytest.raises(ValueError, match="Databricks CLI profile"):
-        bind_gateway_model(SETTINGS, auth=credentials)
+    with (
+        httpx.Client(trust_env=False) as client,
+        pytest.raises(ValueError, match="Databricks CLI profile"),
+    ):
+        bind_gateway_model(SETTINGS, auth=credentials, http_client=client)
     credentials.oauth_token.assert_not_called()
 
 

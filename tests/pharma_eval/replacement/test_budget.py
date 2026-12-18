@@ -1,6 +1,10 @@
 """Approval applies across retries, warehouses, sections and process restarts."""
 
+import os
+import sqlite3
+import stat
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 from typing import cast
 from uuid import uuid4
@@ -24,16 +28,22 @@ def ledger(tmp_path: Path) -> Ledger:
     return initialize(tmp_path / "project ?#1.sqlite")
 
 
+@pytest.fixture
+def witness(ledger: Ledger) -> Path:
+    return ledger.path.with_name(ledger.path.name + ".witness")
+
+
 def test_gateway_and_compute_share_one_cap_across_sections(ledger: Ledger) -> None:
     reserve(ledger, "snow:extract", Service.GATEWAY, CAP - 1)
-    settle(ledger, "snow:extract", CAP - 1)
+    restarted = Ledger(ledger.path, ledger.ledger_id)
+    settle(restarted, "snow:extract", CAP - 1)
     reserve(ledger, "snow:query", Service.SNOWFLAKE_SQL, CAP)
-    settle(ledger, "snow:query", CAP)
-    reserve(ledger, "dbx:audit", Service.DATABRICKS_SQL, 1)
-    settle(ledger, "dbx:audit", 1)
+    settle(restarted, "snow:query", CAP)
+    reserve(restarted, "dbx:audit", Service.DATABRICKS_SQL, 1)
+    settle(restarted, "dbx:audit", 1)
     for service in Service:
         with pytest.raises(BudgetStopError, match="cap"):
-            reserve(ledger, "resume", service, 1)
+            reserve(Ledger(ledger.path, ledger.ledger_id), "resume", service, 1)
 
 
 def test_unknown_result_blocks_replay_and_reinitialization(ledger: Ledger) -> None:
@@ -60,22 +70,25 @@ def test_overrun_stays_blocked_and_is_visible(ledger: Ledger) -> None:
     reserve(ledger, "failed", Service.SNOWFLAKE_SQL, 200)
     with pytest.raises(BudgetStopError, match="exceeded"):
         settle(ledger, "failed", 201)
-    with pytest.raises(BudgetStopError):
-        settle(ledger, "failed", 0)
+    restarted = Ledger(ledger.path, ledger.ledger_id)
     with pytest.raises(BudgetStopError, match="exceeded"):
-        reserve(ledger, "another", Service.GATEWAY, 10)
+        settle(restarted, "failed", 0)
+    with pytest.raises(BudgetStopError, match="exceeded"):
+        reserve(restarted, "another", Service.GATEWAY, 10)
 
 
 def test_concurrent_dispatch_cannot_race(ledger: Ledger) -> None:
-    def attempt(call: str) -> bool:
+    def attempt(call: str) -> str | None:
         try:
-            reserve(ledger, call, Service.GATEWAY, CAP)
+            reserve(Ledger(ledger.path, ledger.ledger_id), call, Service.GATEWAY, CAP)
         except BudgetStopError:
-            return False
-        return True
+            return None
+        return call
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        assert sorted(pool.map(attempt, ["one", "two"])) == [False, True]
+        (winner,) = [call for call in pool.map(attempt, ["one", "two"]) if call]
+    settle(ledger, winner, 1)
+    reserve(ledger, "next", Service.GATEWAY, CAP - 1)
 
 
 def test_missing_ledger_cannot_reset_the_cap(tmp_path: Path) -> None:
@@ -85,9 +98,10 @@ def test_missing_ledger_cannot_reset_the_cap(tmp_path: Path) -> None:
     assert not missing.exists()
 
 
-def test_replaced_ledger_cannot_resume(ledger: Ledger) -> None:
+def test_replaced_ledger_cannot_resume(ledger: Ledger, witness: Path) -> None:
     reserve(ledger, "one", Service.SNOWFLAKE_SQL, CAP)
     ledger.path.rename(ledger.path.with_suffix(".original"))
+    witness.rename(witness.with_suffix(".original-witness"))
     replacement = initialize(ledger.path)
     reserve(replacement, "one", Service.SNOWFLAKE_SQL, CAP)
     with pytest.raises(BudgetStopError, match="identity"):
@@ -123,3 +137,88 @@ def test_unreadable_ledger_cannot_be_repaired_on_open(ledger: Ledger) -> None:
     with pytest.raises(BudgetStopError):
         reserve(ledger, "x", Service.GATEWAY, 1)
     assert ledger.path.read_bytes() == b"unrelated bytes"
+
+
+@pytest.mark.parametrize("settled", [False, True])
+def test_prior_snapshot_same_uuid_cannot_restore_spending_power(
+    ledger: Ledger, settled: bool
+) -> None:
+    empty = ledger.path.read_bytes()
+    reserve(ledger, "first", Service.GATEWAY, 30_000_000)
+    if settled:
+        settle(ledger, "first", 30_000_000)
+    ledger.path.write_bytes(empty)
+    restart = Ledger(ledger.path, ledger.ledger_id)
+    with pytest.raises(BudgetStopError, match="witness"):
+        reserve(restart, "second", Service.DATABRICKS_SQL, 30_000_000)
+    assert ledger.path.read_bytes() == empty
+
+
+def test_prior_open_charge_cannot_be_settled_again(ledger: Ledger) -> None:
+    reserve(ledger, "first", Service.GATEWAY, CAP)
+    pending = ledger.path.read_bytes()
+    settle(ledger, "first", CAP)
+    ledger.path.write_bytes(pending)
+    with pytest.raises(BudgetStopError, match="witness"):
+        settle(ledger, "first", 0)
+
+
+@pytest.mark.parametrize("kind", ["missing", "old", "corrupt"])
+def test_bad_witness_never_repaired(ledger: Ledger, witness: Path, kind: str) -> None:
+    original = witness.read_bytes()
+    reserve(ledger, "first", Service.SNOWFLAKE_SQL, 100)
+    if kind == "missing":
+        witness.unlink()
+    else:
+        witness.write_bytes(original if kind == "old" else b"corrupt")
+    before = ledger.path.read_bytes()
+    with pytest.raises(BudgetStopError, match="witness"):
+        settle(ledger, "first", 1)
+    with pytest.raises(BudgetStopError, match="witness"):
+        reserve(ledger, "next", Service.GATEWAY, 1)
+    assert ledger.path.read_bytes() == before
+    if kind == "missing":
+        assert not witness.exists()
+    else:
+        assert witness.read_bytes() == (original if kind == "old" else b"corrupt")
+
+
+def test_missing_db_with_surviving_witness_rejects_init(
+    ledger: Ledger, witness: Path
+) -> None:
+    reserve(ledger, "open", Service.GATEWAY, CAP)
+    original = witness.read_bytes()
+    ledger.path.unlink()
+    with pytest.raises(FileExistsError):
+        initialize(ledger.path)
+    assert not ledger.path.exists()
+    assert witness.read_bytes() == original
+
+
+def test_edited_charge_with_unchanged_identity_stops_dispatch(ledger: Ledger) -> None:
+    reserve(ledger, "first", Service.GATEWAY, CAP)
+    settle(ledger, "first", CAP)
+    with closing(sqlite3.connect(ledger.path)) as db, db:
+        db.execute("UPDATE charges SET actual = 0")
+    with pytest.raises(BudgetStopError, match="witness"):
+        reserve(ledger, "second", Service.GATEWAY, CAP)
+
+
+def test_interruption_after_witness_publish_freezes_dispatch(
+    ledger: Ledger, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sync = os.fsync
+
+    def interrupted(fd: int) -> None:
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            raise OSError("power loss after rename")
+        sync(fd)
+
+    before = ledger.path.read_bytes()
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", interrupted)
+        with pytest.raises(BudgetStopError):
+            reserve(ledger, "first", Service.GATEWAY, CAP)
+    assert ledger.path.read_bytes() == before
+    with pytest.raises(BudgetStopError, match="witness"):
+        reserve(ledger, "second", Service.SNOWFLAKE_SQL, 1)

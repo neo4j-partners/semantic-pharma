@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
 import os
 import sys
@@ -20,9 +21,9 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from pydantic import SecretStr
 
 from pharma_eval.arms import ArmInputs, compose_arm
-from pharma_eval.graph import CandidateAgent, build_agent, terminal_stop
+from pharma_eval.graph import CandidateAgent, build_agent
 from pharma_eval.prompts import user_message
-from pharma_eval.tool_context import Arm, AttemptContext, validate_arm
+from pharma_eval.tool_context import Arm, AttemptContext, terminal_stop, validate_arm
 from pharma_eval.tools.preflight import check_databricks_governance
 from pharma_eval.tools.warehouse import TableCatalog
 from pharma_eval.warehouse.config import ConfigError
@@ -301,6 +302,14 @@ def _prepare(
 
 
 def _demo(root: Path, section: str | None = None) -> dict[str, object]:
+    # The scheduler locks only its checkpoint. The same writer must own the
+    # paused snapshot, trace feedback and sidecar publication across that run.
+    with (root / "candidate.lock").open("a") as owner:
+        fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return _run_offline(root, section)
+
+
+def _run_offline(root: Path, section: str | None) -> dict[str, object]:
     # Load MLflow only after the CLI has isolated all telemetry and tracking settings.
     from pharma_eval import rehearsal  # noqa: PLC0415
     from pharma_eval.benchmark import Dispatch, Receipt, run_section  # noqa: PLC0415
@@ -461,6 +470,10 @@ def main(argv: list[str] | None = None) -> int:
     with redirect_stdout(sys.stderr):
         try:
             result = _demo(root, args.section)
+        except BlockingIOError:
+            parser.error(
+                "Offline output directory is busy. Wait for the owner to finish."
+            )
         except (OSError, ValueError) as exc:
             parser.error(f"Offline evidence rejected ({type(exc).__name__})")
     sys.stdout.write(json.dumps(result) + "\n")

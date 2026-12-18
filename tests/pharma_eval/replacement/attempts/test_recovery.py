@@ -17,6 +17,7 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from pharma_eval.arms import ArmInputs
 from pharma_eval.benchmark import run_attempt
 from pharma_eval.evaluation.audit import audit_attempt
+from pharma_eval.evaluation.replay import check_calls
 from pharma_eval.graph import CandidateAgent, build_agent
 from pharma_eval.tool_context import (
     AttemptContext,
@@ -388,3 +389,51 @@ def test_terminal(tmp_path: Path, reason: str, status: str, with_call: bool) -> 
         (turn,) = trace.search_spans(name="model")
         assert turn.outputs["stop_reason"] == reason
         assert turn.outputs["tool_call_ids"] == (["never"] if with_call else [])
+        check_calls(trace, result, CTX.run_id)
+
+
+@pytest.mark.parametrize(
+    ("reason", "status"),
+    [
+        ("refusal", "refusal"),
+        ("incomplete", "cutoff"),
+        ("max_output_tokens", "cutoff"),
+        ("content_filter", "refusal"),
+        ("model_context_window_exceeded", "context_overflow"),
+    ],
+)
+def test_terminal_content_before_tool(tmp_path: Path, reason: str, status: str) -> None:
+    calls: list[str] = []
+    reply = request("never")
+    reply.content = [{"type": "text", "text": "42"}]
+    if reason == "refusal":
+        reply.content.append({"type": "refusal", "refusal": "withheld"})
+    else:
+        reply.response_metadata = {"status": "incomplete"}
+        if reason != "incomplete":
+            reply.response_metadata["incomplete_details"] = {"reason": reason}
+    model = FakeMessagesListChatModel(responses=[reply, AIMessage("again")])
+    with (
+        SqliteSaver.from_conn_string(str(tmp_path / "checkpoints.db")) as store,
+        patch.object(type(model), "bind_tools", return_value=model),
+    ):
+        agent = build_agent(
+            model, inputs=inputs(calls), checkpointer=store, thread_limit=2
+        )
+        result = run_attempt(agent, question="Total?", context=CTX)
+        state = agent.get_state({"configurable": {"thread_id": CTX.attempt_id}})
+        assert (
+            not state.next
+            and state.values["messages"][-1].tool_calls == reply.tool_calls
+        )
+    assert not calls and not result.artifacts
+    assert result.status == status and result.answer is None
+    assert model.i == 1 and result.usage == (USAGE,)
+    trace = mlflow.get_trace(result.trace_id)
+    assert trace is not None
+    (turn,) = trace.search_spans(name="model")
+    assert turn.outputs["stop_reason"] == reason
+    assert turn.outputs["tool_call_ids"] == ["never"]
+    check_calls(trace, result, CTX.run_id)
+    with pytest.raises(ValueError, match="call"):
+        check_calls(trace, replace(result, status="answered"), CTX.run_id)

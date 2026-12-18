@@ -8,10 +8,57 @@ import mlflow
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.checkpoint.sqlite import SqliteSaver
+from mlflow.genai.datasets.evaluation_dataset import EvaluationDataset
 from tests.pharma_eval.replacement.replay.test_demo import local as local
 
 from pharma_eval import candidate, rehearsal
 from pharma_eval.evaluation.replay import replay as replay_saved
+from pharma_eval.experiment import BenchmarkCase, Manifest
+
+
+def test_one_writer_from_pause_read_through_publication(local: Path) -> None:
+    """Force another caller into each window outside the scheduler's lock."""
+    candidate._demo(local, "init")
+    recover = rehearsal.recover_pause
+    publish = rehearsal.publish
+    collisions = []
+
+    def compete(stage: str) -> None:
+        # An independent open file description competes even in this process.
+        for operation in ("resume", "replay"):
+            with (
+                patch.object(
+                    candidate, "_prepare", side_effect=AssertionError("second reader")
+                ),
+                pytest.raises(BlockingIOError),
+            ):
+                candidate._demo(local, operation)
+            collisions.append((stage, operation))
+
+    def after_read(
+        root: Path, manifest: Manifest, dataset: EvaluationDataset
+    ) -> rehearsal.Evidence:
+        saved = recover(root, manifest, dataset)
+        compete("read")
+        return saved
+
+    def before_write(
+        root: Path,
+        manifest: Manifest,
+        cases: tuple[BenchmarkCase, ...],
+        dataset: EvaluationDataset,
+    ) -> dict[str, object]:
+        compete("publish")
+        return publish(root, manifest, cases, dataset)
+
+    with (
+        patch.object(rehearsal, "recover_pause", side_effect=after_read),
+        patch.object(rehearsal, "publish", side_effect=before_write),
+    ):
+        result = candidate._demo(local, "resume")
+    assert len(collisions) == 4
+    assert len(json.loads((local / "audits.json").read_bytes())) == 4
+    assert result == candidate._demo(local, "replay")
 
 
 def _change_checkpoint(path: Path, attempt_id: str, change: str) -> None:

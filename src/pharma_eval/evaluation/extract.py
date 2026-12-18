@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -11,7 +12,11 @@ from typing import Any, Literal
 import httpx
 import yaml
 from langchain.agents import create_agent
-from langchain.agents.middleware import ModelCallLimitMiddleware
+from langchain.agents.middleware import (
+    AgentMiddleware,
+    AgentState,
+    ModelCallLimitMiddleware,
+)
 from langchain.agents.structured_output import (
     MultipleStructuredOutputsError,
     ProviderStrategy,
@@ -20,15 +25,19 @@ from langchain.agents.structured_output import (
 )
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.exceptions import (
+    ContextOverflowError,
     ModelAPIError,
     ModelConnectionError,
     ModelRateLimitError,
+    ModelRefusalError,
     ModelTimeoutError,
 )
 from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage, BaseMessage
 from pydantic import BaseModel, ConfigDict, Field, create_model
 
 from pharma_eval.experiment import Item, Kind, Value
+from pharma_eval.tool_context import TerminalStatus, terminal_stop
 from pharma_settings.resources import ResourceNames
 
 SCRUB_PATH = Path(__file__).with_name("scrub.yaml")
@@ -95,9 +104,26 @@ class Schema:
 
 
 class Event(_Strict):
-    outcome: Literal["infra", "invalid", "unquoted", "validated"]
+    outcome: TerminalStatus | Literal["infra", "invalid", "unquoted", "validated"]
     reply: str | None = None
     failed: tuple[int, ...] = ()
+
+    @property
+    def terminal_status(self) -> Literal["unread", "eligible"] | None:
+        if self.outcome == "validated":
+            return "eligible"
+        if self.outcome not in ("refusal", "cutoff", "context_overflow"):
+            return None
+        if self.reply is not None or self.failed:
+            raise ValueError("Unexpected payload for terminal event")
+        return "unread"
+
+
+def _limits(single_pass: bool) -> tuple[int, int]:
+    """Return extraction passes and transport attempts per pass for run and replay."""
+    if type(single_pass) is not bool:
+        raise TypeError("Expected a boolean single_pass setting")
+    return (1, 1) if single_pass else (2, 3)
 
 
 class Extraction(_Strict):
@@ -110,6 +136,8 @@ class Extraction(_Strict):
     events: tuple[Event, ...] = Field(min_length=1, max_length=6)
     status: Literal["eligible", "unread", "outstanding"]
     values: tuple[Value | None, ...]
+    # Preserve the serialized form of historical benchmark evidence.
+    single_pass: bool = Field(default=False, exclude_if=lambda flag: not flag)
 
     def verify(
         self,
@@ -131,6 +159,7 @@ class Extraction(_Strict):
         self._verify_events(schema, items)
 
     def _verify_events(self, schema: Schema, items: tuple[Item, ...]) -> None:
+        max_passes, max_tries = _limits(self.single_pass)
         passes = infra = 0
         terminal = None
         values: tuple[Value | None, ...] = ()
@@ -139,12 +168,12 @@ class Extraction(_Strict):
                 raise ValueError("Unexpected extra call")
             if event.outcome == "infra":
                 infra += 1
-                if infra == 3:
+                if infra == max_tries:
                     terminal = "outstanding"
                 continue
             passes += 1
             infra = 0
-            if event.outcome != "invalid":
+            if event.outcome in ("validated", "unquoted"):
                 expected, values = _read(
                     schema.model.model_validate_json(event.reply or ""),
                     items,
@@ -152,9 +181,8 @@ class Extraction(_Strict):
                 )
                 if expected != event:
                     raise ValueError("Invalid quote evidence")
-                if not expected.failed:
-                    terminal = "eligible"
-            if passes == 2 and not terminal:
+            terminal = event.terminal_status
+            if passes == max_passes and not terminal:
                 terminal = "unread"
         if terminal != self.status or json.dumps(values) != json.dumps(self.values):
             raise ValueError("Inconsistent extraction evidence")
@@ -282,8 +310,10 @@ def _read(
 
 
 def _format(
-    model: BaseChatModel, strategy: Strategy, schema: Schema
+    model: BaseChatModel, strategy: Strategy, schema: Schema, *, single_pass: bool
 ) -> ProviderStrategy[BaseModel] | ToolStrategy[BaseModel]:
+    if single_pass and getattr(model, "max_retries", 0) != 0:
+        raise ValueError("Single-pass extraction requires disabled SDK retries")
     profile = model.profile or {}
     supported = (
         profile.get("structured_output")
@@ -299,6 +329,51 @@ def _format(
     )
 
 
+@dataclass(frozen=True, eq=False)
+class _Failures(BaseCallbackHandler):
+    retry_on: tuple[type[Exception], ...]
+    events: list[Event]
+
+    def on_llm_error(self, error: BaseException, **kwargs: object) -> None:
+        if isinstance(error, self.retry_on):
+            self.events.append(Event(outcome="infra"))
+
+
+def _result(
+    messages: Sequence[BaseMessage],
+    reply: object,
+    schema: Schema,
+    items: tuple[Item, ...],
+    answer: str,
+) -> tuple[Event, tuple[Value | None, ...]]:
+    message = next((m for m in messages if isinstance(m, AIMessage)), None)
+    if message is None:
+        raise ValueError("Missing extractor model message")
+    if stop := terminal_stop(message):
+        return Event(outcome=stop[0]), ()
+    if not isinstance(reply, schema.model):
+        return Event(outcome="invalid"), ()
+    return _read(reply, items, answer)
+
+
+def _rejected(
+    error: ModelRefusalError
+    | ContextOverflowError
+    | StructuredOutputValidationError
+    | MultipleStructuredOutputsError,
+) -> Event:
+    if isinstance(error, ModelRefusalError):
+        return Event(outcome="refusal")
+    if isinstance(error, ContextOverflowError):
+        return Event(outcome="context_overflow")
+    if stop := terminal_stop(error.ai_message):
+        return Event(outcome=stop[0])
+    return Event(
+        outcome="invalid",
+        reply=error.ai_message.model_dump_json(include={"content", "tool_calls"}),
+    )
+
+
 def extract(  # noqa: PLR0913
     model: BaseChatModel,
     answer: str,
@@ -306,64 +381,78 @@ def extract(  # noqa: PLR0913
     *,
     strategy: Strategy,
     revision: str,
+    single_pass: bool = False,
+    model_middleware: AgentMiddleware[AgentState[Any], None] | None = None,
     retry_on: tuple[type[Exception], ...] = _TRANSIENT,
     scrub_path: Path = SCRUB_PATH,
     catalogs: tuple[str, ...] = (),
 ) -> Extraction:
-    """Pass a supported strategy and a chat model with SDK retries disabled."""
+    """Use a model with SDK retries disabled. A single pass permits one request.
+
+    Unknown SDK errors propagate for reconciliation. A refused or truncated
+    model message cannot establish an answer, even if its fields validate.
+    """
+    max_passes, max_tries = _limits(single_pass)
     schema = export_schema(items)
     rules = _rules(scrub_path, catalogs)
     answer = _redact(answer, rules)
     if strategy not in ("native", "tool") or not revision.strip() or not retry_on:
         raise ValueError("Unsupported strategy, revision or retry configuration")
+    middleware: list[AgentMiddleware[Any, None]] = [
+        ModelCallLimitMiddleware(run_limit=1, exit_behavior="end")
+    ]
+    if model_middleware is not None:
+        middleware.append(model_middleware)
     agent = create_agent(
         model,
         system_prompt=EXTRACTOR_SYSTEM,
-        response_format=_format(model, strategy, schema),
-        middleware=[ModelCallLimitMiddleware(run_limit=1, exit_behavior="end")],
+        response_format=_format(model, strategy, schema, single_pass=single_pass),
+        middleware=middleware,
     )
     events: list[Event] = []
     prompt = _prompt(items, answer, rules)
 
-    class Failures(BaseCallbackHandler):
-        def on_llm_error(self, error: BaseException, **kwargs: object) -> None:
-            if isinstance(error, retry_on):
-                events.append(Event(outcome="infra"))
-
     invoke = agent.with_retry(
         retry_if_exception_type=retry_on,
         wait_exponential_jitter=False,
-        stop_after_attempt=3,
+        stop_after_attempt=max_tries,
     )
     values: tuple[Value | None, ...] = ()
     status: Literal["eligible", "unread", "outstanding"] = "unread"
-    for _ in range(2):
+    for _ in range(max_passes):
         try:
             state = invoke.invoke(
                 {"messages": [{"role": "user", "content": prompt}]},
-                config={"callbacks": [Failures()]},
+                config={"callbacks": [_Failures(retry_on, events)]},
             )
-        except (StructuredOutputValidationError, MultipleStructuredOutputsError) as exc:
-            events.append(
-                Event(
-                    outcome="invalid",
-                    reply=exc.ai_message.model_dump_json(
-                        include={"content", "tool_calls"}
-                    ),
-                )
-            )
-            continue
+        except (
+            ModelRefusalError,
+            ContextOverflowError,
+            StructuredOutputValidationError,
+            MultipleStructuredOutputsError,
+        ) as exc:
+            event = _rejected(exc)
         except retry_on:
             status = "outstanding"
             break
-        reply = state.get("structured_response")
-        if not isinstance(reply, schema.model):
-            events.append(Event(outcome="invalid"))
-            continue
-        event, values = _read(reply, items, answer)
+        except Exception as exc:
+            # Some integrations surface a raw 429 instead of ModelRateLimitError.
+            if not single_pass or getattr(exc, "status_code", None) != 429:
+                raise
+            events.append(Event(outcome="infra"))
+            status = "outstanding"
+            break
+        else:
+            event, values = _result(
+                state["messages"],
+                state.get("structured_response"),
+                schema,
+                items,
+                answer,
+            )
         events.append(event)
-        if not event.failed:
-            status = "eligible"
+        if done := event.terminal_status:
+            status = done
             break
     return Extraction(
         input_digest=_input_digest(prompt),
@@ -372,6 +461,7 @@ def extract(  # noqa: PLR0913
         schema_version=schema.version,
         revision=revision,
         strategy=strategy,
+        single_pass=single_pass,
         events=tuple(events),
         status=status,
         values=values,

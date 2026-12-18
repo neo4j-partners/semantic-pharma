@@ -36,7 +36,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from pharma_eval import budget
 from pharma_eval.experiment import Manifest, Name, Scenario
-from pharma_eval.graph import CandidateAgent, attempt_config, terminal_stop
+from pharma_eval.graph import CandidateAgent, attempt_config
 from pharma_eval.tool_context import (
     Arm,
     AttemptContext,
@@ -44,6 +44,7 @@ from pharma_eval.tool_context import (
     AttemptStatus,
     ToolEvidence,
     ToolInfraError,
+    terminal_stop,
 )
 from pharma_eval.warehouse.errors import is_infra_failure
 from pharma_eval.warehouse.sql import SqlTimeoutError

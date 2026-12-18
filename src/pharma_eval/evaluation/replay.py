@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 import mlflow
-from mlflow.entities import Feedback, Trace
+from mlflow.entities import AssessmentSource, AssessmentSourceType, Feedback, Trace
 from mlflow.genai.datasets import get_dataset
 from mlflow.genai.datasets.evaluation_dataset import EvaluationDataset
 from pydantic import TypeAdapter, ValidationError
@@ -24,6 +24,7 @@ from pharma_eval.evaluation.extract import SCRUB_PATH, Extraction, scrub
 from pharma_eval.evaluation.scorers import Scores, score
 from pharma_eval.experiment import BenchmarkCase, Manifest, Scenario, verify_dataset
 from pharma_eval.tool_context import (
+    TERMINAL_REASONS,
     AttemptContext,
     AttemptResult,
     AttemptStatus,
@@ -31,6 +32,7 @@ from pharma_eval.tool_context import (
 )
 
 _SEGMENT = TypeAdapter(AttemptResult)
+_STRICT_SOURCE_ID = "pharma_eval.strict.v1"
 
 
 @dataclass(frozen=True)
@@ -223,17 +225,13 @@ def check_calls(trace: Trace, item: AttemptResult, run_id: str) -> None:
             raise ValueError(f"Invalid model call IDs for {run_id}")
         # The graph stops on these provider reasons before dispatching tools.
         reason = output.get("stop_reason")
-        if turn is turns[-1] and (
-            (item.status == "refusal" and reason in ("refusal", "content_filter"))
-            or (
-                item.status == "cutoff"
-                and reason in ("length", "max_tokens", "pause_turn")
-            )
-            or (
-                item.status == "context_overflow"
-                and reason == "model_context_window_exceeded"
-            )
-        ):
+        if reason is not None:
+            if (
+                turn is not turns[-1]
+                or not isinstance(reason, str)
+                or TERMINAL_REASONS.get(reason) != item.status
+            ):
+                raise ValueError(f"Inconsistent terminal call evidence for {run_id}")
             continue
         expected.extend(ids)
     if expected != [call["tool_call_id"] for call in item.artifacts]:
@@ -390,15 +388,25 @@ def _outcome(  # noqa: PLR0913
 
 
 def _assessed(trace: Trace, strict: int | None, digest: str) -> bool:
+    """Accept legacy CODE/default only with the original exact evidence metadata."""
     found = [a for a in trace.info.assessments if a.name == "strict"]
     if not found:
         return False
+    item = found[0]
     if (
         len(found) != 1
         or strict is None
-        or not isinstance(found[0], Feedback)
-        or found[0].value != strict
-        or (found[0].metadata or {}).get("evidence") != digest
+        or not isinstance(item, Feedback)
+        or item.trace_id != trace.info.trace_id
+        or item.span_id is not None
+        or item.valid is not True
+        or item.overrides is not None
+        or item.error is not None
+        or item.source.source_type != AssessmentSourceType.CODE
+        or item.source.source_id not in (_STRICT_SOURCE_ID, "default")
+        or type(item.value) is not int
+        or item.value != strict
+        or item.metadata != {"evidence": digest}
     ):
         raise ValueError(f"Unexpected strict assessment for {trace.info.trace_id}")
     return True
@@ -491,6 +499,9 @@ def replay(  # noqa: PLR0913
             trace_id=trace_id,
             name="strict",
             value=strict,
+            source=AssessmentSource(
+                source_type=AssessmentSourceType.CODE, source_id=_STRICT_SOURCE_ID
+            ),
             metadata={"evidence": digest},
         )
         refreshed = mlflow.get_trace(trace_id)
