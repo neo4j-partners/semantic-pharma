@@ -11,6 +11,7 @@ session is pinned to one role.
 from __future__ import annotations
 
 import contextlib
+import math
 import re
 import threading
 import uuid
@@ -21,6 +22,7 @@ from typing import Any, Literal, Protocol
 import sqlglot
 from databricks import sql as dbsql
 from databricks.sdk import WorkspaceClient
+from databricks.sdk.clock import Clock
 from databricks.sdk.core import Config, oauth_service_principal
 from databricks.sdk.errors import DatabricksError
 from databricks.sql.auth.retry import DatabricksRetryPolicy
@@ -41,7 +43,7 @@ from pharma_eval.warehouse.sql import (
     snowflake_connect,
 )
 from pharma_semantic.shared.tool_contract import Platform
-from pharma_settings.roles import Role
+from pharma_settings.roles import Role, expected_run_roles
 
 # The four tables Q1 reads, as schema.table. Nothing else is in scope.
 Q1_TABLES = (
@@ -57,8 +59,6 @@ DROP_SECONDARY_ROLES = "USE SECONDARY ROLES NONE"
 CHECK_SESSION_ROLES = "SELECT CURRENT_ROLE(), CURRENT_SECONDARY_ROLES()"
 
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-# An unquoted Snowflake role name as CURRENT_ROLE() reports it.
-_SNOWFLAKE_ROLE = re.compile(r"[A-Z_][A-Z0-9_]*")
 _WAREHOUSE_ID = re.compile(r"[0-9a-f]{16}")
 _DIALECTS: Mapping[Platform, Literal["databricks", "snowflake"]] = {
     Platform.DATABRICKS: "databricks",
@@ -157,7 +157,11 @@ class TableScope:
 class SessionBackend(Protocol):
     """A warehouse backend whose sessions can be opened ahead of the run."""
 
-    platform: Platform
+    @property
+    def platform(self) -> Platform: ...
+
+    @property
+    def session_role(self) -> str | None: ...
 
     def execute(
         self,
@@ -199,6 +203,10 @@ class OneSubmission:
     @property
     def platform(self) -> Platform:
         return self.inner.platform
+
+    @property
+    def session_role(self) -> str | None:
+        return self.inner.session_role
 
     def execute(
         self,
@@ -254,15 +262,33 @@ def pin_no_resend(conn: DbApiConnection) -> None:
         setattr(policy, counter, 0)
 
 
+class OneAttemptClock(Clock):
+    """A clock for the SDK's retry loop that allows one attempt.
+
+    It never sleeps. The first retry wait moves it past every deadline, so the
+    loop stops and raises TimeoutError instead of trying again.
+    """
+
+    def __init__(self) -> None:
+        self._now = 0.0
+
+    def time(self) -> float:
+        return self._now
+
+    def sleep(self, seconds: float) -> None:
+        self._now = math.inf
+
+
 def confirm_reader(config: Config, reader: uuid.UUID) -> None:
     """Raise InfraError unless config signs in as the reader service principal.
 
     SCIM Me is a workspace REST read with no warehouse compute. A service
-    principal's userName is its application id.
+    principal's userName is its application id. Any failure of the read, such
+    as a rejected OAuth secret or a retry limit, raises InfraError.
     """
     try:
         me = WorkspaceClient(config=config).current_user.me()
-    except DatabricksError as exc:
+    except Exception as exc:
         raise InfraError("could not read which principal signed in") from exc
     try:
         signed_in = uuid.UUID(me.user_name or "")
@@ -288,7 +314,8 @@ def databricks_demo_backend(
     warehouse's, and never the shared warehouse. Each principal signs in with
     its role's OAuth client from the environment, and must be the reader
     service principal named by reader_application_id before any SQL session
-    opens.
+    opens. One session per principal serves every thread, so the checked
+    session is the one the task statement uses.
     """
     try:
         reader = uuid.UUID(reader_application_id)
@@ -311,7 +338,10 @@ def databricks_demo_backend(
             raise ConfigError(
                 f"principal {principal.name} has no Databricks credentials"
             )
-        config = profile.sdk_config(url)
+        # The identity read is tried once and waits at most the statement
+        # timeout. The SQL driver's OAuth sign-in does not read this clock.
+        config = profile.sdk_config(url, clock=OneAttemptClock())
+        config.http_timeout_seconds = timeout_s
         confirm_reader(config, reader)
 
         def credentials_provider() -> object:
@@ -339,6 +369,7 @@ def databricks_demo_backend(
         driver_errors=(dbsql.exc.Error,),
         connect_errors=(ConfigError, DatabricksError),
         connection_errors=(dbsql.exc.InterfaceError, dbsql.exc.OperationalError),
+        per_thread=False,
     )
 
 
@@ -389,15 +420,21 @@ def snowflake_demo_backend(
 ) -> SnowflakeBackend:
     """Snowflake virtual warehouse for one demo run, as one role alone, no resends.
 
-    The session runs as run_role, by default the persona role's own name. A
-    four-table-only reader role can stand in for the shared persona role. A
+    The session runs as run_role, by default the persona role's own name. The
+    persona's own four-table reader role can stand in for it; any role outside
+    expected_run_roles is refused here. A
     principal of another persona, or whose credentials name another Snowflake
     role, is refused before sign-in. Each new session is pinned with
-    pin_session_role before any task statement.
+    pin_session_role before any task statement. One session per principal
+    serves every thread, so the checked session is the one the task statement
+    uses. session_role names the pinned role for the tool layer's checks.
     """
     name = role.value if run_role is None else run_role
-    if not _SNOWFLAKE_ROLE.fullmatch(name):
-        raise ConfigError(f"the run role {name!r} is not a plain upper-case name")
+    if name not in expected_run_roles(role):
+        allowed = ", ".join(sorted(expected_run_roles(role)))
+        raise ConfigError(
+            f"the run role {name!r} is not one of {role.value}'s: {allowed}"
+        )
 
     def connect(principal: Principal, timeout_s: int) -> DbApiConnection:
         credentials = principal.snowflake
@@ -420,5 +457,7 @@ def snowflake_demo_backend(
         driver_errors=(sf.Error,),
         connection_errors=(sf.InterfaceError, sf.OperationalError),
         timeout_markers=(),
+        per_thread=False,
+        session_role=name,
         no_retry=True,
     )

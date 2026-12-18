@@ -72,7 +72,8 @@ class SqlBackend(Protocol):
     ``:name`` markers. A backend sends them beside the text and never writes a
     value into it (B3 tool contract revision 3.1, P5 and P6 binding)."""
 
-    platform: Platform
+    @property
+    def platform(self) -> Platform: ...
 
     def execute(
         self,
@@ -165,8 +166,14 @@ class DbApiBackend:
     infrastructure failure, mean the cached connection may be broken, so it is closed
     and dropped and the next call reconnects.
 
-    A DB-API connection is not safe across threads, so each thread gets its own
-    connection per principal. The lock guards only the cache.
+    A DB-API connection is not safe across threads, so by default each thread
+    gets its own connection per principal. With per_thread False one connection
+    per principal serves every thread, for a backend used by one thread at a
+    time, so the session opened ahead of a run is the one its statement uses.
+    The lock guards only the cache.
+
+    session_role is the warehouse role every session is pinned to and checked
+    against, or None when the backend pins no role beyond the credentials'.
 
     pharma_eval.warehouse.errors decides which errors are infrastructure failures. Those
     raise InfraError and end the run. The rest are statement errors the model sees.
@@ -178,14 +185,16 @@ class DbApiBackend:
     connect_errors: tuple[type[BaseException], ...] = (ConfigError,)
     connection_errors: tuple[type[BaseException], ...] = ()
     timeout_markers: tuple[str, ...] = ("timeout", "timed out", "time limit")
+    per_thread: bool = True
+    session_role: str | None = None
     _connections: dict[_ConnectionKey, DbApiConnection] = field(
         default_factory=dict, repr=False
     )
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
-    @staticmethod
-    def _key(principal: Principal) -> _ConnectionKey:
-        return _ConnectionKey(threading.get_ident(), principal)
+    def _key(self, principal: Principal) -> _ConnectionKey:
+        thread_id = threading.get_ident() if self.per_thread else 0
+        return _ConnectionKey(thread_id, principal)
 
     def _connection(self, principal: Principal, timeout_s: int) -> DbApiConnection:
         key = self._key(principal)
@@ -205,8 +214,9 @@ class DbApiBackend:
         return conn
 
     def open(self, principal: Principal, timeout_s: int) -> None:
-        """Open this thread's session for principal now, so its sign-in and
-        session checks run before any task statement."""
+        """Open the session for principal now, this thread's unless per_thread
+        is False, so its sign-in and session checks run before any task
+        statement."""
         self._connection(principal, timeout_s)
 
     def _drop(self, principal: Principal) -> None:

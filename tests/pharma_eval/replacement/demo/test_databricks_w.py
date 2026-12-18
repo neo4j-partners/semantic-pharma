@@ -13,14 +13,20 @@ driver's own, built offline from the options the demo passes. Acceptance rules:
 - Before any SQL connection opens, the SDK reads who signed in (SCIM Me, a
   REST read with no warehouse compute). A service principal's userName is its
   application id, and it must equal the reader application id the run
-  configures. A mismatch, an answer with no application id or an SDK error
-  ends the run with no SQL connection. A missing or malformed reader id is
-  refused when the backend is built.
+  configures. A mismatch, an answer with no application id or any failure of
+  the read (an SDK error, a rejected OAuth secret, exhausted retries) ends the
+  run with a typed error and no SQL connection. The read is tried once, with
+  no SDK retry, and its HTTP timeout is the statement timeout. A missing or
+  malformed reader id is refused when the backend is built.
+- The session opened ahead of the run is the one the task statement uses,
+  even when the statement runs on another thread.
 """
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass, field
+from datetime import timedelta
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
@@ -28,6 +34,7 @@ from unittest.mock import Mock
 import databricks.sql
 import pytest
 from databricks.sdk.errors import DatabricksError
+from databricks.sdk.retries import retried
 from databricks.sdk.service import iam
 from databricks.sql.auth.authenticators import AuthProvider
 from databricks.sql.auth.retry import CommandType, DatabricksRetryPolicy
@@ -152,8 +159,8 @@ def scim_me(user_name: str | None) -> iam.User:
 class Workspace:
     """databricks.sdk.WorkspaceClient, answering current_user.me()."""
 
-    answer: iam.User | DatabricksError = field(default_factory=lambda: scim_me(READER))
-    configs: list[object] = field(default_factory=list)
+    answer: iam.User | Exception = field(default_factory=lambda: scim_me(READER))
+    configs: list[Any] = field(default_factory=list)
     events: list[str] = field(default_factory=list)
 
     def __call__(self, *, config: object) -> SimpleNamespace:
@@ -162,7 +169,7 @@ class Workspace:
 
     def me(self) -> iam.User:
         self.events.append("me")
-        if isinstance(self.answer, DatabricksError):
+        if isinstance(self.answer, Exception):
             raise self.answer
         return self.answer
 
@@ -317,10 +324,16 @@ def test_the_reader_id_is_compared_as_an_application_id(
         pytest.param(scim_me("someone@example.com"), id="a-user"),
         pytest.param(scim_me(None), id="no-user-name"),
         pytest.param(DatabricksError("token rejected"), id="sdk-error"),
+        pytest.param(
+            ValueError("invalid_client: AADSTS7000215 invalid secret"),
+            id="oauth-secret",
+        ),
+        pytest.param(TimeoutError("Timed out after 0:05:00"), id="sdk-retries"),
+        pytest.param(RuntimeError("max attempts"), id="sdk-attempts"),
     ],
 )
 def test_any_other_sign_in_ends_the_run_before_sql(
-    driver: Driver, workspace: Workspace, answer: iam.User | DatabricksError
+    driver: Driver, workspace: Workspace, answer: iam.User | Exception
 ) -> None:
     workspace.answer = answer
     backend = databricks_demo_backend(**TARGET)
@@ -340,3 +353,47 @@ def test_a_missing_or_malformed_reader_id_is_refused_when_built(
         databricks_demo_backend(**{**TARGET, "reader_application_id": reader})
     assert workspace.events == []
     assert driver.calls == []
+
+
+def test_the_read_is_tried_once_within_the_statement_timeout(
+    driver: Driver, workspace: Workspace
+) -> None:
+    databricks_demo_backend(**TARGET).open(MARKET, 45)
+    [config] = workspace.configs
+    assert config.http_timeout_seconds == 45
+    clock = MARKET.databricks.sdk_config.call_args.kwargs["clock"]  # type: ignore[union-attr]
+    tries: list[int] = []
+
+    def request() -> None:
+        tries.append(1)
+        raise ConnectionError("connection reset")
+
+    # The SDK client wraps every request in this loop with the config's clock.
+    loop = retried(
+        is_retryable=lambda _: "retryable", timeout=timedelta(seconds=300), clock=clock
+    )
+    with pytest.raises(TimeoutError):
+        loop(request)()
+    assert tries == [1]
+
+
+def test_the_databricks_demo_pins_no_session_role(
+    driver: Driver, workspace: Workspace
+) -> None:
+    assert databricks_demo_backend(**TARGET).session_role is None
+
+
+def test_the_session_opened_ahead_serves_the_task_on_another_thread(
+    driver: Driver, workspace: Workspace
+) -> None:
+    backend = databricks_demo_backend(**TARGET)
+    backend.open(MARKET, 45)
+    rows: list[list[list[Any]]] = []
+    worker = threading.Thread(
+        target=lambda: rows.append(backend.execute(TASK, MARKET, 10, 45).rows)
+    )
+    worker.start()
+    worker.join()
+    assert rows == [[["Commercial"]]]
+    assert workspace.events == ["me", "sql"]
+    assert len(driver.calls) == 1

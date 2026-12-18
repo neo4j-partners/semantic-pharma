@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from databricks.sdk import core
+from databricks.sdk.clock import Clock
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
 from pharma_eval.warehouse.config import ConfigError, _load_yaml, normalize_host
@@ -66,12 +67,17 @@ class DatabricksCredentials:
         return client_id
 
     def sdk_config(
-        self, host_url: str | None = None, env: Mapping[str, str] | None = None
+        self,
+        host_url: str | None = None,
+        env: Mapping[str, str] | None = None,
+        *,
+        clock: Clock | None = None,
     ) -> core.Config:
         """A databricks.sdk Config that signs in as this principal with OAuth M2M.
 
         The host is DATABRICKS_HOST. host_url overrides it; the harness passes its
-        normalized endpoint URL.
+        normalized endpoint URL. clock, when given, is the clock the SDK's retry
+        loop reads.
         """
 
         names = [*self.keys] if host_url else [*self.keys, DATABRICKS_HOST_ENV]
@@ -83,6 +89,7 @@ class DatabricksCredentials:
                 client_id=client_id,
                 client_secret=client_secret,
                 auth_type=DATABRICKS_AUTH_TYPE,
+                clock=clock,
             )
         except ValueError as exc:
             # The SDK masks secret attributes, but its config dump still names the

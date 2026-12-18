@@ -85,6 +85,16 @@ def test_role_config_ignores_an_exported_admin_profile(
     assert config.client_id == "0000-app-id"
 
 
+def test_a_databricks_config_takes_the_given_retry_clock(offline_sdk: Path) -> None:
+    from databricks.sdk.clock import RealClock
+
+    env = {"ROLE_ID": "0000-app-id", "ROLE_SECRET": SECRET}
+    creds = DatabricksCredentials("ROLE_ID", "ROLE_SECRET")
+    clock = RealClock()
+    assert creds.sdk_config(HOST, env, clock=clock).clock is clock
+    assert isinstance(creds.sdk_config(HOST, env).clock, RealClock)
+
+
 def test_databricks_config_errors_hide_the_sdk_config_dump(
     offline_sdk: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
