@@ -28,7 +28,7 @@
 
 ## 6C.4 Send the packet for independent review
 
-- [ ] Use the [decision record](README.md#decision-record) for both legs. Include code, rate and configuration expiry conditions, unresolved items and next evidence owner. Preserve the exact control limits and predeclared pass rule.
+- [ ] Use the [decision record](CUTOVER.md#decision-record) for both legs. Include code, rate and configuration expiry conditions, unresolved items and next evidence owner. Preserve the exact control limits and predeclared pass rule.
 - [ ] Label every unpriced, unsupported or incomplete leg SKIP. Present any eligible leg to [R](R-independent-review.md) without spending or modifying the candidate.
 
 ## Acceptance and handoff

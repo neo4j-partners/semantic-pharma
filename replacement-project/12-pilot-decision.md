@@ -1,4 +1,19 @@
-# Public pilot decision
+# Internal demo and live spending limits
+
+**Run the [internal demo](next-assignements/README.md) offline.** Use app traces and any comparable saved public answers for a directional comparison. No separate reviewer, auditor account, query-history export or December 22 recording is required. Keep role-based access, masking and read-only controls. Mark observed measurements, estimates and unknowns separately.
+
+**New paid runs remain on hold.** The replacement command uses simulated services. Current blockers for a fresh comparison include a live execution path, a compatible model route, confirmed remaining budgets and enforceable upper bounds. Removing the auditor does not supply those missing pieces.
+
+If a fresh run becomes feasible, opopo can check the following without a formal review meeting.
+
+- Use public Q1, MARKET_ACCESS and warehouse tools only. Check actual roles and required governance before inference. Run Azure first and then eligible Snowflake, one worker and one attempt per platform.
+- Allow at most one physical task SQL submission, two physical answering requests and one physical blind extraction per attempt. Disable retries and redirects. Stop on a second requested tool execution or an uncertain charge.
+- Keep cumulative spend within $50 on Databricks including Gateway usage for both platforms and $50 on Snowflake. Include setup, failures, idle time and shutdown. Use verified applicable published rates, reserve before spending and skip unpriced work. No additional paid services.
+- Show the observed fact matches out of eight, elapsed time, tokens, application SQL calls and approximate cost when available. Label the sample size and limitations. Never turn missing policy evidence into a passing formal score.
+
+## Earlier cutover decision
+
+The following record applies only to full release qualification. It is retained for historical context.
 
 **December 18, 2026.** The [offline review](03-delivery-plan.md#phase-5--qualify-the-candidate-offline) pins original candidate `eaa418e2` and its dependency lock. The [reviewed corrections](13-cutover-review.md#verification-after-corrections) passed offline at `b0c1c070` under that same lock. Any change to enable live execution requires a new tested revision.
 

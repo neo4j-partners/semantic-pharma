@@ -22,7 +22,7 @@
 
 ## R.3 Record separate decisions
 
-- [ ] Record reviewer, coordinator, timestamp, artifact digests, authorized maximum quantities and spend, readiness conditions, and reasons in the [decision record](README.md#decision-record). Only mark PROCEED when all required evidence is present and the request is within existing authority.
+- [ ] Record reviewer, coordinator, timestamp, artifact digests, authorized maximum quantities and spend, readiness conditions, and reasons in the [decision record](CUTOVER.md#decision-record). Only mark PROCEED when all required evidence is present and the request is within existing authority.
 - [ ] Route eligible work to [6A](6A-limited-live-pilot.md). If both legs are skipped, preserve the decision and issue list with no live work. Record the hold for 6R. Do not waive requirements to obtain a comparison.
 
 ## Acceptance and handoff

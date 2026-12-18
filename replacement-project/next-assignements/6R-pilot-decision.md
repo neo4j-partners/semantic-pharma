@@ -27,4 +27,4 @@
 
 ## Acceptance and handoff
 
-Give the coordinator the redacted [decision record](README.md#decision-record), evidence digests and rollback reference. Reproduce defects offline, rebuild the candidate and revisit E2, 6C and R as needed. A hold, failed leg or unresolved cost cannot be converted into a retirement approval.
+Give the coordinator the redacted [decision record](CUTOVER.md#decision-record), evidence digests and rollback reference. Reproduce defects offline, rebuild the candidate and revisit E2, 6C and R as needed. A hold, failed leg or unresolved cost cannot be converted into a retirement approval.

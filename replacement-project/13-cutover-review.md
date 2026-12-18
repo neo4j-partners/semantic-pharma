@@ -160,7 +160,7 @@ timeout 300 python -m pytest --disable-socket -q \
 
 ## Next assignments
 
-Use the [incoming team handoff](next-assignements/README.md) for individual requirements, dependencies and verification. It separates the proposed pilot implementation and caller migrations from the review estimates below.
+For the internal walkthrough use the [demo checklist](next-assignements/DEMO-internal-comparison.md). The [deferred cutover handoff](next-assignements/CUTOVER.md) preserves the original requirements. It separates the proposed pilot implementation and caller migrations from the review estimates below.
 
 The original [delivery estimate](03-delivery-plan.md) measures the original scope. A1, B1 and C1 reached their offline checkpoints. The remaining tasks need implementation or review. A passing spike does not authorize live execution. Re-estimate 6C and 7D once the experiments resolve the open choices.
 

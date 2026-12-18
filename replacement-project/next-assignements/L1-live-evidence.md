@@ -37,4 +37,4 @@
 
 ## Acceptance and handoff
 
-Complete with a [sanitized report](README.md#completion-report) for both platforms, even if either is blocked. Flag any expiring evidence immediately. Preserve incomplete records for reconciliation, leave affected legs at SKIP and send the missing proof to its owner. A missing authorization or expired window gives no permission to rerun the tool check. External waits, actual capture and remediation are outside this estimate.
+Complete with a [sanitized report](CUTOVER.md#completion-report) for both platforms, even if either is blocked. Flag any expiring evidence immediately. Preserve incomplete records for reconciliation, leave affected legs at SKIP and send the missing proof to its owner. A missing authorization or expired window gives no permission to rerun the tool check. External waits, actual capture and remediation are outside this estimate.

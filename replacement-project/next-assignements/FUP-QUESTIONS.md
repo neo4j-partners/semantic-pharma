@@ -1,8 +1,10 @@
 # Follow-up questions on the handoff README
 
-Review of [README.md](README.md) on 2026-12-18, against the checkout on `replacement/langgraph-mlflow` at `f8a99617`.
+Review of [the original README](CUTOVER.md) on 2026-12-18, against the checkout on `replacement/langgraph-mlflow` at `f8a99617`.
 
-The checks below describe the original snapshot. [Round 2](#follow-up-questions-round-2) adds L1 and updates the [current task directory](README.md#task-directory).
+The checks below describe the original snapshot. [Round 2](#follow-up-questions-round-2) adds L1 and updates the [cutover task directory](CUTOVER.md#task-directory).
+
+**Scope update after round 2.** Use the [internal demo handoff](README.md) for current assignments. Ryan clarified that this is an approximate internal comparison. No independent reviewer, auditor account, query-history export or December 22 capture is required. The answers below document the earlier cutover plan. The spending limits, access controls and restrictions on live work still apply.
 
 ## Checked and consistent
 
@@ -49,7 +51,7 @@ The incoming sessions have yet to confirm their assignments. Have the incoming t
 
 6. **Where do updates go?** The README says to choose one place for updates. Is that the CSV in Git, an external tracker, or `03-delivery-plan.md`? If it is an external tracker, which one?
 
-**Use the individual task files in Git for day-to-day tracking.** Fill the Owner cells, check off requirements and append a dated [completion report](README.md#completion-report) with the revision, status and sanitized evidence. The coordinator records acceptance or blockers there and updates [the original delivery plan](../03-delivery-plan.md) only when an original milestone changes. Leave [the CSV](assignments.csv) as an import snapshot. No external tracker is required.
+**Use the individual task files in Git for day-to-day tracking.** Fill the Owner cells, check off requirements and append a dated [completion report](CUTOVER.md#completion-report) with the revision, status and sanitized evidence. The coordinator records acceptance or blockers there and updates [the original delivery plan](../03-delivery-plan.md) only when an original milestone changes. Leave [the CSV](cutover-assignments.csv) as an import snapshot. No external tracker is required.
 
 7. **Are builders Codex sessions, Claude sessions or people?** The budget rule says to use the existing Codex allowance only. The model names Sol and Astra are not defined in this README. `team/README.md` defines them as `gpt-6.2-sol` and `gpt-6.3-astra`. Should the README link that definition? Which of the 26 new task IDs may use Astra? The roster marks complex tasks only for the old 30 assignments.
 
@@ -66,7 +68,7 @@ The incoming sessions have yet to confirm their assignments. Have the incoming t
 
 9. **Who approves the proposed tasks?** P1 to P4 and M1 to M4 have the state "Proposed". Does the coordinator accept them, or do they need your approval before a builder starts?
 
-**The coordinator may accept P1–P4 for offline work** after checking prerequisites, overlap and existing implementations. They fit the authorized offline replacement. M1–M4 are marked **Deferred** in the [directory](README.md#task-directory). Their estimates are proposals. Implementation waits for a passing [6R](6R-pilot-decision.md) and Ryan’s separate retirement approval. Planning or inventory does not authorize removal, paid work or service changes.
+**The coordinator may accept P1–P4 for offline work** after checking prerequisites, overlap and existing implementations. They fit the authorized offline replacement. M1–M4 are marked **Deferred** in the [directory](CUTOVER.md#task-directory). Their estimates are proposals. Implementation waits for a passing [6R](6R-pilot-decision.md) and Ryan’s separate retirement approval. Planning or inventory does not authorize removal, paid work or service changes.
 
 10. **Is a Snowflake 5.x lab allowed?** D1 compares connector 4.8.1 with 5.4.0 in a separate environment. Your earlier decision pinned `snowflake-connector-python>=4.8.1,<5`. The project rules require approval for a new dependency. Does a lab-only install of 5.4.0 need your approval, and is testing 5.x still wanted given the pin?
 
@@ -153,7 +155,7 @@ Have `opopo` obtain the original handle and trusted UUID from the prior custodia
 
 22. **Should the live evidence collection get its own task file?** Answer 11 adds a collection step for `dbx` and `snow` outside the 53 h 15 min estimate. Answer 6 makes the task files the tracker. Without a file, this step has no owner cell, finish conditions or completion report. Should `opopo` write one, for example `L1-live-evidence.md`, with an estimate and a CSV row?
 
-**Yes. Added [L1 · Collect platform and budget evidence](L1-live-evidence.md)** with four assignable rows in [the CSV](assignments.csv). Allow 120 minutes of work alongside the offline waves. Start the time-sensitive Snowflake preparation at intake. [6C](6C-pilot-readiness.md) now consumes L1 and E2 together. An explicit, documented gap lets review continue to a SKIP decision. Live execution, approval waits and remediation are outside this estimate. The revised backlog contains 27 tasks, 97 sub-tasks and 55 h 15 min of effort.
+**Yes. Added [L1 · Collect platform and budget evidence](L1-live-evidence.md)** with four assignable rows in [the CSV](cutover-assignments.csv). Allow 120 minutes of work alongside the offline waves. Start the time-sensitive Snowflake preparation at intake. [6C](6C-pilot-readiness.md) now consumes L1 and E2 together. An explicit, documented gap lets review continue to a SKIP decision. Live execution, approval waits and remediation are outside this estimate. The revised backlog contains 27 tasks, 97 sub-tasks and 55 h 15 min of effort.
 
 23. **Where is the earlier connection-verification authorization recorded?** Answer 11 says it covers free read-only identity and metadata checks. `dbx` and `snow` need a link to its exact wording to know what they may run without a new exception.
 
@@ -189,8 +191,8 @@ Run `quickstart` in a clean integration checkout first. [The branch check](../ru
 
 26. **Should this checkout be cleaned before wave 1?** This checkout holds the uncommitted PyArrow proposal, the `14-setup-and-run.md` edits and untracked docs such as `docs/code-review.md` and `scripts/setup_databricks_mcp.py`. Answer 3 says to keep the proposal in its own checkout. Should those edits move to a separate branch or worktree first, so builders who start here get the committed lock?
 
-**Leave this checkout as it is.** Create the clean worktrees from the committed integration revision. Uncommitted and untracked files stay here. Verify clean status and the [committed lock digest](README.md#baseline-to-preserve) in each new worktree. Do not stash, move, delete or commit the local proposal, setup changes or unrelated files to make room for wave 1.
+**Leave this checkout as it is.** Create the clean worktrees from the committed integration revision. Uncommitted and untracked files stay here. Verify clean status and the [committed lock digest](CUTOVER.md#baseline-to-preserve) in each new worktree. Do not stash, move, delete or commit the local proposal, setup changes or unrelated files to make room for wave 1.
 
 27. **Who folds these answers into README.md, and when?** Several answers change the instructions: task files as tracker, the Sol and Astra rule, the collection step, `team-review` scope and owner names. Builders read the README brief, not this file. Should `opopo` update the README before dispatching A2, B2 and D1? Answer 7 links `team/roster.toml` for the model definitions. That file has only the IDs. The descriptions are in `team/README.md`. Should the README link both?
 
-**`opopo` owns the instructions before dispatch.** I updated the [handoff README](README.md#first-shift) in this revision with the interim roles, tracker, worktree policy, [model descriptions](../team/README.md#models-and-skills), [model IDs](../team/roster.toml), L1 and the limits of `team-review`. The incoming coordinator still needs to confirm actual assignees and their starting SHA. No builders were launched by this review.
+**`opopo` owns the instructions before dispatch.** I updated the [handoff README](CUTOVER.md#first-shift) in this revision with the interim roles, tracker, worktree policy, [model descriptions](../team/README.md#models-and-skills), [model IDs](../team/roster.toml), L1 and the limits of `team-review`. The incoming coordinator still needs to confirm actual assignees and their starting SHA. No builders were launched by this review.
