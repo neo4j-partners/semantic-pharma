@@ -1,5 +1,7 @@
 # Replace the benchmark runtime with LangGraph and MLflow
 
+**[Start here · Setup and run guide](14-setup-and-run.md)** — copy the Mac commands to install the locked environment, run and replay four offline cases, inspect results and preview the next team assignment.
+
 **Cutover is on hold.** The [18 December review](13-cutover-review.md) compares 18 library versions, tests proposed upgrades and records the remaining release blockers. Use the offline command below for verification. Live execution and retirement of the original commands still require separate decisions.
 
 **Decision** — replace the agent runtime and evaluation framework in full. LangGraph owns section execution and individual conversations. Open-source MLflow GenAI owns experiment evidence and scoring execution. Databricks AI Gateway remains the proven source of authentication and token accounting. The project owns the pharmaceutical tools and the scientific rules of the benchmark.
@@ -62,6 +64,7 @@ The two invented questions exercise checkpoint and reporting behavior. An equal 
 | [11 · Snowflake qualification](11-snow-qualification.md) | Which checks are simulated, which evidence is unavailable and why Snowflake N is disabled. |
 | [12 · Public pilot decision](12-pilot-decision.md) | Which case to run first if every charge can be bounded and why the current live run is skipped. |
 | [13 · Cutover review](13-cutover-review.md) | Tested dependency versions, reproduced failures, fixes, remaining blockers and parallel work assignments. |
+| [14 · Setup and run](14-setup-and-run.md) | How to run locally, check configuration, coordinate the team and decide when a live pilot can start. |
 | [Team guide](team/README.md) and [launcher](start-agent-team) | How to preview a wave, assign models, run parallel work and review the combined result. |
 
 Preview the first three assignments from the repository root with `./replacement-project/start-agent-team --phase 0 --dry-run`. This reads the plan without opening Codex sessions.
