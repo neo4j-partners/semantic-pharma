@@ -177,7 +177,6 @@ max-complexity = 10
 "src/pharma_infra/fabric/principals.py" = ["C901", "S105", "T201"]
 "src/pharma_infra/fabric/smoke.py" = ["T201"]
 "src/pharma_infra/fabric/workspace.py" = ["T201"]
-"src/pharma_infra/neo4j/aura.py" = ["ANN401"]
 "src/pharma_infra/neo4j/local.py" = ["T201"]
 "src/pharma_load/cli.py" = ["PLC0415"]
 "src/pharma_load/databricks_loader.py" = ["ANN401"]
