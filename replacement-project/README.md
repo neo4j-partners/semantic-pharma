@@ -12,7 +12,7 @@
 | Total effort | 73 person-hours, including 7 hours of independent review |
 | Elapsed working time | 35 hours first pass with up to three builders, lead coordination and independent review. Allow 42–45 hours with contingency. |
 | Excluded time | External waits, approvals, upstream Snowflake graph provisioning and data loads |
-| Status | Implementation underway. See the [tracker and approved limits](03-delivery-plan.md#approved-scope-and-operating-limits). |
+| Status | **28 of 38 tasks accepted**, representing 57 of 73 estimated hours (78%). [Offline qualification](03-delivery-plan.md#phase-5--qualify-the-candidate-offline) passed at `eaa418e2`. The [live pilot](12-pilot-decision.md) was skipped. The original runtime remains available. |
 | Reference | `25c02e52`, the same tree as `27a5815f`. See the phase 0 review for lock and fixture digests. |
 
 ## Inspect the offline example
@@ -78,9 +78,27 @@ Preview the first three assignments from the repository root with `./replacement
 | Live validation | A bounded pilot on public questions with an explicit cap and comparison criteria. | opopo records public cases and acceptance thresholds at 6C. The approved project caps are $50 per platform. All gateway usage counts toward Databricks. |
 | Release | Switch between batches after matching the reference and rehearsing rollback. | The release owner records the selection at 7R. Separate old and new experiments and checkpoints. |
 
+## Repeat the offline isolation check
+
+Run this from the repository root in the locked environment. It blocks imports of the legacy runtime and scorer before pytest collects the replacement tests. The separate historical reference tests still need the original implementation.
+
+```bash
+MLFLOW_DISABLE_TELEMETRY=true LANGSMITH_TRACING=false LANGCHAIN_OPENAI_TCP_KEEPALIVE=0 uv run --locked python - <<'PY'
+import sys
+
+import pytest
+
+retired = ("agent", "bench", "holdout_key", "records", "scoring")
+for name in retired:
+    sys.modules[f"pharma_eval.{name}"] = None
+
+raise SystemExit(pytest.main(["-q", "--disable-socket", "tests/pharma_eval/replacement"]))
+PY
+```
+
 ## Independent review
 
-The review added explicit checks for portable extraction, audit coverage across failed attempts, governance before inference and historical comparison rules. The revised estimate separates shared dependencies, both warehouses’ history checks, secondary reporting and Snowflake N qualification. The [delivery plan](03-delivery-plan.md) includes these changes. The added checks are pending implementation.
+The team tested portable extraction, audit coverage across failed attempts, governance before inference and historical comparison rules offline. The [delivery plan](03-delivery-plan.md) records each decision. The [Snowflake qualification record](11-snow-qualification.md) identifies the outstanding checks that require recorded evidence or a provisioned graph.
 
 ## Time-sensitive dependency
 
@@ -98,4 +116,4 @@ The strongest release test is a **failed attempt that already executed SQL**. A 
 
 Use the task ID from the delivery plan. Name the files owned, predecessor commit, observable behavior, negative test and applicable A01–A13 checks. Return a focused change with the tested commit, evidence location, unresolved differences and next dependency. opopo records the independent verdict in the tracker on integration. Keep secrets, raw SQL, real traces and sealed materials outside this folder.
 
-**Working-tree note.** The current [manifest check](../src/pharma_eval/agent/manifest.py) includes untracked paths outside `docs/`. This root-level planning directory counts until included in a committed baseline. Run a frozen reference from its own clean checkout. Keep the guard intact.
+**Working-tree note.** The legacy [manifest check](../src/pharma_eval/agent/manifest.py) includes untracked paths outside `docs/`. Run a frozen reference from its own clean checkout. Keep the guard intact.

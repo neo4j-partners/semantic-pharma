@@ -28,11 +28,11 @@
 | 4E · Databricks history | Attribute repeated executions, role-scoped reads and Genie statements. | M | 2 h | 100% |
 | 4F · Snowflake N qualification | Verify the upstream mapping tools and compare their behavior with S after SF-033. | S | 1 h | 0% |
 | 4R · Integrated rehearsal | Run a complete offline section and rescore it from stored evidence. | S | 1 h | 100% |
-| 5A · Recovery tests | Interrupt execution, restart and verify stops and spend. | M | 2 h | 0% |
-| 5B · Reference comparison | Compare decisions, denominators and statistics on fixed examples. | M | 2 h | 0% |
-| 5C · Isolation tests | Check prompt visibility, audit completeness and access boundaries. | M | 2 h | 0% |
-| 5R · Offline release decision | Review the test results and freeze an eligible candidate. | S | 30 min | 0% |
-| 6C · Pilot readiness | Pin approved cases, targets, budget and decision criteria. | S | 1 h | 0% |
+| 5A · Recovery tests | Interrupt execution, restart and verify stops and spend. | M | 2 h | 100% |
+| 5B · Reference comparison | Compare decisions, denominators and statistics on fixed examples. | M | 2 h | 100% |
+| 5C · Isolation tests | Check prompt visibility, audit completeness and access boundaries. | M | 2 h | 100% |
+| 5R · Offline release decision | Review the test results and freeze an eligible candidate. | S | 30 min | 100% |
+| 6C · Pilot readiness | Pin approved cases, targets, budget and decision criteria. | S | 1 h | 50% |
 | 6A · Limited live pilot | Run a bounded comparison using isolated experiments. | M | 1 h 30 min | 0% |
 | 6R · Pilot decision | Classify all discrepancies before authorizing retirement. | S | 1 h | 0% |
 | 7D · Downstream callers | Move remaining imports in infrastructure, Snowflake utilities and live scripts. | M | 2 h | 0% |
@@ -174,7 +174,7 @@ xol approved the corrected offline implementation after opopo verified the integ
 
 ## Phase 3 · Preserve evidence and score outcomes
 
-**Offline implementation in progress.** The CLI assigns 3A–3C in parallel. The integration engineer owns experiment records and import boundaries, the replay engineer owns coverage and deterministic MLflow replay, and the composition engineer owns the candidate command and its integrated examples. Every attempt leaves evidence, including attempts that never produce a final answer.
+**Accepted offline.** The team implemented attempt tracking, extraction and audit in parallel. The integrated command links attempt evidence to deterministic MLflow replay, including attempts that never produce a final answer.
 
 - **3A.** Use native checkpoints with distinct attempt threads. Keep section progress separate. Exercise a model error after SQL, a retry and a restart. Preserve every attempt's trace and usage. Prevent duplicate recovery of the same external action.
 - **3B.** In `evaluation/extract.py` and `evaluation/scorers.py`, bind a strict positional Pydantic schema through `create_agent` and read `structured_response`. Export JSON Schema with its version and digest. Test invalid output, quote retry, transport exhaustion, tolerance, ordering, refusals and unread outcomes. Keep the key isolated. Save validated evidence once for deterministic rescoring.
@@ -190,7 +190,7 @@ xol approved the corrected offline implementation after opopo verified the integ
 
 ## Phase 4 · Execute and compare sections
 
-**Offline implementation in progress.** The CLI owns section control and statistical analysis. snow owns the Snowflake matcher and conditional graph qualification. dbx owns the independent Databricks history checks. With 3R accepted, dbx and snow worked concurrently on 4E and 4C in separate modules. The reporting engineer takes 4D after 4B. One reproducible section runs to completion or stops with an explicit reason.
+**Accepted for the supported offline scenarios.** After 3R, dbx and snow implemented their history checks in parallel with section control and statistical analysis. The reporting engineer completed 4D after 4B. Two Snowflake tasks still require external evidence.
 
 - **4A.** In `benchmark.py`, use LangGraph for section transitions. Respect the frozen order and plan's concurrency rules. Count billed usage across attempts, preserve existing resume policy unless changed explicitly, and stop on uncertain spend or changed inputs.
 - **4B.** In `analysis.py`, reproduce the B2 and B3 paired analyses separately. Check equal question weighting, seeded resampling, stratification and Holm adjustment against A13 before accepting library substitutions.
@@ -200,7 +200,7 @@ xol approved the corrected offline implementation after opopo verified the integ
 - **4F.** After 4C and the upstream mapping contract and graph, qualify SF-021 with SF-032 paired fixtures and reject wrong-warehouse snapshots. Keep Snowflake N disabled if inputs are unavailable. A four-arm pilot cannot proceed until this check passes.
 - [x] **4R.** Run a seeded offline section, stop, resume and rebuild its report from recorded traces, extraction evidence and warehouse fixtures. Confirm no new inference or SQL occurs during deterministic rescoring.
 
-**4R decision for supported offline combinations.** The paired W/K rehearsal stopped after one case and resumed to four. A new process rebuilt the same report from the local MLflow, checkpoint and independent synthetic history evidence, without new inference or warehouse calls. All four synthetic scores were 1. Missing leak-check evidence keeps the release gate closed. Cost accounting in this exercise uses synthetic receipts, not a live billing integration.
+**4R decision, milestone `706ddfdb` on the integration branch.** The paired W/K rehearsal stopped after one case and resumed to four. A new process rebuilt the same report from the local MLflow, checkpoint and independent synthetic history evidence, without new inference or warehouse calls. All four synthetic scores were 1. Missing leak-check evidence keeps the release gate closed. Cost accounting in this exercise uses synthetic receipts.
 
 The review covered load stops during checkpoint writes, one active Genie request, immutable attempt identities, incomplete history, and missing or stale evidence on restart. The current comparison uses the declared Holm family size even when pairs are unavailable. Explicit historical mode preserves the earlier B3 behavior. Missing attempts cannot silently improve scheduled results or remove known spending. Route metrics exclude terminal infrastructure, overflow and cutoff cases and include failed submitted SQL.
 
@@ -210,16 +210,27 @@ xol accepted the supported offline scope after the reporting corrections. The co
 
 ## Phase 5 · Qualify the candidate offline
 
-**Offline qualification in progress.** Separate reviewers are checking recovery, parity and isolation against the integrated build. Demonstrate that the replacement satisfies the agreed rules before spending money.
+**Accepted for offline use.** Three parallel assignments checked recovery, parity and isolation against the integrated build. The remaining live prerequisites are recorded in phase 6.
 
 - **5A.** Interrupt at checkpoint and billing boundaries. Test unfinished attempts, completed questions, exhausted limits and changed manifests. Confirm no automatic replay when a charge is uncertain.
 - **5B.** Compare eligible populations, strict results, governance decisions, statistical intervals and report totals. Account for each difference against the phase 0 decision record.
 - **5C.** Inspect graph state, tool artifacts, stored traces, logs and reports for unintended disclosure. Clear inherited service credentials in offline fixtures. Verify missing evidence stops publication and one role cannot inherit another's session.
-- [ ] **5R.** Run the integrated offline suite, lint, format, types and import checks. Record the tested candidate commit and dependency lock. Resolve all unexplained differences before the pilot.
+- [x] **5R.** Run the integrated offline suite, lint, format, types and import checks. Record the tested candidate commit and dependency lock. Resolve all unexplained differences before the pilot.
+
+**5R decision, 2026-12-18.** opopo accepted code `eaa418e20237ea03ceb4cca3e596d0e0730337a1` for offline use after resolving xol’s two review conditions. The SHA-256 of `uv.lock` is `12c0bb2bb74d22754d9f981990e7cd9bab89764cea44afc7c62cf6c08b8be08b`. The review covers the supported combinations in 2R. It does not clear 4C, 4F or live execution.
+
+| Verification | Result |
+|---|---|
+| [Recovery](../tests/pharma_eval/replacement/verification/test_recovery.py) | Interruptions before inference, after SQL and after trace settlement preserved attempt identity and prior spend. Unknown charges stopped automatic replay. |
+| [Reference comparison](../tests/pharma_eval/replacement/verification/test_parity.py) | Eight scheduled runs produced nine attempt traces and six strict scores. Four runs entered the paired analysis and three entered the effort summary. The successful retry scored 1 and retained the earlier violation in governance. Unread extraction remains unscored. The candidate preserves independently verified policy evidence where the reference left it blank. |
+| [Isolation](../tests/pharma_eval/replacement/verification/test_isolation.py) | Removing evidence stopped publication and identified the affected run. The [pool regression](../tests/pharma_eval/replacement/sf_history/test_pool.py) now separates different principals with the same display name on one thread. Credential and trace settings are cleared before collection and before each test. |
+| Independent review | The original trial now uses the native extractor and scorer. All 625 replacement tests passed [with legacy imports blocked](README.md#repeat-the-offline-isolation-check). The [publication tests](../tests/pharma_eval/replacement/rehearsal/test_publication.py) require saved conversation checkpoints, receipts and ordered tool evidence to agree before MLflow feedback is written, including the single-case path. |
+
+The full offline suite passed 6,572 tests with 13 Docker tests deselected. All 12 launcher tests, Ruff checks and formatting, mypy, dependency checks and ten import contracts passed. Warnings include the Snowflake connector’s optional pandas/PyArrow constraint, unrecorded Snowflake fixtures and SDK deprecations. Synthetic results establish behavior on these fixtures only.
 
 ## Phase 6 · Validate with a limited live pilot
 
-**Pending.** Authorization is limited to the public pilot and cumulative caps above. Verify candidate eligibility, rates and reservation bounds before dispatch.
+**Live pilot skipped under the approved pricing limits.** The [pilot decision](12-pilot-decision.md) proposes a serial public Q1 run with warehouse tools only. The readiness inventory is complete. Live route qualification, billing bounds, per-call reservations and independent evidence collection are unresolved. Neither platform received a billable pilot request. Authorization is limited to the public pilot and cumulative caps above. Verify candidate eligibility, rates and reservation bounds before dispatch.
 
 - **6C → 6A.** Before execution, record the approved public cases, target identities, model settings, cap, run order and acceptance thresholds. Confirm that no frozen batch will change. Require R3-10 through R3-14 before a live S comparison and passed 4F before Snowflake N. Check all Databricks principals against the deployed governance definitions before any Databricks warehouse run. Use existing comparable evidence where possible. Bound any new reference calls within the same approved budget.
 - **6A → 6R.** Execute the candidate and any necessary reference runs from separate pinned checkouts, isolated experiments and distinct attempt IDs. Run serially for reliable attribution. Compare only shared capabilities. Evaluate new Snowflake N separately against its approved contract.
@@ -227,7 +238,7 @@ xol accepted the supported offline scope after the reporting corrections. The co
 
 ## Phase 7 · Retire the original implementation
 
-**Pending.** Leave one supported runtime and evaluation path. Follow the [migration map and rollback procedure](05-migration.md).
+**Deferred until 6R passes.** Keep the original runtime and evaluator available for the reference comparison. Follow the [migration map and rollback procedure](05-migration.md) after live acceptance.
 
 - **7D first.** Update consumers in `pharma_eval/sf`, Snowflake setup and tool checks, `scripts/live/` and `pharma_infra`, including shared role definitions. Prove those entry points import cleanly and run their offline tests. Check the dependency map before handing the branch to all three builders.
 - **7A.** Remove old model clients, registry, loop, batch runner and obsolete command wiring. Remove obsolete handler factories in the semantic packages after migrating every caller, including the standalone Neo4j tool command. Remove dependencies only after checking all remaining callers.
