@@ -83,7 +83,12 @@ def _namespace(name: str) -> str:
 
 @dataclass(frozen=True)
 class TableScope:
-    """The fully qualified tables one platform may read, in its own case."""
+    """The fully qualified tables one platform may read, in its own case.
+
+    Defense in depth, not the boundary: a statement that names no table, such
+    as SELECT current_metastore(), passes. The reader's grants are the
+    boundary.
+    """
 
     platform: Platform
     tables: frozenset[str]
