@@ -13,13 +13,15 @@ from __future__ import annotations
 import contextlib
 import re
 import threading
+import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
 import sqlglot
 from databricks import sql as dbsql
-from databricks.sdk.core import oauth_service_principal
+from databricks.sdk import WorkspaceClient
+from databricks.sdk.core import Config, oauth_service_principal
 from databricks.sdk.errors import DatabricksError
 from databricks.sql.auth.retry import DatabricksRetryPolicy
 from databricks.sql.backend.thrift_backend import ThriftDatabricksClient
@@ -252,15 +254,48 @@ def pin_no_resend(conn: DbApiConnection) -> None:
         setattr(policy, counter, 0)
 
 
+def confirm_reader(config: Config, reader: uuid.UUID) -> None:
+    """Raise InfraError unless config signs in as the reader service principal.
+
+    SCIM Me is a workspace REST read with no warehouse compute. A service
+    principal's userName is its application id.
+    """
+    try:
+        me = WorkspaceClient(config=config).current_user.me()
+    except DatabricksError as exc:
+        raise InfraError("could not read which principal signed in") from exc
+    try:
+        signed_in = uuid.UUID(me.user_name or "")
+    except ValueError:
+        signed_in = None
+    if signed_in != reader:
+        raise InfraError(
+            f"the demo reads as application {reader}, but {me.user_name!r} signed in"
+        )
+
+
 def databricks_demo_backend(
-    *, host: str, http_path: str, warehouse_id: str, catalog: str
+    *,
+    host: str,
+    http_path: str,
+    warehouse_id: str,
+    catalog: str,
+    reader_application_id: str,
 ) -> DbApiBackend:
     """Azure Databricks SQL warehouse for one demo run, with no resends.
 
     The target is checked before sign-in: the path must be the configured
     warehouse's, and never the shared warehouse. Each principal signs in with
-    its role's OAuth client from the environment.
+    its role's OAuth client from the environment, and must be the reader
+    service principal named by reader_application_id before any SQL session
+    opens.
     """
+    try:
+        reader = uuid.UUID(reader_application_id)
+    except ValueError as exc:
+        raise ConfigError(
+            f"the reader application id {reader_application_id!r} is not a UUID"
+        ) from exc
     if not _WAREHOUSE_ID.fullmatch(warehouse_id) or warehouse_id == SHARED_WAREHOUSE:
         raise ConfigError(f"the demo cannot run on warehouse {warehouse_id!r}")
     if http_path != WAREHOUSE_PATH.format(warehouse_id):
@@ -277,6 +312,7 @@ def databricks_demo_backend(
                 f"principal {principal.name} has no Databricks credentials"
             )
         config = profile.sdk_config(url)
+        confirm_reader(config, reader)
 
         def credentials_provider() -> object:
             return oauth_service_principal(config)
