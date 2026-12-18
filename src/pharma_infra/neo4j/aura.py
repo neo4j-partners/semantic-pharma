@@ -8,9 +8,10 @@ reports each outcome at the end and exits nonzero when either failed.
 Open 6 decides the tier. The default is a vector-optimized Professional
 instance at 4GB. Free is still available with AURA_TIER=free.
 
-Credentials never enter the repo. neo4j-cli stores them as a dbms credential in
-its own config, and ``create`` writes the login to the root ``.env`` (mode 600).
-The initial password goes only to that file, never to a log.
+Credentials never enter the repo. ``create`` writes the login to the root
+``.env`` (mode 600), then stores it as a neo4j-cli dbms credential in neo4j-cli's
+own config. The initial password goes only to those two places, never to a log
+or a command line.
 """
 
 from __future__ import annotations
@@ -33,7 +34,7 @@ from pharma_infra.core.cli import CommandGroup
 from pharma_infra.core.context import Completed, Context, InfraConfigError, InfraError
 from pharma_infra.neo4j import aura_ids, aura_replies
 from pharma_infra.neo4j.aura_instances import BOTH, AuraInstance, select
-from pharma_settings import FILE_MODE, EnvFileError, read_env_file
+from pharma_settings import FILE_MODE, EnvFileError, read_env_file, update_env
 from pharma_settings.neo4j_instance import Neo4jInstance
 
 ACTIONS = ("create", "show", "pause", "stop", "resume", "smoke", "delete", "record-ids")
@@ -49,6 +50,7 @@ GET_PLACEHOLDER = (
     '"vector_optimized":true}}'
 )
 SMOKE_PLACEHOLDER = '{"rows":[{"ok":1}]}'
+CREDENTIALS_PLACEHOLDER = "[]"
 # Scope flags and their settings. Only create requires them. The other actions
 # pass each one when it is set, else neo4j-cli uses its aura workspace default.
 SCOPE_FLAGS = (
@@ -81,13 +83,17 @@ end and exits 1 when either failed. pause, resume and delete ask once for both.
 actions:
   create  Create each instance and write its login to .env: AURA_INSTANCE_ID,
           NEO4J_URI, NEO4J_USERNAME and NEO4J_PASSWORD, with the TWO_ prefix for
-          dev (mode 600). neo4j-cli also stores the login as a dbms credential,
-          AURA_DBMS_CREDENTIAL and TWO_AURA_DBMS_CREDENTIAL. When .env
-          already holds NEO4J_* values, for example for the local Docker database,
-          create names them and asks before it replaces them. When an instance
-          with the same name exists, create writes its id, and NEO4J_URI from
-          neo4j-cli aura instance get when .env has none. Its password cannot
-          be read back. create stops for an instance when two instances have
+          dev (mode 600). It then stores each login as the neo4j-cli dbms
+          credential that smoke uses, named by AURA_DBMS_CREDENTIAL and
+          TWO_AURA_DBMS_CREDENTIAL, one instance at a time. A stored credential
+          with that name is replaced. When .env already holds NEO4J_* values,
+          for example for the local Docker database, create names them and asks
+          before it replaces them. When an instance with the same name exists,
+          create writes its id, and NEO4J_URI from neo4j-cli aura instance get
+          when .env has none. Its password cannot be read back, so create
+          stores the dbms credential from .env only when .env holds the
+          password and its URI is this instance's. Run create again to repair a
+          lost credential. create stops for an instance when two instances have
           the name, and when its id setting is set but the named instance is
           missing or has another id, so it never makes a second instance beside
           the recorded one. When neo4j-cli fails after printing output, or the
@@ -134,6 +140,8 @@ month while running for each instance (about $260 a month at the default
 # One lock for the settings file and for stdout, so two instances working in
 # parallel never write .env at the same moment or interleave a printed line.
 _LOCK = threading.Lock()
+# Held while one instance changes neo4j-cli's dbms credentials.
+_CREDENTIAL_LOCK = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -222,17 +230,14 @@ def _reuse(
     ctx: Context, scope: list[str], inst: AuraInstance, instance_id: str
 ) -> None:
     """Write the id and, when .env has none, the URI of an existing instance.
+    Then store the dbms credential from .env, when .env holds a password and
+    its URI points at this instance.
 
     The id is saved first, so a failed ``instance get`` cannot lose it.
     """
     uri_key = inst.key("NEO4J_URI")
     _save(ctx, {inst.id_key: instance_id})
     _say(f"{inst.id_key}={instance_id}")
-    ctx.log(
-        "Aura shows the password only once, at create. Set "
-        f"{inst.key('NEO4J_PASSWORD')} from where it was saved then: the .env "
-        "create wrote, or a .aura-create-*.json file next to it."
-    )
     try:
         info = _get_info(ctx, scope, instance_id)
     except InfraError:
@@ -264,6 +269,19 @@ def _reuse(
             f"{uri_key} in {ctx.env_file} is not this instance's connection URL. "
             "Keeping it."
         )
+    login = _login(inst, _file_values(ctx))
+    if login["NEO4J_PASSWORD"] and _points_at(login["NEO4J_URI"], instance_id):
+        login["NEO4J_USERNAME"] = login["NEO4J_USERNAME"] or "neo4j"
+        _store_credential(ctx, inst, login)
+        return
+    ctx.log(
+        f"{inst.label}: dbms credential "
+        f"{ctx.get(inst.key('AURA_DBMS_CREDENTIAL'))} is not stored, because "
+        f".env has no {inst.key('NEO4J_PASSWORD')} for {instance_id}. Aura shows "
+        "the password only once, at create. Set it from where it was saved "
+        "then: the .env create wrote, or a .aura-create-*.json file next to it. "
+        "Then run create again."
+    )
 
 
 def instance_by_name(ctx: Context, scope: list[str], inst: AuraInstance) -> str | None:
@@ -306,6 +324,14 @@ def instance_by_name(ctx: Context, scope: list[str], inst: AuraInstance) -> str 
     return found
 
 
+def _login(inst: AuraInstance, values: Mapping[str, str]) -> dict[str, str]:
+    """The unprefixed NEO4J_* login of ``inst`` from ``values``."""
+    return {
+        key: values.get(inst.key(key), "")
+        for key in ("NEO4J_URI", "NEO4J_USERNAME", "NEO4J_PASSWORD")
+    }
+
+
 def _make(ctx: Context, scope: list[str], inst: AuraInstance, size: list[str]) -> None:
     """Create the instance. The confirms were asked before this runs."""
     name, tier = ctx.get(inst.key("AURA_INSTANCE_NAME")), ctx.get("AURA_TIER")
@@ -316,7 +342,7 @@ def _make(ctx: Context, scope: list[str], inst: AuraInstance, size: list[str]) -
     done = ctx.execute(
         ["neo4j-cli", "aura", "instance", "create", *scope, "--rw", "--wait",
          "--format", "json", "--name", name, "--type", tier,
-         "--credential-name", ctx.get(inst.key("AURA_DBMS_CREDENTIAL")), *size],
+         "--no-credential-storage", *size],
     )  # fmt: skip
     if ctx.dry_run:
         done = Completed(0, CREATE_PLACEHOLDER)
@@ -355,8 +381,67 @@ def _make(ctx: Context, scope: list[str], inst: AuraInstance, size: list[str]) -
     _save(ctx, values)
     for key in (inst.id_key, inst.key("NEO4J_URI"), inst.key("NEO4J_USERNAME")):
         _say(f"{key}={values[key]}")
+    _store_credential(ctx, inst, _login(inst, values))
     if tier != "free":
         _check_vector(ctx, scope, values[inst.id_key])
+
+
+def _credentials(ctx: Context) -> dict[str, str]:
+    """The stored dbms credentials, name to URI. Never their passwords."""
+    out = ctx.capture(
+        CREDENTIALS_PLACEHOLDER,
+        ["neo4j-cli", "credential", "dbms", "list", "--format", "json"],
+    )
+    return {c.name: c.uri or "" for c in aura_replies.parse_credentials(out)}
+
+
+def _store_credential(
+    ctx: Context, inst: AuraInstance, login: Mapping[str, str]
+) -> None:
+    """Store ``login`` as the dbms credential ``smoke`` uses, in place of any
+    credential with that name.
+
+    ``login`` holds NEO4J_URI, NEO4J_USERNAME and NEO4J_PASSWORD. neo4j-cli
+    reads them from a mode 600 file, so the password is never on a command
+    line. One instance at a time: neo4j-cli rewrites one config file, and two
+    saves at the same moment lose one.
+    """
+    name = ctx.get(inst.key("AURA_DBMS_CREDENTIAL"))
+    uri = login["NEO4J_URI"]
+    with _CREDENTIAL_LOCK:
+        if name in _credentials(ctx):
+            # neo4j-cli saves a taken name as <name>-1, so remove it first.
+            _run_credential(ctx, ["neo4j-cli", "credential", "dbms", "remove",
+                                  name, "--rw", "--yes", "--force"])  # fmt: skip
+        with tempfile.TemporaryDirectory() as scratch:
+            login_file = Path(scratch) / "login.env"
+            if not ctx.dry_run:
+                update_env(login, login_file)
+            _run_credential(ctx, ["neo4j-cli", "credential", "dbms", "add",
+                                  "--name", name, "--env", str(login_file),
+                                  "--rw"])  # fmt: skip
+        if not ctx.dry_run and _credentials(ctx).get(name) != uri:
+            raise InfraError(
+                f"neo4j-cli did not store dbms credential {name} for {uri}. "
+                "Check neo4j-cli credential dbms list, then run "
+                "pharma-infra neo4j aura create again"
+            )
+    verb = "[dry-run] Would store" if ctx.dry_run else "Stored"
+    ctx.log(f"{inst.label}: {verb} dbms credential {name} for {uri}.")
+
+
+def _run_credential(ctx: Context, args: list[str]) -> None:
+    """Run one ``neo4j-cli credential dbms`` change. Its output is not printed."""
+    done = ctx.execute(args)
+    if done.stderr:
+        with _LOCK:
+            sys.stderr.write(done.stderr)
+    if done.returncode != 0:
+        raise InfraError(
+            f"neo4j-cli credential dbms {args[3]} failed with exit code "
+            f"{done.returncode}. .env keeps the login. Run pharma-infra neo4j "
+            "aura create again to store the credential"
+        )
 
 
 def _check_vector(ctx: Context, scope: list[str], instance_id: str) -> None:

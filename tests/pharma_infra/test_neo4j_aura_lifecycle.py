@@ -25,6 +25,7 @@ from ._aura_fakes import (
     run_scored,
 )
 from ._aura_fakes import cloud as cloud
+from ._aura_fakes import credentials as credentials
 from ._aura_fakes import env as env
 from ._aura_fakes import no_db_id_read as no_db_id_read
 

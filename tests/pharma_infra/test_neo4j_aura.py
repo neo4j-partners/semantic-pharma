@@ -17,6 +17,8 @@ from pharma_settings import ENV_FILE_VAR, read_env_file, update_env
 from ._aura_fakes import (
     AURA_URI,
     CREATE,
+    CRED_ADD,
+    CRED_REMOVE,
     GET,
     INSTANCE,
     LIST,
@@ -31,6 +33,7 @@ from ._aura_fakes import (
     run_scored,
 )
 from ._aura_fakes import cloud as cloud
+from ._aura_fakes import credentials as credentials
 from ._aura_fakes import env as env
 from ._aura_fakes import no_db_id_read as no_db_id_read
 
@@ -50,10 +53,92 @@ def test_create_writes_the_login_to_env(make_ctx, cloud, env, tmp_path, capsys) 
     assert create[4:8] == SCOPE
     assert _after(create, "--type") == "free"
     assert _after(create, "--name") == "semantic-pharma"
-    assert _after(create, "--credential-name") == "semantic-pharma-aura"
+    # neo4j-cli saves no credential itself: it renames on a clash, and two
+    # parallel saves lose one. create saves it after .env is written.
+    assert "--no-credential-storage" in create
+    assert "--credential-name" not in create
     assert "--region" not in create
     out = capsys.readouterr().out
     assert f"AURA_INSTANCE_ID={INSTANCE}\nNEO4J_URI={AURA_URI}\n" in out
+
+
+def test_create_stores_the_login_as_the_dbms_credential(  # type: ignore[no-untyped-def]
+    make_ctx, cloud, env, credentials
+) -> None:
+    assert run_scored(make_ctx(env), "create") == 0
+    login = {
+        "NEO4J_URI": AURA_URI,
+        "NEO4J_USERNAME": "neo4j",
+        "NEO4J_PASSWORD": PASSWORD,
+    }
+    assert credentials.added == [("semantic-pharma-aura", login, 0o600)]
+    assert credentials.saved == {"semantic-pharma-aura": login}
+    add = _calls(cloud, *CRED_ADD)[0]
+    assert "--rw" in add
+    assert not any(PASSWORD in arg for call in cloud.calls for arg in call)
+    assert not _calls(cloud, *CRED_REMOVE)
+
+
+def test_create_replaces_a_stale_credential_of_the_same_name(  # type: ignore[no-untyped-def]
+    make_ctx, cloud, env, credentials
+) -> None:
+    old = "neo4j+s://8c9d0e1f.databases.neo4j.io"
+    credentials.saved["semantic-pharma-aura"] = {"NEO4J_URI": old}
+    credentials.saved["other"] = {"NEO4J_URI": "bolt://x"}
+    assert run_scored(make_ctx(env), "create") == 0
+    assert _calls(cloud, *CRED_REMOVE) == [
+        [*CRED_REMOVE, "semantic-pharma-aura", "--rw", "--yes", "--force"]
+    ]
+    assert credentials.saved["semantic-pharma-aura"]["NEO4J_URI"] == AURA_URI
+    assert credentials.saved["other"] == {"NEO4J_URI": "bolt://x"}
+
+
+def test_create_fails_when_the_credential_is_not_stored(  # type: ignore[no-untyped-def]
+    make_ctx, cloud, env, tmp_path
+) -> None:
+    cloud.responses[CRED_ADD] = Completed(0)
+    with pytest.raises(InfraError, match="did not store dbms credential"):
+        run_scored(make_ctx(env), "create")
+    # The login is in .env, so create again can store it.
+    assert read_env_file(tmp_path / ".env")["NEO4J_PASSWORD"] == PASSWORD
+
+
+def test_create_fails_when_the_credential_add_fails(  # type: ignore[no-untyped-def]
+    make_ctx, cloud, env, tmp_path
+) -> None:
+    cloud.responses[CRED_ADD] = Completed(1, "", "Error: bad\n")
+    with pytest.raises(InfraError, match="credential dbms add failed with exit code 1"):
+        run_scored(make_ctx(env), "create")
+    assert read_env_file(tmp_path / ".env")["NEO4J_PASSWORD"] == PASSWORD
+
+
+def test_create_reuse_stores_the_credential_from_env(  # type: ignore[no-untyped-def]
+    make_ctx, shell, env, tmp_path, credentials, capsys
+) -> None:
+    login = {
+        "NEO4J_URI": AURA_URI,
+        "NEO4J_USERNAME": "neo4j",
+        "NEO4J_PASSWORD": PASSWORD,
+    }
+    update_env(login, tmp_path / ".env")
+    credentials.saved["semantic-pharma-aura"] = {"NEO4J_URI": "neo4j+s://gone.x"}
+    shell.responses[LIST] = _ok({"data": [{"name": "semantic-pharma", "id": INSTANCE}]})
+    shell.responses[GET] = _ok({"data": {"id": INSTANCE, "vector_optimized": True}})
+    assert run_scored(make_ctx(env), "create") == 0
+    assert not _calls(shell, *CREATE)
+    assert credentials.saved == {"semantic-pharma-aura": login}
+    captured = capsys.readouterr()
+    assert PASSWORD not in captured.out + captured.err
+
+
+def test_create_reuse_without_a_password_stores_no_credential(  # type: ignore[no-untyped-def]
+    make_ctx, shell, env, credentials, capsys
+) -> None:
+    shell.responses[LIST] = _ok({"data": [{"name": "semantic-pharma", "id": INSTANCE}]})
+    shell.responses[GET] = _ok({"data": {"id": INSTANCE, "connection_url": AURA_URI}})
+    assert run_scored(make_ctx(env), "create") == 0
+    assert not _calls(shell, *CRED_ADD)
+    assert "semantic-pharma-aura is not stored" in capsys.readouterr().err
 
 
 def test_create_never_prints_the_password(  # type: ignore[no-untyped-def]
@@ -106,6 +191,8 @@ def test_create_reuse_keeps_a_different_uri(  # type: ignore[no-untyped-def]
     shell.responses[GET] = _ok({"data": {"id": INSTANCE, "connection_url": AURA_URI}})
     run_scored(make_ctx(env), "create")
     assert read_env_file(tmp_path / ".env") == {**LOCAL, "AURA_INSTANCE_ID": INSTANCE}
+    # The .env password is the local one, so no credential is stored from it.
+    assert not _calls(shell, *CRED_ADD)
     err = capsys.readouterr().err
     assert "WARN: NEO4J_URI in" in err
     assert LOCAL["NEO4J_URI"] not in err

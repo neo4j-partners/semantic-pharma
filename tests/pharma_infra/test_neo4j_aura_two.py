@@ -16,7 +16,17 @@ from pharma_infra.neo4j.aura_instances import BOTH, DEV, SCORED, select
 from pharma_settings import EnvFileError, read_env_file
 from pharma_settings.neo4j_instance import Neo4jInstance
 
-from ._aura_fakes import CREATE, DELETE, GET, LIST, PASSWORD, SCOPE, _ok
+from ._aura_fakes import (
+    CREATE,
+    DELETE,
+    GET,
+    LIST,
+    PASSWORD,
+    SCOPE,
+    CredentialStore,
+    _ok,
+)
+from ._aura_fakes import credentials as credentials
 from ._aura_fakes import env as env
 from .conftest import Asker, ContextFactory, FakeShell
 
@@ -107,10 +117,7 @@ def test_create_makes_both_instances(
     assert aura.run(ctx, "create") == 0
     created = {tuple(c[c.index("--name") :][:2]) for c in _calls_of(two_clouds, CREATE)}
     assert created == {("--name", "semantic-pharma"), ("--name", "semantic-pharma-dev")}
-    credentials = {
-        c[c.index("--credential-name") + 1] for c in _calls_of(two_clouds, CREATE)
-    }
-    assert credentials == {"semantic-pharma-aura", "semantic-pharma-dev-aura"}
+    assert all("--no-credential-storage" in c for c in _calls_of(two_clouds, CREATE))
     saved = read_env_file(ctx.env_file)
     assert saved["AURA_INSTANCE_ID"] == SCORED_ID
     assert saved["NEO4J_URI"] == SCORED_URI
@@ -121,6 +128,28 @@ def test_create_makes_both_instances(
     assert saved["TWO_NEO4J_PASSWORD"] == DEV_LOGIN
     assert stat.S_IMODE(ctx.env_file.stat().st_mode) == 0o600
     assert ids.calls == [(Neo4jInstance.SCORED, Neo4jInstance.DEV)]
+
+
+def test_create_stores_each_login_one_at_a_time(
+    make_ctx: ContextFactory,
+    two_clouds: FakeShell,
+    env: dict[str, str],
+    ids: IdRecorder,
+    credentials: CredentialStore,
+) -> None:
+    # neo4j-cli rewrites one credential file, so two saves at once lose one.
+    assert aura.run(make_ctx(env), "create") == 0
+    assert credentials.most_at_once == 1
+    assert credentials.saved == {
+        "semantic-pharma-aura": {
+            "NEO4J_URI": SCORED_URI, "NEO4J_USERNAME": "neo4j",
+            "NEO4J_PASSWORD": PASSWORD,
+        },
+        "semantic-pharma-dev-aura": {
+            "NEO4J_URI": DEV_URI, "NEO4J_USERNAME": "neo4j",
+            "NEO4J_PASSWORD": DEV_LOGIN,
+        },
+    }  # fmt: skip
 
 
 def test_create_prints_no_password(

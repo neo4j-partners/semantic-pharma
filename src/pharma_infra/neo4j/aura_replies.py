@@ -51,6 +51,14 @@ class CreatedInstance(_Reply):
     password: str | None = None
 
 
+class DbmsCredential(_Reply):
+    """One item of ``neo4j-cli credential dbms list``. The reply also holds the
+    password, which is never read."""
+
+    name: str
+    uri: str | None = None
+
+
 def _unwrap(payload: object) -> object:
     """``.data // .``: the ``data`` member when it is set, else the whole reply."""
     if isinstance(payload, dict) and payload.get("data") not in (None, False):
@@ -98,6 +106,19 @@ def parse_instances(text: str) -> list[InstanceSummary]:
     if not isinstance(items, list):
         raise InfraError(f"{what} did not print a list of instances")
     return [_model(InstanceSummary, item, what) for item in items]
+
+
+def parse_credentials(text: str) -> list[DbmsCredential]:
+    """The reply of ``credential dbms list``. A reply that is not a list raises,
+    so it is never read as no credentials. JSON ``null`` is an empty list, as
+    Go prints a nil slice."""
+    what = "neo4j-cli credential dbms list"
+    items = _load(text, what)
+    if items is None:
+        return []
+    if not isinstance(items, list):
+        raise InfraError(f"{what} did not print a list of credentials")
+    return [_model(DbmsCredential, item, what) for item in items]
 
 
 def parse_created(text: str) -> CreatedInstance | None:

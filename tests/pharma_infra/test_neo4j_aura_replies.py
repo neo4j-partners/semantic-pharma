@@ -94,3 +94,39 @@ def test_a_created_reply_holds_the_login() -> None:
 @pytest.mark.parametrize("text", ["not json", "[1]", '{"data": {"id": 5}}'])
 def test_a_created_reply_of_the_wrong_shape_is_none(text: str) -> None:
     assert aura_replies.parse_created(text) is None
+
+
+# The shape of `neo4j-cli credential dbms list --format json` (v1.20.0), as
+# printed on 2026-12-17, with the password replaced.
+RECORDED_CREDENTIALS = [
+    {"database_name": "neo4j", "default": False, "embed_credential": "",
+     "name": "semantic-pharma-aura-1", "password": "hunter2-secret",
+     "uri": "neo4j+s://4e5f6a7b.databases.neo4j.io", "username": "neo4j"},
+]  # fmt: skip
+
+
+def test_the_recorded_credential_list_is_read() -> None:
+    [item] = aura_replies.parse_credentials(_text(RECORDED_CREDENTIALS))
+    assert (item.name, item.uri) == (
+        "semantic-pharma-aura-1",
+        "neo4j+s://4e5f6a7b.databases.neo4j.io",
+    )
+    assert "hunter2-secret" not in repr(item)
+
+
+@pytest.mark.parametrize("reply", ["[]", "null"])
+def test_an_empty_credential_list_is_no_credentials(reply: str) -> None:
+    assert aura_replies.parse_credentials(reply) == []
+
+
+@pytest.mark.parametrize("reply", ['"text"', '{"name": "x"}', "7"])
+def test_a_credential_list_that_is_not_a_list_raises(reply: str) -> None:
+    with pytest.raises(InfraError, match="did not print a list of credentials"):
+        aura_replies.parse_credentials(reply)
+
+
+def test_a_credential_without_a_name_raises_and_never_quotes_it() -> None:
+    reply = [{"uri": "bolt://x", "password": "hunter2-secret"}]
+    with pytest.raises(InfraError, match=r"check: name") as caught:
+        aura_replies.parse_credentials(_text(reply))
+    assert "hunter2-secret" not in str(caught.value)
