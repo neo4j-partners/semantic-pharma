@@ -1,0 +1,1 @@
+Document the implemented workflow using verified paths and examples. Check links and SVG references. Distinguish rehearsal from execution and preserve approval and rollback boundaries. Do not change code, statistical rules or progress.

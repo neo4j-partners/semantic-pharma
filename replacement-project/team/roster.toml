@@ -1,0 +1,60 @@
+# Model IDs are for Codex engineering sessions, not benchmark models.
+[models]
+complex = "gpt-6.3-astra"
+standard = "gpt-6.2-sol"
+docs = "gpt-6-luna"
+
+# Existing Codex threads take these assignments when opopo releases them.
+# Remove an entry only if opopo explicitly reassigns it to a fresh CLI worker.
+[specialists]
+1D = "snow"
+2A = "snow"
+2C = "dbx"
+4C = "snow"
+4E = "dbx"
+4F = "snow"
+
+# Each row releases one group of concurrent writers. Columns follow A, B, C.
+# The work plan, not this table, holds completion and review decisions.
+[waves]
+0 = [["0A","0B","0C"], ["0D","0E"]]
+1 = [["1A","1B","1D"], ["1C"]]
+2 = [["2A","2B","2C"]]
+3 = [["3A","3B","3C"]]
+4 = [["4A","4B","4C"], ["4F","4D","4E"]]
+5 = [["5A","5B","5C"]]
+6 = [["6C"], ["6A"]]
+7 = [["7D"], ["7A","7B","7C"]]
+
+# ID = [lane, role, model tier, exclusive work area]. Test files follow their owners.
+[assignments]
+0A = ["A","author","complex","Offline LangGraph trial and ordered tool tests under tests/pharma_eval/replacement/execution/"]
+0B = ["B","author","complex","Isolated MLflow trace trial and fixtures under tests/pharma_eval/replacement/traces/"]
+0C = ["C","inventory","standard","Public baseline examples under tests/fixtures/replacement/ and caller inventory in the handoff"]
+0D = ["A","author","complex","Portable structured output trial in tests/pharma_eval/replacement/execution/"]
+0E = ["B","author","complex","Checkpoint and concurrency trial under tests/pharma_eval/replacement/traces/"]
+1A = ["A","author","complex","src/pharma_eval/graph.py, candidate entry point and graph tests. Coordinate packaging changes with opopo"]
+1B = ["B","author","complex","src/pharma_eval/experiment.py, dataset definitions, first deterministic scorer and their tests"]
+1D = ["C","author","standard","Shared roles in pharma_settings, sf/plan.py, sf/preflight.py and direct consumer imports. Exclude 1A/1B files"]
+1C = ["C","author","complex","Warehouse tools and preflight under src/pharma_eval/tools/ including SQL limits and governance tests"]
+2A = ["A","author","complex","K prompt, tools/snowflake.py and K/S tests"]
+2B = ["B","author","complex","tools/neo4j.py, Neo4j domain operations and N tests"]
+2C = ["C","author","complex","tools/databricks.py, tools/genie.py, Databricks domain operations and D/G tests"]
+3A = ["A","author","complex","Attempt and checkpoint lifecycle in graph.py and benchmark.py, recovery tests"]
+3B = ["B","author","complex","evaluation/extract.py, evaluation/scorers.py and accuracy tests"]
+3C = ["C","author","complex","evaluation/audit.py and governance tests"]
+4A = ["A","author","complex","Section control in benchmark.py and scheduling tests"]
+4B = ["B","author","complex","Paired estimators in analysis.py and statistical fixtures"]
+4C = ["C","author","complex","Snowflake statement attribution and session history in evaluation/, matching tests"]
+4F = ["A","author","complex","Snowflake N contract and parity qualification tests. Keep disabled if upstream evidence is absent"]
+4D = ["B","author","standard","Secondary reports in analysis.py and corresponding fixtures"]
+4E = ["C","author","complex","Databricks and Genie history under evaluation/ and attribution tests"]
+5A = ["A","verifier","complex","Interruption and recovery tests only"]
+5B = ["B","verifier","standard","Offline parity and population tests only"]
+5C = ["C","verifier","complex","Isolation and evidence tests plus tests/conftest.py"]
+6C = ["C","inventory","standard","Read-only pilot readiness inventory. Identify missing owner decisions"]
+6A = ["A","author","complex","Read-only pilot procedure review. No service calls or live execution"]
+7D = ["C","author","complex","Remaining external callers, Snowflake utilities, infrastructure and script imports and caller tests"]
+7A = ["A","author","complex","Retire superseded agent code and tests. Move live callers first. opopo owns shared packaging"]
+7B = ["B","author","complex","Retire superseded scoring code and tests, leaving historical evidence unchanged"]
+7C = ["C","docs","docs","Runbook and contributor documentation under docs/ only. opopo verifies rollback independently"]

@@ -1,0 +1,71 @@
+# Replace the benchmark runtime with LangGraph and MLflow
+
+**Decision** — replace the agent runtime and evaluation framework in full. LangGraph owns section execution and individual conversations. Open-source MLflow GenAI owns experiment evidence and scoring execution. Databricks AI Gateway remains the proven source of authentication and token accounting. The project owns the pharmaceutical tools and the scientific rules of the benchmark.
+
+**Portability rule.** The application defines the fields it needs. The framework chooses how a compatible model returns them. A model-specific request format, parser or SDK schema helper does not belong in the benchmark. Keep the model’s answer free-form for the existing experiment and apply structured output in the isolated blind extractor.
+
+**Start with [phase 0](03-delivery-plan.md#phase-0--evaluate-the-replacement).** Three builders can test the native graph, score a stored trace and freeze reference examples in parallel. Then test provider portability and interrupted recovery. The first decision takes an estimated 4½ working hours including review. No cloud calls are needed for this phase.
+
+| Project measure | Proposed baseline |
+|---|---|
+| Scope | 8 phases, 38 tasks, 30 minutes to 3 hours each |
+| Total effort | 73 person-hours, including 7 hours of independent review |
+| Elapsed working time | 35 hours first pass with up to three builders, lead coordination and independent review. Allow 42–45 hours with contingency. |
+| Excluded time | External waits, approvals, upstream Snowflake graph provisioning and data loads |
+| Status | Implementation underway. See the [tracker and approved limits](03-delivery-plan.md#approved-scope-and-operating-limits). |
+| Reference | `next` at `27a5815f` on 2026-12-17. Recheck the baseline and estimate at the first review. |
+
+## Project documents
+
+| Read this | To decide |
+|---|---|
+| [01 · Architecture and benchmark](01-architecture.md) | How the two graphs, trusted evaluation, warehouse access and module boundaries fit together. Includes the architecture diagram and contributor rules. |
+| [02 · Component decisions](02-components.md) | Which native APIs to use, why MLflow was selected and where each library's responsibility ends. |
+| [03 · Delivery plan](03-delivery-plan.md) | Who builds what, in which order, with effort estimates, dependencies and phase reviews. This is the progress tracker. |
+| [04 · Acceptance tests](04-acceptance.md) | How to test one complete warehouse question and prove benchmark behavior across 13 scenarios. |
+| [05 · Migration and rollback](05-migration.md) | What to retire, which callers must move, which cleanup proposals still matter and how to recover from a failed release. |
+| [06 · Databricks research](06-databricks.md) | How to switch models behind the gateway while preserving a shared JSON Schema, usage attribution and SQL evidence. |
+| [07 · Snowflake research](07-snowflake.md) | How to isolate sessions, match bound statements and qualify the five Neo4j mapping tools. |
+| [08 · SDK review](08-sdk-review.md) | Which custom clients to retire with the runtime, which infrastructure already uses SDKs and what to test separately. |
+| [09 · Databricks readiness](09-dbx-readiness.md) and [Snowflake readiness](09-snow-readiness.md) | Which platform charges have published rates, which bounds are missing and what to skip. |
+| [10 · Caller ownership](10-caller-ownership.md) | Which task owns each of the 135 callers and where to look for hidden consumers. |
+| [Team guide](team/README.md) and [launcher](start-agent-team) | How to preview a wave, assign models, run parallel work and review the combined result. |
+
+Preview the first three assignments from the repository root with `./replacement-project/start-agent-team --phase 0 --dry-run`. This reads the plan without opening Codex sessions.
+
+**Team coordinator** — [opopo](03-delivery-plan.md#coordination-and-escalation) owns assignments and release decisions. Ask the relevant peer first about routine work. Send critical questions and final handoffs to opopo.
+
+## Decisions for the team
+
+| Decision | Default | Evidence or owner |
+|---|---|---|
+| Native agent | Start with LangChain's compiled LangGraph agent. Use an explicit LangGraph graph if tool order or stopping behavior requires it. | Reviewer at 0R checks a two-tool turn, partial failure, refusal and turn limit. |
+| Model access | Select a supported chat model in configuration. Keep the gateway for managed runs and allow a local open-weight model for development. | Builder A checks tool calling, limits and request attribution. Do not rebuild sign-in or metering. |
+| Structured output | Use the [standard agent response format](02-components.md#portable-structured-output) with a typed schema. Export JSON Schema for independent validation. | Builders A and B verify the same contract using two integrations. Changing models must require no edits to the graph, tools or scorers. |
+| Evidence | Use a local SQL-backed MLflow server for development and a separate checkpoint store. Keep evaluation keys outside agent access. | Builder B proves deterministic replay with no warehouse or model access. Review storage access and retention before the pilot. |
+| Benchmark parity | Freeze the existing behavior and explicitly name corrections, including missing audit evidence. | Builder C records examples. The reviewer rules on conflicting prose and fixtures before implementation. |
+| Arm coverage | Preserve all current warehouse and arm combinations. Qualify Snowflake N separately under the [Round 3 plan](../docs/plans/snowflake-round-three.md). | No four-arm Snowflake claim until the mapping contract, graph and tool comparisons pass. |
+| Live validation | A bounded pilot on public questions with an explicit cap and comparison criteria. | opopo records public cases and acceptance thresholds at 6C. The approved project caps are $50 per platform. All gateway usage counts toward Databricks. |
+| Release | Switch between batches after matching the reference and rehearsing rollback. | The release owner records the selection at 7R. Separate old and new experiments and checkpoints. |
+
+## Independent review
+
+The review added explicit checks for portable extraction, audit coverage across failed attempts, governance before inference and historical comparison rules. The revised estimate separates shared dependencies, both warehouses’ history checks, secondary reporting and Snowflake N qualification. The [delivery plan](03-delivery-plan.md) includes these changes. The added checks are pending implementation.
+
+## Time-sensitive dependency
+
+The [Round 3 tracker](../docs/plans/snowflake-round-three.md) targets **December 22, 2026** for R3-06. Capture a restricted sample of how Snowflake records a bound metric and policy call while the original query history is available. Task 4C uses it to verify that one execution is counted once. Continue offline work with synthetic cases if the sample is pending.
+
+## Where to draw the line
+
+Build one native execution path. Do not add a project model interface, SDK wrapper, handler registry, transcript translator, compatibility runner or evaluation engine. Use native tools and scorers for domain rules. If a framework feature falls short, record a failing example and choose a supported design before proceeding.
+
+Keep the existing data generation, infrastructure, warehouse deployment, semantic definitions and Neo4j knowledge logic. Move shared definitions and update direct callers as required. Handle independent resource ownership and teardown fixes on their own schedule.
+
+The strongest release test is a **failed attempt that already executed SQL**. A retry must have its own identity, preserve the earlier query and cost, produce one eligible outcome and remain auditable after the model and warehouse are disconnected. A clean demo alone cannot demonstrate this.
+
+## Handoff for each implementation task
+
+Use the task ID from the delivery plan. Name the files owned, predecessor commit, observable behavior, negative test and applicable A01–A13 checks. Return a focused change with the tested commit, evidence location, unresolved differences and next dependency. opopo records the independent verdict in the tracker on integration. Keep secrets, raw SQL, real traces and sealed materials outside this folder.
+
+**Working-tree note.** The current [manifest check](../src/pharma_eval/agent/manifest.py) includes untracked paths outside `docs/`. This root-level planning directory counts until included in a committed baseline. Run a frozen reference from its own clean checkout. Keep the guard intact.

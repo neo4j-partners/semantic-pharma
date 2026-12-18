@@ -1,0 +1,1 @@
+Independently exercise the assigned boundary. Check a passing case and an adverse example against the frozen design. An incomplete trace or omitted case cannot pass silently. Own tests and evidence only. Report implementation defects to opopo.

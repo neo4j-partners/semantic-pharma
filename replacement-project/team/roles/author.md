@@ -1,0 +1,1 @@
+Own only the assigned behavior and its tests. Trace inputs to consumers, write the failing or characterization case first and use native public APIs. Return a focused handoff including evidence, missing decisions and shared changes needed from opopo.

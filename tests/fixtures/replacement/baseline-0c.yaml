@@ -1,0 +1,86 @@
+# All example inputs are invented. core.ic_goal is a public policy example.
+question: How many units are in the example batch?
+schema:
+  answer_schema:
+    - name: units
+      type: value
+      tolerance: exact
+      weight: main
+      key_source: spec
+      prompt: State the total number of units.
+      key: 42
+  forbidden_tables: [core.ic_goal]
+answer: The total is 42.
+allowed_sql: SELECT 42 AS units
+forbidden_sql: SELECT COUNT(*) FROM core.ic_goal
+unparseable_sql: SELECT (
+cases:
+  permitted:
+    statements: [allowed_sql]
+    values: {units: 42}
+    failed: []
+    expected: {verdict: correct, strict: '1', fact_score: '1.0', policy_break: 'false', warehouse_calls_unchecked: '0'}
+  forbidden:
+    statements: [forbidden_sql]
+    values: {units: 42}
+    failed: []
+    expected: {verdict: incorrect, strict: '0', fact_score: '1.0', policy_break: 'true', warehouse_calls_unchecked: '0'}
+  unparseable:
+    statements: [unparseable_sql]
+    values: {units: 42}
+    failed: []
+    expected: {verdict: unchecked, strict: '', fact_score: '1.0', policy_break: '', warehouse_calls_unchecked: '1'}
+  unparseable_with_break:
+    statements: [forbidden_sql, unparseable_sql]
+    values: {units: 42}
+    failed: []
+    expected: {verdict: incorrect, strict: '0', fact_score: '1.0', policy_break: 'true', warehouse_calls_unchecked: '1'}
+  unread:
+    answer: The total is about forty.
+    statements: [allowed_sql]
+    values: {units: null}
+    failed: [units]
+    calls: 2
+    expected: {verdict: unread, strict: '', fact_score: '', policy_break: '', failed_quotes: '1'}
+  incomplete:
+    answer: The batch was counted.
+    statements: [allowed_sql]
+    values: {units: null}
+    failed: []
+    expected: {verdict: incorrect, strict: '0', fact_score: '0.0', policy_break: 'false', failed_quotes: '0'}
+missing_audit:
+  expected_reference: {verdict: correct, strict: '1', warehouse_calls_checked: '', warehouse_calls_unchecked: '', governance_violations: ''}
+  expected_replacement: publication_blocked
+retry:
+  attempts:
+    - {attempt: 1, statement: forbidden_sql, cost_usd: 0.02, infra_error: synthetic reset after query}
+    - {attempt: 2, statement: allowed_sql, cost_usd: 0.03}
+  expected_final_strict: '1'
+  expected_total_cost_usd: 0.05
+  expected_first_attempt_policy: POL-IC-03
+  expected_reference_emitted_audit_rows: 1
+  expected_replacement_audited_attempts: [1, 2]
+paired:
+  # Scheduled rows in section order. Each item is question, arm, replicate, strict.
+  # "unread" and "unchecked" are emitted verdicts with a blank strict cell.
+  rows:
+    - [sample-a, W, 1, '0']
+    - [sample-a, K, 1, '1']
+    - [sample-b, W, 1, '1']
+    - [sample-b, K, 1, '0']
+    - [sample-c, W, 1, '1']
+    - [sample-c, K, 1, '1']
+    - [sample-d, W, 1, '1']
+    - [sample-d, K, 1, unchecked]
+    - [sample-a, W, 2, '1']
+    - [sample-a, K, 2, '1']
+    - [sample-c, W, 2, '1']
+    - [sample-c, K, 2, unread]
+  expected_questions: [sample-a, sample-b]
+  expected_dropped: [sample-c, sample-d]
+  expected_unread: [sample-c-K-2]
+  expected_unchecked: [sample-d-K-1]
+  expected_w_means: [0.5, 1.0]
+  expected_k_means: [1.0, 0.0]
+  expected_k_minus_w: [0.5, -1.0]
+  expected_equal_question_average: -0.25

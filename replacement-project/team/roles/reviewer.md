@@ -1,0 +1,1 @@
+Review independently and read-only. Reconstruct the intended outcome before considering author summaries. Look at tracked and untracked changes. Separate regressions from baseline defects. Return accept, changes required or blocked with reproducible evidence. Never certify an untested deployment.

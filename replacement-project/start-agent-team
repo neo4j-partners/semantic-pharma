@@ -1,0 +1,438 @@
+#!/usr/bin/env python3
+"""Start the semantic-pharma replacement team. Requires Python 3.11+."""
+
+# Standalone development CLI, independent of application packages and settings.
+# ruff: noqa: T201
+import argparse
+import concurrent.futures
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess  # noqa: TID251 - standalone CLI, like scripts/dev
+import sys
+import tempfile
+import tomllib
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
+Assignment = tuple[str, str, str, str, str]
+Job = tuple[str, str, str, list[str], str]
+PLAN = Path(__file__).resolve().parent
+ROOT = PLAN.parent
+KIT = PLAN / "team"
+CONTACTS = KIT / "threads.local.toml"
+TRACKER = PLAN / "03-delivery-plan.md"
+MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/+-]*")
+TASK_ROW = re.compile(r"^\| (\d[A-Z]) · ([^|]+)\|[^\n]*\| (\d+)% \|$", re.M)
+RESULTS = {"READY_FOR_REVIEW", "BLOCKED", "COMPLETE", "ACCEPT", "CHANGES_REQUIRED"}
+
+
+def read(path: Path) -> str:
+    text = path.read_text(encoding="utf-8").strip()
+    if not text:
+        raise ValueError(f"Empty file: {path}")
+    return text
+
+
+def arguments() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--phase", type=int, choices=range(8), default=0)
+    parser.add_argument("--wave", type=int, choices=(1, 2), default=None)
+    parser.add_argument(
+        "--dry-run", action="store_true", help="Preview only. Never run Codex."
+    )
+    parser.add_argument(
+        "--lane",
+        action="append",
+        choices=("A", "B", "C"),
+        help="Select only this builder lane. Repeat for additional lanes.",
+    )
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
+        "--review", action="store_true", help="Independent read-only phase review"
+    )
+    modes.add_argument(
+        "--lead",
+        action="store_true",
+        help="Interactive integration helper reporting to opopo, waits for scope",
+    )
+    modes.add_argument(
+        "--sdk", action="store_true", help="Read-only infrastructure SDK review"
+    )
+    parser.add_argument(
+        "--work",
+        action="store_true",
+        help="Enable local writes for the selected wave or lead",
+    )
+    parser.add_argument(
+        "--model", metavar="ID", help="Override the model for all selected sessions"
+    )
+    parser.add_argument(
+        "--agent-model",
+        action="append",
+        default=[],
+        metavar="LANE=ID",
+        help="Override a selected lane such as A, B or C",
+    )
+    parser.add_argument(
+        "--goal", default="", help="Optional detail within the existing assignment"
+    )
+    args = parser.parse_args()
+    if (args.wave or args.lane) and (args.review or args.lead or args.sdk):
+        parser.error("--wave and --lane apply to builders only")
+    if args.work and (args.review or args.sdk or args.phase == 6):
+        parser.error(
+            "Reviews, SDK checks and phase 6 are read-only. Run the pilot separately."
+        )
+    if args.sdk and args.phase:
+        parser.error("--sdk is independent of delivery phases")
+    if args.model is not None and not MODEL_ID.fullmatch(args.model):
+        parser.error("invalid model ID")
+    return args
+
+
+def select(
+    args: argparse.Namespace, roster: dict[str, Any], tracker: str
+) -> list[Assignment]:
+    phase = str(args.phase)
+    rows = TASK_ROW.findall(tracker)
+    status = {key: int(pct) for key, _, pct in rows}
+    assignments = roster["assignments"]
+    expected = set(assignments) | {f"{n}R" for n in range(8)}
+    if len(rows) != len(expected) or set(status) != expected:
+        raise ValueError("Delivery IDs and roster disagree. Check the tracker table.")
+    if set(roster["specialists"]) - set(assignments):
+        raise ValueError("Unknown specialist task in roster.")
+    for number in range(8):
+        listed = [t for group in roster["waves"][str(number)] for t in group]
+        planned = sorted(t for t in assignments if t.startswith(str(number)))
+        if sorted(listed) != planned or not planned:
+            raise ValueError(f"Wave assignments disagree for phase {number}")
+    if not set(status.values()) <= {0, 50, 100}:
+        raise ValueError("Tracker must use 0%, 50% or 100%")
+    if args.sdk:
+        return [
+            (
+                "SDK",
+                "SDK",
+                "inventory",
+                "standard",
+                "Assess 08-sdk-review.md against the current checkout.",
+            )
+        ]
+    if args.lead or args.review:
+        role = "lead" if args.lead else "reviewer"
+        area = (
+            "Inspect integration readiness for opopo. Do not issue a review verdict."
+            if args.lead
+            else "Review this phase and its acceptance evidence."
+        )
+        return [
+            (
+                phase + "R",
+                role,
+                role,
+                "complex",
+                area,
+            )
+        ]
+    jobs = builders(args, roster, status)
+    if args.lane:
+        if set(args.lane) - {job[1] for job in jobs}:
+            raise ValueError("Selected lane has no eligible task in this wave.")
+        return [job for job in jobs if job[1] in args.lane]
+    return jobs
+
+
+def available(task: str, progress: int, specialists: dict[str, str]) -> bool:
+    if progress >= 50:
+        return False
+    if task in specialists:
+        print(f"{task} reserved for {specialists[task]} in its existing thread")
+        return False
+    return True
+
+
+def builders(
+    args: argparse.Namespace, roster: dict[str, Any], status: dict[str, int]
+) -> list[Assignment]:
+    waves = roster["waves"][str(args.phase)]
+    wave = (args.wave or 1) - 1
+    if wave >= len(waves):
+        raise ValueError("No such wave in this phase")
+    if args.work:
+        if args.phase and status[str(args.phase - 1) + "R"] != 100:
+            raise ValueError("Predecessor phase review is not accepted in the tracker.")
+        if any(status[t] < 50 for group in waves[:wave] for t in group):
+            raise ValueError("Earlier wave is not ready for review.")
+    jobs = []
+    for task in waves[wave]:
+        if args.work and not available(task, status[task], roster["specialists"]):
+            continue
+        lane, role, tier, area = roster["assignments"][task]
+        jobs.append((task, lane, role, tier, area))
+    if not jobs or len(set(j[1] for j in jobs)) != len(jobs):
+        raise ValueError(
+            "No pending assignments or duplicate lane in wave. Check the tracker."
+        )
+    return jobs
+
+
+def addresses(*, preview: bool) -> dict[str, str]:
+    names = ("opopo", "dbx", "snow", "xol")
+    if preview:
+        return {name: f"<{name}-thread-id>" for name in names}
+    if not CONTACTS.is_file():
+        raise ValueError(
+            "Set up team/threads.local.toml as described in team/README.md"
+        )
+    threads = tomllib.loads(read(CONTACTS)).get("threads")
+    if not isinstance(threads, dict) or set(threads) != set(names):
+        raise ValueError("Check project thread names in threads.local.toml")
+    try:
+        valid = all(isinstance(t, str) and str(UUID(t)) == t for t in threads.values())
+    except ValueError:
+        valid = False
+    if not valid or len(set(threads.values())) != len(threads):
+        raise ValueError("Use distinct project thread UUIDs in threads.local.toml")
+    return threads
+
+
+def build(args: argparse.Namespace, threads: dict[str, str]) -> Iterator[Job]:
+    roster = tomllib.loads(read(KIT / "roster.toml"))
+    contacts = "\n".join(f"{name} = {thread}" for name, thread in threads.items())
+    tracker = read(TRACKER)
+    jobs = select(args, roster, tracker)
+    overrides = {}
+    for item in args.agent_model:
+        lane, _, model = item.partition("=")
+        if (
+            lane not in {j[1] for j in jobs}
+            or lane in overrides
+            or not MODEL_ID.fullmatch(model)
+        ):
+            raise ValueError(f"Invalid, duplicate or unselected lane override: {item}")
+        overrides[lane] = model
+    sandbox = "workspace-write" if args.work else "read-only"
+    for task, lane, role, tier, area in jobs:
+        model = overrides.get(lane, args.model or roster["models"][tier])
+        if not MODEL_ID.fullmatch(model):
+            raise ValueError(f"Invalid roster model for {lane}")
+        skill = "pharma-parallel-delivery"
+        instruction = (
+            "Readiness only. Identify owners, files and blockers. No edits or tests."
+        )
+        if args.sdk:
+            skill = "pharma-sdk-audit"
+            instruction = (
+                "Review local source and installed package metadata only. No edits."
+            )
+        elif args.review:
+            skill = "pharma-benchmark-review"
+            instruction = "Review locally. Name missing evidence. No edits."
+        elif args.work and not args.lead:
+            instruction = (
+                "Implement only this task. Run focused offline checks. Return evidence."
+            )
+        if args.lead:
+            instruction = (
+                "Report readiness, then wait for explicit integration instructions."
+            )
+        prompt = f"""Semantic-pharma. Assignment {task}, lane {lane}, role {role}.
+{instruction}
+Scope: {area}
+Additional context only: {args.goal or "none"}
+Read applicable AGENTS.md and CLAUDE.md. In replacement-project read README.md,
+03-delivery-plan.md and 04-acceptance.md. Use applicable task and phase sections.
+Current directory is the project root. Your sandbox is {sandbox}.
+Other agents share this checkout. Do not delegate, revert others, edit another lane's
+files or edit the tracker. Only internal project coordination is authorized. No
+external messages, other remote calls, live services, spending beyond this session,
+dependency installs, Git mutations or deployments. Do not read secrets.
+
+Project contacts by Codex thread ID
+{contacts}
+opopo is the sole coordinator. dbx owns Databricks, snow owns Snowflake.
+xol is an independent reviewer. Keep review verdicts independent.
+
+{read(KIT / "roles" / (role + ".md"))}
+
+{read(KIT / "DEVELOPMENT.md")}
+
+{read(KIT / "skills" / skill / "SKILL.md")}
+"""
+        common = ["--cd", str(ROOT), "--sandbox", sandbox, "--model", model]
+        if args.lead:
+            cmd = ["codex", "--ask-for-approval", "on-request", *common]
+        else:
+            cmd = [
+                "codex",
+                "--ask-for-approval",
+                "never",
+                "exec",
+                "--no-subagents",
+                "--json",
+                *common,
+            ]
+        yield task, lane, model, cmd, prompt
+
+
+def batch_prompt(prompt: str, output: Path) -> str:
+    return (
+        prompt
+        + f"""
+Private run directory: {output}
+Use <task>.thread here to find the UUID of a peer in this wave when available.
+Read only thread addresses from other workers. Keep their reports and logs private.
+You are a batch worker. The launcher sends the wave notice and your result to opopo.
+Do not run codex queue or send a separate routine acknowledgment.
+Use available thread tools for peer questions and urgent escalations.
+Start your final report with one line containing only the applicable status
+{", ".join(sorted(RESULTS))}. Follow with your evidence and handoff.
+Use COMPLETE for a finished readiness check. Only the reviewer can issue
+ACCEPT or CHANGES_REQUIRED. A blocked task must use BLOCKED.
+"""
+    )
+
+
+def run_job(job: Job, output: Path) -> tuple[str, int]:
+    task, _, _, cmd, prompt = job
+    report = output / f"{task}.md"
+    command = [*cmd, "--output-last-message", str(report), "-"]
+    try:
+        with (
+            (output / f"{task}.log").open("wb") as log,
+            (output / f"{task}.stderr").open("wb") as errors,
+        ):
+            result = subprocess.run(  # noqa: S603 - fixed executable and argv
+                command,
+                cwd=ROOT,
+                input=batch_prompt(prompt, output).encode(),
+                stdout=log,
+                stderr=errors,
+                timeout=10800,
+                check=False,
+            )
+    except subprocess.TimeoutExpired:
+        return task, 124
+    except OSError as exc:
+        print(f"{task}: {exc}", file=sys.stderr)
+        return task, 1
+    if not result.returncode and (
+        not report.is_file() or not report.read_bytes().strip()
+    ):
+        print(f"{task}: missing final report", file=sys.stderr)
+        return task, 1
+    return task, result.returncode
+
+
+def publish_thread(output: Path, task: str) -> None:
+    """Expose only the initial Codex thread ID to other tasks in this wave."""
+    target = output / f"{task}.thread"
+    if target.exists():
+        return
+    try:
+        with (output / f"{task}.log").open("rb") as stream:
+            event = json.loads(stream.readline(4096))
+        if isinstance(event, dict) and event.get("type") == "thread.started":
+            thread = UUID(str(event.get("thread_id")))
+            target.write_text(f"{thread}\n")
+    except (OSError, ValueError):
+        # The worker may still be starting or the CLI may omit this event.
+        return
+
+
+def notify(coordinator: str, output: Path, status: str) -> None:
+    """Queue bounded launcher metadata only. Preserve failed notices locally."""
+    message = f"semantic-pharma for opopo | {status} | Private reports in {output}"
+    command = ["codex", "queue", "--thread", coordinator, "--message", message]
+    try:
+        result = subprocess.run(  # noqa: S603 - fixed argv, validated UUID
+            command,
+            cwd=ROOT,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        if result.returncode == 0:
+            print(f"Queued for opopo: {status}", flush=True)
+            return
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    with (output / "undelivered.txt").open("a", encoding="utf-8") as fallback:
+        fallback.write(message + "\n")
+    print(
+        f"Warning: could not queue for opopo. See {output}/undelivered.txt",
+        file=sys.stderr,
+    )
+
+
+def outcome(output: Path, task: str, status: int) -> str:
+    if status:
+        return f"{task} FAILED (exit {status})"
+    with (output / f"{task}.md").open(encoding="utf-8", errors="replace") as report:
+        label = report.readline(64).strip()
+    return f"{task} {label if label in RESULTS else 'REPORT_AVAILABLE'}"
+
+
+def run_wave(jobs: list[Job], coordinator: str, output: Path) -> int:
+    failed = False
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+        pending = {pool.submit(run_job, job, output): job[0] for job in jobs}
+        notify(coordinator, output, "Launched " + ", ".join(pending.values()))
+        while pending:
+            done, _ = concurrent.futures.wait(
+                pending, timeout=1, return_when=concurrent.futures.FIRST_COMPLETED
+            )
+            for task in pending.values():
+                publish_thread(output, task)
+            for future in done:
+                pending.pop(future)
+                task, status = future.result()
+                print(f"{task} exit {status}", flush=True)
+                failed |= status != 0
+                notify(coordinator, output, outcome(output, task, status))
+    print("Read the reports. Process completion is not a review verdict.")
+    return int(failed)
+
+
+def main() -> int:
+    args = arguments()
+    if (
+        not (ROOT / "src/pharma_eval").is_dir()
+        or not (ROOT / "pyproject.toml").is_file()
+    ):
+        raise ValueError("Expected replacement-project inside semantic-pharma")
+    threads = addresses(preview=args.dry_run)
+    jobs = list(build(args, threads))
+    coordinator = threads["opopo"]
+    for task, lane, model, cmd, prompt in jobs:
+        print(f"{task}  {lane}  {model}  {shlex.join(cmd)}", flush=True)
+        if args.dry_run:
+            print(prompt if args.lead else batch_prompt(prompt, Path("<run-dir>")))
+    if args.dry_run:
+        if not args.lead:
+            print(f"Preview only. Batch status via codex queue --thread {coordinator}")
+        return 0
+    codex = shutil.which("codex")
+    if not codex:
+        raise ValueError("Install and sign in to Codex CLI first.")
+    if args.lead:
+        _, _, _, cmd, prompt = jobs[0]
+        os.chdir(ROOT)
+        os.execv(codex, [*cmd, prompt])  # noqa: S606 - interactive lead
+    output = Path(tempfile.mkdtemp(prefix="pharma-team-")).resolve()
+    print(f"Private reports and logs: {output}", flush=True)
+    return run_wave(jobs, coordinator, output)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, KeyError) as error:
+        sys.exit(f"start-agent-team: {error}")

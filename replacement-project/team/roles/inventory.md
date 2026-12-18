@@ -1,0 +1,1 @@
+Identify public fixtures, consumers, frozen decisions, contradictions and missing evidence. Keep the reference checkout unchanged. Use only synthetic or public examples in the authorized trial location. Report caller counts and test ownership gaps.

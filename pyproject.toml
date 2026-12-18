@@ -49,6 +49,12 @@ pharma-sf = "pharma_eval.sf.cli:main"
 dev = [
     "deptry>=0.25.1",
     "import-linter>=2.17",
+    "langchain>=1.7.0",
+    "langchain-ollama>=1.2.0",
+    "langchain-openai>=1.8.11",
+    "langgraph>=1.3.4",
+    "langgraph-checkpoint-sqlite>=3.2.0",
+    "mlflow>=3.18.2",
     "mypy",
     "pip-audit>=2.10.1",
     "pre-commit>=4.7",
@@ -398,7 +404,7 @@ name = "pharma_eval is layered"
 type = "layers"
 containers = ["pharma_eval"]
 exhaustive = true
-layers = ["(bench)", "sf", "scoring", "agent", "fingerprints", "questions", "records", "holdout_key", "snowflake_catalog", "warehouse_names"]
+layers = ["(bench)", "sf", "scoring", "agent", "fingerprints", "questions", "records", "holdout_key", "snowflake_catalog", "warehouse_names", "budget"]
 
 [[tool.importlinter.contracts]]
 id = "scoring-arm-neutral"
