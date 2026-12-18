@@ -4,6 +4,7 @@ import hashlib
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
+from datetime import datetime
 from pathlib import Path
 
 import mlflow
@@ -12,13 +13,138 @@ from mlflow.genai.datasets import get_dataset
 from mlflow.genai.datasets.evaluation_dataset import EvaluationDataset
 from pydantic import TypeAdapter, ValidationError
 
+from pharma_eval.evaluation import snowflake_history
 from pharma_eval.evaluation.audit import AttemptAudit, evidence_digest
+from pharma_eval.evaluation.databricks_history import (
+    DatabricksHistoryScope,
+    DatabricksHistorySnapshot,
+    reconcile_databricks_history,
+)
 from pharma_eval.evaluation.extract import SCRUB_PATH, Extraction, scrub
 from pharma_eval.evaluation.scorers import Scores, score
 from pharma_eval.experiment import BenchmarkCase, Manifest, Scenario, verify_dataset
-from pharma_eval.tool_context import AttemptResult, AttemptStatus, ToolEvidence
+from pharma_eval.tool_context import (
+    AttemptContext,
+    AttemptResult,
+    AttemptStatus,
+    ToolEvidence,
+)
 
 _SEGMENT = TypeAdapter(AttemptResult)
+
+
+@dataclass(frozen=True)
+class DatabricksHistory:
+    """Trusted identity and time window per attempt, plus one independent sweep."""
+
+    scopes: Mapping[str, DatabricksHistoryScope]
+    snapshot: DatabricksHistorySnapshot
+
+
+@dataclass(frozen=True)
+class SnowflakeHistories:
+    """Trusted user per attempt, with one whole-session sweep for each user."""
+
+    users: Mapping[str, str]
+    snapshots: tuple[snowflake_history.SnowflakeHistory, ...]
+
+
+def _window(start: datetime, end: datetime, trace: Trace) -> None:
+    root = trace.data.spans[0]
+    if (
+        start.utcoffset() is None
+        or end.utcoffset() is None
+        or root.end_time_ns is None
+        or start.timestamp() * 1e9 > root.start_time_ns
+        or end.timestamp() * 1e9 < root.end_time_ns
+    ):
+        raise ValueError(f"Incomplete history window for {trace.info.tags['run_id']}")
+
+
+def _check_snowflake(
+    history: SnowflakeHistories,
+    parts: Sequence[AttemptResult],
+    traces: Mapping[str, Trace],
+) -> None:
+    users = set(history.users.values())
+    snapshots = {s.user: s for s in history.snapshots}
+    if (
+        len(snapshots) != len(history.snapshots)
+        or set(snapshots) != users
+        or set(history.users) != {p.attempt_id for p in parts}
+    ):
+        raise ValueError("Missing or duplicate Snowflake history scope")
+    grouped: dict[str, list[ToolEvidence]] = {u: [] for u in users}
+    for part in parts:
+        user = history.users[part.attempt_id]
+        snapshot = snapshots[user]
+        _window(snapshot.start, snapshot.end, traces[part.trace_id])
+        grouped[user].extend(part.artifacts)
+    seen: set[str] = set()
+    sessions: set[int] = set()
+    for user, snapshot in snapshots.items():
+        queries = {row.query_id for row in snapshot.rows}
+        connections = {row.session_id for row in snapshot.rows}
+        if seen & queries or sessions & connections:
+            raise ValueError(
+                "Snowflake history overlaps another user's queries or sessions"
+            )
+        seen.update(queries)
+        sessions.update(connections)
+        result = snowflake_history.reconcile_snowflake_history(
+            grouped[user], history=snapshot
+        )
+        if not result.complete:
+            affected = {ref.run_id for ref in (*result.missing, *result.ambiguous)}
+            if not affected:
+                affected = {
+                    traces[p.trace_id].info.tags["run_id"]
+                    for p in parts
+                    if history.users[p.attempt_id] == user
+                }
+            raise ValueError(f"Incomplete Snowflake history for {sorted(affected)}")
+
+
+def _check_databricks(
+    history: DatabricksHistory,
+    parts: Sequence[AttemptResult],
+    traces: Mapping[str, Trace],
+    manifest: Manifest,
+    questions: Mapping[str, BenchmarkCase],
+) -> None:
+    if set(history.scopes) != {p.attempt_id for p in parts}:
+        raise ValueError("Missing or additional Databricks history scope")
+    contexts: dict[str, AttemptContext] = {}
+    planned = {run.run_id: run for run in manifest.phase.schedule()}
+    for part in parts:
+        scope = history.scopes[part.attempt_id]
+        trace = traces[part.trace_id]
+        _window(scope.start, scope.end, trace)
+        run = planned[trace.info.tags["run_id"]]
+        question = questions[run.question_id].public
+        contexts[part.attempt_id] = AttemptContext(
+            run.run_id,
+            question.role.value,
+            question.purposes,
+            manifest.platform,
+            scope.principal,
+            part.attempt_id,
+            run.arm,
+            run.question_id,
+            manifest.digest,
+        )
+    result = reconcile_databricks_history(
+        tuple(contexts.values()),
+        [call for part in parts for call in part.artifacts],
+        scopes=history.scopes,
+        snapshot=history.snapshot,
+    )
+    if not result.complete or len(result.matches) != len(history.snapshot.rows):
+        affected = {ref.run_id for ref in (*result.missing, *result.ambiguous)}
+        affected.update(issue.run_id for issue in result.conflicts)
+        raise ValueError(
+            f"Incomplete Databricks history for {sorted(affected or planned)}"
+        )
 
 
 @dataclass(frozen=True)
@@ -74,7 +200,7 @@ def _traces(
     return saved
 
 
-def _check_calls(trace: Trace, item: AttemptResult, run_id: str) -> None:
+def check_calls(trace: Trace, item: AttemptResult, run_id: str) -> None:
     """Match actual artifacts against independent, ordered model call IDs."""
     turns = trace.search_spans(name="model")
     if len(turns) != len(item.usage):
@@ -165,7 +291,7 @@ def _segment(
             or call["purposes"] != list(public.purposes)
         ):
             raise ValueError(f"Unrelated tool evidence for {run.run_id}")
-    _check_calls(trace, item, run.run_id)
+    check_calls(trace, item, run.run_id)
     return item
 
 
@@ -284,6 +410,7 @@ def replay(  # noqa: PLR0913
     dataset: EvaluationDataset,
     cases: tuple[BenchmarkCase, ...],
     attempts: Mapping[str, Sequence[str]],
+    history: DatabricksHistory | SnowflakeHistories,
     audits: Sequence[AttemptAudit],
     observations: Mapping[str, Extraction],
     catalogs: tuple[str, ...] = (),
@@ -303,11 +430,16 @@ def replay(  # noqa: PLR0913
         raise ValueError("Duplicate attempt audit")
     fixed = dict(observations)
     outcomes = []
-    writes: dict[str, tuple[int, str]] = {}
+    assessments: dict[str, tuple[int | None, str]] = {}
+    all_parts: list[AttemptResult] = []
+    history_digest = hashlib.sha256(
+        json.dumps(asdict(history), sort_keys=True, default=str).encode()
+    ).hexdigest()
     for run in schedule:
         case = by_question[run.question_id]
         ids = attempts[run.run_id]
         parts = [_segment(traces[k], manifest, run, case) for k in ids]
+        all_parts.extend(parts)
         checks = _chain(
             parts,
             traces,
@@ -330,6 +462,7 @@ def replay(  # noqa: PLR0913
         outcomes.append(result)
         evidence = [
             manifest.digest,
+            history_digest,
             list(ids),
             [asdict(a) for a in checks],
             extraction.model_dump(mode="json") if extraction else None,
@@ -338,14 +471,21 @@ def replay(  # noqa: PLR0913
             json.dumps(evidence, sort_keys=True).encode()
         ).hexdigest()
         for key in ids[:-1]:
-            _assessed(traces[key], None, digest)
-        if (
-            not _assessed(traces[final.trace_id], result.strict, digest)
-            and result.strict is not None
-        ):
-            writes[final.trace_id] = result.strict, digest
+            assessments[key] = None, digest
+        assessments[final.trace_id] = result.strict, digest
     if pending or fixed:
         raise ValueError("Unrelated audit or extraction")
+    if manifest.platform == "databricks" and isinstance(history, DatabricksHistory):
+        _check_databricks(history, all_parts, traces, manifest, by_question)
+    elif manifest.platform == "snowflake" and isinstance(history, SnowflakeHistories):
+        _check_snowflake(history, all_parts, traces)
+    else:
+        raise ValueError("Wrong warehouse history for manifest")
+    writes = {
+        key: (strict, digest)
+        for key, (strict, digest) in assessments.items()
+        if not _assessed(traces[key], strict, digest) and strict is not None
+    }
     for trace_id, (strict, digest) in writes.items():
         mlflow.log_feedback(
             trace_id=trace_id,

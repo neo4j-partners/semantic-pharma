@@ -21,13 +21,13 @@
 | 3B · Blind extraction | Extract quoted facts and implement deterministic accuracy checks. | L | 3 h | 100% |
 | 3C · SQL policy evidence | Evaluate trace evidence against the benchmark governance rules. | L | 3 h | 100% |
 | 3R · Scoring review | Check attempts, incomplete evidence and final scoring decisions together. | S | 1 h | 100% |
-| 4A · Section control | Enforce budget, stop conditions, concurrency and safe resume. | L | 2 h 30 min | 0% |
-| 4B · Paired analysis | Reproduce the B2 and B3 comparison families and their exclusion rules. | L | 2 h 30 min | 0% |
-| 4C · Snowflake history | Match sessions and bound statements using query identities and auditor history. | L | 2 h 30 min | 0% |
-| 4D · Secondary reports | Rebuild context, usage, route, failure and release tables from native evidence. | M | 2 h | 0% |
-| 4E · Databricks history | Attribute repeated executions, role-scoped reads and Genie statements. | M | 2 h | 0% |
+| 4A · Section control | Enforce budget, stop conditions, concurrency and safe resume. | L | 2 h 30 min | 100% |
+| 4B · Paired analysis | Reproduce the B2 and B3 comparison families and their exclusion rules. | L | 2 h 30 min | 100% |
+| 4C · Snowflake history | Match sessions and bound statements using query identities and auditor history. | L | 2 h 30 min | 50% |
+| 4D · Secondary reports | Rebuild context, usage, route, failure and release tables from native evidence. | M | 2 h | 100% |
+| 4E · Databricks history | Attribute repeated executions, role-scoped reads and Genie statements. | M | 2 h | 100% |
 | 4F · Snowflake N qualification | Verify the upstream mapping tools and compare their behavior with S after SF-033. | S | 1 h | 0% |
-| 4R · Integrated rehearsal | Run a complete offline section and rescore it from stored evidence. | S | 1 h | 0% |
+| 4R · Integrated rehearsal | Run a complete offline section and rescore it from stored evidence. | S | 1 h | 100% |
 | 5A · Recovery tests | Interrupt execution, restart and verify stops and spend. | M | 2 h | 0% |
 | 5B · Reference comparison | Compare decisions, denominators and statistics on fixed examples. | M | 2 h | 0% |
 | 5C · Isolation tests | Check prompt visibility, audit completeness and access boundaries. | M | 2 h | 0% |
@@ -181,7 +181,7 @@ xol approved the corrected offline implementation after opopo verified the integ
 - **3C.** In `evaluation/audit.py`, evaluate recorded SQL, blocked calls, masked outputs and forbidden reads. Distinguish missing evidence, an unchecked statement and a verified clean result.
 - [x] **3R.** Join results by stable identities. Run the variations of the phase 1 example through the full extract and score logic. Verify failures survive retries, absent required audits prevent publication, and incomplete extraction cannot silently become a wrong answer. Confirm blind inputs contain no answer key or arm clues.
 
-**3R offline acceptance.** xol verified the corrections. The combined replacement and reference suite passed 409 tests with sockets disabled. Ruff lint and formatting, mypy across 552 files, ten import contracts and dependency checks passed. A wheel rehearsal produced the synthetic answer 42 and one strict assessment using packaged resources. Existing Snowflake optional PyArrow and MLflow SQLAlchemy warnings remain.
+**3R offline acceptance, milestone `d53a6dc9` on the integration branch.** xol verified the corrections. The combined replacement and reference suite passed 409 tests with sockets disabled. Ruff lint and formatting, mypy across 552 files, ten import contracts and dependency checks passed. A wheel rehearsal produced the synthetic answer 42 and one strict assessment using packaged resources. Existing Snowflake optional PyArrow and MLflow SQLAlchemy warnings remain.
 
 - The native graph stops terminal replies before tool routing. Each retry after an infrastructure failure receives a distinct identity. An interrupted attempt continues its existing thread only after trace and checkpoint verification.
 - Both official simulated model integrations use standard structured responses on the blind extractor. They passed quote validation, retries and exhaustion. The Databricks SDK credential callback and Gateway correlation headers were exercised with synthetic transports only. No live route has been qualified.
@@ -190,19 +190,27 @@ xol approved the corrected offline implementation after opopo verified the integ
 
 ## Phase 4 · Execute and compare sections
 
-**Offline implementation in progress.** The CLI owns section control and statistical analysis. snow owns the Snowflake matcher and conditional graph qualification. dbx owns the independent Databricks history checks. One reproducible section runs to completion or stops with an explicit reason.
+**Offline implementation in progress.** The CLI owns section control and statistical analysis. snow owns the Snowflake matcher and conditional graph qualification. dbx owns the independent Databricks history checks. With 3R accepted, dbx and snow worked concurrently on 4E and 4C in separate modules. The reporting engineer takes 4D after 4B. One reproducible section runs to completion or stops with an explicit reason.
 
 - **4A.** In `benchmark.py`, use LangGraph for section transitions. Respect the frozen order and plan's concurrency rules. Count billed usage across attempts, preserve existing resume policy unless changed explicitly, and stop on uncertain spend or changed inputs.
 - **4B.** In `analysis.py`, reproduce the B2 and B3 paired analyses separately. Check equal question weighting, seeded resampling, stratification and Holm adjustment against A13 before accepting library substitutions.
 - **4C.** Complete SF-033 with [Snowflake query IDs and the R3-06 fixture](07-snowflake.md). Exercise bound statements across the evidence, attribution and session checks. Preserve distinct attempts and flag ambiguous history.
-- **4D.** Inventory the prior [context metrics](../src/pharma_eval/scoring/context.py) that depend on raw logs. Map required fields to stored native evidence. Reproduce secondary breakdowns, cost tables and release rules. Identify any report specific to archived studies.
+- **4D.** In `reporting.py`, inventory the prior [context metrics](../src/pharma_eval/scoring/context.py) that depend on raw logs. Map required fields to stored native evidence. Reproduce secondary breakdowns, cost tables and release rules. Identify any report specific to archived studies.
 - **4E.** Test [Databricks statement IDs](06-databricks.md) against repeated SQL, effective principals, Genie attachment statements, independent history and failed executions. Report gaps and duplicates explicitly.
 - **4F.** After 4C and the upstream mapping contract and graph, qualify SF-021 with SF-032 paired fixtures and reject wrong-warehouse snapshots. Keep Snowflake N disabled if inputs are unavailable. A four-arm pilot cannot proceed until this check passes.
-- [ ] **4R.** Run a seeded offline section, stop, resume and rebuild its report from recorded traces, extraction evidence and warehouse fixtures. Confirm no new inference or SQL occurs during deterministic rescoring.
+- [x] **4R.** Run a seeded offline section, stop, resume and rebuild its report from recorded traces, extraction evidence and warehouse fixtures. Confirm no new inference or SQL occurs during deterministic rescoring.
+
+**4R decision for supported offline combinations.** The paired W/K rehearsal stopped after one case and resumed to four. A new process rebuilt the same report from the local MLflow, checkpoint and independent synthetic history evidence, without new inference or warehouse calls. All four synthetic scores were 1. Missing leak-check evidence keeps the release gate closed. Cost accounting in this exercise uses synthetic receipts, not a live billing integration.
+
+The review covered load stops during checkpoint writes, one active Genie request, immutable attempt identities, incomplete history, and missing or stale evidence on restart. The current comparison uses the declared Holm family size even when pairs are unavailable. Explicit historical mode preserves the earlier B3 behavior. Missing attempts cannot silently improve scheduled results or remove known spending. Route metrics exclude terminal infrastructure, overflow and cutoff cases and include failed submitted SQL.
+
+**Limits.** The [Snowflake qualification record](11-snow-qualification.md) explains why 4C remains at 50% pending a recorded R3-06 fixture and why 4F remains at 0%. Synthetic history checks include bound P3/P8 operations and session isolation. The absence of a qualified Snowflake N arm excludes it from this decision. Both platforms require independently captured, complete history for a live run. The [pilot decision](12-pilot-decision.md) keeps paid operations disabled.
+
+xol accepted the supported offline scope after the reporting corrections. The combined suite passed 565 cases, mypy checked 571 files, and Ruff, dependency and ten import checks passed. The isolated wheel contained all 32 canonical resources.
 
 ## Phase 5 · Qualify the candidate offline
 
-**Pending.** Demonstrate that the replacement satisfies the agreed rules before spending money.
+**Offline qualification in progress.** Separate reviewers are checking recovery, parity and isolation against the integrated build. Demonstrate that the replacement satisfies the agreed rules before spending money.
 
 - **5A.** Interrupt at checkpoint and billing boundaries. Test unfinished attempts, completed questions, exhausted limits and changed manifests. Confirm no automatic replay when a charge is uncertain.
 - **5B.** Compare eligible populations, strict results, governance decisions, statistical intervals and report totals. Account for each difference against the phase 0 decision record.

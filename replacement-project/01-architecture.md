@@ -31,7 +31,8 @@ Use the existing `src/pharma_eval/` package. These are target paths, distinct fr
 | `evaluation/audit.py` | Attribute SQL to attempts, classify blocked reads, permitted lookups, policy violations and unresolved evidence | Restricted traces, warehouse history, policy definitions, SQL parser and name maps |
 | `evaluation/extract.py` | Blind extraction, schema validation and quote checks | Scrub rules, neutral fact prompts and the compiled agent’s validated `structured_response` |
 | `evaluation/scorers.py` | MLflow scorers and evaluation of saved traces against trusted evidence | MLflow, validated facts, audit results, protected expectations and scoring rules |
-| `analysis.py` | Pair question results, calculate confidence intervals and report outcomes, costs and missing evidence | MLflow assessments, frozen design, usage records and statistical libraries |
+| `analysis.py` | Pair questions across arms, estimate differences and apply the declared multiple-comparison rules | Replay outcomes, frozen design and statistical libraries |
+| `reporting.py` | Rebuild route, context, failure, usage and release tables for the full schedule | Stored traces, audit records, approved observations and spend evidence |
 
 **Dependency rules.** The agent and tools cannot import evaluation, golden answers or reporting. The evaluation process reads stored evidence without importing a runnable agent. The experiment definition exposes only the current question's allowed fields to execution. Keep loaders, provisioning and destructive operations outside the graph. Reuse pure SQL, Cypher and domain functions directly. Remove code that exists solely to convert the old registry, client or transcript into another interface.
 

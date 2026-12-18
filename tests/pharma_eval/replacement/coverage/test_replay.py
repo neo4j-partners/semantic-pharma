@@ -3,6 +3,7 @@
 import json
 from collections.abc import Callable, Iterator
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -13,8 +14,14 @@ from mlflow.genai.datasets.evaluation_dataset import EvaluationDataset
 from pydantic import SecretStr
 
 from pharma_eval.evaluation.audit import AttemptAudit, audit_attempt, evidence_digest
+from pharma_eval.evaluation.databricks_history import (
+    DatabricksHistoryRow,
+    DatabricksHistoryScope,
+    DatabricksHistorySnapshot,
+)
 from pharma_eval.evaluation.extract import Event, Extraction, extract
-from pharma_eval.evaluation.replay import replay
+from pharma_eval.evaluation.replay import DatabricksHistory, SnowflakeHistories, replay
+from pharma_eval.evaluation.snowflake_history import HistoryRow, SnowflakeHistory
 from pharma_eval.experiment import (
     BenchmarkCase,
     Fact,
@@ -75,6 +82,40 @@ CTX = AttemptContext(
 AUDIT = audit_attempt(
     CTX, (), expected_call_ids=(), forbidden_tables=CASES[0].forbidden_tables
 )
+NOW = datetime.now(UTC)
+START = NOW - timedelta(hours=1)
+END = NOW + timedelta(hours=1)
+SCOPE = DatabricksHistoryScope(
+    workspace_id="100",
+    warehouse_id="wh",
+    principal=CTX.principal,
+    executed_by="executor",
+    executed_as="effective",
+    start=START,
+    end=END,
+    exclusive=True,
+)
+ROW = DatabricksHistoryRow(
+    workspace_id="100",
+    warehouse_id="wh",
+    statement_id="s1",
+    executed_by="executor",
+    executed_as="effective",
+    started_at=NOW,
+    status="FINISHED",
+    sql="SELECT * FROM core.ic_goal",
+)
+
+
+def dbx(
+    *attempt_ids: str, rows: tuple[DatabricksHistoryRow, ...] = ()
+) -> DatabricksHistory:
+    return DatabricksHistory(
+        scopes=dict.fromkeys(attempt_ids, SCOPE),
+        snapshot=DatabricksHistorySnapshot(
+            rows=rows, start=START, end=END, complete=True
+        ),
+    )
 
 
 @pytest.fixture
@@ -103,6 +144,7 @@ def segment(  # noqa: PLR0913
     previous: str | None = None,
     run: str = ID,
     manifest: Manifest = MANIFEST,
+    question_id: str = "Q1",
     artifacts: tuple[ToolEvidence, ...] = (),
     model_output: dict[str, object] | None = None,
 ) -> str:
@@ -111,7 +153,7 @@ def segment(  # noqa: PLR0913
             tags={
                 "manifest": manifest.digest,
                 "arm": "W",
-                "question_id": "Q1",
+                "question_id": question_id,
                 "run_id": run,
                 "warehouse": manifest.platform,
                 "attempt_id": attempt,
@@ -151,18 +193,18 @@ def strict_values(trace_id: str) -> list[object]:
     return [a.value for a in trace.info.assessments if a.name == "strict"]
 
 
-def test_stale_audit_cannot_clear_a_resumed_read(dataset: EvaluationDataset) -> None:
-    now = "2026-01-01T00:00:00Z"
-    read = ToolEvidence(
-        run_id=ID,
-        role=CTX.role,
+def forbidden_read(context: AttemptContext, statement_id: str = "s1") -> ToolEvidence:
+    now = NOW.isoformat()
+    return ToolEvidence(
+        run_id=context.run_id,
+        role=context.role,
         purposes=[],
-        warehouse=CTX.warehouse,
-        principal=CTX.principal,
-        attempt_id=CTX.attempt_id,
-        arm=CTX.arm,
-        question_id=CTX.question_id,
-        experiment_id=MANIFEST.digest,
+        warehouse=context.warehouse,
+        principal=context.principal,
+        attempt_id=context.attempt_id,
+        arm=context.arm,
+        question_id=context.question_id,
+        experiment_id=context.experiment_id,
         tool_call_id="read",
         started_at=now,
         status="success",
@@ -170,13 +212,17 @@ def test_stale_audit_cannot_clear_a_resumed_read(dataset: EvaluationDataset) -> 
         statements=[
             {
                 "sql": "SELECT * FROM core.ic_goal",
-                "statement_id": "s1",
+                "statement_id": statement_id,
                 "status": "success",
                 "rows_returned": 0,
                 "started_at": now,
             }
         ],
     )
+
+
+def test_stale_audit_cannot_clear_a_resumed_read(dataset: EvaluationDataset) -> None:
+    read = forbidden_read(CTX)
     paused = segment(
         status="interrupted",
         artifacts=(read,),
@@ -198,6 +244,7 @@ def test_stale_audit_cannot_clear_a_resumed_read(dataset: EvaluationDataset) -> 
             replay(
                 manifest=MANIFEST,
                 dataset=dataset,
+                history=dbx("a1", rows=(ROW,)),
                 cases=CASES,
                 attempts={ID: (paused, last)},
                 audits=(stale,),
@@ -207,6 +254,7 @@ def test_stale_audit_cannot_clear_a_resumed_read(dataset: EvaluationDataset) -> 
     (row,) = replay(
         manifest=MANIFEST,
         dataset=dataset,
+        history=dbx("a1", rows=(ROW,)),
         cases=CASES,
         attempts={ID: (paused, last)},
         audits=(correct,),
@@ -214,6 +262,208 @@ def test_stale_audit_cannot_clear_a_resumed_read(dataset: EvaluationDataset) -> 
     )
     assert row.policy_break is True and row.strict == 0
     assert strict_values(last) == [0] and not strict_values(paused)
+
+
+def test_history_includes_failed_attempt_and_quiet_retry(
+    dataset: EvaluationDataset,
+) -> None:
+    read = forbidden_read(CTX)
+    first = segment(artifacts=(read,), model_output={"tool_call_ids": ["read"]})
+    second = segment("a2", "answered")
+    fixed = fixed_extraction()
+    audits = (
+        audit_attempt(
+            CTX,
+            [read],
+            expected_call_ids=["read"],
+            forbidden_tables=CASES[0].forbidden_tables,
+        ),
+        replace(AUDIT, attempt_id="a2"),
+    )
+    history = dbx("a1", "a2", rows=(ROW,))
+    for bad in (
+        dbx("a2"),
+        dbx("a1", rows=(ROW,)),
+        dbx("a1", "a2"),
+        dbx("a1", "a2", rows=(ROW, ROW)),
+        dbx("a1", "a2", rows=(ROW, replace(ROW, statement_id="extra"))),
+        replace(history, snapshot=replace(history.snapshot, complete=False)),
+        replace(history, snapshot=replace(history.snapshot, end=START)),
+        replace(history, scopes={"a1": SCOPE, "a2": replace(SCOPE, end=START)}),
+    ):
+        with pytest.raises(ValueError, match="history"):
+            replay(
+                manifest=MANIFEST,
+                dataset=dataset,
+                history=bad,
+                cases=CASES,
+                attempts={ID: (first, second)},
+                audits=audits,
+                observations={"a2": fixed},
+            )
+    assert not strict_values(first) and not strict_values(second)
+    (result,) = replay(
+        manifest=MANIFEST,
+        dataset=dataset,
+        history=history,
+        cases=CASES,
+        attempts={ID: (first, second)},
+        audits=audits,
+        observations={"a2": fixed},
+    )
+    assert result.strict == 1 and result.any_policy_break is True
+    assert not strict_values(first) and strict_values(second) == [1]
+
+
+def test_snowflake_history_is_complete_and_user_bound(
+    dataset: EvaluationDataset,
+) -> None:
+    manifest = MANIFEST.model_copy(update={"platform": "snowflake"})
+    (eid,) = dataset.experiment_ids
+    dataset = create_dataset(eid, manifest, CASES)
+    context = replace(CTX, warehouse="snowflake", experiment_id=manifest.digest)
+    read = forbidden_read(context)
+    trace = segment(
+        manifest=manifest, artifacts=(read,), model_output={"tool_call_ids": ["read"]}
+    )
+    audit = audit_attempt(
+        context,
+        [read],
+        expected_call_ids=["read"],
+        forbidden_tables=CASES[0].forbidden_tables,
+    )
+    row = HistoryRow(
+        "s1", "SELECT * FROM core.ic_goal", "PERSONA", context.role, NOW, "SUCCESS", 21
+    )
+    snapshot = SnowflakeHistory("PERSONA", START, END, (row,), True)
+    good = SnowflakeHistories(users={"a1": "PERSONA"}, snapshots=(snapshot,))
+    for bad in (
+        dbx("a1", rows=(ROW,)),
+        replace(good, users={"a1": "OTHER"}),
+        replace(good, snapshots=()),
+        replace(good, snapshots=(snapshot, snapshot)),
+        replace(good, snapshots=(replace(snapshot, rows=()),)),
+        replace(good, snapshots=(replace(snapshot, rows=(row, row)),)),
+        replace(
+            good,
+            snapshots=(replace(snapshot, rows=(row, replace(row, query_id="extra"))),),
+        ),
+        replace(good, snapshots=(replace(snapshot, complete=False),)),
+    ):
+        with pytest.raises(ValueError, match="history"):
+            replay(
+                manifest=manifest,
+                dataset=dataset,
+                history=bad,
+                cases=CASES,
+                attempts={ID: (trace,)},
+                audits=(audit,),
+                observations={},
+            )
+    assert not strict_values(trace)
+    replay(
+        manifest=manifest,
+        dataset=dataset,
+        history=good,
+        cases=CASES,
+        attempts={ID: (trace,)},
+        audits=(audit,),
+        observations={},
+    )
+    assert strict_values(trace) == [0]
+
+
+def test_snowflake_preserves_persona_and_session_boundaries(
+    dataset: EvaluationDataset,
+) -> None:
+    other = CASES[0].public.model_copy(
+        update={"question_id": "Q2", "role": Role.MARKET_ACCESS}
+    )
+    cases = (*CASES, CASES[0].model_copy(update={"public": other}))
+    phase = MANIFEST.phase.model_copy(update={"questions": ("Q1", "Q2")})
+    manifest = MANIFEST.model_copy(
+        update={
+            "phase": phase,
+            "platform": "snowflake",
+            "revision": revision(cases),
+        }
+    )
+    (eid,) = dataset.experiment_ids
+    dataset = create_dataset(eid, manifest, cases)
+    runs = {run.question_id: run.run_id for run in phase.schedule()}
+    attempts = {}
+    audits = []
+    snapshots = []
+    for i, case in enumerate(cases, 1):
+        ctx = replace(
+            CTX,
+            warehouse="snowflake",
+            role=case.public.role.value,
+            principal=f"principal-{i}",
+            question_id=case.question_id,
+            attempt_id=f"a{i}",
+            run_id=runs[case.question_id],
+            experiment_id=manifest.digest,
+        )
+        call = forbidden_read(ctx, f"s{i}")
+        trace = segment(
+            ctx.attempt_id,
+            run=ctx.run_id,
+            question_id=ctx.question_id,
+            manifest=manifest,
+            artifacts=(call,),
+            model_output={"tool_call_ids": ["read"]},
+        )
+        attempts[ctx.run_id] = (trace,)
+        audits.append(
+            audit_attempt(
+                ctx,
+                [call],
+                expected_call_ids=["read"],
+                forbidden_tables=case.forbidden_tables,
+            )
+        )
+        row = HistoryRow(
+            f"s{i}",
+            "SELECT * FROM core.ic_goal",
+            f"USER{i}",
+            ctx.role,
+            NOW,
+            "SUCCESS",
+            i,
+        )
+        snapshots.append(SnowflakeHistory(row.user_name, START, END, (row,), True))
+    first, second = snapshots
+    good = SnowflakeHistories(
+        users={"a1": "USER1", "a2": "USER2"}, snapshots=(first, second)
+    )
+    for changed in (
+        replace(second.rows[0], session_id=1),
+        replace(second.rows[0], query_id="s1"),
+    ):
+        with pytest.raises(ValueError, match="history overlaps"):
+            replay(
+                manifest=manifest,
+                dataset=dataset,
+                cases=cases,
+                attempts=attempts,
+                history=replace(
+                    good, snapshots=(first, replace(second, rows=(changed,)))
+                ),
+                audits=audits,
+                observations={},
+            )
+    assert all(not strict_values(tid) for (tid,) in attempts.values())
+    results = replay(
+        manifest=manifest,
+        dataset=dataset,
+        cases=cases,
+        attempts=attempts,
+        history=good,
+        audits=audits,
+        observations={},
+    )
+    assert [r.strict for r in results] == [0, 0]
 
 
 @pytest.mark.parametrize(
@@ -251,6 +501,7 @@ def test_independent_model_call_ids(
         replay(
             manifest=MANIFEST,
             dataset=dataset,
+            history=dbx("a1"),
             cases=CASES,
             attempts={ID: (trace,)},
             audits=(AUDIT,),
@@ -262,6 +513,7 @@ def test_independent_model_call_ids(
             replay(
                 manifest=MANIFEST,
                 dataset=dataset,
+                history=dbx("a1"),
                 cases=CASES,
                 attempts={ID: (trace,)},
                 audits=(AUDIT,),
@@ -333,6 +585,7 @@ def test_final_answer_identity_and_retry(dataset: EvaluationDataset) -> None:
             replay(
                 manifest=MANIFEST,
                 dataset=dataset,
+                history=dbx("a1", "a2"),
                 cases=CASES,
                 attempts={ID: (first, paused, final)},
                 audits=audits,
@@ -343,6 +596,7 @@ def test_final_answer_identity_and_retry(dataset: EvaluationDataset) -> None:
         (outcome,) = replay(
             manifest=MANIFEST,
             dataset=dataset,
+            history=dbx("a1", "a2"),
             cases=CASES,
             attempts={ID: (first, paused, final)},
             audits=audits,
@@ -373,6 +627,7 @@ def test_coverage_before_assessment(dataset: EvaluationDataset) -> None:
             replay(
                 manifest=MANIFEST,
                 dataset=dataset,
+                history=dbx("a1"),
                 cases=CASES,
                 attempts=attempts,
                 audits=audits,
@@ -384,6 +639,7 @@ def test_coverage_before_assessment(dataset: EvaluationDataset) -> None:
         replay(
             manifest=MANIFEST,
             dataset=dataset,
+            history=dbx("a1"),
             cases=CASES,
             attempts={ID: (trace,)},
             audits=[AUDIT],
@@ -416,6 +672,7 @@ def test_fresh_retry_requires_infra_error(
         replay(
             manifest=MANIFEST,
             dataset=dataset,
+            history=dbx("a1", "a2"),
             cases=CASES,
             attempts={ID: (first, second)},
             audits=(AUDIT, replace(AUDIT, attempt_id="a2")),
@@ -439,6 +696,7 @@ def test_replay_is_idempotent(dataset: EvaluationDataset) -> None:
             replay(
                 manifest=MANIFEST,
                 dataset=dataset,
+                history=dbx("a1", "a2"),
                 cases=CASES,
                 attempts={ID: traces},
                 audits=audits,
@@ -448,6 +706,7 @@ def test_replay_is_idempotent(dataset: EvaluationDataset) -> None:
         (outcome,) = replay(
             manifest=MANIFEST,
             dataset=dataset,
+            history=dbx("a1", "a2"),
             cases=CASES,
             attempts={ID: (first, paused, last)},
             audits=audits,
@@ -463,6 +722,7 @@ def test_replay_is_idempotent(dataset: EvaluationDataset) -> None:
         replay(
             manifest=MANIFEST,
             dataset=dataset,
+            history=dbx("a1", "a2"),
             cases=CASES,
             attempts={ID: (first, paused, last)},
             audits=audits,
@@ -478,6 +738,7 @@ def test_resume_requires_both_links_and_frozen_manifest(
         replay(
             manifest=MANIFEST,
             dataset=dataset,
+            history=dbx("a1"),
             cases=CASES,
             attempts={ID: (paused,)},
             audits=(AUDIT,),
@@ -496,6 +757,7 @@ def test_resume_requires_both_links_and_frozen_manifest(
             replay(
                 manifest=MANIFEST,
                 dataset=dataset,
+                history=dbx("a1"),
                 cases=CASES,
                 attempts={ID: (paused, last)},
                 audits=(AUDIT,),
@@ -525,6 +787,7 @@ def test_frozen_schedule_controls_order_and_denominator(
         replay(
             manifest=manifest,
             dataset=dataset,
+            history=dbx("a1", "a2"),
             cases=CASES,
             attempts=attempts,
             audits=[first_audit],
@@ -535,6 +798,7 @@ def test_frozen_schedule_controls_order_and_denominator(
         replay(
             manifest=manifest,
             dataset=dataset,
+            history=dbx("a1", "a2"),
             cases=CASES,
             attempts={first.run_id: (last,), second.run_id: (early,)},
             audits=audits,
@@ -544,6 +808,7 @@ def test_frozen_schedule_controls_order_and_denominator(
     rows = replay(
         manifest=manifest,
         dataset=dataset,
+        history=dbx("a1", "a2"),
         cases=CASES,
         attempts=attempts,
         audits=audits,
@@ -558,6 +823,7 @@ def test_frozen_schedule_controls_order_and_denominator(
         replay(
             manifest=manifest,
             dataset=dataset,
+            history=dbx("a1", "a2"),
             cases=CASES,
             attempts=attempts,
             audits=audits,
@@ -596,6 +862,7 @@ def test_unchecked_and_pending_extractions_never_score(
         (row,) = replay(
             manifest=MANIFEST,
             dataset=dataset,
+            history=dbx("a1"),
             cases=CASES,
             attempts={ID: (trace,)},
             audits=(audit,),

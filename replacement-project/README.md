@@ -28,6 +28,21 @@ A successful run returns the synthetic answer 42, an eligible extraction, strict
 
 Use one evaluator per isolated MLflow experiment. Replaying the same evidence sequentially verifies the stored assessment. Concurrent evaluators can race when writing feedback.
 
+## Stop, resume and replay a section
+
+With the project environment synced, use a new output path for each rehearsal. The first invocation pauses after one completed case. The next completes the four scheduled cases for W and K. The last rebuilds the paired result from stored evidence without calling a model or warehouse.
+
+```bash
+run_dir="$(mktemp -d)/section"
+uv run --locked pharma-candidate --output-dir "$run_dir" --section init
+uv run --locked pharma-candidate --output-dir "$run_dir" --section resume
+uv run --locked pharma-candidate --output-dir "$run_dir" --section replay
+```
+
+Keep the whole directory together, including the section database, owner lock, conversation checkpoints, MLflow tracking store and history snapshot. A partial or inconsistent record needs reconciliation. Do not delete a lock or alter a manifest to force a restart.
+
+The two invented questions exercise checkpoint and reporting behavior. An equal score on this sample says nothing about the relative accuracy of W and K on real questions. The live pilot still depends on the [dispatch limits](03-delivery-plan.md#approved-scope-and-operating-limits).
+
 ## Project documents
 
 | Read this | To decide |
@@ -42,6 +57,8 @@ Use one evaluator per isolated MLflow experiment. Replaying the same evidence se
 | [08 · SDK review](08-sdk-review.md) | Which custom clients to retire with the runtime, which infrastructure already uses SDKs and what to test separately. |
 | [09 · Databricks readiness](09-dbx-readiness.md) and [Snowflake readiness](09-snow-readiness.md) | Which platform charges have published rates, which bounds are missing and what to skip. |
 | [10 · Caller ownership](10-caller-ownership.md) | Which task owns each of the 135 callers and where to look for hidden consumers. |
+| [11 · Snowflake qualification](11-snow-qualification.md) | Which checks are simulated, which evidence is unavailable and why Snowflake N is disabled. |
+| [12 · Public pilot decision](12-pilot-decision.md) | Which case to run first if every charge can be bounded and why the current live run is skipped. |
 | [Team guide](team/README.md) and [launcher](start-agent-team) | How to preview a wave, assign models, run parallel work and review the combined result. |
 
 Preview the first three assignments from the repository root with `./replacement-project/start-agent-team --phase 0 --dry-run`. This reads the plan without opening Codex sessions.

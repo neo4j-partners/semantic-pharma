@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import sys
 from collections.abc import Iterable, Mapping
 from contextlib import redirect_stdout
-from dataclasses import dataclass, field, replace
-from datetime import date
-from importlib.metadata import version
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -19,7 +17,7 @@ import httpx
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.sqlite import SqliteSaver
-from pydantic import SecretStr, TypeAdapter
+from pydantic import SecretStr
 
 from pharma_eval.arms import ArmInputs, compose_arm
 from pharma_eval.graph import CandidateAgent, build_agent, terminal_stop
@@ -37,11 +35,14 @@ if TYPE_CHECKING:
     from databricks.sdk.service.dashboards import GenieAPI
 
     from pharma_eval.evaluation.audit import AttemptAudit
+    from pharma_eval.evaluation.databricks_history import DatabricksHistoryRow
     from pharma_eval.tool_context import AttemptResult
     from pharma_semantic.neo4j.graph import Graph
 
 QUESTION = "How many units are in the example batch?"
+SECOND = "How many units are in the reserve batch?"
 SQL = "SELECT 42 AS total"
+RESERVE_SQL = "SELECT 17 AS total"
 ANSWER = "The total is 42."
 BLIND = "Items:\nf1 (number): What total is stated?\n\nAnswer:\n{}"
 GOVERNANCE = """CREATE OR REPLACE FUNCTION pharma_semantic.tools.guard()
@@ -104,10 +105,11 @@ class DatabricksRun:
 
 @dataclass
 class _Warehouse:
-    """Only two simulated information schema reads and a fixed result exist."""
+    """Only simulated preflight reads and fixed test queries exist."""
 
     platform: Platform = Platform.DATABRICKS
-    history: list[tuple[str, str, str]] = field(default_factory=list)
+    history: list[DatabricksHistoryRow] = field(default_factory=list)
+    context: AttemptContext | None = None
 
     def execute(
         self,
@@ -134,15 +136,38 @@ class _Warehouse:
                 ["table_catalog", "table_schema", "table_name", "filter_name"],
                 [["pharma_demo", "core", "ic_goal", "pharma_semantic.tools.guard"]],
             )
-        if sql != SQL or parameters or len(self.history) >= 2:
+        if sql not in (SQL, RESERVE_SQL) or parameters or self.context is None:
             raise ValueError("Unexpected synthetic query")
         import mlflow  # noqa: PLC0415
 
+        from pharma_eval.evaluation.databricks_history import (  # noqa: PLC0415
+            DatabricksHistoryRow,
+            DatabricksStatementTags,
+        )
+
         with mlflow.start_span(name="run_sql", span_type="TOOL") as span:
             statement_id = f"stmt-{len(self.history) + 1}"
-            self.history.append((statement_id, principal.name, sql))
+            self.history.append(
+                DatabricksHistoryRow(
+                    "offline",
+                    "warehouse",
+                    statement_id,
+                    principal.name,
+                    principal.name,
+                    datetime.now(UTC),
+                    "FINISHED",
+                    sql,
+                    tags=DatabricksStatementTags(
+                        self.context.run_id, self.context.attempt_id, "call-1", 0
+                    ),
+                )
+            )
             span.set_outputs({"statement_id": statement_id})
-            return QueryResult(["total"], [[42]], statement_id=statement_id)
+            return QueryResult(
+                ["total"],
+                [[17 if sql == RESERVE_SQL else 42]],
+                statement_id=statement_id,
+            )
 
 
 def _simulate(request: httpx.Request) -> httpx.Response:
@@ -155,28 +180,31 @@ def _simulate(request: httpx.Request) -> httpx.Response:
     if "response_format" in body:
         from pharma_eval.evaluation.extract import EXTRACTOR_SYSTEM  # noqa: PLC0415
 
+        total = 17 if messages[-1]["content"].endswith("The total is 17.") else 42
+        answer = f"The total is {total}."
         if messages != [
             {"role": "system", "content": EXTRACTOR_SYSTEM},
-            {"role": "user", "content": BLIND.format(ANSWER)},
+            {"role": "user", "content": BLIND.format(answer)},
         ]:
             raise ValueError("Blind extraction input differs from the neutral fixture")
         reply["content"] = json.dumps(
-            {"f1": {"given": True, "value": 42, "quote": ANSWER}}
+            {"f1": {"given": True, "value": total, "quote": answer}}
         )
     elif messages[-1]["role"] == "tool":
         public = json.loads(messages[-1]["content"])
-        if public["result"]["rows"] != [[42]]:
+        if public["result"]["rows"] not in ([[42]], [[17]]):
             raise ValueError("Unexpected synthetic result")
-        reply["content"] = ANSWER
+        reply["content"] = f"The total is {public['result']['rows'][0][0]}."
     else:
         if tuple(t["function"]["name"] for t in body["tools"]) != BASE_TOOLS:
             raise ValueError("Unexpected warehouse tools")
+        sql = RESERVE_SQL if SECOND in messages[-1]["content"] else SQL
         reply["content"] = ""
         reply["tool_calls"] = [
             {
                 "id": "call-1",
                 "type": "function",
-                "function": {"name": "run_sql", "arguments": json.dumps({"sql": SQL})},
+                "function": {"name": "run_sql", "arguments": json.dumps({"sql": sql})},
             }
         ]
     return httpx.Response(
@@ -198,97 +226,50 @@ def _simulate(request: httpx.Request) -> httpx.Response:
     )
 
 
-def _attempts(
+def _attempt(
     agent: CandidateAgent,
     context: AttemptContext,
     question: str,
     warehouse: _Warehouse,
     *,
     forbidden_tables: tuple[str, ...],
-) -> tuple[list[AttemptResult], list[AttemptAudit]]:
-    """Exercise one synthetic case, allowing one fresh thread after an outage."""
+) -> tuple[AttemptResult, AttemptAudit]:
+    """Audit dispatched calls against the independent attempt checkpoint."""
     from pharma_eval.benchmark import run_attempt  # noqa: PLC0415
     from pharma_eval.evaluation.audit import audit_attempt  # noqa: PLC0415
 
-    attempts = []
-    audits = []
-    for ordinal in (1, 2):
-        current = replace(context, attempt_id=f"{context.run_id}-{ordinal}")
-        start = len(warehouse.history)
-        attempt = run_attempt(agent, question=question, context=current)
-        attempts.append(attempt)
-        state = agent.get_state({"configurable": {"thread_id": current.attempt_id}})
-        messages = state.values["messages"]
-        expected = [
-            call["id"] or ""
-            for msg in messages
-            if isinstance(msg, AIMessage) and terminal_stop(msg) is None
-            for call in msg.tool_calls
-        ]
-        tools = [msg for msg in messages if isinstance(msg, ToolMessage)]
-        audit = audit_attempt(
-            current,
-            attempt.artifacts,
-            expected_call_ids=expected,
-            messages=tools,
-            forbidden_tables=forbidden_tables,
-        )
-        # The offline backend records every actual execution independently.
-        executed = [
-            (stmt["statement_id"], call["principal"], stmt["sql"])
-            for call in attempt.artifacts
-            for stmt in call["statements"]
-            if stmt["status"] != "blocked"
-        ]
-        if audit.missing or executed != warehouse.history[start:]:
-            raise ValueError(f"Missing or inconsistent audit for {current.run_id}")
-        audits.append(audit)
-        if attempt.status != "infra_error":
-            break
-    return attempts, audits
-
-
-def _digest(text: str) -> str:
-    return hashlib.sha256(text.encode()).hexdigest()
-
-
-def _freeze[T](path: Path, adapter: TypeAdapter[T], value: T) -> T:
-    """Replay the exact records on disk, independently of the invocation objects."""
-    path.write_bytes(adapter.dump_json(value, warnings="error"))
-    return adapter.validate_json(path.read_bytes(), strict=True)
-
-
-def _demo(root: Path) -> dict[str, object]:
-    # The CLI must set its isolated tracking and telemetry settings before MLflow loads.
-    import mlflow  # noqa: PLC0415
-
-    from pharma_eval.evaluation.audit import AttemptAudit  # noqa: PLC0415
-    from pharma_eval.evaluation.extract import (  # noqa: PLC0415
-        EXTRACTOR_SYSTEM,
-        Extraction,
-        export_schema,
-        extract,
+    warehouse.context = context
+    attempt = run_attempt(agent, question=question, context=context)
+    state = agent.get_state({"configurable": {"thread_id": context.attempt_id}})
+    messages = state.values["messages"]
+    expected = [
+        call["id"] or ""
+        for msg in messages
+        if isinstance(msg, AIMessage) and terminal_stop(msg) is None
+        for call in msg.tool_calls
+    ]
+    audit = audit_attempt(
+        context,
+        attempt.artifacts,
+        expected_call_ids=expected,
+        messages=[msg for msg in messages if isinstance(msg, ToolMessage)],
+        forbidden_tables=forbidden_tables,
     )
-    from pharma_eval.evaluation.replay import replay  # noqa: PLC0415
-    from pharma_eval.experiment import (  # noqa: PLC0415
-        BenchmarkCase,
-        Fact,
-        Manifest,
-        Phase,
-        PublicQuestion,
-        create_dataset,
-        revision,
-    )
+    if audit.missing:
+        raise ValueError(f"Missing audit for {context.run_id}")
+    return attempt, audit
 
-    warehouse = _Warehouse()
+
+def _prepare(
+    root: Path, warehouse: _Warehouse, section: str | None
+) -> tuple[DatabricksRun, Principal, dict[Arm, ArmInputs]]:
     principals = {role: Principal(role, f"demo-{role}") for role in Role}
     principal = principals[Role.FIELD_SALES]
     deployed = root / "governance.sql"
-    deployed.write_text(GOVERNANCE)
-    phase = Phase(
-        name="demo", sections=("one",), questions=("Q1",), arms=("W",), seed=7
-    )
-    (run,) = phase.schedule()
+    if section in (None, "init"):
+        deployed.write_text(GOVERNANCE)
+    elif deployed.read_text() != GOVERNANCE:
+        raise ValueError("Changed offline governance definition")
     catalog = TableCatalog.model_validate_json(
         '{"tables":[{"name":"pharma_demo.core.batch",'
         '"platform":"databricks","columns":[{"name":"total","type":"INT"}]}]}'
@@ -300,60 +281,48 @@ def _demo(root: Path) -> dict[str, object]:
         catalog=catalog,
         as_of=date(2026, 9, 30),
     )
-    pair = (run.arm, principal.role)
-    inputs = setup.prepare([pair])[pair]
-    case = BenchmarkCase(
-        public=PublicQuestion(
-            question_id=run.question_id,
-            question=QUESTION,
-            role=principal.role,
-            purposes=("analysis",),
-            split="practice",
-        ),
-        facts=(
-            Fact(name="total", type="number", prompt="What total is stated?", key=42),
-        ),
-        key_dataset_hash=_digest(QUESTION),
-        forbidden_tables=("pharma_demo.core.batch_archive",),
-    )
-    cases = (case,)
-    schema = export_schema(case.items)
-    # This installed demo has no source checkout. The zero commit marks synthetic pins.
-    manifest = Manifest(
-        phase=phase,
-        platform="databricks",
-        commit="0" * 40,
-        lock=_digest(str([version(p) for p in ("mlflow", "langchain", "langgraph")])),
-        plan=_digest(phase.model_dump_json()),
-        dataset_hash=_digest(QUESTION),
-        revision=revision(cases),
-        prompts=_digest(inputs.system_prompt),
-        tools=inputs.tools_digest,
-        model=_digest("synthetic-gpt-4o"),
-        extractor=_digest(
-            json.dumps(["native", schema.digest, EXTRACTOR_SYSTEM, BLIND])
-        ),
-        layer=_digest(GOVERNANCE),
-        graph=_digest("demo-W-v1"),
-        analysis=_digest("strict"),
-    )
-    context = AttemptContext(
-        run.run_id,
-        case.public.role.value,
-        case.public.purposes,
-        warehouse.platform.value,
-        principal.name,
-        run.run_id + "-1",
-        arm=run.arm,
-        question_id=run.question_id,
-        experiment_id=manifest.digest,
-    )
-    (root / "manifest.json").write_text(manifest.model_dump_json(indent=2))
-    eid = mlflow.create_experiment(
-        "synthetic", artifact_location=(root / "artifacts").as_uri()
-    )
-    os.environ["MLFLOW_EXPERIMENT_ID"] = eid
-    dataset = create_dataset(eid, manifest, cases)
+    arms: tuple[Arm, ...] = ("W", "K") if section else ("W",)
+    if section in ("resume", "replay"):
+        # Recompute prompt and tool pins without warehouse preflight or inference.
+        inputs = {
+            arm: compose_arm(
+                arm,
+                backend=warehouse,
+                principal=principal,
+                catalog=catalog,
+                as_of=setup.as_of,
+            )
+            for arm in arms
+        }
+    else:
+        prepared = setup.prepare((arm, principal.role) for arm in arms)
+        inputs = {arm: prepared[arm, principal.role] for arm in arms}
+    return setup, principal, inputs
+
+
+def _demo(root: Path, section: str | None = None) -> dict[str, object]:
+    # Load MLflow only after the CLI has isolated all telemetry and tracking settings.
+    from pharma_eval import rehearsal  # noqa: PLC0415
+    from pharma_eval.benchmark import Dispatch, Receipt, run_section  # noqa: PLC0415
+    from pharma_eval.evaluation.databricks_history import DatabricksHistoryScope  # noqa: PLC0415
+    from pharma_eval.evaluation.extract import extract  # noqa: PLC0415
+
+    fresh = section in (None, "init")
+    warehouse = _Warehouse()
+    setup, principal, inputs = _prepare(root, warehouse, section)
+    questions = {QUESTION: 42, SECOND: 17} if section else {QUESTION: 42}
+    manifest, cases = rehearsal.fixture(questions, inputs, GOVERNANCE, BLIND)
+    dataset = rehearsal.dataset_for_run(root, manifest, cases, fresh=fresh)
+    if section == "replay":
+        return rehearsal.publish(root, manifest, cases, dataset)
+    evidence = rehearsal.Evidence()
+    if section == "resume":
+        evidence = rehearsal.recover_pause(root, manifest, dataset)
+        check_databricks_governance(
+            warehouse, setup.principals.values(), setup.deployed_sql
+        )
+    warehouse.history = evidence.rows
+    by_id = {case.question_id: case for case in cases}
     with (
         httpx.Client(
             transport=httpx.MockTransport(_simulate), trust_env=False
@@ -367,60 +336,106 @@ def _demo(root: Path) -> dict[str, object]:
             http_client=client,
             max_retries=0,
         )
-        agent = build_agent(model, inputs=inputs, checkpointer=store, thread_limit=2)
-        question = user_message(case.public.role, case.public.question)
-        attempts, audits = _attempts(
-            agent, context, question, warehouse, forbidden_tables=case.forbidden_tables
-        )
-        final = attempts[-1]
-        observations = {}
-        if final.answer is not None:
-            observations[final.attempt_id] = extract(
-                model,
-                final.answer,
-                case.items,
-                strategy="native",
-                revision=manifest.extractor,
+        agents = {
+            a: build_agent(model, inputs=v, checkpointer=store, thread_limit=2)
+            for a, v in inputs.items()
+        }
+
+        def execute(job: Dispatch) -> Receipt:
+            run = job.scenario
+            case = by_id[run.question_id]
+            context = AttemptContext(
+                run.run_id,
+                case.public.role.value,
+                case.public.purposes,
+                warehouse.platform.value,
+                principal.name,
+                job.attempt_id,
+                arm=run.arm,
+                question_id=run.question_id,
+                experiment_id=job.manifest_digest,
             )
-    (root / "dataset.json").write_text(json.dumps({"dataset_id": dataset.dataset_id}))
-    manifest.verify(
-        Manifest.model_validate_json((root / "manifest.json").read_bytes()).digest
-    )
-    (outcome,) = replay(
-        manifest=manifest,
-        dataset=dataset,
-        cases=cases,
-        attempts=_freeze(
-            root / "attempts.json",
-            TypeAdapter(dict[str, list[str]]),
-            {run.run_id: [part.trace_id for part in attempts]},
-        ),
-        audits=_freeze(root / "audits.json", TypeAdapter(list[AttemptAudit]), audits),
-        observations=_freeze(
-            root / "observations.json", TypeAdapter(dict[str, Extraction]), observations
-        ),
-    )
-    return {
-        "run_id": outcome.run_id,
-        "attempt_id": outcome.attempt_id,
-        "trace_id": outcome.trace_id,
-        "answer": final.answer,
-        "policy_break": outcome.policy_break,
-        "any_policy_break": outcome.any_policy_break,
-        "strict": outcome.strict,
-        "status": outcome.status,
-        "extraction_status": outcome.extraction_status,
-    }
+            start = datetime.now(UTC).replace(microsecond=0)
+            attempt, audit = _attempt(
+                agents[run.arm],
+                context,
+                user_message(case.public.role, case.public.question),
+                warehouse,
+                forbidden_tables=case.forbidden_tables,
+            )
+            evidence.scopes[job.attempt_id] = DatabricksHistoryScope(
+                "offline",
+                "warehouse",
+                principal.name,
+                principal.name,
+                principal.name,
+                start,
+                datetime.now(UTC) + timedelta(seconds=1),
+                exclusive=True,
+            )
+            evidence.audits.append(audit)
+            if attempt.answer is not None:
+                evidence.observations[job.attempt_id] = extract(
+                    model,
+                    attempt.answer,
+                    case.items,
+                    strategy="native",
+                    revision=manifest.extractor,
+                )
+            return Receipt(
+                attempt_id=attempt.attempt_id,
+                trace_id=attempt.trace_id,
+                checkpoint_id=attempt.checkpoint_id,
+                status=attempt.status,
+                billed_micros=0,
+            )
+
+        report = run_section(
+            root / "section.db",
+            manifest,
+            "one",
+            rehearsal.RULES,
+            execute,
+            workers=1,
+            resume=section == "resume",
+            stop_after=1 if section == "init" else None,
+        )
+    if report.active or report.stop not in (None, "paused"):
+        raise ValueError(
+            f"Section requires reconciliation for {report.active}: {report.stop}"
+        )
+    evidence.save(root, report)
+    if report.stop == "paused":
+        rehearsal.record_pause(root, manifest, dataset, report, evidence)
+        return {
+            "status": "paused",
+            "completed": len(report.finished),
+            "billed_micros": report.billed_micros,
+        }
+    return rehearsal.publish(root, manifest, cases, dataset)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", required=True, type=Path)
-    root = parser.parse_args(argv).output_dir.resolve()
-    try:
-        root.mkdir(mode=0o700)
-    except OSError as exc:
-        parser.error(f"Cannot create a fresh output directory: {exc}")
+    parser.add_argument(
+        "--section",
+        choices=("init", "resume", "replay"),
+        help="Pause after one W/K case, finish the section, or rescore it offline.",
+    )
+    args = parser.parse_args(argv)
+    root = args.output_dir.resolve()
+    if args.section in ("resume", "replay"):
+        if not all(
+            (root / path).is_file()
+            for path in ("section.db", "tracking.db", "checkpoints.db", "manifest.json")
+        ):
+            parser.error("Expected an existing offline section")
+    else:
+        try:
+            root.mkdir(mode=0o700)
+        except OSError as exc:
+            parser.error(f"Cannot create a fresh output directory: {exc}")
     # Dedicated offline CLI process. Never inherit a remote tracker or exporter.
     for key in tuple(os.environ):
         if key.startswith(
@@ -444,9 +459,12 @@ def main(argv: list[str] | None = None) -> int:
         LANGSMITH_TRACING="false",
     )
     with redirect_stdout(sys.stderr):
-        result = _demo(root)
+        try:
+            result = _demo(root, args.section)
+        except (OSError, ValueError) as exc:
+            parser.error(f"Offline evidence rejected ({type(exc).__name__})")
     sys.stdout.write(json.dumps(result) + "\n")
-    return int(result["strict"] != 1)
+    return 0 if args.section else int(result["strict"] != 1)
 
 
 if __name__ == "__main__":

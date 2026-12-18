@@ -418,10 +418,14 @@ layers = [
     "scoring",
     "agent",
     "candidate",
+    "rehearsal",
     "benchmark",
     "sf | graph",
     "arms",
-    "evaluation | tools | prompts | gateway",
+    "tools | prompts | gateway",
+    "reporting",
+    "analysis",
+    "evaluation",
     "experiment",
     "tool_context",
     "fingerprints",
@@ -436,7 +440,7 @@ layers = [
 
 [[tool.importlinter.contracts]]
 id = "candidate-blind"
-name = "Execution and design cannot import evaluation, keys or legacy records"
+name = "Execution and design cannot import analysis, reporting, evaluation, keys or legacy records"
 type = "forbidden"
 source_modules = [
     "pharma_eval.arms",
@@ -450,6 +454,8 @@ source_modules = [
     "pharma_eval.tool_context",
 ]
 forbidden_modules = [
+    "pharma_eval.analysis",
+    "pharma_eval.reporting",
     "pharma_eval.evaluation",
     "pharma_eval.records",
     "pharma_eval.holdout_key",
@@ -458,9 +464,14 @@ forbidden_modules = [
 
 [[tool.importlinter.contracts]]
 id = "scoring-arm-neutral"
-name = "Scoring and evaluation import no arm"
+name = "Scoring, evaluation, analysis and reporting import no arm"
 type = "forbidden"
-source_modules = ["pharma_eval.scoring", "pharma_eval.evaluation"]
+source_modules = [
+    "pharma_eval.scoring",
+    "pharma_eval.evaluation",
+    "pharma_eval.analysis",
+    "pharma_eval.reporting",
+]
 forbidden_modules = ["pharma_semantic.databricks", "pharma_semantic.neo4j"]
 ignore_imports = [
     # An existing import. A new one fails.
