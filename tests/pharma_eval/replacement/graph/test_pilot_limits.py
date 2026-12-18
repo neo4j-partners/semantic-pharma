@@ -20,7 +20,7 @@ from tests.pharma_eval.replacement.attempts.test_recovery import (
 )
 from tests.pharma_eval.replacement.attempts.test_recovery import tracking as tracking
 
-from pharma_eval.benchmark import run_attempt
+from pharma_eval.benchmark import create_attempt_store, run_attempt
 from pharma_eval.evaluation.replay import check_calls
 from pharma_eval.graph import build_agent, invoke_candidate
 from pharma_eval.tool_context import AttemptContext, AttemptResult
@@ -83,6 +83,7 @@ def test_excess_stops_whole_turn_before_execution(tmp_path: Path, multi: bool) -
     model = FakeMessagesListChatModel(
         responses=[*turns, AIMessage("Unexpected extra turn", usage_metadata=USAGE)]
     )
+    create_attempt_store(tmp_path / "attempt.db", experiment_id=CTX.experiment_id)
     with (
         SqliteSaver.from_conn_string(str(tmp_path / "attempt.db")) as store,
         patch.object(type(model), "bind_tools", return_value=model),
@@ -113,7 +114,9 @@ def test_one_tool_is_persistent_across_restart(
     tmp_path: Path, second_request: bool
 ) -> None:
     calls: list[str] = []
-    db = str(tmp_path / "attempt.db")
+    db = str(
+        create_attempt_store(tmp_path / "attempt.db", experiment_id=CTX.experiment_id)
+    )
     initial = FakeMessagesListChatModel(responses=[request("one"), AIMessage("again")])
     with (
         SqliteSaver.from_conn_string(db) as store,
@@ -168,6 +171,7 @@ def test_default_allows_multiple_requests(tmp_path: Path) -> None:
     model = FakeMessagesListChatModel(
         responses=[request("one", "two"), AIMessage("42", usage_metadata=USAGE)]
     )
+    create_attempt_store(tmp_path / "attempt.db", experiment_id=CTX.experiment_id)
     with (
         SqliteSaver.from_conn_string(str(tmp_path / "attempt.db")) as store,
         patch.object(type(model), "bind_tools", return_value=model),
@@ -198,6 +202,7 @@ def test_model_middleware_receives_only_authorized_public_messages(
     model = FakeMessagesListChatModel(
         responses=[request("one"), request("two"), AIMessage("again")]
     )
+    create_attempt_store(tmp_path / "attempt.db", experiment_id=CTX.experiment_id)
     with (
         SqliteSaver.from_conn_string(str(tmp_path / "attempt.db")) as store,
         patch.object(type(model), "bind_tools", return_value=model),

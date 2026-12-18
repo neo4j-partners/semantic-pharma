@@ -26,6 +26,47 @@ def cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     return module
 
 
+def test_check_runs_focused_offline_suites(
+    cli: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    execute = Mock()
+    monkeypatch.setattr(cli, "execute", execute)
+    cli.main(["check"])
+
+    replacement = "tests/pharma_eval/replacement"
+    pytest_args, launcher_args = (call.args for call in execute.call_args_list)
+    assert pytest_args[:6] == (
+        300,
+        cli.PYTHON,
+        "-m",
+        "pytest",
+        "-q",
+        "--disable-socket",
+    )
+    assert set(pytest_args[6:]) == {
+        f"{replacement}/verification/test_pilot.py",
+        f"{replacement}/gateway/test_q1.py",
+        f"{replacement}/accuracy/test_support.py",
+        f"{replacement}/attempts/test_claims.py",
+        f"{replacement}/coverage/test_replay.py"
+        "::test_value_support_is_rechecked_before_mlflow_feedback",
+        f"{replacement}/experiment/test_experiment.py"
+        "::test_value_support_is_default_and_legacy_manifest_digest_is_stable",
+        "tests/scripts/test_replacement_run.py",
+    }
+    assert launcher_args == (
+        180,
+        cli.PYTHON,
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "replacement-project/team",
+        "-p",
+        "test_launcher.py",
+    )
+
+
 def test_run_reuses_verified_section_only(
     cli: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:

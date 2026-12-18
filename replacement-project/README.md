@@ -2,7 +2,7 @@
 
 **[Start here · Setup and run guide](14-setup-and-run.md)** — copy the Mac commands to install the locked environment, run and replay four offline cases, inspect results and preview the next team assignment.
 
-**Cutover is on hold.** The [18 December review](13-cutover-review.md) compares 18 library versions, tests proposed upgrades and records the remaining release blockers. Use the offline command below for verification. Live execution and retirement of the original commands still require separate decisions.
+**Cutover is on hold.** The [18 December review](13-cutover-review.md) compares 18 library versions, tests proposed upgrades and records the remaining release blockers. Run `uv run --locked replacement-project/run.py check` for the Q1 Gateway, concurrent recovery and quote verification tests. These tests use simulated transports. Live execution and retirement of the original commands still require separate decisions.
 
 **Decision** — replace the agent runtime and evaluation framework in full. LangGraph owns section execution and individual conversations. Open-source MLflow GenAI owns experiment evidence and scoring execution. Databricks AI Gateway remains the proven source of authentication and token accounting. The project owns the pharmaceutical tools and the scientific rules of the benchmark.
 
@@ -34,7 +34,7 @@ Use one evaluator per isolated MLflow experiment. Replaying the same evidence se
 
 ## Stop, resume and replay a section
 
-With the project environment synced, use a new output path for each rehearsal. The first invocation pauses after one completed case. The next completes the four scheduled cases for W and K. The last rebuilds the paired result from stored evidence without calling a model or warehouse.
+The script creates a fresh private folder and remembers it. Use a fresh run after upgrading. Previous checkpoint databases support replay only. The first invocation pauses after one completed case. The next completes the four scheduled cases for W and K. The last rebuilds the paired result from stored evidence without calling a model or warehouse.
 
 ```bash
 uv run --locked replacement-project/run.py init

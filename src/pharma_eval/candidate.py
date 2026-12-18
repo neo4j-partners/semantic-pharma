@@ -312,15 +312,31 @@ def _demo(root: Path, section: str | None = None) -> dict[str, object]:
 def _run_offline(root: Path, section: str | None) -> dict[str, object]:
     # Load MLflow only after the CLI has isolated all telemetry and tracking settings.
     from pharma_eval import rehearsal  # noqa: PLC0415
-    from pharma_eval.benchmark import Dispatch, Receipt, run_section  # noqa: PLC0415
+    from pharma_eval.benchmark import (  # noqa: PLC0415
+        Dispatch,
+        Receipt,
+        create_attempt_store,
+        run_section,
+    )
     from pharma_eval.evaluation.databricks_history import DatabricksHistoryScope  # noqa: PLC0415
     from pharma_eval.evaluation.extract import extract  # noqa: PLC0415
+    from pharma_eval.experiment import Manifest, SupportPolicy  # noqa: PLC0415
 
     fresh = section in (None, "init")
     warehouse = _Warehouse()
     setup, principal, inputs = _prepare(root, warehouse, section)
     questions = {QUESTION: 42, SECOND: 17} if section else {QUESTION: 42}
-    manifest, cases = rehearsal.fixture(questions, inputs, GOVERNANCE, BLIND)
+    policy: SupportPolicy = "value-v2"
+    if section == "replay":
+        # Recompute and verify all other pins, even on a historical replay.
+        policy = Manifest.model_validate_json(
+            (root / "manifest.json").read_bytes()
+        ).support_policy
+    manifest, cases = rehearsal.fixture(
+        questions, inputs, GOVERNANCE, BLIND, support_policy=policy
+    )
+    if fresh:
+        create_attempt_store(root / "checkpoints.db", experiment_id=manifest.digest)
     dataset = rehearsal.dataset_for_run(root, manifest, cases, fresh=fresh)
     if section == "replay":
         return rehearsal.publish(root, manifest, cases, dataset)

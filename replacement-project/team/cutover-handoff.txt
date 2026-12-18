@@ -1,8 +1,12 @@
-opopo, coordinate the offline cutover work in replacement-project/13-cutover-review.md.
-Assign A1 to dbx, B1 to execution and C1 to evaluation in parallel.
-Agree on separate file ownership and tests first. Have peers discuss routine
-questions directly and escalate critical decisions to opopo. Keep the release
-lock unchanged. Collect test evidence and have xol review the integrated work.
-Then coordinate A2/B2/D1 with snow on D1, followed by C2/D2/E1 and E2.
-Use the existing Codex allowance only. No live SQL, model calls, deployments
-or retirement. Report what passed and what still blocks each pilot leg.
+opopo, A1, B1 and C1 are implemented offline. The public Q1 wire rehearsal
+uses the native W tools with simulated transport and separately pinned,
+opt-in scalar v2 ToolStrategy. SQLite attempt claims share checkpoints.db.
+Treat pre-change stores as replay only. The value-v2 scoring policy withholds
+unsupported scores and historical replay retains quote-v1.
+
+Coordinate A2 request counting, B2 durable completion and D1 Snowflake
+session qualification, then C2, D2, E1 and E2. Use the existing Codex allowance
+and keep the release lock unchanged. Use Sol for routine work and review.
+Reserve Astra for the most complex coding and architecture. Have xol review the integrated revision.
+Both live legs remain skipped. Record evidence and unresolved gate conditions
+before reassessing the approved public pilot bounds.

@@ -7,7 +7,7 @@ import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
 import httpx
 import yaml
@@ -34,7 +34,7 @@ from langchain_core.exceptions import (
 )
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
-from pydantic import BaseModel, ConfigDict, Field, create_model
+from pydantic import BaseModel, ConfigDict, Field, create_model, model_validator
 
 from pharma_eval.experiment import Item, Kind, Value
 from pharma_eval.tool_context import TerminalStatus, terminal_stop
@@ -95,6 +95,66 @@ class _List(_Strict):
     quote: str
 
 
+class _ScalarRow(_Strict):
+    """An explicit type keeps integer, decimal, text and missing values distinct."""
+
+    position: int
+    given: bool
+    kind: Literal["integer", "number", "text", "null"]
+    integer: int
+    number: float
+    text: str
+    quote: str
+
+    @model_validator(mode="after")
+    def consistent(self) -> Self:
+        if (
+            self.given != (self.kind != "null")
+            or (self.kind != "integer" and self.integer != 0)
+            or (self.kind != "number" and self.number != 0.0)
+            or (self.kind != "text" and self.text != "")
+        ):
+            raise ValueError("Contradictory scalar slots")
+        return self
+
+    def field(self) -> _Scalar:
+        value = None if self.kind == "null" else getattr(self, self.kind)
+        return _Scalar(given=self.given, value=value, quote=self.quote)
+
+
+class _Rows(_Strict):
+    rows: list[_ScalarRow]
+
+
+def _row_model(count: int) -> type[_Rows]:
+    class ReplyRows(_Rows):
+        rows: list[_ScalarRow] = Field(
+            description=(
+                f"One row per item in order, positions 1 through {count}. "
+                "Fill only the slot matching kind. Use zero for unused numbers "
+                "and empty text for unused text. For missing items use kind null "
+                "and given false."
+            )
+        )
+
+        @model_validator(mode="after")
+        def positional(self) -> Self:
+            if [row.position for row in self.rows] != list(range(1, count + 1)):
+                raise ValueError("Expected every item exactly once in order")
+            return self
+
+    return ReplyRows
+
+
+def reply_fields(
+    reply: BaseModel, items: tuple[Item, ...]
+) -> tuple[Fact | _Scalar | _Boolean | _List, ...]:
+    """Read already validated positional fields without changing stored evidence."""
+    if isinstance(reply, _Rows):
+        return tuple(row.field() for row in reply.rows)
+    return tuple(getattr(reply, f"f{i}") for i in range(1, len(items) + 1))
+
+
 @dataclass(frozen=True)
 class Schema:
     model: type[BaseModel]
@@ -146,7 +206,8 @@ class Extraction(_Strict):
         catalogs: tuple[str, ...] = (),
         scrub_path: Path = SCRUB_PATH,
     ) -> None:
-        schema = export_schema(items)
+        schema = export_schema(items, version=self.schema_version)
+        _validate_version(self.schema_version, self.strategy, self.single_pass)
         digest = _input_digest(
             _prompt(items, self.answer, _rules(scrub_path, catalogs))
         )
@@ -192,11 +253,38 @@ class Extraction(_Strict):
         return len(self.events)
 
 
-def export_schema(items: tuple[Item, ...]) -> Schema:
+def _validate_version(version: str, strategy: Strategy, single_pass: bool) -> None:
+    if version == "v2" and (strategy != "tool" or not single_pass):
+        raise ValueError("Scalar v2 requires single-pass tool extraction")
+
+
+def export_schema(items: tuple[Item, ...], *, version: str = "v1") -> Schema:
     if any(type(item) is not Item for item in items):
         raise TypeError("Only neutral Item inputs are allowed")
     if not items:
         raise ValueError("At least one item required")
+    if version == "v2":
+        if any(item.type != "value" for item in items):
+            raise ValueError("Scalar v2 supports value items only")
+        model: type[BaseModel] = _row_model(len(items))
+        name = "scalar-rows"
+    elif version == "v1":
+        model = _positional_model(items)
+        name = (
+            "numeric" if len(items) == 1 and items[0].type == "number" else "positional"
+        )
+    else:
+        raise ValueError("Unknown extraction schema version")
+    document = {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": f"urn:pharma:blind:{name}:{version}",
+        **model.model_json_schema(),
+    }
+    data = json.dumps(document, sort_keys=True, separators=(",", ":"))
+    return Schema(model, document, hashlib.sha256(data.encode()).hexdigest(), version)
+
+
+def _positional_model(items: tuple[Item, ...]) -> type[BaseModel]:
     types: dict[str, type[BaseModel]] = {
         "number": Fact,
         "value": _Scalar,
@@ -207,15 +295,7 @@ def export_schema(items: tuple[Item, ...]) -> Schema:
     fields: dict[str, Any] = {
         f"f{i}": (types[item.type], ...) for i, item in enumerate(items, 1)
     }
-    model = create_model("Reply", __base__=_Strict, **fields)
-    name = "numeric" if len(items) == 1 and items[0].type == "number" else "positional"
-    document = {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "$id": f"urn:pharma:blind:{name}:v1",
-        **model.model_json_schema(),
-    }
-    data = json.dumps(document, sort_keys=True, separators=(",", ":"))
-    return Schema(model, document, hashlib.sha256(data.encode()).hexdigest())
+    return create_model("Reply", __base__=_Strict, **fields)
 
 
 class _Scrub(_Strict):
@@ -291,8 +371,9 @@ def _read(
 ) -> tuple[Event, tuple[Value | None, ...]]:
     values: list[Value | None] = []
     failed = []
-    for i, item in enumerate(items, 1):
-        field: Fact | _Scalar | _List | _Boolean = getattr(reply, f"f{i}")
+    for i, (item, field) in enumerate(
+        zip(items, reply_fields(reply, items), strict=True), 1
+    ):
         value = field.value
         if not field.given or value is None:
             value = (
@@ -315,6 +396,15 @@ def _format(
     if single_pass and getattr(model, "max_retries", 0) != 0:
         raise ValueError("Single-pass extraction requires disabled SDK retries")
     profile = model.profile or {}
+    if strategy == "tool" and profile.get("tool_choice") is False:
+        raise ValueError("Forced tool choice is unsupported")
+    if (
+        strategy == "tool"
+        and schema.version == "v1"
+        and (model.metadata or {}).get("tool_schema_unions") is False
+    ):
+        # Every v1 position includes a nullable union, even a single number.
+        raise ValueError("Tool schema unions are unsupported")
     supported = (
         profile.get("structured_output")
         if strategy == "native"
@@ -381,6 +471,7 @@ def extract(  # noqa: PLR0913
     *,
     strategy: Strategy,
     revision: str,
+    schema_version: str = "v1",
     single_pass: bool = False,
     model_middleware: AgentMiddleware[AgentState[Any], None] | None = None,
     retry_on: tuple[type[Exception], ...] = _TRANSIENT,
@@ -393,7 +484,8 @@ def extract(  # noqa: PLR0913
     model message cannot establish an answer, even if its fields validate.
     """
     max_passes, max_tries = _limits(single_pass)
-    schema = export_schema(items)
+    _validate_version(schema_version, strategy, single_pass)
+    schema = export_schema(items, version=schema_version)
     rules = _rules(scrub_path, catalogs)
     answer = _redact(answer, rules)
     if strategy not in ("native", "tool") or not revision.strip() or not retry_on:

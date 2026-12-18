@@ -245,7 +245,7 @@ def test_native_accuracy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
                     "extraction": observation.model_dump(mode="json"),
                     "policy_break": False,
                 },
-                "expectations": CASE.expectations,
+                "expectations": {**CASE.expectations, "support_policy": "quote-v1"},
             }
         ],
         scorers=[accuracy],

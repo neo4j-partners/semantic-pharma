@@ -25,7 +25,7 @@ from pharma_eval.evaluation.scorers import score
 from pharma_eval.experiment import Fact, Item
 
 ITEMS = (Item(prompt="What total is stated?", type="number"),)
-FACTS = (Fact(**ITEMS[0].model_dump(), name="total", key=42),)
+FACTS = (Fact(**ITEMS[0].model_dump(), name="total", key=42, evidence_label="total"),)
 
 
 @pytest.mark.parametrize(

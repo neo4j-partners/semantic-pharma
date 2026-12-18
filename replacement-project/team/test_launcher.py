@@ -97,11 +97,12 @@ class LauncherTest(unittest.TestCase):
                 result = self.launch("--phase", phase, "--wave", str(wave), "--dry-run")
                 self.assertEqual(re.findall(r"Assignment (\d[A-Z]),", result), expected)
                 self.assertIn("--sandbox read-only", result)
-                if "7C" in expected:
-                    self.assertIn("7C  C  " + roster["models"]["docs"], result)
+                for task in expected:
+                    lane = roster["assignments"][task][0]
+                    self.assertIn(f"{task}  {lane}  gpt-6.2-sol  ", result)
                 tasks.extend(expected)
             self.assertIn(
-                f"Assignment {phase}R,",
+                f"{phase}R  reviewer  gpt-6.2-sol  ",
                 self.launch("--review", "--phase", phase, "--dry-run"),
             )
         self.assertCountEqual(tasks, roster["assignments"].keys())
@@ -155,16 +156,43 @@ class LauncherTest(unittest.TestCase):
         self.assertFalse((self.root / "queued").exists())
 
     def test_concurrent_builders_and_model_flags(self) -> None:
-        result = self.launch(
-            "--work", "--model", "base", "--agent-model", "A=custom", BARRIER="3"
+        tracker = self.tracker.read_text()
+        self.tracker.write_text(
+            re.sub(r"^(\| 0[ABC] · .*?) 0% \|$", r"\1 50% |", tracker, flags=re.M)
         )
-        for task in ("0A", "0B", "0C"):
+        result = self.launch(
+            "--work",
+            "--wave",
+            "2",
+            "--model",
+            "gpt-6.2-sol",
+            "--agent-model",
+            "B=gpt-6.3-astra",
+            BARRIER="2",
+        )
+        for task in ("0D", "0E"):
             command = (self.root / (task + ".started")).read_text()
-            model = "custom" if task == "0A" else "base"
+            model = "gpt-6.3-astra" if task == "0E" else "gpt-6.2-sol"
             self.assertIn(f"'--model', '{model}'", command)
             self.assertIn("'--sandbox', 'workspace-write'", command)
             self.assertIn("pharma-parallel-delivery", command)
             self.assertIn(task + " exit 0", result)
+
+    def test_models_reject_ineligible_overrides(self) -> None:
+        for args in (
+            ("--model", "gpt-6-luna"),
+            ("--review", "--model", "gpt-6.3-astra"),
+            ("--lead", "--model", "gpt-6.3-astra"),
+            ("--sdk", "--model", "gpt-6.3-astra"),
+            ("--agent-model", "C=gpt-6.3-astra"),
+            ("--wave", "2", "--lane", "B", "--model", "gpt-6.3-astra"),
+        ):
+            with self.subTest(args=args):
+                self.assertIn(
+                    "is not eligible", self.launch(*args, "--dry-run", ok=False)
+                )
+        for mode, lane in (("--lead", "lead"), ("--sdk", "SDK")):
+            self.assertIn(f"  {lane}  gpt-6.2-sol  ", self.launch(mode, "--dry-run"))
 
     def test_reserve_specialist_tasks_for_existing_threads(self) -> None:
         self.tracker.write_text(

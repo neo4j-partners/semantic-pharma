@@ -32,7 +32,10 @@ from pharma_eval.tool_context import (
 )
 
 _SEGMENT = TypeAdapter(AttemptResult)
-_STRICT_SOURCE_ID = "pharma_eval.strict.v1"
+_STRICT_SOURCES = {
+    "quote-v1": "pharma_eval.strict.v1",
+    "value-v2": "pharma_eval.strict.v2",
+}
 
 
 @dataclass(frozen=True)
@@ -361,10 +364,19 @@ def _outcome(  # noqa: PLR0913
             or (extraction.answer != scrub(final.answer or "", scrub_path, catalogs))
         ):
             raise ValueError(f"Missing or inconsistent extraction for {audit.run_id}")
+        protocol = manifest.pilot
+        if protocol and (
+            extraction.schema_digest != protocol.schema_digest
+            or extraction.schema_version != protocol.schema_version
+            or extraction.strategy != protocol.strategy
+            or extraction.single_pass is not protocol.single_pass
+        ):
+            raise ValueError(f"Changed pilot extraction protocol for {audit.run_id}")
         scores = score(
             extraction,
             case.facts,
             policy_break=policy,
+            support_policy=manifest.support_policy,
             catalogs=catalogs,
             scrub_path=scrub_path,
         )
@@ -380,19 +392,24 @@ def _outcome(  # noqa: PLR0913
         final.attempt_id,
         final.trace_id,
         final.status,
-        extraction.status if extraction else None,
+        "unsupported" if scores.disputes else extraction.status if extraction else None,
         scores,
         policy,
         True if any(checks) else None if None in checks else False,
     )
 
 
-def _assessed(trace: Trace, strict: int | None, digest: str) -> bool:
+def _assessed(trace: Trace, strict: int | None, digest: str, source_id: str) -> bool:
     """Accept legacy CODE/default only with the original exact evidence metadata."""
     found = [a for a in trace.info.assessments if a.name == "strict"]
     if not found:
         return False
     item = found[0]
+    accepted = (
+        (source_id, "default")
+        if source_id == _STRICT_SOURCES["quote-v1"]
+        else (source_id,)
+    )
     if (
         len(found) != 1
         or strict is None
@@ -403,7 +420,7 @@ def _assessed(trace: Trace, strict: int | None, digest: str) -> bool:
         or item.overrides is not None
         or item.error is not None
         or item.source.source_type != AssessmentSourceType.CODE
-        or item.source.source_id not in (_STRICT_SOURCE_ID, "default")
+        or item.source.source_id not in accepted
         or type(item.value) is not int
         or item.value != strict
         or item.metadata != {"evidence": digest}
@@ -456,6 +473,8 @@ def replay(  # noqa: PLR0913
             manifest_digest=manifest.digest,
             forbidden_tables=case.forbidden_tables,
         )
+        if manifest.pilot and len(checks) != 1:
+            raise ValueError("Unexpected retry in public pilot evidence")
         final = parts[-1]
         extraction = fixed.pop(final.attempt_id, None)
         result = _outcome(
@@ -489,10 +508,11 @@ def replay(  # noqa: PLR0913
         _check_snowflake(history, all_parts, traces)
     else:
         raise ValueError("Wrong warehouse history for manifest")
+    source_id = _STRICT_SOURCES[manifest.support_policy]
     writes = {
         key: (strict, digest)
         for key, (strict, digest) in assessments.items()
-        if not _assessed(traces[key], strict, digest) and strict is not None
+        if not _assessed(traces[key], strict, digest, source_id) and strict is not None
     }
     for trace_id, (strict, digest) in writes.items():
         mlflow.log_feedback(
@@ -500,11 +520,11 @@ def replay(  # noqa: PLR0913
             name="strict",
             value=strict,
             source=AssessmentSource(
-                source_type=AssessmentSourceType.CODE, source_id=_STRICT_SOURCE_ID
+                source_type=AssessmentSourceType.CODE, source_id=source_id
             ),
             metadata={"evidence": digest},
         )
         refreshed = mlflow.get_trace(trace_id)
-        if not refreshed or not _assessed(refreshed, strict, digest):
+        if not refreshed or not _assessed(refreshed, strict, digest, source_id):
             raise ValueError(f"Missing strict assessment for {trace_id}")
     return tuple(outcomes)

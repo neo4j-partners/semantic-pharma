@@ -212,7 +212,9 @@ class Trial:
         @scorer
         def exact(trace: Trace) -> bool:
             calls.append(trace.info.trace_id)
-            return score(fixed, (TOTAL,), policy_break=False).holds[TOTAL.name]
+            return score(
+                fixed, (TOTAL,), policy_break=False, support_policy="quote-v1"
+            ).holds[TOTAL.name]
 
         result = mlflow.genai.evaluate(data=[{"trace": eligible}], scorers=[exact])
         assert result.metrics["exact/mean"] == 1

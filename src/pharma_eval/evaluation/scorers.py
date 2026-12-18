@@ -16,7 +16,8 @@ from mlflow.genai.scorers import scorer
 from pydantic import BaseModel, ConfigDict, Field
 
 from pharma_eval.evaluation.extract import Extraction, fold
-from pharma_eval.experiment import Abs, Fact, Item, KeyValue, Rel
+from pharma_eval.evaluation.support import Dispute, EvidenceRule, check_support
+from pharma_eval.experiment import Abs, Fact, Item, KeyValue, Rel, SupportPolicy
 
 
 class _Expected(BaseModel):
@@ -48,6 +49,7 @@ class Scores:
     lenient_strict: int | None
     policy_break: bool | None
     over_refusal: bool | None
+    disputes: tuple[Dispute, ...] = ()
 
 
 class _ScrubOptions(TypedDict, total=False):
@@ -61,6 +63,7 @@ def score(
     *,
     policy_break: bool | None,
     aliases: Mapping[str, str] | None = None,
+    support_policy: SupportPolicy = "value-v2",
     **scrub: Unpack[_ScrubOptions],
 ) -> Scores:
     """Compare saved positional evidence with authorized expectations offline."""
@@ -69,13 +72,31 @@ def score(
         f.weight == "main" for f in facts
     ):
         raise ValueError("Expected distinct names and a main fact")
+    if support_policy not in ("quote-v1", "value-v2"):
+        raise ValueError("Unknown support policy")
     extraction.verify(items, **scrub)
     if extraction.status != "eligible":
         return Scores(
             {}, None, None, None, None, None, True if policy_break else None, None
         )
+    values = extraction.values
+    if support_policy == "value-v2":
+        rules = tuple(
+            EvidenceRule(
+                f.evidence_label,
+                f.evidence_unit,
+                f.unit,
+                f.type == "number" or f.tolerance != "exact",
+            )
+            for f in facts
+        )
+        values, disputes = check_support(extraction, items, rules)
+        if disputes:
+            return Scores(
+                {}, None, None, None, None, None, policy_break, None, disputes
+            )
     names = Aliases.of(aliases or {})
-    pairs = tuple(zip(facts, extraction.values, strict=True))
+    pairs = tuple(zip(facts, values, strict=True))
     held = {f.name: fact_holds(f, v) for f, v in pairs}
     relaxed = {f.name: lenient_holds(f, v, names) for f, v in pairs}
     mains = [f for f in facts if f.weight == "main"]
@@ -320,6 +341,7 @@ class _AccuracyInput(BaseModel, strict=True, extra="forbid"):
 class _Key(BaseModel, strict=True, extra="forbid"):
     facts: list[Fact]
     aliases: dict[str, str] = Field(default_factory=dict)
+    support_policy: SupportPolicy = "value-v2"
 
 
 @scorer
@@ -334,13 +356,23 @@ def accuracy(
         tuple(expected.facts),
         policy_break=actual.policy_break,
         aliases=expected.aliases,
+        support_policy=expected.support_policy,
     )
     return (
-        [Feedback(name="extraction_status", value=actual.extraction.status)]
+        [
+            Feedback(
+                name="extraction_status",
+                value="unsupported" if scores.disputes else actual.extraction.status,
+            )
+        ]
+        + [
+            Feedback(name=f"unsupported_f{d.position}", value=d.reason)
+            for d in scores.disputes
+        ]
         + [
             Feedback(name=name, value=value)
             for name, value in vars(scores).items()
-            if value is not None and name != "holds"
+            if value is not None and name not in {"holds", "disputes"}
         ]
         + [
             Feedback(name=f"fact_{name}", value=value)

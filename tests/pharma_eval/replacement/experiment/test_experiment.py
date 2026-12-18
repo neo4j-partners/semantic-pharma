@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 
 import mlflow
@@ -11,9 +12,12 @@ from pharma_eval.experiment import (
     NumericCase,
     Phase,
     create_dataset,
+    load_public_cases,
+    public_pilot_case,
     revision,
     verify_dataset,
 )
+from pharma_settings import REPO_DIR
 
 PHASE = Phase(
     name="P0",
@@ -151,3 +155,30 @@ def test_score(value: int | None, policy_break: bool, score: int) -> None:
 def test_invalid(outputs: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         numeric_strict(outputs=outputs, expectations={"value": 42})
+
+
+def test_value_support_is_default_and_legacy_manifest_digest_is_stable() -> None:
+    assert MANIFEST.support_policy == "value-v2"
+    legacy = MANIFEST.model_dump_json(exclude={"support_policy"})
+    historical = Manifest.model_validate_json(legacy)
+    assert historical.support_policy == "quote-v1"
+    assert historical.digest == hashlib.sha256(legacy.encode()).hexdigest()
+    assert historical.digest != MANIFEST.digest
+
+
+def test_public_pilot_freezes_labels_without_changing_extractor_items() -> None:
+    root = REPO_DIR / "eval"
+    cases = load_public_cases(
+        root / "questions/questions.yaml",
+        root / "b1_schemas",
+        root / "golden/golden_answers.json",
+    )
+    question = next(c for c in cases if c.question_id == "Q1")
+    new = public_pilot_case(question)
+    assert new.items == question.items and new.public == question.public
+    assert revision((new,)) != revision((question,))
+    assert new.facts[0].evidence_label == "Commercial share"
+    assert new.facts[0].unit == "fraction"
+    assert new.facts[-1].evidence_label == "Medicare Part D trend"
+    with pytest.raises(ValueError, match="Q1"):
+        public_pilot_case(next(c for c in cases if c.question_id != "Q1"))

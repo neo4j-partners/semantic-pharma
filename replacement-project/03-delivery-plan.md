@@ -45,7 +45,11 @@
 
 **18 December review.** The [cutover findings](13-cutover-review.md) and [next assignments](13-cutover-review.md#next-assignments) refine the work required for 6C and 7D. The table above retains the original 73-hour baseline. The 78% figure measures accepted scope against that baseline. It does not estimate remaining calendar time.
 
+**Offline fixes for 6C.** A1 pins the two model configurations and checks the Q1 tool schema. B1 claims each attempt and continuation in the LangGraph checkpoint database. C1 withholds scores when quoted evidence fails to support an extracted value. Reproduce the focused checks with `uv run --locked replacement-project/run.py check`. The live pilot remains on hold for transport, recovery, session and spend qualification.
+
 opopo manages assignments, dependencies, evidence and release decisions. Engineers own implementation. dbx and snow own platform research, published rate verification and platform-specific code. xol independently reviews the evidence. The budget engineer implemented the reservation ledger from 4A early so that no paid work relies on the original post-call stop.
+
+Use Sol for coordination, readiness checks, routine implementation, tests, review and documentation. Reserve Astra for the most complex coding and architecture assignments. The [team roster](team/roster.toml) marks the implementation tasks eligible for Astra.
 
 | Scope | Limit or decision |
 |---|---|

@@ -1,6 +1,6 @@
 # Cutover review • 18 December 2026
 
-**Keep the replacement on the integration branch. Do not switch benchmark traffic.** The conversation uses current LangChain and LangGraph APIs. The largest remaining risks are duplicate work after interruption, unreliable attribution of billable sends, and accepting an extracted value the answer never stated. Upgrading the agent framework would not resolve those issues.
+**Keep the replacement on the integration branch. Do not switch benchmark traffic.** The conversation uses current LangChain and LangGraph APIs. The largest remaining risks are incomplete evidence after interruption, unreliable attribution of billable sends and unverified compatibility with the selected live model route.
 
 opopo reviewed baseline `4abe0616` with xol (LangGraph and recovery), dbx (Gateway and Databricks), snow (Snowflake), and separate reviewers for portability, MLflow and release engineering. References below point to the reviewed code or identify the original failure. The supported command still runs **synthetic data only**. We made no live model, warehouse or Genie requests and used no sealed questions for the review probes. The [pilot limits](12-pilot-decision.md) remain in force.
 
@@ -13,7 +13,11 @@ opopo reviewed baseline `4abe0616` with xol (LangGraph and recovery), dbx (Gatew
 
 ## Verification after corrections
 
-**Tested revision `b0c1c070015304f014446bcaf1a9c7a21c8a50ca`.** All 6,664 default offline tests passed with 13 Docker cases excluded and 40 warnings. All 716 replacement tests passed separately with legacy imports blocked. The launcher passed 12 tests. Ruff, formatting, mypy over 579 files, dependency checks and ten import contracts passed. The [lock](../uv.lock) stayed at SHA-256 `12c0bb2bb74d22754d9f981990e7cd9bab89764cea44afc7c62cf6c08b8be08b`.
+**A1, B1 and C1 offline verification.** The focused command passed 76 pytest cases and 13 launcher tests. With the original dependency versions, 783 replacement tests passed with legacy imports blocked. A copy of a completed pre-change section reproduced its report byte for byte. A fresh four-case rehearsal also matched on replay.
+
+The full working-tree run used the local PyArrow 23.0.1 environment. It passed 6,737 tests with 13 Docker cases excluded and 39 warnings. The sandbox denied a localhost bind in the remaining test. That test passed separately with loopback access. Ruff, formatting, mypy, dependency checks and all ten import contracts passed. The integration lock is unchanged. These checks establish offline behavior only.
+
+**Historical verification at `b0c1c070015304f014446bcaf1a9c7a21c8a50ca`.** All 6,664 default offline tests passed with 13 Docker cases excluded and 40 warnings. All 716 replacement tests passed separately with legacy imports blocked. The launcher passed 12 tests. Ruff, formatting, mypy over 579 files, dependency checks and ten import contracts passed. The [lock](../uv.lock) stayed at SHA-256 `12c0bb2bb74d22754d9f981990e7cd9bab89764cea44afc7c62cf6c08b8be08b`.
 
 xol independently reproduced the original concurrency failure and then verified the correction with four competing processes. The owner retained four audits, one strict score per trace and byte-identical replay. The full suite tests local behavior. Neither the test count nor the temporary version comparisons authorize a live benchmark.
 
@@ -21,13 +25,13 @@ xol independently reproduced the original concurrency failure and then verified 
 
 ### 1. The model route must support the actual schema
 
-**Blocks both pilots.** [The extractor](../src/pharma_eval/evaluation/extract.py) uses LangChain's [ProviderStrategy and ToolStrategy](https://docs.langchain.com/oss/python/langchain/structured-output) with a Pydantic schema, and disables automatic tool repairs. Retain the free-form answer and isolate extraction. A local strict validator does not imply that the provider enforces strict output on the wire.
+**Live compatibility remains open.** [The extractor](../src/pharma_eval/evaluation/extract.py) uses LangChain's [ProviderStrategy and ToolStrategy](https://docs.langchain.com/oss/python/langchain/structured-output) with a Pydantic schema, and disables automatic tool repairs. Retain the free-form answer and isolate extraction. A local strict validator does not imply that the provider enforces strict output on the wire.
 
 The Azure [structured output limitations](https://learn.microsoft.com/en-us/azure/databricks/machine-learning/model-serving/structured-outputs) rule out Chat Completions `response_format` on the proposed Opus 5.5 route. Switching to tools is also unproven. Conversion of the eight public Q1 value items produced eight nested fields with four-way `anyOf` values. Azure's [function calling subset](https://learn.microsoft.com/en-us/azure/databricks/machine-learning/model-serving/function-calling) excludes that construct. A successful one-field mock cannot qualify this request.
 
 **Acceptance.** Capture the *actual* answering tools and extractor request on a simulated HTTP transport. Check the route's published schema subset, forced-tool behavior, output cap and reasoning settings. Select a compatible, separately pinned extractor through standard LangChain configuration. Keep the task model, extractor model, strategy, resolved schema, single-pass setting and revision in the manifest. Reject incompatible combinations before admission. Do not silently change model, coerce the facts or introduce a provider parser.
 
-**A1 design handoff.** dbx confirmed that all eight public items currently accept an integer, a float, a string or null. The distinction between `0`, `0.0`, `"0"` and `null` survives a strict round trip. A nullable number alone loses valid text, and deciding which fields must be numeric would change the benchmark contract. First qualify the existing v1 schema on a compatible route. If that proves impossible, evaluate a separate v2 with typed slots and a discriminator for each position. Test duplicate positions, inactive slots, absent values, the raw quote and replay parity. No alternate route or schema was approved by this review.
+**A1 implemented offline.** The public Q1 rehearsal exercises the actual W tool implementations against a synthetic backend and uses the eight public item positions in the [mock Gateway wire tests](../tests/pharma_eval/replacement/gateway/test_q1.py). Scalar slots v2 preserve integer, float, text and null values and use local validation for positions and slot consistency. V2 is opt-in and requires single-pass native ToolStrategy with a separate schema, model revision and limits pin. The [public pilot configuration](../src/pharma_eval/rehearsal.py#L73) binds both model revisions to the manifest. Replay checks the schema digest, version, strategy and single-pass setting independently of the supplied revision. The earlier v1 schema finding still applies. Exact live route compatibility and per-send accounting remain open.
 
 ### 2. A logical call can cause several physical sends
 
@@ -46,29 +50,27 @@ The Azure [structured output limitations](https://learn.microsoft.com/en-us/azur
 | Probe | Observed result | Disposition |
 |---|---|---|
 | Two resumes read the same pause | An older caller could replace four completed audit rows with one. The report still showed four. | Fixed at the [command boundary](../src/pharma_eval/candidate.py#L304). An exclusive output lock now spans recovery, execution, evidence writes and replay. Retain the section lock. |
-| Two callers pass the same empty-thread check | Direct [run_attempt](../src/pharma_eval/benchmark.py#L53) callers obtained two answered traces and two synthetic SQL executions for one attempt. | Open for callers outside the single-owner CLI. Require an atomic attempt and continuation claim before a model or tool can run. Test a crash immediately after acquisition. |
+| Two callers pass the same empty-thread check | Direct [run_attempt](../src/pharma_eval/benchmark.py#L162) callers obtained two answered traces and two synthetic SQL executions for one attempt. | B1 now requires an atomic claim before any model or tool runs. This row records the original probe. |
 | Crash after section completion, before [evidence.save](../src/pharma_eval/candidate.py#L416) | The scheduler can checkpoint a receipt while the audit, observations and history exist only in process memory. Partial saves are rejected. | Persist one restricted evidence record per completed attempt before marking it complete. Interrupt after each durable write and require safe replay or an identified reconciliation case. |
-| Explicit resume after an exhausted zero-retry run | One W run charged 50 synthetic microdollars. Resume admitted another attempt and raised the total to 100. | Preserve [historical retry windows](../src/pharma_eval/benchmark.py#L719). Add a separately pinned one-attempt lifetime limit for the pilot, including every restart. |
+| Explicit resume after an exhausted zero-retry run | One W run charged 50 synthetic microdollars. Resume admitted another attempt and raised the total to 100. | A [pinned public pilot](../src/pharma_eval/benchmark.py#L741) rejects retries and reuses the saved receipt even after repeated resumes. Historical sections keep their original retry windows. E1 must still cover new stores and outstanding charges across services. |
 
 Keep [SQLite](https://docs.langchain.com/oss/python/langgraph/persistence) for local, synchronous rehearsals. Preserve synchronous checkpoint writes, distinct attempt and section threads and the tested worker drain rules. For distributed execution first prove competing owners cannot acquire the same attempt. A database change alone is insufficient. Use [LangGraph fault handling](https://docs.langchain.com/oss/python/langgraph/fault-tolerance) only for explicitly safe operations. Never retry ambiguous paid work automatically.
 
-**B1 design handoff.** A checkpoint records progress. A read followed by a trace tag update does not reserve ownership. For the local pilot, use one pre-initialized SQLite store shared by all entrants. Bind it to the frozen experiment and insert a unique claim for the manifest and attempt before any trace mutation or dispatch. For continuation, conditionally change exactly one paused row matching the predecessor trace and checkpoint. Commit before inference. Mark the claim paused or terminal only after verifying persisted results. An interrupted claim needs reconciliation. Never expire it automatically. A fresh identifier must also pass the separate lifetime run limit.
+**B1 implemented offline.** Attempt ownership uses a manifest-bound SQLite transaction in the same `checkpoints.db` as LangGraph. Continuation must match the paused predecessor trace and checkpoint. An interrupted claim stays claimed for reconciliation. Pre-change stores are replay only. Start fresh for new runs and keep the command and section locks. The [claim tests](../tests/pharma_eval/replacement/attempts/test_claims.py) cover competing processes, lost writers and invalid stores. B2 still owns durable completion across audit and history writes.
 
-Test simultaneous starts, concurrent resumes, a crash immediately after claiming and another after dispatch. Expect one original trace or one successor and no repeated tool call. Verify that unrelated attempt IDs can still proceed. This proposal applies only when all processes share the store.
+### 4. Scoring must verify the quoted value
 
-### 4. Scoring can accept unsupported evidence
+**Historical failure.** The original [quote check](../src/pharma_eval/evaluation/extract.py#L357) verifies that the cited excerpt appears in the answer. A reviewer reproduced a strict pass with an answer stating 41, a verbatim quote stating 41 and an extracted value of 42 matching the hidden key. This reproduces an existing benchmark limitation. Changing it in-place would invalidate historical comparisons.
 
-**Blocks publishing new benchmark results.** The [quote check](../src/pharma_eval/evaluation/extract.py#L277) verifies that the cited excerpt appears in the answer. A reviewer reproduced a strict pass with an answer stating 41, a verbatim quote stating 41 and an extracted value of 42 matching the hidden key. This reproduces an existing benchmark limitation. Changing it in-place would invalidate historical comparisons.
-
-For the new experiment, require the evidence to support each claimed value. Test numbers, percentages, units, negation, sets and ranking order. If support cannot be established, withhold the result for review. Pin that policy separately and compare affected denominators against the historical rule. Do not give the extractor the key. This remains open.
+**C1 implemented offline.** New manifests pin the blind `value-v2` policy. It checks whether the quoted answer supports the extracted value before scoring against the key. Unsupported claims withhold the score and retain disputed positions and reasons. Q1 uses one labelled observation per line, such as `Commercial share: 26.43%`. Labels and units live in the trusted case. Ambiguous prose requires review. The benchmark should report how many cases this excludes. Historical manifests retain `quote-v1`. The [support tests](../tests/pharma_eval/replacement/accuracy/test_support.py) cover the reproduced contradiction, numeric and unit boundaries, ordering, absence and public Q1.
 
 **Fixed in this review.** A valid-looking structured response carrying refusal metadata could score. In a separate answering path, text alongside refusal blocks or incomplete metadata could reach tools. [Shared terminal classification](../src/pharma_eval/tool_context.py#L130) now rejects those responses before tool dispatch or scoring, while retaining the reason. Unknown provider SDK exceptions still propagate and need a corresponding unresolved receipt.
 
-#### C1 design handoff
+#### C1 evaluation cases
 
 Separate support for an extraction from correctness against the key. Perform the support check blind. Preserve the original observation, disputed position, reason, audit evidence and spend, with no extra inference. Pydantic can validate shape, finite values and consistency with `given`. A type check alone cannot establish subject, sign, units or negation.
 
-| Answer and extraction | Expected outcome under the proposed new policy |
+| Answer and extraction | Expected outcome under value-v2 |
 |---|---|
 | Quote states 41, extracted 42, key 42 | Withhold the answer score because the extraction contradicts its evidence. |
 | Quote states 41, extracted 41, key 42 | Score 0. The extraction faithfully represents a wrong answer. |
@@ -81,11 +83,11 @@ Separate support for an extraction from correctness against the key. Perform the
 
 ### 5. MLflow owns evidence, but the application still runs the scorer
 
-**Architecture decision before retirement.** [Replay](../src/pharma_eval/evaluation/replay.py#L345) calls the domain `score()` directly and writes native MLflow feedback. [The decorated accuracy scorer](../src/pharma_eval/evaluation/scorers.py#L326) and [GenAI evaluation](https://mlflow.org/docs/latest/api_reference/python_api/mlflow.genai.html#mlflow.genai.evaluate) are exercised in tests. The proposed end-to-end MLflow evaluation workflow has not yet replaced the production scoring path.
+**Architecture decision before retirement.** [Replay](../src/pharma_eval/evaluation/replay.py#L348) calls the domain `score()` directly and writes native MLflow feedback. [The decorated accuracy scorer](../src/pharma_eval/evaluation/scorers.py#L326) and [GenAI evaluation](https://mlflow.org/docs/latest/api_reference/python_api/mlflow.genai.html#mlflow.genai.evaluate) are exercised in tests. The proposed end-to-end MLflow evaluation workflow has not yet replaced the production scoring path.
 
-- Keep [MLflow datasets](../src/pharma_eval/experiment.py#L305), explicit attempt spans, evidence checks and pharmaceutical scoring rules. Automatic tracing should be enabled only after testing span duplication, private artifacts and blind inputs. Extraction runs outside the answering trace. Link its own receipt and restricted evidence to the attempt.
+- Keep [MLflow datasets](../src/pharma_eval/experiment.py#L376), explicit attempt spans, evidence checks and pharmaceutical scoring rules. Automatic tracing should be enabled only after testing span duplication, private artifacts and blind inputs. Extraction runs outside the answering trace. Link its own receipt and restricted evidence to the attempt.
 - Make [native evaluation over saved traces](https://mlflow.org/docs/latest/genai/eval-monitor/running-evaluation/traces/) the **single writer** for fresh, reconciled final traces if it preserves the required identity, coverage and exclusions. Prove this on the eight-run, nine-attempt fixture. Check that only six strict scores appear and a second replay writes none. Compare scores, trace IDs, experiment ownership, error cases and retry policy. Keep the reconciliation step read-only. Never dual-write via both evaluation and `log_feedback`.
-- **Fixed locally.** Previously, span-level human feedback with a boolean false could masquerade as trace-level integer zero. [Replay validation](../src/pharma_eval/evaluation/replay.py#L390) now checks source, type, scope, validity and evidence. New records use `pharma_eval.strict.v1`. Old default CODE records remain readable only with otherwise matching evidence. This assumes a trusted store.
+- **Fixed locally.** Previously, span-level human feedback with a boolean false could masquerade as trace-level integer zero. [Replay validation](../src/pharma_eval/evaluation/replay.py#L402) now checks source, type, scope, validity and evidence. New value-checked records use `pharma_eval.strict.v2`. Historical replay accepts `pharma_eval.strict.v1` and old default CODE records only with otherwise matching evidence. This assumes a trusted store.
 - Simultaneous low-level replay calls can still write duplicate feedback. The CLI now owns the directory throughout publication. Direct library calls still require an exclusive evaluator for the experiment. Never delete conflicting feedback automatically. See the [MLflow feedback API](https://mlflow.org/docs/latest/api_reference/python_api/mlflow.html#mlflow.log_feedback).
 
 ### 6. The operator workflow is incomplete
@@ -158,13 +160,13 @@ timeout 300 python -m pytest --disable-socket -q \
 
 ## Next assignments
 
-The original [delivery estimate](03-delivery-plan.md) measures the original scope. These review tasks are proposals for the next work, with implementation and review split into short checkpoints. A passing spike does not authorize live execution. Re-estimate 6C and 7D once the experiments resolve the open choices.
+The original [delivery estimate](03-delivery-plan.md) measures the original scope. A1, B1 and C1 reached their offline checkpoints. The remaining tasks need implementation or review. A passing spike does not authorize live execution. Re-estimate 6C and 7D once the experiments resolve the open choices.
 
 | Task | Owner | Time | Finish when |
 |---|---|---:|---|
-| A1 • Schema and route | dbx | 2 h | The actual Q1 schema and limits are frozen against supported Gateway capabilities, with a negative test for an incompatible strategy. |
-| B1 • Attempt claim | Execution | 2.5 h | Two simultaneous processes and a crash after claiming produce at most one original send or a named reconciliation stop. |
-| C1 • Value support | Evaluation | 2 h | A versioned scoring proposal rejects the 41/42 contradiction and measures changes against frozen fixtures. |
+| A1 • Schema and route | dbx | 2 h | Implemented offline. Public Q1 wire and pinned scalar extraction contract exercised with simulated transport. |
+| B1 • Attempt claim | Execution | 2.5 h | Implemented offline. Atomic claims and process interruption exercised with a shared checkpoint store. |
+| C1 • Value support | Evaluation | 2 h | Implemented offline. Unsupported extracts withhold scores under the pinned value support policy. |
 | D1 • Session behavior | snow | 2.5 h | The 5.x lab reproduces driver errors, role renewal and statement IDs with no silent re-submission. Keep this outside the release lock. |
 | A2 • Request counting | dbx | 2.5 h | Fake transport counts are verified for redirects, timeouts, lost responses, 429 and 503, including setup and polling. |
 | B2 • Durable completion | Execution | 3 h | A persisted attempt can rebuild the evidence after each tested crash point. No inferred success or paid replay. |
@@ -174,4 +176,4 @@ The original [delivery estimate](03-delivery-plan.md) measures the original scop
 | E2 • Integration verification | Release | 2 h | A clean candidate produces a recorded test, isolation and packaging result for the actual integration revision. |
 | R • Independent review | xol and opopo | 1 h | Reconcile all remaining live prerequisites and approve or explicitly skip each leg. |
 
-Run A1, B1 and C1 concurrently. Then run A2, B2 and D1, followed by C2, D2 and E1. E2 and independent review follow integration. Continue [4C and 4F](11-snow-qualification.md) independently when their external evidence becomes available. The public warehouse-only trial does not depend on the S or N arms. Keep the pilot serial and preserve the separate authorization gates for retirement.
+Continue with A2, B2 and D1, followed by C2, D2 and E1. E2 and independent review follow integration. Continue [4C and 4F](11-snow-qualification.md) independently when their external evidence becomes available. The public warehouse-only trial does not depend on the S or N arms. Keep the pilot serial and preserve the separate authorization gates for retirement.

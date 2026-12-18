@@ -69,14 +69,14 @@ def arguments() -> argparse.Namespace:
         help="Enable local writes for the selected wave or lead",
     )
     parser.add_argument(
-        "--model", metavar="ID", help="Override the model for all selected sessions"
+        "--model", metavar="ID", help="Use an eligible model for all selected sessions"
     )
     parser.add_argument(
         "--agent-model",
         action="append",
         default=[],
         metavar="LANE=ID",
-        help="Override a selected lane such as A, B or C",
+        help="Use an eligible model for a selected lane such as A, B or C",
     )
     parser.add_argument(
         "--goal", default="", help="Optional detail within the existing assignment"
@@ -136,7 +136,7 @@ def select(
                 phase + "R",
                 role,
                 role,
-                "complex",
+                "standard",
                 area,
             )
         ]
@@ -174,7 +174,7 @@ def builders(
         if args.work and not available(task, status[task], roster["specialists"]):
             continue
         lane, role, tier, area = roster["assignments"][task]
-        jobs.append((task, lane, role, tier, area))
+        jobs.append((task, lane, role, tier if args.work else "standard", area))
     if not jobs or len(set(j[1] for j in jobs)) != len(jobs):
         raise ValueError(
             "No pending assignments or duplicate lane in wave. Check the tracker."
@@ -220,8 +220,11 @@ def build(args: argparse.Namespace, threads: dict[str, str]) -> Iterator[Job]:
     sandbox = "workspace-write" if args.work else "read-only"
     for task, lane, role, tier, area in jobs:
         model = overrides.get(lane, args.model or roster["models"][tier])
-        if not MODEL_ID.fullmatch(model):
-            raise ValueError(f"Invalid roster model for {lane}")
+        if not MODEL_ID.fullmatch(model) or model not in {
+            roster["models"]["standard"],
+            roster["models"][tier],
+        }:
+            raise ValueError(f"Model {model} is not eligible for {task} ({lane})")
         skill = "pharma-parallel-delivery"
         instruction = (
             "Readiness only. Identify owners, files and blockers. No edits or tests."

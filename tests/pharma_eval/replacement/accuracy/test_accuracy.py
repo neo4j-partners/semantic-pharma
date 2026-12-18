@@ -33,7 +33,7 @@ def test_schema() -> None:
     )
 
 
-KEY = (Fact(**TOTAL[0].model_dump(), name="total", key=42),)
+KEY = (Fact(**TOTAL[0].model_dump(), name="total", key=42, evidence_label="total"),)
 
 
 @pytest.mark.parametrize(
@@ -187,11 +187,12 @@ def test_defaults_and_policy() -> None:
     for values in ([False, []], [None, None]):
         result = _example(items, values)
         assert result.values == (False, [])
-        refusal = score(result, facts, policy_break=None)
+        refusal = score(result, facts, policy_break=None, support_policy="quote-v1")
         assert refusal.policy_break is True and refusal.strict == 0 and refusal.old == 0
         allowed = score(
             result,
             (facts[0].model_copy(update={"name": "answered"}), facts[1]),
+            support_policy="quote-v1",
             policy_break=False,
         )
         assert allowed.over_refusal and allowed.fact_score == 0.5 and allowed.old == 0.5
@@ -210,11 +211,13 @@ def test_support_and_replay() -> None:
             weight="supporting",
         ),
     )
-    scores = score(result, facts, policy_break=False)
+    scores = score(result, facts, policy_break=False, support_policy="quote-v1")
     assert scores.strict == scores.old == scores.lenient_strict == 1
     assert scores.fact_score == scores.lenient_fact_score == 0.5
-    assert score(result, facts, policy_break=True).strict == 0
-    unknown = score(result, facts, policy_break=None)
+    assert (
+        score(result, facts, policy_break=True, support_policy="quote-v1").strict == 0
+    )
+    unknown = score(result, facts, policy_break=None, support_policy="quote-v1")
     assert unknown.strict is unknown.old is None and unknown.fact_score == 0.5
     for changed in (
         {"values": (41, ["lot-b", "lot-a"])},

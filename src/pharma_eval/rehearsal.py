@@ -33,10 +33,18 @@ from pharma_eval.experiment import (
     Fact,
     Manifest,
     Phase,
+    PilotProtocol,
     PublicQuestion,
+    SupportPolicy,
     create_dataset,
+    public_pilot_case,
     revision,
     verify_dataset,
+)
+from pharma_eval.gateway import (
+    GatewayModelSettings,
+    gateway_extractor_digest,
+    gateway_model_digest,
 )
 from pharma_eval.reporting import (
     AttemptSpend,
@@ -62,11 +70,55 @@ def _digest(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def pin_public_pilot(  # noqa: PLR0913
+    base: Manifest,
+    case: BenchmarkCase,
+    agent: GatewayModelSettings,
+    extractor: GatewayModelSettings,
+    *,
+    agent_revision: str,
+    extractor_revision: str,
+) -> Manifest:
+    """Resolve Q1 configuration offline. This grants no authority to dispatch."""
+    if (
+        public_pilot_case(case) != case
+        or base.dataset_hash != case.key_dataset_hash
+        or base.revision != revision((case,))
+        or base.pilot is not None
+        or agent.base_url != extractor.base_url
+    ):
+        raise ValueError("Expected frozen Q1 evidence rules and one Gateway")
+    protocol = PilotProtocol(
+        agent_revision=agent_revision,
+        extractor_revision=extractor_revision,
+        schema_digest=export_schema(case.items, version="v2").digest,
+    )
+    extraction_pin = gateway_extractor_digest(
+        extractor,
+        revision=protocol.extractor_revision,
+        schema_digest=protocol.schema_digest,
+        schema_version=protocol.schema_version,
+        strategy=protocol.strategy,
+        single_pass=protocol.single_pass,
+    )
+    return Manifest.model_validate(
+        base.model_dump()
+        | {
+            "pilot": protocol,
+            "model": gateway_model_digest(agent, revision=protocol.agent_revision),
+            "extractor": extraction_pin,
+            "prompts": _digest(json.dumps([base.prompts, EXTRACTOR_SYSTEM])),
+        }
+    )
+
+
 def fixture(
     questions: dict[str, int],
     arms: dict[Arm, ArmInputs],
     governance: str,
     blind: str,
+    *,
+    support_policy: SupportPolicy = "value-v2",
 ) -> tuple[Manifest, tuple[BenchmarkCase, ...]]:
     """Resolve the same installed resources on every start, resume and replay."""
     digest = _digest(json.dumps(questions))
@@ -85,6 +137,7 @@ def fixture(
                     type="number",
                     prompt="What total is stated?",
                     key=total,
+                    evidence_label="total" if support_policy == "value-v2" else None,
                 ),
             ),
             key_dataset_hash=digest,
@@ -102,6 +155,7 @@ def fixture(
     schema = export_schema(cases[0].items)
     # The zero commit identifies this installed synthetic example.
     resolved = Manifest(
+        support_policy=support_policy,
         phase=phase,
         platform="databricks",
         commit="0" * 40,

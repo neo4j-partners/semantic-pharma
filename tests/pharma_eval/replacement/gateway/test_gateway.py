@@ -32,6 +32,7 @@ SETTINGS = GatewayModelSettings(
     max_output_tokens=512,
     timeout_s=12.0,
     reasoning_effort="medium",
+    forced_tool_choice=True,
 )
 CALL = GatewayCall(
     run_id="run-1",

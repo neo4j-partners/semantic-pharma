@@ -49,6 +49,19 @@ Each agent is called an **arm**. All three arms use the same AI model, Claude Op
 - **Smoke batches:** Two small check batches ran, each with 9 runs. They found harness bugs, and every fix applied to all three arms.
 - **Full batch:** The pilot and the full 300-run batch have not run yet. No result so far supports a claim about which arm is better.
 
+## Offline replacement candidate
+
+The LangGraph and MLflow replacement supports synthetic execution and replay.
+The public Q1 wire rehearsal exercises W warehouse tools with simulated
+transports. It tests separately pinned, opt-in scalar slots v2 with
+single-pass ToolStrategy. Value support v2 withholds unsupported scores and
+historical replay retains the saved policy.
+
+New attempts use atomic claims in the same `checkpoints.db` as LangGraph.
+Pre-change stores are replay only. Both live pilot legs remain skipped. See the
+[pilot decision](replacement-project/12-pilot-decision.md) and
+[cutover review](replacement-project/13-cutover-review.md).
+
 ## Quick start
 
 These commands run on a laptop with no cloud account and no cost.

@@ -83,15 +83,14 @@ For 1C and 3C, the assigned builder owns shared code. Specialists supply platfor
 
 | Model tier | Default Codex model | Assignments |
 |---|---|---|
-| Complex | `gpt-6.3-astra` | Integration helper, independent reviewer, graph design, runtime, audit correctness and retirement |
-| Standard | `gpt-6.2-sol` | Inventory, shared definitions, secondary reports, selected tests and SDK assessment |
-| Documentation | `gpt-6-luna` | Operator runbooks and contributor guidance in 7C |
+| Standard | `gpt-6.2-sol` | Coordination, independent review, routine implementation, tests, documentation and SDK assessment |
+| Complex | `gpt-6.3-astra` | A small set of assignments for graph architecture, checkpoint and runtime design, extraction and governance boundaries, and history reconciliation |
 
-These model IDs govern development sessions only. Change the defaults in the roster or override the selected sessions. A lane override takes precedence over the general setting.
+These model IDs govern development sessions only. Sol is eligible for every assignment. The launcher accepts Astra only with `--work` for assignments marked complex in the roster. Readiness previews use Sol. A lane override takes precedence over the general setting. Apply the same policy when assigning work to existing specialist threads, whose models the launcher does not change.
 
 ```bash
 ./replacement-project/start-agent-team --phase 7 --wave 2 --dry-run
-./replacement-project/start-agent-team --phase 0 --model gpt-6.2-sol --agent-model B=gpt-6.3-astra --dry-run
+./replacement-project/start-agent-team --phase 0 --wave 2 --work --model gpt-6.2-sol --agent-model B=gpt-6.3-astra --dry-run
 ./replacement-project/start-agent-team --sdk --dry-run
 ```
 

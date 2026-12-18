@@ -24,9 +24,11 @@ Use the same public case on each warehouse, with separate, pinned experiments. T
 
 ## What 6C still needs
 
-The [cutover review](13-cutover-review.md) confirms that one tool request, one extraction pass and Gateway correlation can be combined in an isolated synthetic conversation. The operator command has no live mode. A real transport must still meet the limits independently. Keep the ledger and its adjacent `.witness` file together. On any mismatch, stop and reconcile against independent billing evidence. Never initialize a replacement ledger to resume the pilot.
+The [cutover review](13-cutover-review.md) records offline verification of the actual W tools with synthetic transports and the public Q1 scalar slots v2 extractor. V2 uses opt-in, separately pinned, single-pass ToolStrategy. The exact live model route still requires qualification. Value support v2 withholds unsupported scores and historical replay retains its pinned scoring policy.
 
-snow matched public Q1 to the shared key, role and four mapped tables in the frozen Snowflake catalogs. This establishes offline input agreement only. Before sending a request, prove the actual route accepts the eight-field extraction schema. The proposed Azure route has documented limitations with both native and tool-based output. Keep the extractor provider-neutral and pin any changed model or strategy separately.
+Attempt ownership uses atomic claims in the section’s `checkpoints.db`. Pre-change stores are replay only. Per-send limits and durable completion still need verification. Keep the ledger and adjacent `.witness` file together. On mismatch, stop and reconcile against independent billing evidence.
+
+The Snowflake Q1 mapping agrees offline with the shared key, role and four frozen tables. Fresh session roles, transport behavior and complete exact-ID history remain live prerequisites.
 
 The team selected Q1 as the smallest public case. The operator command currently runs only synthetic examples. Supplying real credentials will not turn it into a live runner. The delivery plan's one hour for 6C covers the readiness review. Re-estimate live integration once the platform owners can establish the route and billing bounds.
 

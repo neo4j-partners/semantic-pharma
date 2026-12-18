@@ -1,5 +1,6 @@
 """Native ChatOpenAI binding for a frozen Databricks AI Gateway route."""
 
+import hashlib
 import json
 import math
 import re
@@ -17,6 +18,12 @@ from langchain.agents.middleware import (
     ModelResponse,
     wrap_model_call,
 )
+from langchain.agents.structured_output import (
+    OutputToolBinding,
+    ProviderStrategy,
+    ToolStrategy,
+)
+from langchain_core.utils.function_calling import convert_to_openai_tool
 from langchain_openai import ChatOpenAI
 from langgraph.typing import ContextT
 
@@ -38,6 +45,8 @@ class GatewayModelSettings:
     max_output_tokens: int
     timeout_s: float
     reasoning_effort: str | None = None
+    forced_tool_choice: bool = False
+    native_structured_output: bool = False
 
 
 @dataclass(frozen=True)
@@ -77,6 +86,71 @@ def _check_http_client(http_client: httpx.Client) -> None:
         raise ValueError("Databricks Gateway http_client must disable redirects")
 
 
+def _validate_settings(settings: GatewayModelSettings) -> str:
+    origin = _https_origin(settings.base_url, (_PATH,))
+    if not _MODEL.fullmatch(settings.model):
+        raise ValueError("An explicit Gateway model name is required")
+    if (
+        type(settings.max_output_tokens) is not int
+        or settings.max_output_tokens <= 0
+        or not math.isfinite(settings.timeout_s)
+        or settings.timeout_s <= 0
+    ):
+        raise ValueError("Positive Gateway output and timeout limits are required")
+    if (
+        type(settings.forced_tool_choice) is not bool
+        or type(settings.native_structured_output) is not bool
+    ):
+        raise ValueError("Expected explicit Gateway strategy capabilities")
+    if settings.model.casefold().endswith("claude-opus-5-5") and (
+        settings.native_structured_output or settings.reasoning_effort is not None
+    ):
+        raise ValueError("Unsupported Chat Completions setting for Opus 5.5")
+    return origin
+
+
+def gateway_model_digest(settings: GatewayModelSettings, *, revision: str) -> str:
+    """Pin model, route, revision, transport limits and declared capabilities."""
+    _validate_settings(settings)
+    if not revision.strip():
+        raise ValueError("Expected Gateway model revision")
+    payload = json.dumps([asdict(settings), revision], sort_keys=True)
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def gateway_extractor_digest(  # noqa: PLR0913
+    settings: GatewayModelSettings,
+    *,
+    revision: str,
+    schema_digest: str,
+    schema_version: str,
+    strategy: Literal["native", "tool"],
+    single_pass: bool,
+) -> str:
+    """Freeze a qualified extractor separately from the answering model."""
+    _validate_settings(settings)
+    if not revision.strip() or not re.fullmatch("[a-f0-9]{64}", schema_digest):
+        raise ValueError("Expected Gateway model revision and schema digest")
+    if single_pass is not True or not (
+        (strategy == "tool" and settings.forced_tool_choice and schema_version == "v2")
+        or (
+            strategy == "native"
+            and settings.native_structured_output
+            and schema_version == "v1"
+        )
+    ):
+        raise ValueError("Incompatible Gateway pilot extraction strategy")
+    payload = [
+        asdict(settings),
+        revision,
+        schema_digest,
+        schema_version,
+        strategy,
+        single_pass,
+    ]
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+
+
 def bind_gateway_model(
     settings: GatewayModelSettings,
     *,
@@ -90,18 +164,9 @@ def bind_gateway_model(
     _check_http_client(http_client)
     if auth.auth_type != "databricks-cli" or not (auth.profile or "").strip():
         raise ValueError("A named Databricks CLI profile is required")
-    origin = _https_origin(settings.base_url, (_PATH,))
+    origin = _validate_settings(settings)
     if origin != _https_origin(auth.host or "", ("", "/")):
         raise ValueError("Databricks Gateway route must match the CLI workspace")
-    if not _MODEL.fullmatch(settings.model):
-        raise ValueError("An explicit Gateway model name is required")
-    if (
-        type(settings.max_output_tokens) is not int
-        or settings.max_output_tokens <= 0
-        or not math.isfinite(settings.timeout_s)
-        or settings.timeout_s <= 0
-    ):
-        raise ValueError("Positive Gateway output and timeout limits are required")
 
     def token() -> str:
         _check_http_client(http_client)
@@ -122,8 +187,50 @@ def bind_gateway_model(
         max_completion_tokens=settings.max_output_tokens,
         use_responses_api=False,
         reasoning_effort=settings.reasoning_effort,
+        profile={
+            "tool_choice": settings.forced_tool_choice,
+            "structured_output": settings.native_structured_output,
+        },
+        metadata={"tool_schema_unions": False},
         http_client=http_client,
     )
+
+
+def _check_schema(schema: Mapping[str, Any]) -> int:
+    """Check converted function schemas. Count fields across nested objects."""
+    if schema.keys() & {"anyOf", "allOf", "oneOf", "$ref", "$defs"}:
+        raise ValueError("Unsupported Gateway tool schema composition")
+    properties = schema.get("properties", {})
+    count = len(properties) + sum(_check_schema(prop) for prop in properties.values())
+    if "items" in schema:
+        count += _check_schema(schema["items"])
+    if count > 16:
+        raise ValueError("Gateway tool schema exceeds 16 fields")
+    return count
+
+
+def _check_request(request: ModelRequest[ContextT]) -> None:
+    """Reject incompatible requests before resolve can reserve a paid call."""
+    profile = request.model.profile or {}
+    tools = list(request.tools)
+    strategy = request.response_format
+    if isinstance(strategy, ToolStrategy):
+        if (
+            profile.get("tool_choice") is not True
+            or strategy.handle_errors is not False
+        ):
+            raise ValueError("Gateway requires forced tool choice without repairs")
+        tools.extend(
+            OutputToolBinding.from_schema_spec(spec).tool
+            for spec in strategy.schema_specs
+        )
+    elif strategy is not None and (
+        not isinstance(strategy, ProviderStrategy)
+        or profile.get("structured_output") is not True
+    ):
+        raise ValueError("Unqualified native Gateway structured output")
+    for tool in tools:
+        _check_schema(convert_to_openai_tool(tool)["function"]["parameters"])
 
 
 def gateway_correlation(
@@ -137,6 +244,7 @@ def gateway_correlation(
         handler: Callable[[ModelRequest[ContextT]], ModelResponse],
     ) -> ModelResponse:
         """Set the reserved header from the trusted invocation context."""
+        _check_request(request)
         call = resolve(request)
         if (
             not isinstance(call, GatewayCall)

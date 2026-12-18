@@ -34,6 +34,7 @@ from pharma_eval.benchmark import (
     Price,
     Receipt,
     SectionRules,
+    create_attempt_store,
     run_attempt,
     run_section,
 )
@@ -50,7 +51,9 @@ def test_continue_once(
     model = FakeMessagesListChatModel(
         responses=[request("read"), AIMessage("42", usage_metadata=USAGE)]
     )
-    db = str(tmp_path / "attempt.db")
+    db = str(
+        create_attempt_store(tmp_path / "attempt.db", experiment_id=CTX.experiment_id)
+    )
     with (
         patch.object(type(model), "bind_tools", return_value=model),
         patch.object(type(model), "_generate", wraps=model._generate) as generate,
@@ -115,6 +118,7 @@ def test_lost_completion(tmp_path: Path) -> None:
     path = tmp_path / "section"
     price = Price(budget.initialize(tmp_path / "ledger"), budget.Service.GATEWAY, 100)
     manifest = plan(2)
+    create_attempt_store(tmp_path / "conversation", experiment_id=manifest.digest)
     completed: list[Receipt] = []
 
     def execute(job: Dispatch) -> Receipt:

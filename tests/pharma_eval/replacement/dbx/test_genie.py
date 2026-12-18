@@ -30,12 +30,12 @@ from databricks.sdk.service.sql import (
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage, ToolCall, ToolMessage
 from langchain_core.utils.function_calling import convert_to_openai_tool
-from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.checkpoint.sqlite import SqliteSaver
 from pydantic import TypeAdapter
 from tests.pharma_eval.replacement.dbx._helpers import FIELD, MARKET, invoke, public
 
 from pharma_eval.arms import ArmInputs
-from pharma_eval.benchmark import run_attempt
+from pharma_eval.benchmark import create_attempt_store, run_attempt
 from pharma_eval.evaluation.audit import audit_attempt
 from pharma_eval.graph import build_agent
 from pharma_eval.tool_context import AttemptContext, ToolEvidence, ToolInfraError
@@ -271,7 +271,9 @@ def genie_tracking(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[
 
 @pytest.mark.usefixtures("genie_tracking")
 @pytest.mark.parametrize("infra", [False, True])
-def test_genie_evidence_survives_native_attempt_trace_and_audit(infra: bool) -> None:
+def test_genie_evidence_survives_native_attempt_trace_and_audit(
+    infra: bool, tmp_path: Path
+) -> None:
     sdk, _ = client(
         message(MessageStatus.COMPLETED, attachment(1), attachment(2), attachment(3))
     )
@@ -311,10 +313,12 @@ def test_genie_evidence_survives_native_attempt_trace_and_audit(infra: bool) -> 
         FIELD.name,
     )
     messages: list[ToolMessage] = []
-    with patch.object(type(model), "bind_tools", return_value=model):
-        agent = build_agent(
-            model, inputs=inputs, checkpointer=InMemorySaver(), thread_limit=2
-        )
+    db = create_attempt_store(tmp_path / "attempt.db", experiment_id=ctx.experiment_id)
+    with (
+        SqliteSaver.from_conn_string(str(db)) as saver,
+        patch.object(type(model), "bind_tools", return_value=model),
+    ):
+        agent = build_agent(model, inputs=inputs, checkpointer=saver, thread_limit=2)
         attempt = run_attempt(agent, question="How much?", context=ctx)
         # Supply the original output to audit on success.
         if not infra:

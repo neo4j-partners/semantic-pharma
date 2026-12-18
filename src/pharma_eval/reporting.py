@@ -933,12 +933,19 @@ def _extract_status(
         if extract is not None:
             raise ValueError("Extraction on a non-answer")
         return None, 0
-    if (
-        extract is None
-        or extract.revision != manifest.extractor
-        or (outcome is not None and extract.status != outcome.extraction_status)
-    ):
+    if extract is None or extract.revision != manifest.extractor:
         return None, None
+    if outcome is not None:
+        if (
+            manifest.support_policy == "value-v2"
+            and outcome.extraction_status == "unsupported"
+            and outcome.scores.disputes
+            and outcome.strict is None
+            and extract.status == "eligible"
+        ):
+            return "unsupported", 0
+        if extract.status != outcome.extraction_status:
+            return None, None
     last = extract.events[-1]
     return extract.status, len(last.failed) if last.outcome in (
         "unquoted",
@@ -1409,7 +1416,7 @@ def _release_row(
     bad_extract = tuple(
         r.run_id
         for r in rows
-        if r.extraction_status in ("unread", "outstanding")
+        if r.extraction_status in ("unread", "outstanding", "unsupported")
         or (r.failed_quotes or 0) > 0
     )
     bad_pin = tuple(

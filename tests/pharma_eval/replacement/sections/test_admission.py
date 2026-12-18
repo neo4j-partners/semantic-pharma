@@ -25,6 +25,7 @@ from pharma_eval.benchmark import (
     Dispatch,
     Receipt,
     SectionReport,
+    create_attempt_store,
     run_attempt,
     run_section,
 )
@@ -145,6 +146,7 @@ def test_sql_timeout_ends_parallel_attempt(tmp_path: Path, workers: int) -> None
             AIMessage("No result.", usage_metadata=USAGE),
         ]
     )
+    create_attempt_store(tmp_path / "attempt.db", experiment_id=CTX.experiment_id)
     with (
         SqliteSaver.from_conn_string(str(tmp_path / "attempt.db")) as saver,
         patch.object(type(model), "bind_tools", return_value=model),

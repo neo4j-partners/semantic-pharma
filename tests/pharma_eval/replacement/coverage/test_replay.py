@@ -29,6 +29,7 @@ from pharma_eval.experiment import (
     Fact,
     Manifest,
     Phase,
+    PilotProtocol,
     PublicQuestion,
     create_dataset,
     revision,
@@ -53,6 +54,7 @@ CASES = (
     ),
 )
 MANIFEST = Manifest(
+    support_policy="quote-v1",
     phase=Phase(name="test", sections=("s",), questions=("Q1",), arms=("W",), seed=7),
     platform="databricks",
     commit="0" * 40,
@@ -144,6 +146,7 @@ def segment(  # noqa: PLR0913
     status: str = "infra_error",
     *,
     previous: str | None = None,
+    answer: str = "42",
     run: str = ID,
     manifest: Manifest = MANIFEST,
     question_id: str = "Q1",
@@ -174,7 +177,7 @@ def segment(  # noqa: PLR0913
                 "attempt_id": attempt,
                 "trace_id": span.trace_id,
                 "status": status,
-                "answer": "42" if status == "answered" else None,
+                "answer": answer if status == "answered" else None,
                 "artifacts": list(artifacts),
                 "usage": [None] if model_output is not None else [],
                 "checkpoint_id": "cp-" + str(span.trace_id),
@@ -524,7 +527,7 @@ def test_independent_model_call_ids(
         assert not strict_values(trace)
 
 
-def fixed_extraction() -> Extraction:
+def fixed_extraction(answer: str = "42") -> Extraction:
     """Create one validated observation before replay, then close its transport."""
 
     def respond(request: httpx.Request) -> httpx.Response:
@@ -542,7 +545,9 @@ def fixed_extraction() -> Extraction:
                         "finish_reason": "stop",
                         "message": {
                             "role": "assistant",
-                            "content": '{"f1":{"given":true,"value":42,"quote":"42"}}',
+                            "content": json.dumps(
+                                {"f1": {"given": True, "value": 42, "quote": answer}}
+                            ),
                         },
                     }
                 ],
@@ -560,7 +565,11 @@ def fixed_extraction() -> Extraction:
             max_retries=0,
         )
         return extract(
-            model, "42", CASES[0].items, strategy="native", revision=MANIFEST.extractor
+            model,
+            answer,
+            CASES[0].items,
+            strategy="native",
+            revision=MANIFEST.extractor,
         )
 
 
@@ -949,3 +958,79 @@ def test_unchecked_and_pending_extractions_never_score(
         assert row.strict is None and row.extraction_status == observation.status
         assert row.policy_break is audit.policy_break
         assert not strict_values(trace)
+
+
+@pytest.mark.parametrize("answer", ["41", "42"])
+def test_value_support_is_rechecked_before_mlflow_feedback(
+    dataset: EvaluationDataset, answer: str
+) -> None:
+    """A typed response can still contradict its verbatim quote."""
+    manifest = MANIFEST.model_copy(update={"support_policy": "value-v2"})
+    assert manifest.digest != MANIFEST.digest
+    (eid,) = dataset.experiment_ids
+    current = create_dataset(eid, manifest, CASES)
+    ctx = replace(CTX, experiment_id=manifest.digest)
+    audit = audit_attempt(
+        ctx, (), expected_call_ids=(), forbidden_tables=CASES[0].forbidden_tables
+    )
+    trace = segment(status="answered", answer=answer, manifest=manifest)
+    observation = fixed_extraction(answer)
+    assert observation.values == (42,)
+    for _ in range(2):
+        (outcome,) = replay(
+            manifest=manifest,
+            dataset=current,
+            history=dbx("a1"),
+            cases=CASES,
+            attempts={ID: (trace,)},
+            audits=(audit,),
+            observations={"a1": observation},
+        )
+        if answer == "41":
+            assert outcome.strict is None
+            assert outcome.extraction_status == "unsupported"
+            assert outcome.scores.disputes[0].position == 1
+            assert not strict_values(trace)
+        else:
+            assert outcome.strict == 1 and strict_values(trace) == [1]
+            saved = mlflow.get_trace(trace)
+            assert (
+                saved
+                and saved.info.assessments[0].source.source_id
+                == "pharma_eval.strict.v2"
+            )
+
+
+def test_pilot_rejects_wrong_strategy_with_matching_revision(
+    dataset: EvaluationDataset,
+) -> None:
+    manifest = MANIFEST.model_copy(
+        update={
+            "support_policy": "value-v2",
+            "pilot": PilotProtocol(
+                agent_revision="a", extractor_revision="b", schema_digest=PIN
+            ),
+        }
+    )
+    (eid,) = dataset.experiment_ids
+    current = create_dataset(eid, manifest, CASES)
+    trace = segment(status="answered", manifest=manifest)
+    audit = audit_attempt(
+        replace(CTX, experiment_id=manifest.digest),
+        (),
+        expected_call_ids=(),
+        forbidden_tables=CASES[0].forbidden_tables,
+    )
+    wrong = fixed_extraction()
+    assert wrong.strategy == "native" and wrong.revision == manifest.extractor
+    with pytest.raises(ValueError, match="Changed pilot extraction protocol"):
+        replay(
+            manifest=manifest,
+            dataset=current,
+            history=dbx("a1"),
+            cases=CASES,
+            attempts={ID: (trace,)},
+            audits=(audit,),
+            observations={"a1": wrong},
+        )
+    assert not strict_values(trace)

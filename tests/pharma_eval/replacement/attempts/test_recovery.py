@@ -15,7 +15,7 @@ from langchain_core.messages.ai import UsageMetadata
 from langgraph.checkpoint.sqlite import SqliteSaver
 
 from pharma_eval.arms import ArmInputs
-from pharma_eval.benchmark import run_attempt
+from pharma_eval.benchmark import create_attempt_store, run_attempt
 from pharma_eval.evaluation.audit import audit_attempt
 from pharma_eval.evaluation.replay import check_calls
 from pharma_eval.graph import CandidateAgent, build_agent
@@ -58,6 +58,12 @@ def tracking(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         yield
     finally:
         reset()
+
+
+@pytest.fixture
+def checkpoint_db(tmp_path: Path) -> str:
+    path = tmp_path / "checkpoints.db"
+    return str(create_attempt_store(path, experiment_id=CTX.experiment_id))
 
 
 def inputs(calls: list[str]) -> ArmInputs:
@@ -120,9 +126,8 @@ def assert_mixed_turn(
 
 
 @pytest.mark.parametrize("mode", ["timeout", "tool", "restart"])
-def test_recovery(tmp_path: Path, mode: str) -> None:
+def test_recovery(checkpoint_db: str, mode: str) -> None:
     calls: list[str] = []
-    db = str(tmp_path / "checkpoints.db")
     model = FakeMessagesListChatModel(
         responses=[
             request("z", "failed" if mode == "tool" else "a"),
@@ -131,7 +136,7 @@ def test_recovery(tmp_path: Path, mode: str) -> None:
     )
     original = model._generate
     with (
-        SqliteSaver.from_conn_string(db) as store,
+        SqliteSaver.from_conn_string(checkpoint_db) as store,
         patch.object(type(model), "bind_tools", return_value=model),
         patch.object(
             type(model),
@@ -170,7 +175,7 @@ def test_recovery(tmp_path: Path, mode: str) -> None:
 
     retry = replace(CTX, attempt_id="retry")
     with (
-        SqliteSaver.from_conn_string(db) as store,
+        SqliteSaver.from_conn_string(checkpoint_db) as store,
         patch.object(type(model), "bind_tools", return_value=model),
     ):
         agent = build_agent(
@@ -240,12 +245,12 @@ def boundary_reply(mode: str) -> AIMessage:
         "empty",
     ],
 )
-def test_boundaries(tmp_path: Path, mode: str) -> None:
+def test_boundaries(checkpoint_db: str, mode: str) -> None:
     calls: list[str] = []
     reply = boundary_reply(mode)
     model = FakeMessagesListChatModel(responses=[reply, AIMessage("again")])
     with (
-        SqliteSaver.from_conn_string(str(tmp_path / "checkpoints.db")) as store,
+        SqliteSaver.from_conn_string(checkpoint_db) as store,
         patch.object(type(model), "bind_tools", return_value=model),
     ):
         agent = build_agent(
@@ -296,10 +301,10 @@ def test_boundaries(tmp_path: Path, mode: str) -> None:
             assert model.i == 1
 
 
-def test_overflow(tmp_path: Path) -> None:
+def test_overflow(checkpoint_db: str) -> None:
     model = FakeMessagesListChatModel(responses=[])
     with (
-        SqliteSaver.from_conn_string(str(tmp_path / "checkpoints.db")) as store,
+        SqliteSaver.from_conn_string(checkpoint_db) as store,
         patch.object(type(model), "bind_tools", return_value=model),
         patch.object(
             type(model), "_generate", side_effect=ContextOverflowError("overflow")
@@ -313,13 +318,13 @@ def test_overflow(tmp_path: Path) -> None:
         assert result.usage == (None,)
 
 
-def test_trace_chain(tmp_path: Path) -> None:
+def test_trace_chain(checkpoint_db: str) -> None:
     calls: list[str] = []
     model = FakeMessagesListChatModel(
         responses=[request("once"), AIMessage("42", usage_metadata=USAGE)]
     )
     with (
-        SqliteSaver.from_conn_string(str(tmp_path / "checkpoints.db")) as store,
+        SqliteSaver.from_conn_string(checkpoint_db) as store,
         patch.object(type(model), "bind_tools", return_value=model),
     ):
         agent = build_agent(
@@ -361,7 +366,9 @@ def test_trace_chain(tmp_path: Path) -> None:
         ("model_context_window_exceeded", "context_overflow"),
     ],
 )
-def test_terminal(tmp_path: Path, reason: str, status: str, with_call: bool) -> None:
+def test_terminal(
+    checkpoint_db: str, reason: str, status: str, with_call: bool
+) -> None:
     calls: list[str] = []
     reply = request("never") if with_call else AIMessage("", usage_metadata=USAGE)
     reply.content = "Partial answer"
@@ -369,7 +376,7 @@ def test_terminal(tmp_path: Path, reason: str, status: str, with_call: bool) -> 
     reply.response_metadata = {key: reason}
     model = FakeMessagesListChatModel(responses=[reply, AIMessage("again")])
     with (
-        SqliteSaver.from_conn_string(str(tmp_path / "checkpoints.db")) as store,
+        SqliteSaver.from_conn_string(checkpoint_db) as store,
         patch.object(type(model), "bind_tools", return_value=model),
     ):
         agent = build_agent(
@@ -402,7 +409,9 @@ def test_terminal(tmp_path: Path, reason: str, status: str, with_call: bool) -> 
         ("model_context_window_exceeded", "context_overflow"),
     ],
 )
-def test_terminal_content_before_tool(tmp_path: Path, reason: str, status: str) -> None:
+def test_terminal_content_before_tool(
+    checkpoint_db: str, reason: str, status: str
+) -> None:
     calls: list[str] = []
     reply = request("never")
     reply.content = [{"type": "text", "text": "42"}]
@@ -414,7 +423,7 @@ def test_terminal_content_before_tool(tmp_path: Path, reason: str, status: str) 
             reply.response_metadata["incomplete_details"] = {"reason": reason}
     model = FakeMessagesListChatModel(responses=[reply, AIMessage("again")])
     with (
-        SqliteSaver.from_conn_string(str(tmp_path / "checkpoints.db")) as store,
+        SqliteSaver.from_conn_string(checkpoint_db) as store,
         patch.object(type(model), "bind_tools", return_value=model),
     ):
         agent = build_agent(

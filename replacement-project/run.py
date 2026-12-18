@@ -187,6 +187,13 @@ def check() -> None:
         "-q",
         "--disable-socket",
         f"{REPLACEMENT}/verification/test_pilot.py",
+        f"{REPLACEMENT}/gateway/test_q1.py",
+        f"{REPLACEMENT}/accuracy/test_support.py",
+        f"{REPLACEMENT}/attempts/test_claims.py",
+        f"{REPLACEMENT}/coverage/test_replay.py"
+        "::test_value_support_is_rechecked_before_mlflow_feedback",
+        f"{REPLACEMENT}/experiment/test_experiment.py"
+        "::test_value_support_is_default_and_legacy_manifest_digest_is_stable",
         "tests/scripts/test_replacement_run.py",
     )
     execute(

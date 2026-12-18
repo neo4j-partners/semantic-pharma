@@ -109,6 +109,7 @@ CASES = tuple(
     for q in ("pair", "unchecked", "unread", "retry")
 )
 MANIFEST = Manifest(
+    support_policy="quote-v1",
     phase=Phase(
         name="p0",
         sections=("smoke",),
@@ -277,7 +278,12 @@ def test_portable_reference_evidence(
         if strict == 1:
             assert observation.values == (42,)
             assert json.loads(observation.events[-1].reply or "")["f1"]["quote"] == "42"
-        assert score(observation, FACTS, policy_break=False).strict == strict
+        assert (
+            score(
+                observation, FACTS, policy_break=False, support_policy="quote-v1"
+            ).strict
+            == strict
+        )
 
 
 @pytest.mark.parametrize("strategy", ["native", "tool"])

@@ -12,7 +12,14 @@ from typing import Annotated, Literal, Self
 import yaml
 from mlflow.genai import datasets
 from mlflow.genai.datasets.evaluation_dataset import EvaluationDataset
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationInfo,
+    model_validator,
+)
 
 from pharma_eval.questions import load_questions
 from pharma_eval.tool_context import Arm as Arm
@@ -21,6 +28,7 @@ from pharma_settings.roles import Role
 
 type Name = Annotated[str, Field(min_length=1, pattern=r"\S")]
 type Digest = Annotated[str, Field(pattern="^[0-9a-f]{64}$")]
+type SupportPolicy = Literal["quote-v1", "value-v2"]
 
 
 class _Frozen(BaseModel):
@@ -79,6 +87,17 @@ class Phase(_Frozen):
         return tuple(runs)
 
 
+class PilotProtocol(_Frozen):
+    """Public Q1 uses a separate, single-call blind extraction contract."""
+
+    agent_revision: Name
+    extractor_revision: Name
+    schema_digest: Digest
+    schema_version: Literal["v2"] = "v2"
+    strategy: Literal["tool"] = "tool"
+    single_pass: Literal[True] = True
+
+
 class Manifest(_Frozen):
     """SHA-256 pins of resolved inputs. The plan includes limits and stop rules."""
 
@@ -96,16 +115,31 @@ class Manifest(_Frozen):
     layer: Digest
     graph: Digest
     analysis: Digest
+    support_policy: SupportPolicy = "value-v2"
+    pilot: PilotProtocol | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
-    def supported(self) -> Self:
+    def supported(self, info: ValidationInfo) -> Self:
+        # Serialized manifests predating versioned support retain their digest.
+        if info.mode == "json" and "support_policy" not in self.model_fields_set:
+            object.__setattr__(self, "support_policy", "quote-v1")
+        if self.pilot and (
+            self.phase.questions != ("Q1",)
+            or self.phase.arms != ("W",)
+            or self.phase.workers != 1
+            or len(self.phase.sections) != 1
+            or self.support_policy != "value-v2"
+        ):
+            raise ValueError("Public pilot requires one serial W Q1 with value support")
         for arm in self.phase.arms:
             validate_arm(arm, self.platform)
         return self
 
     @property
     def digest(self) -> str:
-        return hashlib.sha256(self.model_dump_json().encode()).hexdigest()
+        legacy = self.support_policy == "quote-v1"
+        frozen = self.model_dump_json(exclude={"support_policy"} if legacy else None)
+        return hashlib.sha256(frozen.encode()).hexdigest()
 
     def verify(self, frozen_digest: str) -> None:
         if self.digest != frozen_digest:
@@ -156,6 +190,8 @@ class Fact(_Frozen):
     unit: Literal["fraction", "percent"] | None = None
     sql: Name | None = None
     policy_cite: Name | None = None
+    evidence_label: Name | None = Field(default=None, exclude_if=lambda v: v is None)
+    evidence_unit: Name | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def typed_keys(self) -> Self:
@@ -198,6 +234,41 @@ class BenchmarkCase(_Frozen):
     @property
     def expectations(self) -> dict[str, object]:
         return {"facts": [f.model_dump(mode="json") for f in self.facts]}
+
+
+_Q1_LABELS = {
+    "share_commercial": "Commercial share",
+    "share_cash_discount": "Cash / Discount share",
+    "share_medicaid_ffs": "Medicaid FFS share",
+    "share_health_exchange": "Health Exchange share",
+    "share_managed_medicaid": "Managed Medicaid share",
+    "share_medicare_part_d": "Medicare Part D share",
+    "trend_commercial": "Commercial trend",
+    "trend_medicare_part_d": "Medicare Part D trend",
+}
+
+
+def public_pilot_case(case: BenchmarkCase) -> BenchmarkCase:
+    """Pin Q1 evidence rules separately from the historical keys and blind items."""
+    if (
+        case.question_id != "Q1"
+        or case.public.split != "evaluation"
+        or case.public.role != Role.MARKET_ACCESS
+        or tuple(f.name for f in case.facts) != tuple(_Q1_LABELS)
+        or any(f.type != "value" for f in case.facts)
+    ):
+        raise ValueError("Expected the eight public Q1 inputs in order")
+    facts = tuple(
+        Fact.model_validate(
+            fact.model_dump()
+            | {
+                "evidence_label": _Q1_LABELS[fact.name],
+                "unit": "fraction" if fact.name.startswith("share_") else None,
+            }
+        )
+        for fact in case.facts
+    )
+    return case.model_copy(update={"facts": facts})
 
 
 class _AnswerFile(_Frozen):

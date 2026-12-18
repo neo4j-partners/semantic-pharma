@@ -21,6 +21,7 @@ from pharma_eval.benchmark import (
     Receipt,
     SectionReport,
     SectionRules,
+    create_attempt_store,
     run_attempt,
     run_section,
 )
@@ -341,6 +342,7 @@ def test_trace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     )
     monkeypatch.setenv("MLFLOW_EXPERIMENT_ID", eid)
     manifest = plan()
+    create_attempt_store(tmp_path / "attempt", experiment_id=manifest.digest)
     try:
         with SqliteSaver.from_conn_string(str(tmp_path / "attempt")) as store:
             model = FakeMessagesListChatModel(

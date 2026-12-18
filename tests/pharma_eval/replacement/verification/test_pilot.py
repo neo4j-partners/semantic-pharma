@@ -6,6 +6,7 @@ policy, warehouse lifecycle or production billing source is simulated here.
 
 import hashlib
 import json
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from unittest.mock import Mock
@@ -16,12 +17,20 @@ from databricks.sdk.config import Config
 from databricks.sdk.oauth import Token
 from langchain.agents.middleware import ModelRequest
 from langgraph.checkpoint.sqlite import SqliteSaver
+from tests.pharma_eval.replacement.sections.test_section import plan, result
 
 from pharma_eval import budget, candidate
 from pharma_eval.arms import compose_arm
+from pharma_eval.benchmark import Price, SectionRules, run_section
 from pharma_eval.budget import Service
-from pharma_eval.evaluation.extract import extract
-from pharma_eval.experiment import Item
+from pharma_eval.evaluation.extract import export_schema, extract
+from pharma_eval.experiment import (
+    Item,
+    Manifest,
+    load_public_cases,
+    public_pilot_case,
+    revision,
+)
 from pharma_eval.gateway import (
     GatewayCall,
     GatewayModelSettings,
@@ -29,11 +38,13 @@ from pharma_eval.gateway import (
     gateway_correlation,
 )
 from pharma_eval.graph import build_agent, invoke_candidate
+from pharma_eval.rehearsal import pin_public_pilot
 from pharma_eval.tool_context import AttemptContext
 from pharma_eval.tools.warehouse import TableCatalog
 from pharma_eval.warehouse.principals import Principal
 from pharma_eval.warehouse.sql import QueryResult, SqlBackend
 from pharma_semantic.shared.tool_contract import Platform
+from pharma_settings import REPO_DIR
 from pharma_settings.roles import Role
 
 FAKE_VALUE = "synthetic"
@@ -51,7 +62,11 @@ def _gateway() -> tuple[Mock, GatewayModelSettings]:
         access_token=FAKE_VALUE, token_type=AUTH_SCHEME
     )
     settings = GatewayModelSettings(
-        auth.host + "/ai-gateway/mlflow/v1", "gpt-4o", 512, 5
+        auth.host + "/ai-gateway/mlflow/v1",
+        "gpt-4o",
+        512,
+        5,
+        native_structured_output=True,
     )
     return auth, settings
 
@@ -165,3 +180,75 @@ def test_one_tool_and_three_gateway_sends(
     with pytest.raises(budget.BudgetStopError, match="cap"):
         budget.reserve(ledger, "extra", Service.GATEWAY, budget.CAP_MICROS - spent + 1)
     budget.reserve(ledger, "exact", Service.GATEWAY, budget.CAP_MICROS - spent)
+
+
+def test_q1_manifest_pins_both_models_and_refuses_another_attempt(
+    tmp_path: Path,
+) -> None:
+    """One synthetic charge, even if the operator resumes an exhausted Q1."""
+    root = REPO_DIR / "eval"
+    case = public_pilot_case(
+        next(
+            c
+            for c in load_public_cases(
+                root / "questions/questions.yaml",
+                root / "b1_schemas",
+                root / "golden/golden_answers.json",
+            )
+            if c.question_id == "Q1"
+        )
+    )
+    base = plan()
+    base = base.model_copy(
+        update={
+            "phase": base.phase.model_copy(update={"questions": ("Q1",), "workers": 1}),
+            "dataset_hash": case.key_dataset_hash,
+            "revision": revision((case,)),
+        }
+    )
+    _, model = _gateway()
+    extractor = replace(model, model="synthetic-extractor", forced_tool_choice=True)
+
+    def freeze(agent_rev: str, extract_rev: str, allow: bool = True) -> Manifest:
+        return pin_public_pilot(
+            base,
+            case,
+            model,
+            replace(extractor, forced_tool_choice=allow),
+            agent_revision=agent_rev,
+            extractor_revision=extract_rev,
+        )
+
+    with pytest.raises(ValueError, match="Incompatible"):
+        freeze("a", "b", False)
+    pinned = freeze("a", "b")
+    assert pinned.model != freeze("v2", "b").model
+    assert pinned.extractor != freeze("a", "v2").extractor
+    assert Manifest.model_validate_json(pinned.model_dump_json()) == pinned
+    assert (
+        pinned.pilot
+        and pinned.pilot.schema_digest == export_schema(case.items, version="v2").digest
+    )
+    path = tmp_path / "pilot.db"
+    section = pinned.phase.sections[0]
+    price = Price(budget.initialize(tmp_path / "ledger"), Service.GATEWAY, 50)
+    execute = Mock(side_effect=lambda job: result(job, "infra_error", 50))
+    with pytest.raises(ValueError, match="retry"):
+        run_section(
+            path,
+            pinned,
+            section,
+            SectionRules(cap_micros=100, infra_retries=1),
+            execute,
+        )
+    rules = SectionRules(cap_micros=100, infra_retries=0)
+    stopped = run_section(path, pinned, section, rules, execute, price=price)
+    assert stopped.billed_micros == 50
+    for resume in (False, True, True):
+        assert (
+            run_section(
+                path, pinned, section, rules, execute, price=price, resume=resume
+            )
+            == stopped
+        )
+    execute.assert_called_once()

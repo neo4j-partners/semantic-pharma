@@ -3,16 +3,17 @@
 import fcntl
 import hashlib
 import json
+import sqlite3
 from collections import Counter
 from collections.abc import Callable, Iterator
 from concurrent.futures import FIRST_COMPLETED, Executor, Future, wait
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from contextvars import Context
 from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic_ns
 from typing import Literal, TypedDict
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import mlflow
 from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
@@ -50,6 +51,114 @@ from pharma_eval.warehouse.errors import is_infra_failure
 from pharma_eval.warehouse.sql import SqlTimeoutError
 
 
+def create_attempt_store(path: Path, *, experiment_id: str) -> Path:
+    """Initialize a fresh, manifest-bound LangGraph SQLite file exactly once.
+
+    All entrants must use this same durable file. Never reinitialize it on
+    recovery. Claims are independent of LangGraph's checkpoint retention.
+    """
+    if not isinstance(experiment_id, str) or not experiment_id.strip():
+        raise ValueError("Missing attempt manifest")
+    path = path.absolute()
+    path.touch(mode=0o600, exist_ok=False)
+    with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)) as db, db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("CREATE TABLE attempt_manifest (digest TEXT PRIMARY KEY) STRICT")
+        db.execute("INSERT INTO attempt_manifest VALUES (?)", (experiment_id,))
+        db.execute("""
+            CREATE TABLE attempt_claims (
+                attempt_id TEXT PRIMARY KEY,
+                state TEXT NOT NULL CHECK (state IN ('claimed', 'paused', 'terminal')),
+                owner TEXT NOT NULL,
+                trace_id TEXT,
+                checkpoint_id TEXT
+            ) STRICT
+        """)
+    return path
+
+
+@contextmanager
+def _claims(agent: CandidateAgent, context: AttemptContext) -> Iterator[sqlite3.Cursor]:
+    """Use the saver's connection and lock. Never hold either across inference."""
+    store = agent.checkpointer
+    if not isinstance(store, SqliteSaver):
+        raise TypeError("Attempt requires a durable SQLite claim store")
+    try:
+        with store.cursor(transaction=False) as cursor:
+            db = cursor.connection
+            if (
+                db.in_transaction
+                or db.autocommit is True
+                or not cursor.execute("PRAGMA database_list").fetchone()[2]
+                or cursor.execute("PRAGMA synchronous").fetchone()[0] < 2
+            ):
+                raise ValueError("Non-durable attempt store requires reconciliation")
+            with db:
+                cursor.execute("BEGIN IMMEDIATE")
+                rows = cursor.execute("SELECT digest FROM attempt_manifest").fetchall()
+                if rows != [(context.experiment_id,)]:
+                    raise ValueError("Attempt manifest requires reconciliation")
+                yield cursor
+                if cursor.rowcount != 1:
+                    raise ValueError("Attempt ownership requires reconciliation")
+    except sqlite3.Error as error:
+        raise ValueError("Attempt store requires reconciliation") from error
+
+
+def _claim(
+    agent: CandidateAgent,
+    context: AttemptContext,
+    previous: str | None,
+    question: str | None,
+) -> tuple[RunnableConfig, str]:
+    """Commit one start or consume exactly one verified pause before tracing."""
+    checkpoint = _resume(agent, context, previous)
+    config = attempt_config(
+        agent,
+        question=question,
+        context=context,
+        trace_id=previous,
+        resume_checkpoint=checkpoint,
+    )
+    owner = uuid4().hex
+    with _claims(agent, context) as cursor:
+        if previous is None:
+            cursor.execute(
+                """INSERT INTO attempt_claims (attempt_id, state, owner)
+                   VALUES (?, 'claimed', ?) ON CONFLICT (attempt_id) DO NOTHING""",
+                (context.attempt_id, owner),
+            )
+        else:
+            cursor.execute(
+                """UPDATE attempt_claims SET state='claimed', owner=?
+                   WHERE attempt_id=? AND state='paused'
+                   AND trace_id=? AND checkpoint_id=?""",
+                (owner, context.attempt_id, previous, checkpoint),
+            )
+    return config, owner
+
+
+def _finish_claim(
+    agent: CandidateAgent,
+    context: AttemptContext,
+    owner: str,
+    result: AttemptResult,
+) -> None:
+    with _claims(agent, context) as cursor:
+        cursor.execute(
+            """UPDATE attempt_claims SET state=?, trace_id=?, checkpoint_id=?
+               WHERE attempt_id=? AND owner=? AND state='claimed'""",
+            (
+                "paused" if result.status == "interrupted" else "terminal",
+                result.trace_id,
+                result.checkpoint_id,
+                context.attempt_id,
+                owner,
+            ),
+        )
+
+
 def run_attempt(  # noqa: PLR0913
     agent: CandidateAgent,
     *,
@@ -63,6 +172,8 @@ def run_attempt(  # noqa: PLR0913
 
     The caller supplies the frozen manifest digest as context.experiment_id,
     a restricted tracking store and an independent thread per fresh retry.
+    Use create_attempt_store before constructing the shared SqliteSaver.
+    A crash leaves ownership claimed. Never reclaim on a timeout.
     Only explicit static pauses may continue. Reconcile uncertain spend first.
     """
     if type(workers) is not int or not 1 <= workers <= 3:
@@ -71,14 +182,7 @@ def run_attempt(  # noqa: PLR0913
         raise ValueError("Continuation requires the interrupted trace and no new input")
     if mlflow.get_current_active_span() is not None:
         raise ValueError("Attempt requires its own root trace")
-    checkpoint = _resume(agent, context, resume_from)
-    config = attempt_config(
-        agent,
-        question=question,
-        context=context,
-        trace_id=resume_from,
-        resume_checkpoint=checkpoint,
-    )
+    config, owner = _claim(agent, context, resume_from, question)
     tags = {
         "manifest": context.experiment_id,
         "run_id": context.run_id,
@@ -91,8 +195,7 @@ def run_attempt(  # noqa: PLR0913
         if not span.trace_id:
             raise RuntimeError("Tracing unavailable")
         if resume_from is not None:
-            # Consume the interruption before inference. Even a hard crash after
-            # dispatch must leave the previous trace ineligible for reuse.
+            # The SQLite claim is authoritative. Mirror the link in MLflow.
             mlflow.MlflowClient().set_trace_tag(
                 resume_from, "continued_by", span.trace_id
             )
@@ -141,6 +244,7 @@ def run_attempt(  # noqa: PLR0913
         span.set_outputs(_RESULT.dump_python(result, mode="json"))
     if _read(_trace(result.trace_id)) != result:
         raise ValueError("Incomplete saved attempt evidence")
+    _finish_claim(agent, context, owner, result)
     return result
 
 
@@ -657,6 +761,8 @@ def run_section(  # noqa: PLR0913
     Explicitly resuming a pause preserves its existing budget and retry window.
     """
     count = manifest.phase.workers if workers is None else workers
+    if manifest.pilot and rules.infra_retries:
+        raise ValueError("A public pilot cannot retry a dispatched attempt")
     if (
         type(count) is not int
         or not 1 <= count <= manifest.phase.workers
@@ -706,8 +812,14 @@ def run_section(  # noqa: PLR0913
                 SectionReport.model_validate_json(saved.values["report"]),
                 report,
                 count,
-                resume,
+                resume and manifest.pilot is None,
             )
+            if manifest.pilot and report.finished:
+                if len(report.finished) != 1:
+                    raise ValueError(
+                        "Multiple public pilot attempts require reconciliation"
+                    )
+                return report
             if stop_after is not None and (
                 len(report.planned) - len(report.pending()) >= stop_after
             ):
