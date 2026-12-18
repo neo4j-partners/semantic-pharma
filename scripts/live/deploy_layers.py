@@ -258,9 +258,9 @@ def deploy_argv(
     return [["deploy", *inputs, *selection] for selection in selections]
 
 
-def _step(name: str, call: Callable[[], object]) -> None:
+def step(name: str, call: Callable[[], object], script: str = "databricks-only") -> str:
     """Run one step with its output held back, print one line, and exit nonzero
-    when it fails."""
+    when it fails. It returns the held output of a step that passed."""
     held = io.StringIO()
     try:
         with redirect_stdout(held), redirect_stderr(held):
@@ -275,13 +275,15 @@ def _step(name: str, call: Callable[[], object]) -> None:
     if code is None or code:
         if code:
             print(f"{name}: exit {code}")
-        sys.exit(f"databricks-only stopped at {name}")
+        sys.exit(f"{script} stopped at {name}")
     print(f"{name}: ok")
+    return held.getvalue()
 
 
-def databricks_only() -> None:
-    """Redeploy and grant arm D's layer in the catalogs of the live env file.
-    Arm D reads the same file, so their catalogs match by construction."""
+def live_context() -> Context:
+    """The context of a Databricks-only live run, after the refusals. It refuses
+    a data folder that differs from its pin, an env file other than the live one,
+    a missing or shared warehouse and a warehouse whose name does not check."""
     guard.require_data()
     named = os.environ.get(ENV_FILE_VAR)
     if not named or Path(named).expanduser().resolve() != guard.LIVE_ENV_FILE.resolve():
@@ -298,10 +300,17 @@ def databricks_only() -> None:
         verify_named_warehouse(ctx, warehouse_id)
     except (DatabricksError, InfraError, ValueError):
         sys.exit("deploy could not check the warehouse name")
+    return ctx
+
+
+def databricks_only() -> None:
+    """Redeploy and grant arm D's layer in the catalogs of the live env file.
+    Arm D reads the same file, so their catalogs match by construction."""
+    ctx = live_context()
     print("checks passed")
     for call in deploy_argv(DATABRICKS_ONLY):
-        _step(f"deploy {call[-1]}", partial(cli.main, call))
-    _step("grants", partial(grants.run, ctx, semantic_only=True))
+        step(f"deploy {call[-1]}", partial(cli.main, call))
+    step("grants", partial(grants.run, ctx, semantic_only=True))
 
 
 def main(argv: list[str] | None = None) -> None:

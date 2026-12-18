@@ -1,4 +1,4 @@
-"""Approved live action: reset Aura. Aura is never paused.
+"""Approved live action: reset Aura. The script never pauses it.
 
 The script takes no arguments. It calls guard.require_ready() first, then
 guard.require_data(), and writes nothing when either refuses. It then reads the

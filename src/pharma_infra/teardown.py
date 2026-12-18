@@ -28,9 +28,10 @@ failed read is a failed step. When FABRIC_LAKEHOUSE_ID is unset, the setup is
 half built: only the workspace is checked, and the smoke step is skipped, since
 the workspace step deletes what is left. A "Smoke Genie space" step still
 trashes the smoke Genie space. The Aura instance is kept unless --delete-aura is
-passed: without it the Aura step is skipped and listed in the summary.
---delete-aura without AURA_INSTANCE_ID stops before the confirm, with nothing
-read or sent.
+passed: without it the Aura step is skipped and listed in the summary. With the
+flag the step deletes the scored instance only. The dev instance stays until
+``pharma-infra neo4j aura delete --only dev``. --delete-aura without
+AURA_INSTANCE_ID stops before the confirm, with nothing read or sent.
 """
 
 from __future__ import annotations
@@ -74,6 +75,7 @@ from pharma_load.fabric_loader import OneLakeApiLoader
 from pharma_load.report import LoadError
 from pharma_semantic.shared.errors import ConfigError
 from pharma_settings import EnvFileError
+from pharma_settings.neo4j_instance import Neo4jInstance
 
 SMOKE_WORK_DIR = "semantic-pharma-smoke"
 
@@ -119,8 +121,10 @@ is skipped except for the smoke Genie space.
 Without --yes it asks you to type 'delete everything'. The steps then do not
 ask again.
 
-  --delete-aura  Delete the Aura instance too. It needs AURA_INSTANCE_ID, and
-                 stops before the confirm and any delete when it is unset.
+  --delete-aura  Delete the scored Aura instance too. The dev instance stays;
+                 delete it with: pharma-infra neo4j aura delete --only dev.
+                 It needs AURA_INSTANCE_ID, and stops before the confirm and
+                 any delete when it is unset.
 
 Needs: the settings of each command it runs. A step whose settings are missing
        fails and is reported at the end. --delete-aura needs AURA_INSTANCE_ID.
@@ -550,7 +554,7 @@ def _steps(
     else:
         steps.append(("Smoke objects", lambda: smoke(ctx, keep_fabric_table=False)))
     if delete_aura:
-        steps.append((AURA_STEP, lambda: aura.run(ctx, "delete")))
+        steps.append((AURA_STEP, lambda: aura.run(ctx, "delete", Neo4jInstance.SCORED)))
     else:
         steps.append((AURA_STEP, AURA_KEPT))
     steps += [

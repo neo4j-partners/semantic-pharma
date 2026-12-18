@@ -28,11 +28,11 @@ P1 depends on the owner's cost approval and on Open 1, 2, 6 and 9 in `docs/seman
 | `pharma-infra databricks smoke-cte` | Smoke test. Runs a recursive CTE on the warehouse. A `PARSE_SYNTAX_ERROR` or `UNSUPPORTED_FEATURE` error records the limit. Any other error writes a `RESULT FAIL` line and exits 1. |
 | `pharma-infra databricks smoke-genie` | Smoke test. A Genie space answers one question over one UC table and one federated table, called as a role principal. |
 | `databricks/sql/` | The SQL files that the Databricks commands run. |
-| `pharma-infra neo4j aura` | Creates, shows, pauses, resumes, smoke-tests or deletes the Aura instance. `create` writes `AURA_INSTANCE_ID` and the `NEO4J_*` login to `.env`. Only `create` requires `AURA_ORGANIZATION_ID` and `AURA_PROJECT_ID`. When `create` cannot write its output to `.env`, it saves the output to a mode 600 `.aura-create-*.json` file. |
+| `pharma-infra neo4j aura` | Creates, shows, pauses, resumes, smoke-tests or deletes both Aura instances in parallel, and records their database ids with `record-ids`. `stop` is the same as `pause`. `--only scored` or `--only dev` picks one. Pause, resume and delete ask once for both. `create` writes `AURA_INSTANCE_ID` and the `NEO4J_*` login of instance 1 to `.env`, and the `TWO_` names for instance 2. Only `create` requires `AURA_ORGANIZATION_ID` and `AURA_PROJECT_ID`. When `create` cannot write its output to `.env`, it saves the output to a mode 600 `.aura-create-*.json` file. |
 | `pharma-infra neo4j local` | Starts, stops or shows a local Neo4j in Docker. |
 | `smoke/make_smoke_parquet.py` | Writes the 5-row smoke parquet file when P0 data is not there yet. |
 | `pharma-infra teardown smoke` | Removes every smoke-test object and keeps the infrastructure. |
-| `pharma-infra teardown all` | Deletes every resource in reverse order. It keeps Aura unless `--delete-aura` is passed. |
+| `pharma-infra teardown all` | Deletes every resource in reverse order. It keeps Aura unless `--delete-aura` is passed, and then it deletes instance 1 only. |
 | `pharma-infra env check` | Reports problems with `.env` by name. Warns when a Databricks role secret expires in 1 to 14 days. Fails when it expires today or has expired. |
 | `pharma-infra env migrate` | Copies the old credential files into `.env`. |
 | `smoke/logs/` | Each smoke test writes one log here. |
@@ -122,7 +122,7 @@ Run `cp .env.sample .env` at the repo root and fill in the account settings. The
 | 13 | `uv run pharma-infra databricks smoke-genie` | |
 | 14 | `uv run pharma-infra neo4j aura create`, then `uv run pharma-infra neo4j aura smoke` | `AURA_INSTANCE_ID`, `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD` |
 | 15 | `uv run pharma-infra teardown smoke` | |
-| 16 | `uv run pharma-infra fabric capacity suspend`. Aura stays running, because it is never paused. | |
+| 16 | `uv run pharma-infra fabric capacity suspend`. Aura stays running. `uv run pharma-infra neo4j aura pause` stops it after a confirm. | |
 
 Run `pharma-infra databricks grants` after `federation create`. It grants on `supply_demo` only when that catalog exists. Running it twice is safe.
 
@@ -143,10 +143,10 @@ All figures are rough. Check current pricing for the chosen region before step 1
 | Principals, groups, grants | Nothing | $0 | `pharma-infra databricks principals delete`. It keeps a principal whose application id is not in `.env`, with a WARN. |
 | Access Connector, credential, connection, foreign catalog | Nothing by themselves | $0 | `pharma-infra databricks federation delete` |
 | Federation, recursive CTE and Genie smoke tests | Warehouse minutes. Federated reads also draw Fabric capacity. | A few dollars | Warehouse auto-stop. Suspend the capacity. |
-| Aura Free | Nothing | $0. It pauses when idle. | Nothing. Aura is never paused or deleted. |
-| Aura Professional | Instance while running | About $65 per GB per month. 1GB is the default. | Nothing. Aura is never paused or deleted. List the Aura hours separately, as tier unknown. |
+| Aura Free | Nothing | $0. It pauses when idle. | `pharma-infra neo4j aura pause` or `delete` stops it after a confirm. |
+| Aura Professional | Instance while running | About $65 per GB per month. 1GB is the default. | `pharma-infra neo4j aura pause` or `delete` stops it after a confirm. List the Aura hours separately, as tier unknown. |
 
-The largest risk is a resource left running. `uv run pharma-infra teardown all` deletes everything except Aura, unless `--delete-aura` is passed. It asks you to type `delete everything` unless `--yes` is passed. It resumes a suspended capacity first, so the Fabric workspace can be deleted. A capacity it resumed and then kept is suspended again. Check the Azure portal, the Databricks account console and the Aura console afterwards.
+The largest risk is a resource left running. `uv run pharma-infra teardown all` deletes everything except Aura, unless `--delete-aura` is passed. That flag deletes instance 1 only. It asks you to type `delete everything` unless `--yes` is passed. It resumes a suspended capacity first, so the Fabric workspace can be deleted. A capacity it resumed and then kept is suspended again. Check the Azure portal, the Databricks account console and the Aura console afterwards.
 
 ## Open decisions each command depends on
 
