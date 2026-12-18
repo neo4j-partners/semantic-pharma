@@ -38,11 +38,10 @@ import jsonschema
 import pytest
 
 from pharma_eval.agent import sf_tools
-from pharma_eval.agent.infra import InfraError as RunError
-from pharma_eval.agent.principals import Principal
 from pharma_eval.agent.registry import ToolContext
-from pharma_eval.agent.sql_backends import QueryResult
-from pharma_eval.records import Role
+from pharma_eval.warehouse.errors import InfraError as RunError
+from pharma_eval.warehouse.principals import Principal
+from pharma_eval.warehouse.sql import QueryResult
 from pharma_eval.warehouse_names import SnowflakeNames
 from pharma_infra.core.context import Completed, Context
 from pharma_semantic.shared.metric_specs import load_metric_specs
@@ -53,6 +52,7 @@ from pharma_semantic.shared.tool_contract import (
     ToolMeta,
     ToolResult,
 )
+from pharma_settings.roles import Role
 
 _ROOT = Path(__file__).resolve().parents[2]
 _SCRIPT = _ROOT / "scripts" / "snowflake_tool_check.py"

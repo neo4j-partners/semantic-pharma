@@ -7,8 +7,9 @@ from typing import Any
 import jsonschema
 import pytest
 
-from pharma_eval.records import Arm, ExecutedStatement, Role, RunRecord
+from pharma_eval.records import Arm, ExecutedStatement, RunRecord
 from pharma_semantic.shared.tool_contract import Platform
+from pharma_settings.roles import Role
 
 SCHEMA_PATH = Path(__file__).resolve().parents[2] / "contracts" / "results.schema.json"
 

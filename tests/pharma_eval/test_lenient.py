@@ -23,10 +23,10 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from pharma_eval.agent.config import ConfigError
 from pharma_eval.scoring.answer_schema import AnswerSchema, Fact, KeyValue
 from pharma_eval.scoring.compare import fact_holds, score_run
 from pharma_eval.scoring.lenient import Aliases, lenient_holds, load_aliases
+from pharma_eval.warehouse.config import ConfigError
 
 ALIASES = Aliases.of(
     {

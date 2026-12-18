@@ -11,21 +11,21 @@ from typing import Any
 import pytest
 import snowflake.connector
 
-from pharma_eval.agent.config import (
-    ConfigError,
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.errors import InfraError
+from pharma_eval.warehouse.principals import (
     Principal,
     SnowflakeCredentials,
     SnowflakeEndpoint,
 )
-from pharma_eval.agent.infra import InfraError
-from pharma_eval.agent.sql_backends import (
+from pharma_eval.warehouse.sql import (
     DbApiBackend,
     SqlExecutionError,
     snowflake_backend,
     snowflake_connect,
 )
-from pharma_eval.records import Role
 from pharma_semantic.shared.tool_contract import Platform
+from pharma_settings.roles import Role
 
 USER_KEY = "PHARMA_SF_FIELD_SALES_USER"
 KEY_PATH_KEY = "PHARMA_SF_FIELD_SALES_PRIVATE_KEY_PATH"

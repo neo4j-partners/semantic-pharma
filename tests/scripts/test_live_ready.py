@@ -15,7 +15,7 @@ from databricks.sdk.errors import DatabricksError
 from databricks.sdk.service.catalog import EffectivePermissionsList
 from databricks.sdk.service.iam import User
 
-from pharma_eval.agent.governance_check import GOVERNANCE_SQL
+from pharma_eval.warehouse.governance import GOVERNANCE_SQL
 from pharma_settings.resources import BENCHMARK_ROLES
 
 _LIVE = Path(__file__).resolve().parents[2] / "scripts" / "live"

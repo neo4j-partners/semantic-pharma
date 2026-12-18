@@ -24,9 +24,11 @@ from dataclasses import dataclass, field
 from functools import cache
 from typing import Any, Protocol
 
-from pharma_eval.agent.config import ConfigError, GenieSettings, Principal
-from pharma_eval.agent.infra import error_text, infra_error, is_infra_failure
+from pharma_eval.agent.config import GenieSettings
 from pharma_eval.agent.registry import ToolContext, ToolError
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.errors import error_text, infra_error, is_infra_failure
+from pharma_eval.warehouse.principals import Principal
 from pharma_semantic.shared.knowledge import (
     REPO_KNOWLEDGE_DIR,
     load_knowledge,

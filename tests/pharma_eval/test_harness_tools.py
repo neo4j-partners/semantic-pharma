@@ -8,18 +8,15 @@ from typing import Any
 import pytest
 
 from pharma_eval.agent import arm_adapters
-from pharma_eval.agent.config import (
-    ConfigError,
-    HarnessConfig,
-    Principal,
-    load_principals,
-)
+from pharma_eval.agent.config import HarnessConfig
 from pharma_eval.agent.fakes import FakeSqlBackend, ScriptedLLM, tool_response, tool_use
 from pharma_eval.agent.registry import ToolContext, ToolRegistry, ToolSpec
 from pharma_eval.agent.runner import Runner, RunSpec
-from pharma_eval.agent.sql_backends import SqlExecutionError
 from pharma_eval.questions import load_questions
 from pharma_eval.records import Arm
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.principals import Principal, load_principals
+from pharma_eval.warehouse.sql import SqlExecutionError
 from pharma_semantic.databricks import tools as dbx_tools
 from pharma_semantic.shared.knowledge import unknown_role_error
 from pharma_semantic.shared.tool_contract import Platform, ToolResult

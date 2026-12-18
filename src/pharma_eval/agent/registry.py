@@ -12,9 +12,9 @@ from typing import Any
 
 import jsonschema
 
-from pharma_eval.agent.config import Principal
-from pharma_eval.records import Role
+from pharma_eval.warehouse.principals import Principal
 from pharma_semantic.shared.tool_contract import ToolResult
+from pharma_settings.roles import Role
 
 
 class ToolError(Exception):

@@ -1,4 +1,4 @@
-"""pharma-eval snowflake-preflight [snowflake.md steps 5.1 and 5.2].
+"""pharma-sf preflight [snowflake.md steps 5.1 and 5.2].
 
 It signs in to Snowflake as each role and as the auditor, and checks
 CURRENT_ROLE(). It compares each table's row count with data/manifest.json. It
@@ -8,7 +8,7 @@ them. No role reads policy or view metadata. It compares
 eval/config/tables.snowflake.json with the live INFORMATION_SCHEMA.COLUMNS. It
 compares each table's sums, date ranges and distinct counts with the
 fingerprints.json beside the manifest [step 9.0]. Every problem is collected, and
-any problem is a ConfigError, so run_main exits 2.
+any problem is a ConfigError, so both commands exit 2.
 
 With --plan-dir it also checks the deployed semantic layer [step 9.1]. Only arm S
 may read the layer. So each role's plain session has no secondary roles and is
@@ -17,47 +17,21 @@ the role as CURRENT_ROLE(), lists the semantic views the plan grants, reads one
 of them and calls every function the plan creates. Without --plan-dir the layer
 is not read, so the preflight works before any deploy. The views and reference
 tables the layer reader is not granted are reached only through those functions,
-and PAID_RATE_REP_V1 is not checked at all. The session checks are UNTESTED.
+and PAID_RATE_REP_V1 is not checked at all.
 """
-
-# ruff: noqa: T201
 
 from __future__ import annotations
 
 import argparse
 import contextlib
+import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 from pydantic import BaseModel, ValidationError
+from snowflake.connector import errors as sf
 
-from pharma_eval.agent import sql_backends
-from pharma_eval.agent.base_tools import TableCatalog
-from pharma_eval.agent.config import (
-    ConfigError,
-    Principal,
-    Service,
-    load_harness_config,
-    load_principals,
-    load_snowflake_auditor,
-    require_environment,
-)
-from pharma_eval.agent.infra import InfraError, error_text
-from pharma_eval.agent.sf_plan import (
-    BASE_SCHEMA,
-    GOVERNED_VIEWS,
-    LAYER_SCHEMA,
-    PLAN_FILE,
-)
-from pharma_eval.agent.sql_backends import (
-    DbApiConnection,
-    SqlBackend,
-    SqlExecutionError,
-    closing_backends,
-    fetch_limited,
-    snowflake_backend,
-)
 from pharma_eval.fingerprints import (
     FILE_NAME,
     FingerprintError,
@@ -67,12 +41,41 @@ from pharma_eval.fingerprints import (
     load_figures,
     read_manifest,
 )
-from pharma_eval.records import Role
-from pharma_eval.snowflake_catalog import SNOWFLAKE_CATALOG
-from pharma_eval.warehouse_names import LAYER_READER_ROLE, SnowflakeNames
+from pharma_eval.sf.plan import (
+    BASE_SCHEMA,
+    GOVERNED_VIEWS,
+    LAYER_SCHEMA,
+    PLAN_FILE,
+    read_plan,
+)
+from pharma_eval.snowflake_catalog import SNOWFLAKE_CATALOG, Catalog
+from pharma_eval.warehouse import sql as sql_backends
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.errors import InfraError, error_text
+from pharma_eval.warehouse.principals import (
+    Principal,
+    SnowflakeEndpoint,
+    check_snowflake_environment,
+    load_principals,
+    load_snowflake_auditor,
+)
+from pharma_eval.warehouse.sql import (
+    DbApiConnection,
+    SqlBackend,
+    SqlExecutionError,
+    closing_backends,
+    fetch_limited,
+    snowflake_backend,
+)
+from pharma_eval.warehouse_names import (
+    COMMITTED_DATABASE,
+    LAYER_READER_ROLE,
+    SnowflakeNames,
+)
 from pharma_load.dialects import Dialect
 from pharma_semantic.shared.cli_common import EXIT_OK
 from pharma_semantic.shared.manifest import ManifestError, load_manifest
+from pharma_settings.roles import Role
 
 AUDITOR_ROLE = "PHARMA_AUDITOR"
 # Step 9.0a's controls, in two secure views. POL-PHI-02 masks PAT_KEY for every
@@ -86,6 +89,19 @@ VG_SCHEMA = "VG"
 READER = Role.FIELD_SALES
 TIMEOUT_S = 120
 MAX_COLUMNS = 10_000
+
+# Identifiers come from the validated database, mapped manifest names and the
+# fixed probes below. The preflight never accepts a model-supplied SQL fragment.
+_COUNT = "SELECT COUNT(*) FROM {table}"
+_COLUMNS = (
+    "SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE "
+    "FROM {database}.INFORMATION_SCHEMA.COLUMNS "
+    "WHERE TABLE_SCHEMA <> 'INFORMATION_SCHEMA'"
+)
+_READ_VIEW = "SELECT * FROM SEMANTIC_VIEW({schema}.{view} METRICS metric_rows.{metric})"
+_CALL_FUNCTION = "SELECT * FROM TABLE({schema}.{function}({args}))"
+
+
 # Arguments for each layer function, chosen so that a working one returns a row.
 # Snowflake does not match a bare NULL to an optional VARCHAR argument. A test ties
 # the names to the compiled plan.
@@ -119,18 +135,6 @@ class LiveColumn:
     data_type: str
 
 
-class _PlanStatement(BaseModel):
-    """What the preflight reads of one statement in the deploy plan."""
-
-    name: str
-    sql: str
-
-
-class _Plan(BaseModel):
-    database: str
-    statements: tuple[_PlanStatement, ...]
-
-
 class _SecondaryRoles(BaseModel):
     """CURRENT_SECONDARY_ROLES(), a JSON object. roles lists the active ones."""
 
@@ -149,15 +153,7 @@ def layer_objects(plan_dir: Path, database: str) -> LayerObjects:
     """The semantic views the plan in plan_dir grants and the functions it
     creates."""
     path = plan_dir / PLAN_FILE
-    try:
-        plan = _Plan.model_validate_json(path.read_bytes())
-    except (OSError, ValidationError) as exc:
-        raise ConfigError(f"cannot read the plan {path}: {exc}") from exc
-    if plan.database != database:
-        raise ConfigError(
-            f"{path} is compiled for {plan.database}, and SNOWFLAKE_DATABASE is "
-            f"{database}"
-        )
+    plan = read_plan(plan_dir, database)
 
     def named(prefix: str) -> tuple[str, ...]:
         return tuple(
@@ -202,7 +198,6 @@ def check_roles(backend: SqlBackend, principals: Mapping[Role, Principal]) -> li
 def check_auditor(connect: Callable[[], DbApiConnection]) -> list[str]:
     """The auditor's session runs as PHARMA_AUDITOR. A refused sign-in or query
     is a problem line, like check_roles gives, not a driver traceback."""
-    from snowflake.connector import errors as sf  # noqa: PLC0415 - lazy, as in sql_backends
 
     try:
         with (
@@ -236,7 +231,7 @@ def check_row_counts(
     problems = []
     for table, count in expected.items():
         try:
-            sql = f"SELECT COUNT(*) FROM {table}"  # noqa: S608 - names from the manifest
+            sql = _COUNT.format(table=table)
             live = _scalar(backend, reader, sql)
         except SqlExecutionError as exc:
             problems.append(f"{table}: cannot count rows: {exc}")
@@ -294,10 +289,10 @@ def check_policies(
     IC_GOAL row, and the roles it allows see them all."""
     masked, filtered = f"{database}.{MASKED_TABLE}", f"{database}.{FILTERED_TABLE}"
     unmasked = (
-        f"SELECT COUNT(*) FROM {masked} "  # noqa: S608 - fixed names and literal
-        f"WHERE {MASKED_COLUMN} IS DISTINCT FROM '{MASK}'"
+        _COUNT.format(table=masked)
+        + f" WHERE {MASKED_COLUMN} IS DISTINCT FROM '{MASK}'"
     )
-    count_filtered = f"SELECT COUNT(*) FROM {filtered}"  # noqa: S608 - a fixed name
+    count_filtered = _COUNT.format(table=filtered)
     problems = []
     for role, principal in principals.items():
         allowed = role in FILTER_ROLES
@@ -324,7 +319,7 @@ def check_base_tables(
     problems = []
     for view in GOVERNED_VIEWS:
         table = f"{database}.{BASE_SCHEMA}.{view.rpartition('.')[2]}"
-        count = f"SELECT COUNT(*) FROM {table}"  # noqa: S608 - fixed names
+        count = _COUNT.format(table=table)
         for role, principal in principals.items():
             where = f"{role.value}: {table}"
             try:
@@ -340,11 +335,7 @@ def check_base_tables(
 def live_columns(
     backend: SqlBackend, reader: Principal, database: str
 ) -> list[LiveColumn]:
-    sql = (
-        "SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE "  # noqa: S608 - SNOWFLAKE_DATABASE is a checked identifier
-        f"FROM {database}.INFORMATION_SCHEMA.COLUMNS "
-        "WHERE TABLE_SCHEMA <> 'INFORMATION_SCHEMA'"
-    )
+    sql = _COLUMNS.format(database=database)
     result = backend.execute(sql, reader, MAX_COLUMNS, TIMEOUT_S)
     if result.truncated:
         raise ConfigError(f"{database} has more than {MAX_COLUMNS} columns")
@@ -354,19 +345,22 @@ def live_columns(
     ]
 
 
-def check_catalog(catalog: TableCatalog, live: list[LiveColumn]) -> list[str]:
+def check_catalog(catalog: Catalog, live: list[LiveColumn], database: str) -> list[str]:
     """Every catalog table and column is live, with the catalog's type. The load
     creates upper-case names, so the catalog's names are compared upper case."""
     types: dict[str, dict[str, str]] = {}
     for c in live:
         types.setdefault(c.table, {})[c.column] = c.data_type
     problems = []
-    for table in catalog.ordered():
-        if (columns := types.get(table.name.upper())) is None:
-            problems.append(f"{table.name.upper()}: table missing")
+    for table in sorted(catalog.tables, key=lambda t: t.fq_name):
+        table_name = table.fq_name.upper()
+        if table_name.startswith(f"{COMMITTED_DATABASE}."):
+            table_name = database + table_name[len(COMMITTED_DATABASE) :]
+        if (columns := types.get(table_name)) is None:
+            problems.append(f"{table_name}: table missing")
             continue
         for column in table.columns:
-            name = f"{table.name.upper()}.{column.name.upper()}"
+            name = f"{table_name}.{column.name.upper()}"
             if (live_type := columns.get(column.name.upper())) is None:
                 problems.append(f"{name}: column missing")
             elif live_type != column.type:
@@ -402,10 +396,13 @@ def _secondary_roles(backend: SqlBackend, principal: Principal) -> str:
 
 def _probes(schema: str) -> dict[str, str]:
     """One read of the probe view and one of the probe function, by object name."""
-    view = f"SEMANTIC_VIEW({schema}.{PROBE_VIEW} METRICS metric_rows.{PROBE_METRIC})"
     return {
-        PROBE_VIEW: f"SELECT * FROM {view}",  # noqa: S608 - fixed names
-        PROBE_FUNCTION: f"SELECT * FROM TABLE({schema}.{PROBE_FUNCTION}())",  # noqa: S608
+        PROBE_VIEW: _READ_VIEW.format(
+            schema=schema, view=PROBE_VIEW, metric=PROBE_METRIC
+        ),
+        PROBE_FUNCTION: _CALL_FUNCTION.format(
+            schema=schema, function=PROBE_FUNCTION, args=""
+        ),
     }
 
 
@@ -490,49 +487,63 @@ def check_layer(
             problems.append(f"{role.value}: {schema}.{PROBE_VIEW}: {problem}")
         for function in layer.functions:
             args = LAYER_CALLS[function].format(database=database, role=role.value)
-            sql = f"SELECT * FROM TABLE({schema}.{function}({args}))"  # noqa: S608 - fixed names and a checked database
+            sql = _CALL_FUNCTION.format(schema=schema, function=function, args=args)
             if problem := _function_problem(arm_s, principal, function, sql):
                 problems.append(f"{role.value}: {schema}.{function}: {problem}")
     return problems
 
 
-def preflight(  # noqa: PLR0913
+@dataclass(frozen=True)
+class PreflightInputs:
+    """Offline expectations checked before opening any of the live sessions."""
+
+    database: str
+    row_counts: Mapping[str, int]
+    fingerprints: Sequence[TableFigures]
+    catalog: Catalog
+    layer: LayerObjects | None
+
+
+def preflight(
     backend: SqlBackend,
     principals: Mapping[Role, Principal],
     *,
     arm_s: SqlBackend,
     auditor: Callable[[], DbApiConnection],
-    expected: Mapping[str, int],
-    fingerprints: Sequence[TableFigures],
-    catalog: TableCatalog,
-    database: str,
-    layer: LayerObjects | None,
+    inputs: PreflightInputs,
 ) -> list[str]:
     """Every problem the checks find, in check order. None means it passed."""
+    database = inputs.database
     reader = principals[READER]
     problems = check_roles(backend, principals) + check_auditor(auditor)
-    problems += check_catalog(catalog, live_columns(backend, reader, database))
-    problems += check_row_counts(backend, reader, expected)
-    problems += check_fingerprints(backend, reader, fingerprints)
-    problems += check_policies(backend, principals, database, expected)
+    problems += check_catalog(
+        inputs.catalog, live_columns(backend, reader, database), database
+    )
+    problems += check_row_counts(backend, reader, inputs.row_counts)
+    problems += check_fingerprints(backend, reader, inputs.fingerprints)
+    problems += check_policies(backend, principals, database, inputs.row_counts)
     problems += check_base_tables(backend, principals, database)
-    if layer is not None:
-        problems += check_layer(backend, arm_s, principals, database, layer)
+    if inputs.layer is not None:
+        problems += check_layer(backend, arm_s, principals, database, inputs.layer)
     return problems
 
 
 def cmd_snowflake_preflight(args: argparse.Namespace) -> int:
     """Every check, after every Snowflake name and the auditor's are set."""
-    harness = load_harness_config(args.config_dir / "harness.yaml")
     principals = load_principals(args.config_dir / "principals.yaml")
-    require_environment({Service.SNOWFLAKE: frozenset(Role)}, principals, harness)
+    check_snowflake_environment(principals.values())
     auditor = load_snowflake_auditor(args.config_dir / "principals.yaml")
     auditor.sign_in()  # raises naming an unset auditor name or key
-    endpoint = harness.snowflake_endpoint()
+    endpoint = SnowflakeEndpoint.from_env()
     names = SnowflakeNames.from_env()
     expected = expected_row_counts(args.manifest, names)
     fingerprints = expected_fingerprints(args.manifest, names)
-    catalog = TableCatalog.load(SNOWFLAKE_CATALOG)
+    try:
+        catalog = Catalog.model_validate_json(
+            SNOWFLAKE_CATALOG.read_bytes(), extra="ignore"
+        )
+    except (OSError, ValidationError) as exc:
+        raise ConfigError(f"cannot read catalog {SNOWFLAKE_CATALOG}") from exc
     layer = (
         None if args.plan_dir is None else layer_objects(args.plan_dir, names.database)
     )
@@ -549,11 +560,9 @@ def cmd_snowflake_preflight(args: argparse.Namespace) -> int:
             auditor=lambda: sql_backends.snowflake_connect(
                 auditor, endpoint, TIMEOUT_S
             ),
-            expected=expected,
-            fingerprints=fingerprints,
-            catalog=catalog,
-            database=names.database,
-            layer=layer,
+            inputs=PreflightInputs(
+                names.database, expected, fingerprints, catalog, layer
+            ),
         )
     if problems:
         raise ConfigError("snowflake preflight failed: " + "; ".join(problems))
@@ -564,9 +573,9 @@ def cmd_snowflake_preflight(args: argparse.Namespace) -> int:
         f"{len(layer.functions)} functions for each role's arm S session, and "
         "a plain session is refused"
     )
-    print(
+    sys.stdout.write(
         f"snowflake preflight passed: {len(principals)} roles and the auditor, "
         f"{len(expected)} row counts, {len(fingerprints)} table fingerprints, "
-        f"the mask, the row filter, the closed base tables and the catalog; {checked}"
+        f"the mask, the row filter, the closed base tables and the catalog; {checked}\n"
     )
     return EXIT_OK

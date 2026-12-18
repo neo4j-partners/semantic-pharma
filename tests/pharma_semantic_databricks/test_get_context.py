@@ -14,7 +14,7 @@ import duckdb
 import pytest
 import sqlglot
 
-from pharma_eval.agent.sql_guard import check_read_only
+from pharma_eval.warehouse.sql_guard import check_read_only
 from pharma_semantic.databricks import common, tools
 from pharma_semantic.databricks.common import uc_table
 from pharma_semantic.databricks.context import BuildContext

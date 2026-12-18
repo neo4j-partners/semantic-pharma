@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from databricks.sdk.service.dashboards import GenieSpace
 
-from pharma_eval.records import Arm, Role
+from pharma_eval.records import Arm
 from pharma_semantic.shared.tool_contract import (
     TOOL_PAIRS,
     Platform,
@@ -21,6 +21,7 @@ from pharma_semantic.shared.tool_contract import (
     ToolResult,
 )
 from pharma_settings.resources import DEFAULT_NAMES
+from pharma_settings.roles import Role
 
 ROOT = Path(__file__).resolve().parents[2]
 HASH = "d428dfd1" + "0" * 56

@@ -6,13 +6,13 @@ from pathlib import Path
 import pytest
 import yaml
 
-from pharma_eval.agent.config import ConfigError
 from pharma_eval.agent.cost import Usage
 from pharma_eval.records import CONTEXT_TOO_LONG, Arm, ExecutedStatement, RunRecord
 from pharma_eval.scoring.answer_schema import AnswerSchema, KeyValue, load_answer_schema
 from pharma_eval.scoring.compare import score_run
 from pharma_eval.scoring.extract import Extraction
 from pharma_eval.scoring.scores import UNCHECKED_VERDICT, write_scores
+from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse_names import (
     COMMITTED_DATABASE,
     SNOWFLAKE_DATABASE_ENV,

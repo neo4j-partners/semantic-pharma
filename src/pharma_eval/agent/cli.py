@@ -28,7 +28,6 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field, ValidationError
 
-from pharma_eval.agent import governance_check
 from pharma_eval.agent.arm_adapters import (
     configure_arm_d,
     configure_arm_s,
@@ -44,14 +43,12 @@ from pharma_eval.agent.cli_check import cmd_gateway_check, model_client
 from pharma_eval.agent.cli_options import _build_parser
 from pharma_eval.agent.config import (
     ArmConfig,
-    ConfigError,
     HarnessConfig,
     Needs,
     Service,
     WarehouseSource,
     arm_services,
     load_arms_config,
-    load_principals,
     read_warehouse_source,
     refuse_unsupported_arms,
     require_env,
@@ -73,15 +70,7 @@ from pharma_eval.agent.manifest import check_manifest
 from pharma_eval.agent.plan import Plan, RunSpec
 from pharma_eval.agent.registry import ToolHandler, ToolRegistry
 from pharma_eval.agent.runner import Runner
-from pharma_eval.agent.sf_plan import deployed_snapshot
-from pharma_eval.agent.snowflake_preflight import cmd_snowflake_preflight
-from pharma_eval.agent.sql_backends import (
-    SqlBackend,
-    closing_backends,
-    databricks_backend,
-    snowflake_backend,
-)
-from pharma_eval.agent.sql_guard import semantic_fence
+from pharma_eval.agent.sql_backends import databricks_backend
 from pharma_eval.questions import (
     Question,
     QuestionSet,
@@ -94,11 +83,17 @@ from pharma_eval.records import (
     NEO4J_ARMS,
     SNOWFLAKE_LAYER_ARMS,
     Arm,
-    Role,
     RunRecord,
     read_runs,
 )
+from pharma_eval.sf.plan import deployed_snapshot
+from pharma_eval.sf.preflight import cmd_snowflake_preflight
 from pharma_eval.snowflake_catalog import SNOWFLAKE_CATALOG
+from pharma_eval.tools.preflight import check_databricks_governance
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.principals import load_principals
+from pharma_eval.warehouse.sql import SqlBackend, closing_backends, snowflake_backend
+from pharma_eval.warehouse.sql_guard import semantic_fence
 from pharma_eval.warehouse_names import SnowflakeNames
 from pharma_semantic.databricks.snapshot import DEPLOY_RECORD, DeployRecord
 from pharma_semantic.neo4j.graph import Graph
@@ -113,6 +108,7 @@ from pharma_semantic.shared.cli_common import (
 )
 from pharma_semantic.shared.tool_contract import Platform
 from pharma_settings import EnvFileError
+from pharma_settings.roles import Role
 
 CONTRACT_CATALOG = Path("contracts/tables.json")
 
@@ -338,13 +334,12 @@ def open_runner(
                 client_for=lambda p: SdkGenieClient.for_principal(genie_url, p),
                 settings=harness.genie,
             ).handler
-        llm = model_client(harness, max_tokens=harness.max_tokens)
         governance = Path(harness.governance_sql)
         if warehouse_source is WarehouseSource.DATABRICKS:
             # A table reload drops masks and row filters for every arm, so the
             # guard does not depend on which arms the run has.
-            expected = governance_check.load_deployed_governance(governance)
-            governance_check.check_governance(dbx, principals.values(), expected)
+            check_databricks_governance(dbx, principals.values(), governance)
+        llm = model_client(harness, max_tokens=harness.max_tokens)
         if not DATABRICKS_LAYER_ARMS.isdisjoint(arms):
             configure_arm_d(dbx)
         layer_snapshot = read_layer_snapshot(arms, governance)

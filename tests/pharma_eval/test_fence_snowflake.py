@@ -16,12 +16,12 @@ from pharma_eval.agent.cli import _registries
 from pharma_eval.agent.config import load_arms_config
 from pharma_eval.agent.fakes import FakeSqlBackend, dry_run_catalog
 from pharma_eval.agent.registry import ToolContext
-from pharma_eval.agent.sql_guard import (
+from pharma_eval.records import Arm
+from pharma_eval.warehouse.sql_guard import (
     ReadOnlyViolationError,
     check_read_only,
     semantic_fence,
 )
-from pharma_eval.records import Arm
 from pharma_semantic.shared.tool_contract import Platform
 from pharma_settings.resources import DEFAULT_NAMES
 

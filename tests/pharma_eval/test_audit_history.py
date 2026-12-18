@@ -5,10 +5,7 @@ from datetime import timedelta
 
 import pytest
 
-from pharma_eval.agent.config import Principal
 from pharma_eval.agent.fakes import FakeSqlBackend
-from pharma_eval.agent.sql_backends import QueryResult
-from pharma_eval.records import Role
 from pharma_eval.scoring.audit_history import (
     DatabricksQueryHistory,
     HistoryStatement,
@@ -16,7 +13,10 @@ from pharma_eval.scoring.audit_history import (
     StaticQueryHistory,
 )
 from pharma_eval.scoring.auditor import Auditor, audit_transcript
+from pharma_eval.warehouse.principals import Principal
+from pharma_eval.warehouse.sql import QueryResult
 from pharma_semantic.shared.tool_contract import Platform
+from pharma_settings.roles import Role
 
 from .audit_fixtures import AUDITOR, START, _transcript
 

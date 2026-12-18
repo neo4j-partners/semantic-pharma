@@ -8,11 +8,11 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from pharma_eval.agent.base_tools import ColumnInfo, TableCatalog, TableInfo
-from pharma_eval.agent.config import Principal
 from pharma_eval.agent.cost import Usage
 from pharma_eval.agent.genie import GenieMessageState, GenieQuery, GenieRows
 from pharma_eval.agent.llm import LLMResponse
-from pharma_eval.agent.sql_backends import QueryResult, SqlExecutionError
+from pharma_eval.warehouse.principals import Principal
+from pharma_eval.warehouse.sql import QueryResult, SqlExecutionError
 from pharma_semantic.neo4j.graph import Row
 from pharma_semantic.shared.knowledge import load_knowledge
 from pharma_semantic.shared.tool_contract import Platform, trim_rows

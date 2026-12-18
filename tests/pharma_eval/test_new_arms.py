@@ -20,7 +20,6 @@ from pharma_eval.agent.config import (
     WarehouseSource,
     load_arms_config,
     load_harness_config,
-    load_principals,
 )
 from pharma_eval.agent.fakes import DryRunLLM, FakeSqlBackend, dry_run_catalog
 from pharma_eval.agent.prompts import (
@@ -32,10 +31,12 @@ from pharma_eval.agent.prompts import (
 from pharma_eval.agent.registry import ToolContext, ToolRegistry
 from pharma_eval.agent.runner import Runner, RunSpec
 from pharma_eval.questions import load_questions
-from pharma_eval.records import Arm, Role, read_runs
+from pharma_eval.records import Arm, read_runs
+from pharma_eval.warehouse.principals import load_principals
 from pharma_semantic.shared.cli_common import DEFAULT_DEV_QUESTIONS
 from pharma_semantic.shared.knowledge import REPO_KNOWLEDGE_DIR, load_knowledge
 from pharma_semantic.shared.tool_contract import Platform
+from pharma_settings.roles import Role
 
 from .conftest import ROOT
 

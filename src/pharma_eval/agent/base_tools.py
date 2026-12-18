@@ -29,8 +29,8 @@ from pathlib import Path
 from typing import Any
 
 from pharma_eval.agent.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
-from pharma_eval.agent.sql_backends import SqlBackend, SqlExecutionError
-from pharma_eval.agent.sql_guard import (
+from pharma_eval.warehouse.sql import SqlBackend, SqlExecutionError
+from pharma_eval.warehouse.sql_guard import (
     ReadOnlyViolationError,
     SemanticFence,
     check_read_only,

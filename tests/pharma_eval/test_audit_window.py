@@ -13,9 +13,9 @@ from typing import Any
 
 import pytest
 
-from pharma_eval.records import Role
 from pharma_eval.scoring.audit_history import HistoryStatement, StaticQueryHistory
 from pharma_eval.scoring.auditor import audit_transcript, run_history
+from pharma_settings.roles import Role
 
 from .audit_fixtures import AUDITOR, START, _transcript
 

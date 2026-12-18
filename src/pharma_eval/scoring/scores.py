@@ -62,7 +62,6 @@ from itertools import product
 from pathlib import Path
 from typing import Any
 
-from pharma_eval.agent.config import ConfigError
 from pharma_eval.agent.cost import Usage
 from pharma_eval.agent.plan import Plan
 from pharma_eval.records import SCORES_COLUMNS, ExecutedStatement, RunRecord
@@ -78,6 +77,7 @@ from pharma_eval.scoring.compare import (
 from pharma_eval.scoring.extract import Extraction
 from pharma_eval.scoring.lenient import Aliases, lenient_holds
 from pharma_eval.scoring.route import RouteKey, layer_use, route_score, sql_use
+from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse_names import SnowflakeNames
 from pharma_semantic.shared.tool_contract import Platform
 

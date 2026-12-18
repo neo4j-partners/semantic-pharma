@@ -37,7 +37,6 @@ from pharma_eval.agent.config import (
     load_arms_config,
     read_warehouse_source,
 )
-from pharma_eval.records import Role
 from pharma_eval.warehouse_names import SNOWFLAKE_DATABASE_ENV, SnowflakeNames
 from pharma_semantic.shared.cli_common import DEFAULT_CONFIG
 from pharma_semantic.shared.knowledge import REPO_KNOWLEDGE_DIR
@@ -49,6 +48,7 @@ from pharma_semantic.shared.tool_contract import (
     TIMEOUT_S,
 )
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
+from pharma_settings.roles import Role
 
 DEFAULT_AS_OF = "2026-09-30"
 ARMS_CONFIG = Path(__file__).resolve().parents[3] / DEFAULT_CONFIG / "arms.yaml"

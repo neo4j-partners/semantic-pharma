@@ -25,10 +25,11 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError, model_validator
 
-from pharma_eval.agent.config import ConfigError, Prices, load_harness_config
+from pharma_eval.agent.config import Prices, load_harness_config
 from pharma_eval.records import Arm, RunRecord
 from pharma_eval.scoring import route
 from pharma_eval.scoring.auditor import load_transcript
+from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse_names import SnowflakeNames
 from pharma_semantic.shared.tool_contract import UC_DESCRIBE_TOOLS
 

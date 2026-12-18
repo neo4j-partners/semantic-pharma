@@ -6,15 +6,15 @@ from pathlib import Path
 
 import pytest
 
-from pharma_eval.agent.config import (
-    ConfigError,
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.principals import (
     SnowflakeCredentials,
     SnowflakeEndpoint,
     SnowflakeSignIn,
+    load_deployer_principal,
     load_principals,
     load_snowflake_auditor,
 )
-from pharma_eval.agent.principals import load_deployer_principal
 
 from ._harness_fakes import SECRET, _harness
 

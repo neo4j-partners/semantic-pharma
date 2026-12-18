@@ -14,10 +14,10 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from pharma_eval.agent.config import ConfigError
-from pharma_eval.records import Role
 from pharma_eval.scoring.audit_evidence import calls_from_transcript, normal_sql
 from pharma_eval.scoring.audit_history import HistoryStatement
+from pharma_eval.warehouse.config import ConfigError
+from pharma_settings.roles import Role
 
 SLACK = timedelta(seconds=30)
 

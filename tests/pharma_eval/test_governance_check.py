@@ -7,14 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from pharma_eval.agent.config import (
-    DEPLOYED_GOVERNANCE_SQL,
-    ConfigError,
-    Principal,
-    load_harness_config,
-)
+from pharma_eval.agent.config import DEPLOYED_GOVERNANCE_SQL, load_harness_config
 from pharma_eval.agent.fakes import FakeSqlBackend
-from pharma_eval.agent.governance_check import (
+from pharma_eval.tools.preflight import check_databricks_governance
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.governance import (
     GOVERNANCE_SQL,
     REDEPLOY,
     ColumnMask,
@@ -24,14 +21,15 @@ from pharma_eval.agent.governance_check import (
     load_deployed_governance,
     masks_sql,
 )
-from pharma_eval.agent.sql_backends import QueryResult
-from pharma_eval.records import Role
+from pharma_eval.warehouse.principals import Principal
+from pharma_eval.warehouse.sql import QueryResult
 from pharma_semantic.databricks import cli as dbx_cli
 from pharma_semantic.databricks import deploy
 from pharma_semantic.databricks.compile import build_plan
 from pharma_semantic.databricks.context import load_context
 from pharma_semantic.shared.tool_contract import Platform
 from pharma_settings.resources import ResourceNames
+from pharma_settings.roles import Role
 
 PRINCIPALS = [
     Principal(Role.FIELD_SALES, "pharma-sp-field-sales"),
@@ -112,6 +110,34 @@ def test_check_passes_when_everything_is_in_place() -> None:
     check_governance(backend, PRINCIPALS, Governance.load())
     assert "pharma_demo.information_schema.column_masks" in backend.calls[0][1]
     assert "pharma_demo.information_schema.row_filters" in backend.calls[1][1]
+
+
+def test_databricks_preflight_reads_deployed_policy_as_every_principal(
+    tmp_path: Path,
+) -> None:
+    deployed = tmp_path / "40_governance.sql"
+    deployed.write_bytes(GOVERNANCE_SQL.read_bytes())
+    backend = _backend([MASK_ROW], [FILTER_ROW])
+
+    check_databricks_governance(backend, iter(PRINCIPALS), deployed)
+
+    assert [call[0] for call in backend.calls] == [
+        principal.name for principal in PRINCIPALS for _ in range(2)
+    ]
+
+
+def test_databricks_preflight_rejects_the_wrong_backend(tmp_path: Path) -> None:
+    backend = FakeSqlBackend(platform=Platform.SNOWFLAKE)
+    with pytest.raises(ConfigError, match="requires a Databricks SQL backend"):
+        check_databricks_governance(backend, PRINCIPALS, tmp_path / "unused.sql")
+    assert not backend.calls
+
+
+def test_databricks_preflight_rejects_an_empty_principal_set(tmp_path: Path) -> None:
+    backend = _backend([], [])
+    with pytest.raises(ConfigError, match="requires at least one principal"):
+        check_databricks_governance(backend, [], tmp_path / "unused.sql")
+    assert not backend.calls
 
 
 def test_check_takes_the_union_over_principals() -> None:

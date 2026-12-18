@@ -1,8 +1,7 @@
 """The deploy plan pharma-sf compile writes, the hash its deploy records, and the
 read of that hash before an arm S run.
 
-This module is in the agent package, not in pharma_eval.sf, because a run may
-not import pharma_eval.sf.
+The compiler, deployer and benchmark read the same validated plan.
 """
 
 from __future__ import annotations
@@ -14,7 +13,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from pharma_eval.agent.config import ConfigError
+from pharma_eval.warehouse.config import ConfigError
 from pharma_semantic.databricks.snapshot import sha256
 from pharma_settings import REPO_DIR
 

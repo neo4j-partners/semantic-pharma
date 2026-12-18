@@ -12,7 +12,6 @@ from pharma_eval.agent.cli import _registries
 from pharma_eval.agent.config import (
     ArmConfig,
     ArmToolConfig,
-    ConfigError,
     GenieSettings,
     load_arms_config,
 )
@@ -24,9 +23,10 @@ from pharma_eval.agent.fakes import (
 )
 from pharma_eval.agent.genie import GenieAdapter, GenieMessageState
 from pharma_eval.agent.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
-from pharma_eval.agent.sql_backends import QueryResult
-from pharma_eval.agent.sql_guard import semantic_fence
 from pharma_eval.records import Arm
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.sql import QueryResult
+from pharma_eval.warehouse.sql_guard import semantic_fence
 from pharma_semantic.shared.knowledge import load_knowledge, role_names
 from pharma_semantic.shared.knowledge_schema import ImportedSet, WarehouseSet
 from pharma_semantic.shared.tool_contract import (

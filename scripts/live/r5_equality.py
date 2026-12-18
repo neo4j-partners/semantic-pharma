@@ -32,10 +32,10 @@ sys.path.append(str(Path(__file__).resolve().parents[2]))
 
 from scripts.questions.r5_calls import R5Call, is_column
 
-from pharma_eval.agent.sql_backends import plain_value
-from pharma_eval.records import Role
+from pharma_eval.warehouse.sql import plain_value
 from pharma_semantic.shared.metric_specs import load_metric_specs
 from pharma_semantic.shared.tool_contract import ROW_LIMIT, ToolResult
+from pharma_settings.roles import Role
 
 Executor = Callable[[str, dict[str, Any], Role], ToolResult]
 

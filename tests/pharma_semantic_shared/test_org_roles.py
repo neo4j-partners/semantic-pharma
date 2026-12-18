@@ -12,8 +12,8 @@ from typing import Any
 import pytest
 import yaml
 
-from pharma_eval.records import Role
 from pharma_semantic.shared.knowledge import KnowledgeBase, role_names
+from pharma_settings.roles import Role
 
 REPO = Path(__file__).resolve().parents[2]
 QUESTION_FILES = sorted((REPO / "eval" / "questions").glob("*.yaml"))

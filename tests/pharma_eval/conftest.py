@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from pharma_eval.agent.config import Principal
 from pharma_eval.agent.registry import ToolContext
-from pharma_eval.records import Role
+from pharma_eval.warehouse.principals import Principal
+from pharma_settings.roles import Role
 
 ROOT = Path(__file__).resolve().parents[2]
 

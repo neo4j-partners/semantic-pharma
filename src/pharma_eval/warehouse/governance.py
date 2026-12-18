@@ -21,15 +21,19 @@ from functools import cache
 from pathlib import Path
 from types import MappingProxyType
 
-from pharma_eval.agent.config import ConfigError, Principal
-from pharma_eval.agent.sql_backends import SqlBackend, SqlExecutionError
-from pharma_eval.records import Role
-from pharma_semantic.databricks.common import sql_str
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.principals import Principal
+from pharma_eval.warehouse.sql import SqlBackend, SqlExecutionError
+from pharma_semantic.shared.reference_sql import sql_str
 from pharma_semantic.shared.tool_contract import TIMEOUT_S
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
+from pharma_settings.roles import Role
 
+_BUNDLED_SOURCE = Path(__file__).with_name("40_governance.sql")
 GOVERNANCE_SQL = (
-    Path(__file__).resolve().parents[3]
+    _BUNDLED_SOURCE
+    if _BUNDLED_SOURCE.is_file()
+    else Path(__file__).resolve().parents[3]
     / "semantic"
     / "databricks"
     / "governance"
@@ -179,7 +183,7 @@ def _tables_sql(view: str, columns: str, tables: Iterable[str]) -> tuple[str, ..
         catalog, rest = name.split(".", 1)
         by_catalog.setdefault(catalog, []).append(rest)
     return tuple(
-        f"SELECT {columns} FROM {catalog}.information_schema.{view} "
+        f"SELECT {columns} FROM {catalog}.information_schema.{view} "  # noqa: S608
         "WHERE lower(concat(table_schema, '.', table_name)) "
         f"IN ({', '.join(sql_str(key) for key in keys)})"
         for catalog, keys in by_catalog.items()

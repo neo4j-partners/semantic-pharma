@@ -116,21 +116,19 @@ from pharma_eval.agent.cli import (
 from pharma_eval.agent.config import (
     DATABRICKS_ENV_DEFAULTS,
     ArmConfig,
-    ConfigError,
     load_arms_config,
     load_harness_config,
     require_env,
 )
 from pharma_eval.agent.plan import load_plan, planned_runs
-from pharma_eval.agent.principals import (
-    Principal,
-    load_principals,
-    resolve_application_ids,
-)
+from pharma_eval.agent.principals import resolve_application_ids
 from pharma_eval.agent.registry import ToolContext, ToolRegistry
-from pharma_eval.agent.sql_backends import closing_backends, databricks_backend
+from pharma_eval.agent.sql_backends import databricks_backend
 from pharma_eval.bench import EXIT_CAP
-from pharma_eval.records import Arm, Role
+from pharma_eval.records import Arm
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.principals import Principal, load_principals
+from pharma_eval.warehouse.sql import closing_backends
 from pharma_infra.core.context import Context
 from pharma_infra.databricks.warehouse import SHARED_WAREHOUSE_ID
 from pharma_semantic.neo4j.tool_warehouse import Warehouse
@@ -143,6 +141,7 @@ from pharma_semantic.shared.tool_contract import (
 )
 from pharma_settings import EnvFileError, env_path, load_env
 from pharma_settings.resources import ResourceNames
+from pharma_settings.roles import Role
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "eval/config"

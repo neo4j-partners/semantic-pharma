@@ -10,7 +10,6 @@ from typing import Any
 import pytest
 import yaml
 
-from pharma_eval.agent.config import ConfigError
 from pharma_eval.agent.plan import (
     Plan,
     cap_stop,
@@ -22,6 +21,7 @@ from pharma_eval.agent.plan import (
 )
 from pharma_eval.questions import Question, load_questions
 from pharma_eval.records import B2_ARMS, Arm, RunRecord, append_run
+from pharma_eval.warehouse.config import ConfigError
 from pharma_semantic.shared.cli_common import DEFAULT_CONFIG
 
 from .scores_fixtures import _record

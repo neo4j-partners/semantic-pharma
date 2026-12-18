@@ -9,12 +9,12 @@ import numpy as np
 import pytest
 from pytest import CaptureFixture, MonkeyPatch
 
-from pharma_eval.agent.config import ConfigError
 from pharma_eval.records import SCORES_COLUMNS
 from pharma_eval.scoring import report
 from pharma_eval.scoring.cli import main as score_main
 from pharma_eval.scoring.report import OUTSIDE, Rows, families, family_rows, holm
 from pharma_eval.scoring.scores import CHECK_FILE, SAMPLE_FILE, check_item, write_jsonl
+from pharma_eval.warehouse.config import ConfigError
 from pharma_semantic.shared.cli_common import EXIT_CONFIG
 
 from .scores_fixtures import QIDS

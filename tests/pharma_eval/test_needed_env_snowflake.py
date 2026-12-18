@@ -7,14 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from pharma_eval.agent.config import (
-    ConfigError,
-    Service,
-    load_principals,
-    needed_env,
-    require_environment,
-)
-from pharma_eval.records import Role
+from pharma_eval.agent.config import Service, needed_env, require_environment
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.principals import load_principals
+from pharma_settings.roles import Role
 
 from ._harness_fakes import EVERY_ROLE, SECRET, _harness, _keys_of
 

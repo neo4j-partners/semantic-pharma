@@ -25,8 +25,9 @@ from typing import Any
 import genie_baseline  # type: ignore[import-not-found]
 from databricks.sdk.service.dashboards import GenieSpace
 
-from pharma_eval.records import Arm, Role
+from pharma_eval.records import Arm
 from pharma_semantic.shared.tool_contract import ToolResult
+from pharma_settings.roles import Role
 
 Executor = Callable[[str, dict[str, Any], Role], ToolResult]
 

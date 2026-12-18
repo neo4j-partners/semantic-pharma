@@ -16,33 +16,39 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter
 from snowflake.connector import errors as sf
 
 from pharma_eval import bench
-from pharma_eval.agent import cli, prompts, snowflake_preflight, sql_backends
+from pharma_eval.agent import cli, prompts
 from pharma_eval.agent import plan as plans
 from pharma_eval.agent.base_tools import BaseTools, TableCatalog
 from pharma_eval.agent.config import (
-    ConfigError,
     HarnessConfig,
-    Principal,
     Service,
-    SnowflakeCredentials,
     WarehouseSource,
     load_arms_config,
-    load_principals,
 )
 from pharma_eval.agent.fakes import ScriptedLLM, text_response
 from pharma_eval.agent.manifest import check_manifest, write_manifest
 from pharma_eval.agent.registry import ToolContext, ToolRegistry
 from pharma_eval.agent.runner import Runner
-from pharma_eval.agent.sf_plan import LAYER_SCHEMA, PLAN_FILE, load_plan
-from pharma_eval.agent.sql_backends import SqlBackend
 from pharma_eval.questions import load_questions
-from pharma_eval.records import Arm, Role, read_runs
+from pharma_eval.records import Arm, read_runs
+from pharma_eval.sf import cli as sf_cli
+from pharma_eval.sf import preflight as snowflake_preflight
 from pharma_eval.sf.compile import COMPILED_DIR
 from pharma_eval.sf.layer_names import SCHEMA
+from pharma_eval.sf.plan import LAYER_SCHEMA, PLAN_FILE, load_plan
 from pharma_eval.snowflake_catalog import SNOWFLAKE_CATALOG
+from pharma_eval.warehouse import sql as sql_backends
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.principals import (
+    Principal,
+    SnowflakeCredentials,
+    load_principals,
+)
+from pharma_eval.warehouse.sql import SqlBackend
 from pharma_eval.warehouse_names import SnowflakeNames
 from pharma_semantic.shared.cli_common import DEFAULT_CONFIG, EXIT_CONFIG, EXIT_OK
 from pharma_settings.resources import ResourceNames
+from pharma_settings.roles import Role
 
 from ._harness_fakes import QUESTIONS, _plan
 from ._harness_fakes import no_credentials as no_credentials
@@ -251,7 +257,7 @@ def _preflight(
     plan_dir: Path | None = None,
 ) -> tuple[int, str]:
     layer = [] if plan_dir is None else ["--plan-dir", str(plan_dir)]
-    code = cli.main(["snowflake-preflight", "--manifest", str(manifest), *layer])
+    code = sf_cli.main(["preflight", "--manifest", str(manifest), *layer])
     out, err = capsys.readouterr()
     return code, out + err
 
@@ -266,6 +272,30 @@ def test_the_recorded_snowflake_passes(
     assert code == EXIT_OK, out
     assert "snowflake preflight passed: 4 roles and the auditor, 3 row counts" in out
     assert sorted(snowflake.connects) == sorted([*SF_ROLES, "PHARMA_AUDITOR"])
+
+
+def test_both_preflight_commands_run_the_same_checks(
+    snowflake: FakeSnowflake, capsys: pytest.CaptureFixture[str]
+) -> None:
+    expected = _preflight(capsys, plan_dir=COMPILED_DIR)
+    assert expected[0] == EXIT_OK
+    roles = list(snowflake.connects)
+    statements = list(snowflake.executed)
+    snowflake.connects.clear()
+    snowflake.executed.clear()
+    code = cli.main(
+        [
+            "snowflake-preflight",
+            "--manifest",
+            str(FIXTURES / "manifest.json"),
+            "--plan-dir",
+            str(COMPILED_DIR),
+        ]
+    )
+    out, err = capsys.readouterr()
+    assert (code, out + err) == expected
+    assert snowflake.connects == roles
+    assert snowflake.executed == statements
 
 
 def test_a_changed_row_count_stops_with_exit_2(

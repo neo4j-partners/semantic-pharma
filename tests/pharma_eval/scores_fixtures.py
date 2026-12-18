@@ -6,8 +6,9 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from pharma_eval.records import Arm, Role, RunRecord
+from pharma_eval.records import Arm, RunRecord
 from pharma_eval.scoring.report import SKILL_GROUPS, Tags
+from pharma_settings.roles import Role
 
 _GOLDEN_KEY = Path(__file__).resolve().parents[2] / "eval/golden/golden_answers.json"
 _MANIFEST_HASH = json.loads(_GOLDEN_KEY.read_text())["manifest_hash"]

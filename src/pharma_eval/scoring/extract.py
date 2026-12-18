@@ -32,11 +32,11 @@ import yaml
 from anthropic import transform_schema
 from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 
-from pharma_eval.agent.config import ConfigError
 from pharma_eval.agent.cost import Usage
 from pharma_eval.agent.llm import LLMClient, LLMError, LLMResponse
 from pharma_eval.scoring.answer_schema import AnswerSchema, Fact, KeyValue
 from pharma_eval.scoring.compare import fold
+from pharma_eval.warehouse.config import ConfigError
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
 # AI Gateway request tags, so the extractor's usage is kept apart from the runs'.

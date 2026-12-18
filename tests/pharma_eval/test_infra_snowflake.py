@@ -9,9 +9,10 @@ import pytest
 from pydantic import BaseModel, ConfigDict
 from snowflake.connector import errors as sf_errors
 
-from pharma_eval.agent.config import Principal
-from pharma_eval.agent.infra import InfraError, is_infra_failure, is_rate_limit
-from pharma_eval.agent.sql_backends import (
+from pharma_eval.agent.infra import is_rate_limit
+from pharma_eval.warehouse.errors import InfraError, is_infra_failure
+from pharma_eval.warehouse.principals import Principal
+from pharma_eval.warehouse.sql import (
     SQL_TIMEOUT_TEXT,
     SqlExecutionError,
     SqlTimeoutError,

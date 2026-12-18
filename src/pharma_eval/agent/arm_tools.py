@@ -17,10 +17,11 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from pharma_eval.agent.base_tools import BaseTools
-from pharma_eval.agent.config import ArmConfig, ConfigError
+from pharma_eval.agent.config import ArmConfig
 from pharma_eval.agent.registry import ToolContext, ToolHandler, ToolRegistry, ToolSpec
-from pharma_eval.agent.sql_guard import semantic_fence
 from pharma_eval.records import Arm
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.sql_guard import semantic_fence
 from pharma_semantic.shared.tool_contract import (
     ARM_D_FIXED_TOOL_SCHEMAS,
     TOOL_PAIRS,

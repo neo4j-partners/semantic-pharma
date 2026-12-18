@@ -25,19 +25,18 @@ from datetime import UTC, datetime
 # name. Mypy's package bases name it scripts.live.guard instead.
 import guard  # type: ignore[import-not-found]
 
-from pharma_eval.agent.config import (
-    WAREHOUSE_HTTP_PATH,
-    ConfigError,
-    load_harness_config,
-)
-from pharma_eval.agent.infra import InfraError
-from pharma_eval.agent.principals import load_principals, resolve_application_ids
-from pharma_eval.agent.sql_backends import SqlExecutionError, databricks_backend
-from pharma_eval.records import Role
+from pharma_eval.agent.config import WAREHOUSE_HTTP_PATH, load_harness_config
+from pharma_eval.agent.principals import resolve_application_ids
+from pharma_eval.agent.sql_backends import databricks_backend
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.errors import InfraError
+from pharma_eval.warehouse.principals import load_principals
+from pharma_eval.warehouse.sql import SqlExecutionError
 from pharma_infra.core.context import Context
 from pharma_semantic.databricks.common import sql_str
 from pharma_semantic.shared.tool_contract import TIMEOUT_S
 from pharma_settings import EnvFileError
+from pharma_settings.roles import Role
 
 BENCH_WAREHOUSE_ID = "581c0f2b3ff0030c"
 CONFIG = guard.ROOT / "eval" / "config"

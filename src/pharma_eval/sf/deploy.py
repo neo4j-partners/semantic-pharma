@@ -16,8 +16,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from pharma_eval.agent.config import Principal
-from pharma_eval.agent.sf_plan import (
+from pharma_eval.sf.plan import (
     PHASES,
     SNAPSHOT_FILE,
     DeployPlan,
@@ -25,8 +24,9 @@ from pharma_eval.agent.sf_plan import (
     layer_snapshot,
     read_plan,
 )
-from pharma_eval.agent.snowflake_preflight import TIMEOUT_S
-from pharma_eval.agent.sql_backends import SqlBackend, SqlExecutionError
+from pharma_eval.sf.preflight import TIMEOUT_S
+from pharma_eval.warehouse.principals import Principal
+from pharma_eval.warehouse.sql import SqlBackend, SqlExecutionError
 from pharma_semantic.databricks.artifacts import dump_json
 
 _MAX_ROWS = 1  # each statement answers with one status row

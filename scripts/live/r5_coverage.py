@@ -29,9 +29,10 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from pharma_eval.records import Arm, Role
+from pharma_eval.records import Arm
 from pharma_semantic.shared.knowledge import load_knowledge
 from pharma_semantic.shared.tool_contract import ToolResult
+from pharma_settings.roles import Role
 
 Executor = Callable[[str, dict[str, Any], Role], ToolResult]
 ARMS = (Arm.WAREHOUSE, Arm.KNOWLEDGE, Arm.DATABRICKS, Arm.NEO4J)

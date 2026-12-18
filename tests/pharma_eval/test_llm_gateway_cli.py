@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from pharma_eval.agent import cli
-from pharma_eval.agent.config import HarnessConfig, load_principals
+from pharma_eval.agent.config import HarnessConfig
 from pharma_eval.agent.fakes import ScriptedLLM, text_response
 from pharma_eval.agent.llm import (
     AI_GATEWAY_PATH,
@@ -21,6 +21,7 @@ from pharma_eval.agent.registry import ToolRegistry
 from pharma_eval.agent.runner import Runner, RunSpec
 from pharma_eval.questions import load_questions
 from pharma_eval.records import Arm, RunRecord, read_runs
+from pharma_eval.warehouse.principals import load_principals
 from pharma_semantic.shared.cli_common import EXIT_CONFIG, EXIT_INFRA
 
 from ._gateway_fakes import (

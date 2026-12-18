@@ -33,10 +33,10 @@ import pydantic
 import yaml
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
-from pharma_eval.agent.config import ConfigError
 from pharma_eval.agent.manifest import first_error
 from pharma_eval.questions import Question
 from pharma_eval.records import Arm, RunRecord, read_runs
+from pharma_eval.warehouse.config import ConfigError
 from pharma_semantic.shared.cli_common import DEFAULT_CONFIG
 
 INFRA_MIN = 2

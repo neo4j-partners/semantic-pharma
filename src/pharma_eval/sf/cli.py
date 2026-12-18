@@ -9,6 +9,8 @@ It reads files only.
 
 ``pharma-sf deploy`` runs that plan (step 7.2). It signs in as the deployer, which
 owns the data tables, and no other command does.
+
+``pharma-sf preflight`` checks the benchmark roles, auditor, data and optional layer.
 """
 
 from __future__ import annotations
@@ -18,22 +20,6 @@ import os
 import sys
 from pathlib import Path
 
-from pharma_eval.agent.config import (
-    ConfigError,
-    Service,
-    load_harness_config,
-    load_principals,
-    require_environment,
-)
-from pharma_eval.agent.infra import InfraError
-from pharma_eval.agent.principals import load_deployer_principal
-from pharma_eval.agent.sf_plan import SNAPSHOT_FILE
-from pharma_eval.agent.snowflake_preflight import READER
-from pharma_eval.agent.sql_backends import (
-    SqlExecutionError,
-    closing_backends,
-    snowflake_backend,
-)
 from pharma_eval.sf.catalog import NATIVE_CATALOG, freeze_catalog
 from pharma_eval.sf.compile import (
     COMPILED_DIR,
@@ -42,6 +28,21 @@ from pharma_eval.sf.compile import (
     write_layer,
 )
 from pharma_eval.sf.deploy import DeployError, prepare, run_deploy
+from pharma_eval.sf.plan import SNAPSHOT_FILE
+from pharma_eval.sf.preflight import READER, cmd_snowflake_preflight
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.errors import InfraError
+from pharma_eval.warehouse.principals import (
+    SnowflakeEndpoint,
+    check_snowflake_environment,
+    load_deployer_principal,
+    load_principals,
+)
+from pharma_eval.warehouse.sql import (
+    SqlExecutionError,
+    closing_backends,
+    snowflake_backend,
+)
 from pharma_eval.warehouse_names import (
     COMMITTED_DATABASE,
     SNOWFLAKE_DATABASE_ENV,
@@ -62,10 +63,9 @@ PROG = "pharma-sf"
 
 
 def cmd_catalog(args: argparse.Namespace) -> int:
-    harness = load_harness_config(args.config_dir / "harness.yaml")
     principals = load_principals(args.config_dir / "principals.yaml")
-    require_environment({Service.SNOWFLAKE: frozenset({READER})}, principals, harness)
-    endpoint = harness.snowflake_endpoint()
+    check_snowflake_environment([principals[READER]])
+    endpoint = SnowflakeEndpoint.from_env()
     names = SnowflakeNames.from_env()
     backend = snowflake_backend(endpoint)
     with closing_backends({backend.platform: backend}):
@@ -86,13 +86,12 @@ def cmd_compile(args: argparse.Namespace) -> int:
 
 
 def cmd_deploy(args: argparse.Namespace) -> int:
-    harness = load_harness_config(args.config_dir / "harness.yaml")
     prepared = prepare(args.plan_dir, SnowflakeNames.from_env().database)
     principal = load_deployer_principal(args.config_dir / "principals.yaml")
     if (credentials := principal.snowflake) is None:
         raise ConfigError(f"principal {principal.name} has no Snowflake sign-in")
     credentials.sign_in()  # an unset name fails here, before any connection
-    backend = snowflake_backend(harness.snowflake_endpoint())
+    backend = snowflake_backend(SnowflakeEndpoint.from_env())
     with closing_backends({backend.platform: backend}):
         run_deploy(prepared, backend, principal)
     print(f"wrote {args.plan_dir / SNAPSHOT_FILE}: {prepared.snapshot.layer_snapshot}")
@@ -117,6 +116,14 @@ def main(argv: list[str] | None = None) -> int:
     deploy = commands.add_parser("deploy", help="run the compiled layer's plan")
     deploy.add_argument("--plan-dir", type=Path, required=True)
     deploy.set_defaults(func=cmd_deploy)
+    preflight = commands.add_parser(
+        "preflight", help="check each Snowflake role, data, policies and catalog"
+    )
+    preflight.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
+    preflight.add_argument(
+        "--plan-dir", type=Path, help="also check the layer deployed from this plan"
+    )
+    preflight.set_defaults(func=cmd_snowflake_preflight)
     args = parser.parse_args(argv)
     try:
         return int(args.func(args))

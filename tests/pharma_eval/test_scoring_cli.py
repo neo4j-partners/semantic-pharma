@@ -11,7 +11,7 @@ from unittest.mock import Mock
 import pytest
 import yaml
 
-from pharma_eval.agent.config import ConfigError, LLMRoute, Prices, load_harness_config
+from pharma_eval.agent.config import LLMRoute, Prices, load_harness_config
 from pharma_eval.agent.cost import Usage
 from pharma_eval.agent.fakes import FAKE_USAGE
 from pharma_eval.agent.llm import AnthropicMessagesClient
@@ -23,6 +23,7 @@ from pharma_eval.scoring.cli import main as score_main
 from pharma_eval.scoring.report import question_tags
 from pharma_eval.scoring.scores import CHECK_SHEET, SAMPLE_FILE, read_jsonl, write_jsonl
 from pharma_eval.scoring.scoring_files import load_key_with_manifest
+from pharma_eval.warehouse.config import ConfigError
 from pharma_semantic.shared.cli_common import EXIT_CONFIG, EXIT_INFRA, EXIT_OK
 
 from ._gateway_fakes import HOST, _ask

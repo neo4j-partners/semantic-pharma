@@ -9,15 +9,9 @@ from types import ModuleType
 import pytest
 
 from pharma_eval.agent.plan import load_plan
-from pharma_eval.records import (
-    Arm,
-    ExecutedStatement,
-    Role,
-    RunRecord,
-    ToolUse,
-    append_run,
-)
+from pharma_eval.records import Arm, ExecutedStatement, RunRecord, ToolUse, append_run
 from pharma_semantic.shared.tool_contract import Platform
+from pharma_settings.roles import Role
 
 ROOT = Path(__file__).resolve().parents[2]
 ANSWER = "Made-up answer: 42 units of FAKE-PRODUCT"

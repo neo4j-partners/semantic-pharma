@@ -61,7 +61,7 @@ from pharma_eval.agent.genie import (
     GenieError,
     SdkGenieClient,
 )
-from pharma_eval.agent.infra import InfraError as GenieInfraError
+from pharma_eval.warehouse.errors import InfraError as GenieInfraError
 from pharma_infra.core.context import Context, InfraError
 from pharma_infra.core.databricks import MAX_POLLS, POLL_S, WAIT_TIMEOUT
 from pharma_infra.databricks.warehouse import (

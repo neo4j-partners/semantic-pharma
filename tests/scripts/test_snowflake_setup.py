@@ -246,7 +246,7 @@ def test_prepare_runs_the_steps_in_order(case: Case) -> None:
         "snowflake_deploy_role.sql",
         "ALTER USER PHARMA_DEPLOYER_SVC SET RSA_PUBLIC_KEY",
         "pharma_eval.fingerprints",
-        "snowflake-preflight",
+        "pharma_eval.sf.cli preflight",
         "pharma_eval.sf.cli catalog",
         "pharma_eval.sf.cli compile",
     ]
@@ -609,7 +609,7 @@ def test_deploy_then_checks_the_layer(case: Case) -> None:
 
     text = case.shell.text
     deploy = text.index(f"pharma_eval.sf.cli deploy --plan-dir {case.plan_dir}")
-    check = text.index(f"snowflake-preflight --plan-dir {case.plan_dir}")
+    check = text.index(f"pharma_eval.sf.cli preflight --plan-dir {case.plan_dir}")
     assert deploy < check
 
 
@@ -621,7 +621,7 @@ def test_a_failed_deploy_says_to_run_it_again(case: Case) -> None:
     with pytest.raises(InfraError, match="Run deploy again"):
         case.deploy()
 
-    assert "snowflake-preflight" not in case.shell.text
+    assert "pharma_eval.sf.cli preflight" not in case.shell.text
 
 
 @pytest.mark.parametrize("stage", ["prepare", "deploy"])

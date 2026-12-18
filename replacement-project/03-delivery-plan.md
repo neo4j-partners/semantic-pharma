@@ -8,11 +8,11 @@
 | 0D · Portable output | Test one schema through two official chat integrations with simulated transports. | M | 2 h | 100% |
 | 0E · Recovery and concurrency | Verify nested checkpoints, attempt identity and concurrent stop semantics. | M | 2 h | 100% |
 | 0R · Architecture review | Select the simplest native graph that passes the trials. | S | 30 min | 100% |
-| 1D · Shared definitions | Move roles and shared Snowflake plan and preflight definitions before building on them. | M | 2 h | 0% |
-| 1A · Shared agent | Build the model and tool graph with native messages and runtime context. | L | 2 h 30 min | 0% |
-| 1B · Experiment design | Create the dataset, seeded schedule, stable identities and manifest. | L | 2 h 30 min | 0% |
-| 1C · Warehouse tools | Implement native discovery and read-only SQL tools for W. | L | 2 h 30 min | 0% |
-| 1R · First complete example | Run one W question through a trace and deterministic score. | S | 1 h | 0% |
+| 1D · Shared definitions | Move roles and shared Snowflake plan and preflight definitions before building on them. | M | 2 h | 100% |
+| 1A · Shared agent | Build the model and tool graph with native messages and runtime context. | L | 2 h 30 min | 100% |
+| 1B · Experiment design | Create the dataset, seeded schedule, stable identities and manifest. | L | 2 h 30 min | 100% |
+| 1C · Warehouse tools | Implement native discovery and read-only SQL tools for W. | L | 2 h 30 min | 100% |
+| 1R · First complete example | Run one W question through a trace and deterministic score. | S | 1 h | 100% |
 | 2A · Knowledge and Snowflake | Add K prompts and S tools with access checks. | L | 2 h 30 min | 0% |
 | 2B · Neo4j | Port Databricks N and test rejection of unsupported graph and warehouse combinations. | L | 3 h | 0% |
 | 2C · Databricks and Genie | Port D and G, preserving their distinct tool sets. | L | 3 h | 0% |
@@ -43,7 +43,7 @@
 
 ## Approved scope and operating limits
 
-opopo manages assignments, dependencies, evidence and release decisions. Engineers own implementation. dbx and snow own platform research, published rate verification and platform-specific code. xol independently reviews the evidence. The budget engineer is preparing the cumulative guard from 4A early so that no paid work relies on the original post-call stop.
+opopo manages assignments, dependencies, evidence and release decisions. Engineers own implementation. dbx and snow own platform research, published rate verification and platform-specific code. xol independently reviews the evidence. The budget engineer implemented the reservation ledger from 4A early so that no paid work relies on the original post-call stop.
 
 | Scope | Limit or decision |
 |---|---|
@@ -107,7 +107,7 @@ The schedule sums the longest task in each wave plus review. Phase 1 includes a 
 | 0D and 0E | Output and recovery engineers | Twelve structured output cases passed on simulated provider transports. A separate SQLite stop and resume case passed. Verify them together with the earlier trials before 0R. |
 | 0R | xol and opopo | Independent review completed with conditions recorded below. The [ownership inventory](10-caller-ownership.md) covers 10 source files, 19 scripts and 106 test-side callers. Re-estimate the 7D sweep after callers migrate. |
 | 4A prerequisite | Budget engineer | Eleven offline tests passed for a persistent project ledger. Pin its identity outside the database. The dispatch path still needs integration and pricing evidence. |
-| 6C prerequisites | dbx and snow | [Azure Databricks](09-dbx-readiness.md) and [Snowflake](09-snow-readiness.md) have conditional unit estimates. Both require additional bounds before paid dispatch. Wait for operator confirmation before rechecking Azure login. |
+| 6C prerequisites | dbx and snow | [Azure Databricks](09-dbx-readiness.md) and [Snowflake](09-snow-readiness.md) have conditional unit estimates. Both require additional bounds before paid dispatch. Azure CLI and both fresh and running workspace MCP sessions matched the project target using authenticated metadata. |
 
 Trial dependencies are in the development group. Move each production dependency to the runtime group with its first runtime import. Working lock SHA-256 `b47c9143871d0a6cc0c14679a118a7b42759878fb31a003dab4a41de81f9ec5f`.
 
@@ -118,7 +118,7 @@ Trial dependencies are in the development group. Move each production dependency
 - **0E.** Use 0B’s fixture to interrupt and restore the workflow. Prove section and attempt identities remain separate. Simulate three workers, two completions arriving out of order, single Genie admission and a load stop. A framework limitation needs a recorded scope decision before promising parity.
 - [x] **0R.** Select one native graph design. Require a successful interrupted recovery and a common schema across integrations. Agree on run, attempt, trace and dataset identities, visible fields, failure semantics and report coverage using the [acceptance matrix](04-acceptance.md). Record the resolved output strategies, retry limits and dependency pins. Assign every impacted test file and script to an owner and revise estimates against that inventory. Stop if a mandatory behavior has no supported implementation.
 
-**0R decision.** xol accepted the feasibility trials subject to the 0A correction. opopo confirmed native per-attempt thread limits and the model-visible allowlist after the fix. The combined offline run passed 41 tests with sockets blocked. Investigate blocked socket attempts separately. No live qualification is implied. The reference YAML digest is `197c072e5f3669ac1c0dee38a896ff8568cf08ad0cf16fae2587eb3ba9089209`.
+**0R decision, milestone `b89be746` on the integration branch.** xol accepted the feasibility trials subject to the 0A correction. opopo confirmed native per-attempt thread limits and the model-visible allowlist after the fix. The combined offline run passed 41 tests with sockets blocked. Investigate blocked socket attempts separately. No live qualification is implied. The reference YAML digest is `197c072e5f3669ac1c0dee38a896ff8568cf08ad0cf16fae2587eb3ba9089209`.
 
 - Use synchronous `create_agent` with serial tool invocation per conversation and a distinct checkpoint thread per attempt. Return only results, truncation, public SQL and controlled errors to the model. Preserve full evidence separately. This intentionally tightens the historical payload.
 - Freeze the official integration and resolved schema or tool strategy. Disable hidden repair, allow two extraction passes and at most three infrastructure tries per pass in parity mode. The public pilot can reduce these within the frozen budget. Preserve failed calls and distinguish unread from outstanding. The numeric trial does not qualify every fact type.
@@ -128,7 +128,7 @@ Trial dependencies are in the development group. Move each production dependency
 
 ## Phase 1 · Deliver one end-to-end warehouse question
 
-**Released for offline work.** Prove the path from an assigned question to an independently scored trace.
+**Offline evidence.** 1A and 1B passed seven graph tests and eleven experiment tests respectively. The integration engineer owns shared types, packaging and import checks. After snow confirmed the shared API paths, opopo released the independent W tools, governance and demo files alongside the remaining 1D checks. xol accepted the integrated example after the graph owner corrected checkpoint identity and malformed tool handling.
 
 | Assignment | Exclusive scope |
 |---|---|
@@ -141,11 +141,25 @@ Trial dependencies are in the development group. Move each production dependency
 - **1A.** Add the candidate command entry point and implement the shared graph in `graph.py`. Use native chat models, typed runtime context and native tools. Test a second supported model with a scripted response and unchanged graph logic.
 - **1B.** In `experiment.py`, define the seed, arm order, replicate, version pins and immutable input identity. Separate model-visible inputs from trusted expectations. Establish the MLflow dataset and a deterministic score for the first case.
 - **1C.** Implement native warehouse tools under `tools/`. Preserve read-only checks, role identity, row, size and timeout limits, and ordered SQL evidence. Exercise both dialects using fixtures. For every Databricks run, check deployed governance for all principals before inference, even for W or G alone. Verify a missing mask or row filter stops the run.
-- [ ] **1R.** Run W from the new entry point on the [numeric example](04-acceptance.md#first-end-to-end-test). Trace its tool calls and obtain the expected MLflow score using a scripted blind extraction and recorded history. Confirm the new path imports no legacy runtime or evaluator. Capture this as a repeatable smoke test.
+- [x] **1R.** Run W from the new entry point on the [numeric example](04-acceptance.md#first-end-to-end-test). Trace its tool calls and obtain the expected MLflow score using a scripted blind extraction and recorded history. Confirm the new path imports no legacy runtime or evaluator. Capture this as a repeatable smoke test.
+
+**1R evidence.** The candidate built from the integration sources completed an isolated offline wheel smoke test. The synthetic answer was 42, with one MLflow assessment, strict score 1 and no policy break. The manifest, checkpoint and trace experiment identities matched. The 74 affected legacy test modules, statement-ID cases and replacement fixtures yielded 2,144 passing tests. Ruff lint and format passed, mypy checked 527 source files and all ten import contracts passed. The optional Snowflake pandas extra emits a PyArrow warning. The candidate uses the SQL connector directly. The study is synthetic and provides no live accuracy or billing result.
 
 ## Phase 2 · Cover the benchmark arms
 
-**Pending.** Keep one execution graph and vary prompts, capabilities and input sources by arm.
+Keep one execution graph and vary prompts, capabilities and input sources by arm. Split the work across the following exclusive files. These assignments refine the 2A–2C estimates and require re-estimation if any exceeds three hours.
+
+| Owner | Scope | Shared contract |
+|---|---|---|
+| snow | S in `tools/snowflake.py` | Eight native `sf_*` tools in pair order. All S calls including base tools use the isolated layer reader. |
+| dbx | D in `tools/databricks.py` | Eight UC tools in pair order. Preserve the D base SQL fence. |
+| Neo4j engineer | N in `tools/neo4j.py` | Eight native tools. Keep role-specific P7 execution and reject Snowflake N. |
+| Genie engineer | G in `tools/genie.py` | One native `genie_ask` with scoped identity and attachment evidence. |
+| Composition engineer | `arms.py` and prompts | Explicit native selection, W and K on both warehouses. Only K receives the shared knowledge text. Reject unsupported or surplus capabilities. |
+| Warehouse engineer | W tool boundary, shared context and restricted evidence | Preserve fences on W, K, N and D. S still requires read-only SQL. Keep principal and SQL evidence in artifacts. |
+| Integration engineer | Dependency and import rules, resources and wheel | Test combined access without importing either legacy package. |
+
+All native factories take the bound backend and principal and return a tuple of native tools. For Genie, pass a bound SDK client and space and return a single tool. Validate authorization from trusted runtime context. Preserve ordered statement records, including repeated SQL, IDs, failures and missing evidence. Keep model-visible results limited to approved fields. Do not replace a registry with a new registry.
 
 - **2A.** Add K's fixed knowledge text and S's Snowflake tools. Check W and K on both warehouses and S on Snowflake. Confirm role-specific access and tool names.
 - **2B.** Preserve Databricks N’s eight tools and role-specific behavior. Use domain operations directly without a legacy registry. The [current configuration](../eval/config/arms.yaml) permits N only on Databricks. Keep Snowflake N disabled here. The [Round 3 tracker](../docs/plans/snowflake-round-three.md) owns the mapping contract, graph inputs and SF-021 implementation. Coordinate one native implementation and defer its qualification to 4F after the SF-033 matcher.

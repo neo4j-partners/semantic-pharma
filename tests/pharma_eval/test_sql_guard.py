@@ -2,8 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from pharma_eval.agent.registry import ToolError
-from pharma_eval.agent.sql_guard import (
+from pharma_eval.warehouse.sql_guard import (
     ReadOnlyViolationError,
     SemanticFence,
     check_read_only,
@@ -158,8 +157,8 @@ def test_syntax_the_tokenizers_cannot_read_is_rejected(sql: str, reason: str) ->
 
 
 @pytest.mark.parametrize("sql", ["", "   ", "'abc'", "42", ";", "-- only a comment"])
-def test_non_sql_is_a_tool_error(sql: str) -> None:
-    with pytest.raises(ToolError, match="empty or non-SQL statement"):
+def test_non_sql_is_a_read_only_violation(sql: str) -> None:
+    with pytest.raises(ReadOnlyViolationError, match="empty or non-SQL statement"):
         check_read_only(sql)
 
 

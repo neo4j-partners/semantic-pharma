@@ -51,13 +51,12 @@ from scripts.snowflake_setup import HARNESS_ONLY, SNOW_SQL
 from pharma_data.generate import generate
 from pharma_eval.agent.arm_adapters import configure_arm_s
 from pharma_eval.agent.config import Service, load_harness_config, require_environment
-from pharma_eval.agent.config_common import ConfigError
-from pharma_eval.agent.infra import InfraError as RunError
-from pharma_eval.agent.principals import load_principals
 from pharma_eval.agent.registry import ToolContext
 from pharma_eval.agent.sf_tools import TOOL_NAMES, tool_handler
-from pharma_eval.agent.sql_backends import closing_backends, snowflake_backend
-from pharma_eval.records import Role
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.errors import InfraError as RunError
+from pharma_eval.warehouse.principals import load_principals
+from pharma_eval.warehouse.sql import closing_backends, snowflake_backend
 from pharma_eval.warehouse_names import SnowflakeNames
 from pharma_infra.core.context import REPO_DIR, Context, InfraConfigError, InfraError
 from pharma_semantic.shared.certified import load_certified
@@ -70,6 +69,7 @@ from pharma_semantic.shared.tool_contract import (
     ToolResult,
 )
 from pharma_settings import EnvFileError
+from pharma_settings.roles import Role
 
 LOG = logging.getLogger("snowflake_tool_check")
 OUT_DIR = REPO_DIR / "runs-local" / "snowflake-tool-check"

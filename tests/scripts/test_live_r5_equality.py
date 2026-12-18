@@ -12,8 +12,8 @@ from typing import Any
 import numpy as np
 import pytest
 
-from pharma_eval.records import Role
 from pharma_semantic.shared.tool_contract import TOOL_PAIRS, ToolResult
+from pharma_settings.roles import Role
 
 _SCRIPT = Path(__file__).resolve().parents[2] / "scripts/live/r5_equality.py"
 

@@ -57,15 +57,9 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from pharma_eval.agent.config import (
-    ConfigError,
-    HarnessConfig,
-    Prices,
-    Principal,
-    WarehouseSource,
-)
+from pharma_eval.agent.config import HarnessConfig, Prices, WarehouseSource
 from pharma_eval.agent.cost import Usage, call_cost, cost_usd
-from pharma_eval.agent.infra import InfraError, error_text, is_rate_limit
+from pharma_eval.agent.infra import is_rate_limit
 from pharma_eval.agent.llm import LLMClient, LLMError, LLMRequestError, LLMResponse
 from pharma_eval.agent.loop import AgentRun, run_agent
 from pharma_eval.agent.plan import LOAD_STOP, is_load_stop, pending_runs
@@ -77,21 +71,24 @@ from pharma_eval.agent.prompts import (
     user_message,
 )
 from pharma_eval.agent.registry import ToolContext, ToolRegistry
-from pharma_eval.agent.sql_backends import SQL_TIMEOUT_TEXT
 from pharma_eval.records import (
     DATABRICKS_LAYER_ARMS,
     NEO4J_ARMS,
     SNOWFLAKE_LAYER_ARMS,
     Arm,
     ExecutedStatement,
-    Role,
     RunRecord,
     ToolUse,
     append_run,
     read_runs,
 )
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.errors import InfraError, error_text
+from pharma_eval.warehouse.principals import Principal
+from pharma_eval.warehouse.sql import SQL_TIMEOUT_TEXT
 from pharma_semantic.shared.tool_contract import Platform, ToolResult, utc_timestamp
 from pharma_settings.resources import ResourceNames
+from pharma_settings.roles import Role
 
 INFRA_ERRORS: tuple[type[Exception], ...] = (InfraError, LLMError, ConfigError, OSError)
 GENIE_TOOLS = frozenset({"genie_ask"})

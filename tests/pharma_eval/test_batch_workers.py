@@ -26,7 +26,7 @@ from pharma_eval.agent import cli
 from pharma_eval.agent import plan as plans
 from pharma_eval.agent import runner as runners
 from pharma_eval.agent.base_tools import BaseTools
-from pharma_eval.agent.config import HarnessConfig, Prices, Principal, load_principals
+from pharma_eval.agent.config import HarnessConfig, Prices
 from pharma_eval.agent.fakes import (
     dry_run_catalog,
     text_response,
@@ -34,13 +34,14 @@ from pharma_eval.agent.fakes import (
     tool_use,
 )
 from pharma_eval.agent.genie import SdkGenieClient
-from pharma_eval.agent.infra import InfraError
 from pharma_eval.agent.llm import LLMError, LLMResponse
 from pharma_eval.agent.registry import ToolContext, ToolRegistry, ToolSpec
 from pharma_eval.agent.runner import Runner
-from pharma_eval.agent.sql_backends import DbApiBackend
 from pharma_eval.questions import load_questions
 from pharma_eval.records import Arm, RunRecord, append_run, read_runs
+from pharma_eval.warehouse.errors import InfraError
+from pharma_eval.warehouse.principals import Principal, load_principals
+from pharma_eval.warehouse.sql import DbApiBackend
 from pharma_semantic.shared.cli_common import EXIT_CONFIG, EXIT_INFRA, EXIT_OK
 from pharma_semantic.shared.tool_contract import Platform, ToolResult
 

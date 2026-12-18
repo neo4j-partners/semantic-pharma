@@ -20,7 +20,7 @@ from pharma_eval import records
 from pharma_eval.agent import fakes
 from pharma_eval.agent.base_tools import BaseTools
 from pharma_eval.agent.cli import main as eval_main
-from pharma_eval.agent.config import ConfigError, HarnessConfig, Prices, load_principals
+from pharma_eval.agent.config import HarnessConfig, Prices
 from pharma_eval.agent.cost import Usage
 from pharma_eval.agent.fakes import FakeSqlBackend, dry_run_catalog
 from pharma_eval.agent.llm import LLMResponse
@@ -45,6 +45,8 @@ from pharma_eval.scoring.extract import Extraction
 from pharma_eval.scoring.lenient import ALIAS_TABLES, Aliases
 from pharma_eval.scoring.report import EFFORT, FLOOR, N_BOOT, SEED, build_report, holm
 from pharma_eval.scoring.scores import read_scores, write_jsonl
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.principals import load_principals
 from pharma_semantic.shared import cli_common as common
 from pharma_semantic.shared.tool_contract import Platform
 

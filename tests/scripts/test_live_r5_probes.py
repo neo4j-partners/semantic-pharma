@@ -12,8 +12,9 @@ from typing import Any
 import pytest
 from databricks.sdk.service.dashboards import GenieSpace
 
-from pharma_eval.records import Arm, Role
+from pharma_eval.records import Arm
 from pharma_semantic.shared.tool_contract import ToolResult
+from pharma_settings.roles import Role
 
 REPO = Path(__file__).resolve().parents[2]
 ROLE = Role.SUPPLY_PLANNER

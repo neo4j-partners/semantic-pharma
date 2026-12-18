@@ -19,12 +19,13 @@ from pharma_eval.agent import fakes
 from pharma_eval.agent.base_tools import BaseTools
 from pharma_eval.agent.cli import _registries
 from pharma_eval.agent.config import DATABRICKS_ENV_DEFAULTS, load_arms_config
-from pharma_eval.agent.principals import Principal
 from pharma_eval.agent.registry import ToolRegistry, ToolSpec
-from pharma_eval.records import Arm, Role
+from pharma_eval.records import Arm
+from pharma_eval.warehouse.principals import Principal
 from pharma_infra.databricks.warehouse import SHARED_WAREHOUSE_ID
 from pharma_semantic.shared.tool_contract import Platform, ToolResult
 from pharma_settings.resources import DEFAULT_NAMES
+from pharma_settings.roles import Role
 
 ROOT = Path(__file__).resolve().parents[2]
 WAREHOUSE_ENV = DATABRICKS_ENV_DEFAULTS["warehouse_id_env"]

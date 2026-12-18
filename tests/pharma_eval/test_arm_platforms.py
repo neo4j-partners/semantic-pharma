@@ -9,14 +9,15 @@ import pytest
 from pharma_eval import bench
 from pharma_eval.agent import cli
 from pharma_eval.agent.config import (
-    ConfigError,
-    Principal,
     WarehouseSource,
     load_arms_config,
     refuse_unsupported_arms,
 )
-from pharma_eval.records import Arm, Role
+from pharma_eval.records import Arm
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.principals import Principal
 from pharma_semantic.shared.cli_common import EXIT_CONFIG
+from pharma_settings.roles import Role
 
 from ._harness_fakes import PHASE, _plan
 from ._harness_fakes import no_credentials as no_credentials

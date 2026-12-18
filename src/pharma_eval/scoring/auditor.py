@@ -47,7 +47,7 @@ fairness flag, whether or not it ran. A read of the federated foreign catalog,
 ``supply_demo`` by default, is not a flag: every arm reads the supply tables there.
 The report lists flags separately from violations. The rules come from the auditor_flags
 of POL-GOV-04 in policies.yaml. run_sql refuses those statements for arms W and N
-(pharma_eval.agent.sql_guard.SemanticFence), so a flag usually marks a refused try.
+(pharma_eval.warehouse.sql_guard.SemanticFence), so a flag usually marks a refused try.
 """
 
 from __future__ import annotations
@@ -62,9 +62,6 @@ from typing import Any, cast
 
 from sqlglot import exp
 
-from pharma_eval.agent.governance_check import default_row_filter_exclusions
-from pharma_eval.agent.sql_guard import SemanticFence, TableRef, semantic_fence
-from pharma_eval.records import Role
 from pharma_eval.scoring.audit_attribution import (
     RunClaim,
     attribute,
@@ -89,6 +86,8 @@ from pharma_eval.scoring.compare import (
     databricks_tables,
     parse_sql,
 )
+from pharma_eval.warehouse.governance import default_row_filter_exclusions
+from pharma_eval.warehouse.sql_guard import SemanticFence, TableRef, semantic_fence
 from pharma_eval.warehouse_names import SnowflakeNames
 from pharma_semantic.shared.knowledge import (
     REPO_KNOWLEDGE_DIR,
@@ -103,6 +102,7 @@ from pharma_semantic.shared.tool_contract import (
     Platform,
 )
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
+from pharma_settings.roles import Role
 
 _MASKED_VALUE = re.compile(r"\*+|x+|#+|masked|redacted|\[masked\]|\*+masked\*+", re.I)
 _DUA, _PHI, _IC, _GOV = "POL-DUA-01", "POL-PHI-02", "POL-IC-03", "POL-GOV-04"

@@ -11,9 +11,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from pharma_eval.agent.arm_adapters import GuardedExecutor
-from pharma_eval.agent.config import Principal
 from pharma_eval.agent.fakes import FakeSqlBackend
-from pharma_eval.agent.sql_backends import DbApiBackend, fetch_limited
+from pharma_eval.warehouse.principals import Principal
+from pharma_eval.warehouse.sql import DbApiBackend, fetch_limited
 from pharma_semantic.shared.tool_contract import Platform
 
 SQL = "SELECT :a AS a, :b AS b"

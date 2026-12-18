@@ -11,20 +11,16 @@ from typing import Any
 import pytest
 from databricks.sql import exc as dbsql
 
-from pharma_eval.agent.config import (
-    ConfigError,
-    HarnessConfig,
-    Principal,
-    load_harness_config,
-    load_principals,
-)
+from pharma_eval.agent.config import HarnessConfig, load_harness_config
 from pharma_eval.agent.fakes import ScriptedLLM, text_response, tool_response, tool_use
-from pharma_eval.agent.infra import InfraError
 from pharma_eval.agent.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
 from pharma_eval.agent.runner import Runner, RunSpec
-from pharma_eval.agent.sql_backends import closing_backends
 from pharma_eval.questions import load_questions
 from pharma_eval.records import Arm, read_runs
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.errors import InfraError
+from pharma_eval.warehouse.principals import Principal, load_principals
+from pharma_eval.warehouse.sql import closing_backends
 from pharma_semantic.shared.tool_contract import Platform, ToolResult
 
 from ._infra_fakes import Connector, _databricks
@@ -162,7 +158,7 @@ def test_a_connection_that_fails_to_close_does_not_stop_the_others(
     first, second = connector.made
     # The backend closes the newest connection first, so that one fails.
     second.close_error = error
-    with caplog.at_level(logging.WARNING, logger="pharma_eval.agent.sql_backends"):
+    with caplog.at_level(logging.WARNING, logger="pharma_eval.warehouse.sql"):
         backend.close()
     assert first.closed
     assert f"connection for {other.name} failed: socket closed" in caplog.text
@@ -188,7 +184,7 @@ def test_a_backend_that_fails_to_close_keeps_the_real_error(
     fabric = _Closer()
     backends = {Platform.DATABRICKS: broken, Platform.FABRIC: fabric}
     with (
-        caplog.at_level(logging.WARNING, logger="pharma_eval.agent.sql_backends"),
+        caplog.at_level(logging.WARNING, logger="pharma_eval.warehouse.sql"),
         pytest.raises(ConfigError, match="the real error"),
         closing_backends(backends),
     ):
@@ -203,7 +199,7 @@ def test_a_backend_that_fails_to_close_after_a_clean_run_is_only_logged(
     fabric = _Closer()
     backends = {Platform.DATABRICKS: _Closer(OSError("reset")), Platform.FABRIC: fabric}
     with (
-        caplog.at_level(logging.WARNING, logger="pharma_eval.agent.sql_backends"),
+        caplog.at_level(logging.WARNING, logger="pharma_eval.warehouse.sql"),
         closing_backends(backends),
     ):
         pass

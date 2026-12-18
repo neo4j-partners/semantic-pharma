@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Literal, get_args
 
 from pharma_semantic.shared.tool_contract import SAMPLE_TOOLS, Platform
+from pharma_settings.roles import Role
 
 # The stop_reason of a run whose conversation outgrew the model's context window.
 # It is a completed run that scores 0, not an infra failure.
@@ -46,13 +47,6 @@ NEO4J_ARMS = frozenset({Arm.NEO4J})
 # but config.py imports this module, so the record keeps its own type.
 WarehouseName = Literal["databricks", "snowflake"]
 WAREHOUSE_NAMES: tuple[WarehouseName, ...] = get_args(WarehouseName)
-
-
-class Role(StrEnum):
-    FIELD_SALES = "FIELD_SALES"
-    COMP_ANALYST = "COMP_ANALYST"
-    MARKET_ACCESS = "MARKET_ACCESS"
-    SUPPLY_PLANNER = "SUPPLY_PLANNER"
 
 
 ORIGINAL_SCORES_COLUMNS: tuple[str, ...] = ("question", "category", "agent", "run_id")

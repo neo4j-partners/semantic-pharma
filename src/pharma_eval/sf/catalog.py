@@ -17,10 +17,11 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from pharma_eval.agent.config import ConfigError, Principal
-from pharma_eval.agent.sf_plan import GOVERNED_VIEWS
-from pharma_eval.agent.snowflake_preflight import MAX_COLUMNS, TIMEOUT_S
-from pharma_eval.agent.sql_backends import SqlBackend
+from pharma_eval.sf.plan import GOVERNED_VIEWS
+from pharma_eval.sf.preflight import MAX_COLUMNS, TIMEOUT_S
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.principals import Principal
+from pharma_eval.warehouse.sql import SqlBackend
 from pharma_eval.warehouse_names import (
     COMMITTED_DATABASE,
     SUPPLY_SCHEMA,

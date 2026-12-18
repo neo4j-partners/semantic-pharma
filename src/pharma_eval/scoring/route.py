@@ -38,10 +38,10 @@ import yaml
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from sqlglot import exp
 
-from pharma_eval.agent.config import ConfigError
 from pharma_eval.records import Arm, ExecutedStatement, ToolUse
 from pharma_eval.scoring.auditor import AuditPolicy
 from pharma_eval.scoring.compare import _statements, _uses, databricks_tables
+from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse_names import SnowflakeNames
 from pharma_semantic.shared.cli_common import DEFAULT_CONFIG
 from pharma_semantic.shared.knowledge import REPO_KNOWLEDGE_DIR

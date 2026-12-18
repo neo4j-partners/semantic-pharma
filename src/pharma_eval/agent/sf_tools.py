@@ -17,8 +17,8 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Json, ValidationError
 
 from pharma_eval.agent.registry import ToolContext
-from pharma_eval.agent.sf_plan import LAYER_SCHEMA
-from pharma_eval.agent.sql_backends import QueryResult
+from pharma_eval.sf.plan import LAYER_SCHEMA
+from pharma_eval.warehouse.sql import QueryResult
 from pharma_eval.warehouse_names import SnowflakeNames
 from pharma_semantic.databricks import tools as dbx
 from pharma_semantic.shared.reference_sql import (

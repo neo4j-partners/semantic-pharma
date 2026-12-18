@@ -14,15 +14,14 @@ from pathlib import Path
 
 import pytest
 
-from pharma_eval.agent import sf_plan
-from pharma_eval.agent.config import load_principals
 from pharma_eval.agent.fakes import FakeSqlBackend
-from pharma_eval.agent.infra import InfraError
-from pharma_eval.agent.principals import load_deployer_principal
-from pharma_eval.agent.sf_plan import PLAN_FILE, DeployPlan, Snapshot, load_plan
-from pharma_eval.agent.sql_backends import QueryResult, SqlExecutionError
 from pharma_eval.sf import cli
+from pharma_eval.sf import plan as sf_plan
 from pharma_eval.sf.compile import COMPILED_DIR
+from pharma_eval.sf.plan import PLAN_FILE, DeployPlan, Snapshot, load_plan
+from pharma_eval.warehouse.errors import InfraError
+from pharma_eval.warehouse.principals import load_deployer_principal, load_principals
+from pharma_eval.warehouse.sql import QueryResult, SqlExecutionError
 from pharma_eval.warehouse_names import COMMITTED_DATABASE
 from pharma_semantic.databricks.snapshot import sha256
 from pharma_semantic.shared.tool_contract import Platform
@@ -351,7 +350,7 @@ def test_only_pharma_sf_can_get_the_deployer() -> None:
             path.read_text(encoding="utf-8"),
         )
     }
-    loader = "src/pharma_eval/agent/principals.py"
+    loader = "src/pharma_eval/warehouse/principals.py"
     assert loader in referring
     # Arm code may live under pharma_eval/sf too, so name each caller. The setup
     # script is run by hand. It takes the deployer's .env names and leaves the

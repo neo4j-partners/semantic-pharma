@@ -55,15 +55,17 @@ ARGS: dict[str, dict[str, object]] = {
 ARM_TRACE = """import dataclasses, sys, types
 sys.path.insert(0, os.getcwd())
 from pathlib import Path
-from pharma_eval.agent import cli, governance_check
+from pharma_eval.agent import cli
+from pharma_eval.warehouse import governance as governance_check
 from pharma_eval.agent.arm_adapters import neo_configured
 from pharma_eval.agent.config import HarnessConfig
 from pharma_eval.agent.fakes import FakeGenieClient, FakeSqlBackend
 from pharma_eval.agent.plan import load_plan
 from pharma_eval.agent.prompts import system_prompt
 from pharma_eval.agent.registry import ToolContext
-from pharma_eval.agent.sql_backends import QueryResult
-from pharma_eval.records import Arm, Role
+from pharma_eval.warehouse.sql import QueryResult
+from pharma_eval.records import Arm
+from pharma_settings.roles import Role
 from pharma_semantic.databricks import tools as dbx
 from pharma_semantic.shared.tool_contract import TOOL_PAIRS, Platform
 arm, args = Arm(sys.argv[1]), json.loads(sys.argv[2])

@@ -15,22 +15,20 @@ from typing import Any
 import pytest
 from neo4j.exceptions import Neo4jError
 
-from pharma_eval.agent import arm_adapters, cli, governance_check, loop, sf_tools
+from pharma_eval.agent import arm_adapters, cli, loop, sf_tools
 from pharma_eval.agent.arm_tools import STUB_ERROR
 from pharma_eval.agent.base_tools import BaseTools
 from pharma_eval.agent.cli import _registries
-from pharma_eval.agent.config import (
-    ConfigError,
-    HarnessConfig,
-    Principal,
-    load_arms_config,
-)
+from pharma_eval.agent.config import HarnessConfig, load_arms_config
 from pharma_eval.agent.fakes import FakeGenieClient, FakeSqlBackend, dry_run_catalog
 from pharma_eval.agent.genie import GenieAdapter
 from pharma_eval.agent.plan import Plan
 from pharma_eval.agent.registry import ToolContext, ToolRegistry
-from pharma_eval.agent.sql_backends import QueryResult, SqlExecutionError
-from pharma_eval.records import Arm, Role
+from pharma_eval.records import Arm
+from pharma_eval.warehouse import governance as governance_check
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.principals import Principal
+from pharma_eval.warehouse.sql import QueryResult, SqlExecutionError
 from pharma_eval.warehouse_names import SnowflakeNames
 from pharma_semantic.databricks import tools as dbx_tools
 from pharma_semantic.neo4j.snapshot import Snapshot
@@ -39,6 +37,7 @@ from pharma_semantic.shared.knowledge import load_knowledge
 from pharma_semantic.shared.reference_sql import N_REFERENCE_SHOWN
 from pharma_semantic.shared.tool_contract import TOOL_PAIRS, Platform
 from pharma_settings.resources import DEFAULT_NAMES
+from pharma_settings.roles import Role
 
 ARMS = load_arms_config(Path(__file__).resolve().parents[2] / "eval/config/arms.yaml")
 PRINCIPAL = Principal(role=Role.SUPPLY_PLANNER, name="sp-test-supply-planner")
@@ -277,19 +276,28 @@ def _open_stubs(monkeypatch: pytest.MonkeyPatch) -> None:
     for name, stub in stubs.items():
         monkeypatch.setattr(cli, name, stub)
     monkeypatch.setattr(HarnessConfig, "databricks_endpoint", lambda self: None)
+    monkeypatch.setattr(HarnessConfig, "databricks_host", lambda self: "test-host")
 
 
-def test_open_runner_checks_governance_when_the_run_has_no_arm_d(
+@pytest.mark.parametrize("arm", [Arm.WAREHOUSE, Arm.GENIE])
+def test_open_runner_checks_governance_before_constructing_the_model(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     governance_guard: list[tuple[str, Path | int]],
+    arm: Arm,
 ) -> None:
-    """A table reload drops masks and row filters for every arm that reads the
-    warehouse, so arm W's run reads the deployed governance and checks it as
-    every role."""
+    """Both base SQL and Genie-only runs verify governance as every role."""
     _open_stubs(monkeypatch)
+
+    def model(*args: object, **kwargs: object) -> None:
+        assert governance_guard == [
+            ("load", Path(HarnessConfig().governance_sql)),
+            ("check", len(Role)),
+        ]
+
+    monkeypatch.setattr(cli, "model_client", model)
     plan = Plan.model_construct(manifest=tmp_path, holdout_dir=tmp_path)
-    with cli.open_runner(plan, [Arm.WAREHOUSE], [], ""):
+    with cli.open_runner(plan, [arm], [], ""):
         pass
     assert governance_guard == [
         ("load", Path(HarnessConfig().governance_sql)),
@@ -306,6 +314,9 @@ def test_open_runner_stops_when_governance_is_gone_on_a_warehouse_run(
         raise ConfigError("the deployed governance is missing")
 
     monkeypatch.setattr(governance_check, "load_deployed_governance", gone)
+    monkeypatch.setattr(
+        cli, "model_client", lambda *a, **k: pytest.fail("model started")
+    )
     plan = Plan.model_construct(manifest=tmp_path, holdout_dir=tmp_path)
     with (
         pytest.raises(ConfigError, match="deployed governance is missing"),

@@ -34,14 +34,12 @@ from typing import Any
 from pydantic import ValidationError
 
 from pharma_eval.agent.cli_check import model_client
-from pharma_eval.agent.config import ConfigError, HarnessConfig, load_harness_config
+from pharma_eval.agent.config import HarnessConfig, load_harness_config
 from pharma_eval.agent.cost import Usage, cost_usd
 from pharma_eval.agent.llm import AnthropicMessagesClient, LLMError, LLMRequestError
 from pharma_eval.agent.manifest import Manifest, holdout_sha256
 from pharma_eval.agent.plan import cap_stop, load_plan
-from pharma_eval.agent.principals import load_auditor_principal, load_principals
-from pharma_eval.agent.sql_backends import snowflake_backend
-from pharma_eval.records import Role, read_runs
+from pharma_eval.records import read_runs
 from pharma_eval.scoring import auditor as audit
 from pharma_eval.scoring import (
     context,
@@ -59,8 +57,12 @@ from pharma_eval.scoring.audit_history import (
 from pharma_eval.scoring.extract import ExtractionError, Extractor, Scrubber
 from pharma_eval.scoring.holdout_audit import AuditInputs, holdout_audit
 from pharma_eval.scoring.lenient import load_aliases
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.principals import load_auditor_principal, load_principals
+from pharma_eval.warehouse.sql import snowflake_backend
 from pharma_semantic.shared import cli_common as common
 from pharma_settings import EnvFileError
+from pharma_settings.roles import Role
 
 SCRUB = Path("eval/grader/scrub.yaml")
 NOT_EXPRESSIBLE = Path("semantic/shared/parity/not_expressible.yaml")

@@ -10,7 +10,6 @@ from typing import Any
 
 import pytest
 
-from pharma_eval.records import Role
 from pharma_semantic.neo4j.tool_warehouse import Warehouse
 from pharma_semantic.neo4j.tools import NeoTools
 from pharma_semantic.shared.certified import load_certified
@@ -24,6 +23,7 @@ from pharma_semantic.shared.tool_contract import (
     ToolResult,
 )
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
+from pharma_settings.roles import Role
 
 _SCRIPT = Path(__file__).resolve().parents[2] / "scripts/live/r5_equality_p1_p7.py"
 

@@ -32,11 +32,11 @@ from pathlib import Path
 
 import yaml
 
-from pharma_eval.agent.config import ConfigError
 from pharma_eval.questions import QuestionSetError, load_questions
-from pharma_eval.records import Role
 from pharma_eval.scoring.answer_schema import load_answer_schema
+from pharma_eval.warehouse.config import ConfigError
 from pharma_semantic.shared.manifest import load_manifest
+from pharma_settings.roles import Role
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / "data" / "manifest.json"

@@ -8,13 +8,9 @@ from typing import Any
 from databricks.sdk import errors as sdk_errors
 from databricks.sql import exc as dbsql
 
-from pharma_eval.agent.config import (
-    ConfigError,
-    Principal,
-)
-from pharma_eval.agent.sql_backends import (
-    DbApiBackend,
-)
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.principals import Principal
+from pharma_eval.warehouse.sql import DbApiBackend
 from pharma_semantic.shared.tool_contract import Platform
 
 

@@ -21,7 +21,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 
-from pharma_eval.records import Role
 from pharma_infra.core.cli import CommandGroup
 from pharma_infra.core.context import Context, InfraConfigError, InfraError
 from pharma_infra.core.roles import PRINCIPALS_YAML, FabricKeys, role_names
@@ -30,6 +29,7 @@ from pharma_infra.fabric.workspace import find_workspace_id
 from pharma_infra.fabric.workspace_roles import assign_role, print_roles, remove_role
 from pharma_load.fabric_items import WorkspaceRole
 from pharma_settings.resources import DEFAULT_FABRIC_ROLE_GROUP
+from pharma_settings.roles import Role
 
 GROUP_NAME = DEFAULT_FABRIC_ROLE_GROUP
 GROUP_DESCRIPTION = "semantic-pharma role service principals for Fabric"

@@ -46,12 +46,12 @@ from typing import Literal
 
 from pydantic import BaseModel, ValidationError
 
-from pharma_eval.agent.config import ConfigError
 from pharma_eval.questions import Question, QuestionSetError
 from pharma_eval.records import RunRecord, read_runs
 from pharma_eval.scoring.report import is_true
 from pharma_eval.scoring.scores import read_scores
 from pharma_eval.scoring.scoring_files import AnswerKeys, questions, runs
+from pharma_eval.warehouse.config import ConfigError
 
 SHINGLE_WORDS = 6
 MIN_VALUE_CHARS = 4

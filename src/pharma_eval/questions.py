@@ -7,9 +7,9 @@ from pathlib import Path
 from typing import Any
 
 from pharma_data.question_header import QuestionHeaderError, read_header
-from pharma_eval.records import Role
 from pharma_semantic.shared.question_file import QuestionFileError, read_question_file
 from pharma_semantic.shared.tool_contract import Platform
+from pharma_settings.roles import Role
 
 POLICY_IDS = frozenset(
     {"POL-DUA-01", "POL-PHI-02", "POL-IC-03", "POL-GOV-04", "POL-AGT-05"}

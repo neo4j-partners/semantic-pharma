@@ -9,8 +9,9 @@ from typing import Protocol
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, ValidationError
 
-from pharma_eval.agent.config import ConfigError, Principal
-from pharma_eval.agent.sql_backends import SqlBackend
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.principals import Principal
+from pharma_eval.warehouse.sql import SqlBackend
 from pharma_semantic.databricks.common import sql_str
 from pharma_semantic.shared.tool_contract import ROW_LIMIT, TIMEOUT_S
 

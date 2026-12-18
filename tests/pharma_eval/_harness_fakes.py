@@ -13,12 +13,11 @@ from pharma_eval.agent import cli
 from pharma_eval.agent.config import (
     NEO4J_KEYS,
     HarnessConfig,
-    Principal,
     Service,
     load_harness_config,
-    load_principals,
 )
-from pharma_eval.records import Role
+from pharma_eval.warehouse.principals import Principal, load_principals
+from pharma_settings.roles import Role
 
 SECRET = "s3cr3t-value-never-logged"
 

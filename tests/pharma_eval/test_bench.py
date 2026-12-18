@@ -12,15 +12,17 @@ import pytest
 from pharma_eval import bench
 from pharma_eval.agent import cli
 from pharma_eval.agent import plan as plans
-from pharma_eval.agent.config import HarnessConfig, Prices, Principal, load_principals
+from pharma_eval.agent.config import HarnessConfig, Prices
 from pharma_eval.agent.fakes import text_response, tool_response, tool_use
 from pharma_eval.agent.llm import LLMError, LLMRequestError, LLMResponse
 from pharma_eval.agent.manifest import Manifest, run_setup
 from pharma_eval.agent.registry import ToolRegistry
 from pharma_eval.agent.runner import Runner
 from pharma_eval.bench import EXIT_CAP
-from pharma_eval.records import Arm, Role, append_run, read_runs
+from pharma_eval.records import Arm, append_run, read_runs
+from pharma_eval.warehouse.principals import Principal, load_principals
 from pharma_semantic.shared.cli_common import EXIT_CONFIG, EXIT_INFRA, EXIT_OK
+from pharma_settings.roles import Role
 
 from ._harness_fakes import ENDPOINTS, PHASE, QUESTIONS, SECRET, _plan
 from ._harness_fakes import no_credentials as no_credentials

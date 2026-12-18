@@ -10,29 +10,22 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-from pharma_eval.agent.config_common import ConfigError as ConfigError
-from pharma_eval.agent.config_common import _load_yaml
-from pharma_eval.agent.config_common import normalize_host as normalize_host
 from pharma_eval.agent.config_common import require_env as require_env
-from pharma_eval.agent.principals import DATABRICKS_AUTH_TYPE as DATABRICKS_AUTH_TYPE
-from pharma_eval.agent.principals import DatabricksCredentials as DatabricksCredentials
-from pharma_eval.agent.principals import Principal as Principal
-from pharma_eval.agent.principals import (
-    SnowflakeCredentials as SnowflakeCredentials,
-)
-from pharma_eval.agent.principals import SnowflakeSignIn as SnowflakeSignIn
-from pharma_eval.agent.principals import _env_values, _unset
-from pharma_eval.agent.principals import load_principals as load_principals
-from pharma_eval.agent.principals import (
-    load_snowflake_auditor as load_snowflake_auditor,
-)
-from pharma_eval.agent.principals import (
-    missing_credentials_error as missing_credentials_error,
-)
 from pharma_eval.agent.principals import (
     resolve_application_ids as resolve_application_ids,
 )
-from pharma_eval.records import Arm, Role
+from pharma_eval.records import Arm
+from pharma_eval.warehouse.config import ConfigError, _load_yaml, normalize_host
+from pharma_eval.warehouse.principals import (
+    SNOWFLAKE_ENDPOINT_ENV,
+    DatabricksCredentials,
+    Principal,
+    SnowflakeCredentials,
+    SnowflakeEndpoint,
+    _unset,
+    missing_credentials_error,
+)
+from pharma_settings.roles import Role
 
 
 class Service(StrEnum):
@@ -150,23 +143,6 @@ class DatabricksEndpoint:
         return f"https://{self.host}"
 
 
-# The env names a Snowflake run's account, warehouse and database are read from.
-SNOWFLAKE_ENDPOINT_ENV = (
-    "SNOWFLAKE_ACCOUNT",
-    "SNOWFLAKE_WAREHOUSE",
-    "SNOWFLAKE_DATABASE",
-)
-
-
-@dataclass(frozen=True)
-class SnowflakeEndpoint:
-    """The account identifier, virtual warehouse and database a run queries."""
-
-    account: str
-    warehouse: str
-    database: str
-
-
 DEPLOYED_GOVERNANCE_SQL = "data/semantic/databricks/sql/40_governance.sql"
 SNOWFLAKE_PLAN_DIR = "runs-local/snowflake-layer"  # git-ignored
 
@@ -263,8 +239,7 @@ class HarnessConfig:
     ) -> SnowflakeEndpoint:
         """The endpoint from the SNOWFLAKE_* names, or one error naming every
         unset one."""
-        account, warehouse, database = _env_values(SNOWFLAKE_ENDPOINT_ENV, env)
-        return SnowflakeEndpoint(account, warehouse, database)
+        return SnowflakeEndpoint.from_env(env)
 
 
 def _retries(value: Any) -> int:

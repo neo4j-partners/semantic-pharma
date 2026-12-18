@@ -18,12 +18,7 @@ from typing import Any
 import pytest
 import snowflake.connector
 
-from pharma_eval.agent.config import (
-    SnowflakeEndpoint,
-)
-from pharma_eval.agent.principals import AUDITOR_BORROWED_ROLE, load_auditor_principal
-from pharma_eval.agent.sql_backends import snowflake_backend
-from pharma_eval.records import Arm, Role, append_run
+from pharma_eval.records import Arm, append_run
 from pharma_eval.scoring import cli
 from pharma_eval.scoring.audit_evidence import history_calls
 from pharma_eval.scoring.audit_history import (
@@ -33,9 +28,16 @@ from pharma_eval.scoring.audit_history import (
     StaticQueryHistory,
 )
 from pharma_eval.scoring.auditor import run_history
+from pharma_eval.warehouse.principals import (
+    AUDITOR_BORROWED_ROLE,
+    SnowflakeEndpoint,
+    load_auditor_principal,
+)
+from pharma_eval.warehouse.sql import snowflake_backend
 from pharma_eval.warehouse_names import COMMITTED_DATABASE, USE_LAYER_READER
 from pharma_semantic.shared.cli_common import DEFAULT_CONFIG
 from pharma_semantic.shared.tool_contract import ROW_LIMIT, TIMEOUT_S, Platform
+from pharma_settings.roles import Role
 
 from .audit_fixtures import START
 from .scores_fixtures import _record

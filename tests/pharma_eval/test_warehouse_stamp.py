@@ -14,12 +14,7 @@ import pytest
 from pharma_eval import bench, records
 from pharma_eval.agent import cli, prompts
 from pharma_eval.agent import plan as plans
-from pharma_eval.agent.config import (
-    ConfigError,
-    HarnessConfig,
-    WarehouseSource,
-    load_principals,
-)
+from pharma_eval.agent.config import HarnessConfig, WarehouseSource
 from pharma_eval.agent.fakes import ScriptedLLM, text_response
 from pharma_eval.agent.manifest import check_manifest, write_manifest
 from pharma_eval.agent.registry import ToolRegistry
@@ -27,6 +22,8 @@ from pharma_eval.agent.runner import Runner
 from pharma_eval.questions import load_questions
 from pharma_eval.records import Arm, RunRecord, append_run, read_runs
 from pharma_eval.scoring.report import one_warehouse
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.principals import load_principals
 
 from ._harness_fakes import QUESTIONS, _plan
 from ._harness_fakes import no_credentials as no_credentials

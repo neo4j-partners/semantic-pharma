@@ -16,8 +16,8 @@ import yaml
 
 from pharma_eval.agent.config import load_arms_config
 from pharma_eval.agent.prompts import system_prompt
-from pharma_eval.agent.sql_guard import check_read_only, semantic_fence
 from pharma_eval.records import Arm
+from pharma_eval.warehouse.sql_guard import check_read_only, semantic_fence
 from pharma_semantic.databricks import tools
 from pharma_semantic.databricks.common import (
     CERTIFICATION_TAG,

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from pharma_eval.agent.sql_guard import ReadOnlyViolationError, check_read_only
+from pharma_eval.warehouse.sql_guard import ReadOnlyViolationError, check_read_only
 
 
 @pytest.mark.parametrize(

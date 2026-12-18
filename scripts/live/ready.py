@@ -38,7 +38,7 @@ from databricks.sdk.errors import DatabricksError
 from databricks.sdk.service.catalog import Privilege
 from scripts.questions.batch_config import BatchConfig, load
 
-from pharma_eval.agent.governance_check import COMPILE, Governance
+from pharma_eval.warehouse.governance import COMPILE, Governance
 from pharma_infra.core.databricks import workspace_client
 from pharma_infra.core.roles import role_names
 from pharma_infra.databricks.grants import (

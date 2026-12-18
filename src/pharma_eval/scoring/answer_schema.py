@@ -17,7 +17,7 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from pharma_eval.agent.config import ConfigError
+from pharma_eval.warehouse.config import ConfigError
 
 KeyValue = bool | int | float | str | date | list[str | int | float | date]
 FactType = Literal["value", "set", "ranked_list", "boolean"]

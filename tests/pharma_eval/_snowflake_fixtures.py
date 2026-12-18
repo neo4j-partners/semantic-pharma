@@ -19,7 +19,7 @@ from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-from pharma_eval.agent.sql_backends import QueryResult
+from pharma_eval.warehouse.sql import QueryResult
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures/snowflake"
 SHARED = FIXTURES / "shared"

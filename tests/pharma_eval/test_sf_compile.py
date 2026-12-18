@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -19,9 +20,6 @@ import sqlglot
 from sqlglot import exp
 from sqlglot.optimizer.qualify import qualify
 
-from pharma_eval.agent.config import Principal
-from pharma_eval.agent.sf_plan import load_plan
-from pharma_eval.agent.sql_guard import semantic_fence
 from pharma_eval.sf import cli
 from pharma_eval.sf.catalog import freeze_catalog
 from pharma_eval.sf.compile import (
@@ -32,6 +30,10 @@ from pharma_eval.sf.compile import (
     write_layer,
 )
 from pharma_eval.sf.layer_names import SCHEMA
+from pharma_eval.sf.plan import load_plan
+from pharma_eval.warehouse.principals import Principal
+from pharma_eval.warehouse.sql_guard import semantic_fence
+from pharma_infra.core.context import subprocess_shell
 from pharma_semantic.neo4j.tool_policy import normalize_table_name
 from pharma_semantic.shared.tool_contract import Platform
 from pharma_settings import REPO_DIR
@@ -69,6 +71,51 @@ def test_two_compiles_write_the_same_bytes(catalog: Path, tmp_path: Path) -> Non
         argv = ["compile", "--manifest", str(MANIFEST), "--catalog", str(catalog)]
         assert cli.main([*argv, "--out", str(tmp_path / out)]) == 0
     assert _tree(tmp_path / "first") == _tree(tmp_path / "second")
+
+
+def test_compile_without_agent_or_evaluator(catalog: Path, tmp_path: Path) -> None:
+    """Compile through the public CLI in a fresh interpreter with no credentials."""
+    empty = tmp_path / "empty.env"
+    empty.touch()
+    out = tmp_path / "isolated"
+    script = """
+import sys
+for package in ("agent", "scoring", "records", "evaluation", "graph"):
+    sys.modules["pharma_eval." + package] = None
+from pharma_eval.sf.cli import main
+from pharma_eval.sf.deploy import prepare
+from pharma_eval.sf.preflight import layer_objects
+from pharma_eval.warehouse_names import COMMITTED_DATABASE
+from pharma_eval.questions import Question
+from pharma_settings.roles import Role
+from pathlib import Path
+from typing import get_type_hints
+assert get_type_hints(Question)["role"] is Role
+assert main(sys.argv[1:]) == 0
+out = Path(sys.argv[-1])
+assert prepare(out, COMMITTED_DATABASE).plan.statements
+assert layer_objects(out, COMMITTED_DATABASE).functions
+"""
+    result = subprocess_shell(
+        [
+            sys.executable,
+            "-c",
+            script,
+            "compile",
+            "--manifest",
+            str(MANIFEST),
+            "--catalog",
+            str(catalog),
+            "--out",
+            str(out),
+        ],
+        {"PHARMA_ENV_FILE": str(empty), "HOME": str(tmp_path)},
+        capture=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert (out / "deploy_plan.json").read_bytes() == (
+        COMPILED_DIR / "deploy_plan.json"
+    ).read_bytes()
 
 
 def test_a_plan_for_another_database_never_names_the_committed_one(

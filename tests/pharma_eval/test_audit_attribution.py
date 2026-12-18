@@ -17,12 +17,13 @@ from typing import Any
 
 import pytest
 
-from pharma_eval.records import Role, append_run
+from pharma_eval.records import append_run
 from pharma_eval.scoring import cli
 from pharma_eval.scoring.audit_history import HistoryStatement, StaticQueryHistory
 from pharma_eval.scoring.audit_models import AuditResult
 from pharma_eval.scoring.auditor import audit_batch, audit_transcript
 from pharma_eval.warehouse_names import COMMITTED_DATABASE
+from pharma_settings.roles import Role
 
 from .audit_fixtures import AUDITOR, START, _transcript
 from .scores_fixtures import _record

@@ -15,13 +15,14 @@ import pytest
 
 from pharma_eval import bench
 from pharma_eval.agent import prompts
-from pharma_eval.agent.config import ConfigError, HarnessConfig
+from pharma_eval.agent.config import HarnessConfig
 from pharma_eval.agent.manifest import (
     Manifest,
     check_manifest,
     holdout_sha256,
     write_manifest,
 )
+from pharma_eval.warehouse.config import ConfigError
 
 from ._harness_fakes import _plan
 

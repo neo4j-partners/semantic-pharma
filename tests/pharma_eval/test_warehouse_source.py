@@ -14,10 +14,10 @@ import pytest
 from pharma_eval.agent import cli as eval_cli
 from pharma_eval.agent.config import (
     WAREHOUSE_SOURCE_ENV,
-    ConfigError,
     WarehouseSource,
     read_warehouse_source,
 )
+from pharma_eval.warehouse.config import ConfigError
 from pharma_semantic.shared.cli_common import EXIT_CONFIG
 from pharma_settings import ENV_FILE_VAR
 

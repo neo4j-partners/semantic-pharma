@@ -30,13 +30,13 @@ import httpx
 import pytest
 from pydantic import JsonValue
 
-from pharma_eval.records import Role
 from pharma_infra import cli
 from pharma_infra.core.context import InfraError
 from pharma_infra.fabric import principals
 from pharma_load.azure_auth import AzureAuth
 from pharma_load.fabric_api import FabricApiError
 from pharma_settings import read_env_file, update_env
+from pharma_settings.roles import Role
 
 from ..azure_replay import (
     Fixture,

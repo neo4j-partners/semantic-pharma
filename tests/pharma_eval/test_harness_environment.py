@@ -13,15 +13,15 @@ from pharma_eval.agent.config import (
     NEO4J_KEYS,
     ArmConfig,
     ArmToolConfig,
-    ConfigError,
-    Principal,
     Service,
     load_arms_config,
-    load_principals,
     require_environment,
     resolve_application_ids,
 )
-from pharma_eval.records import Arm, Role
+from pharma_eval.records import Arm
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.principals import Principal, load_principals
+from pharma_settings.roles import Role
 
 from ._harness_fakes import (
     DBX_PATH,

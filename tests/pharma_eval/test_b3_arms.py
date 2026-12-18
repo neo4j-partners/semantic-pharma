@@ -15,8 +15,6 @@ from pharma_eval.agent.cli import _registries
 from pharma_eval.agent.config import (
     ArmConfig,
     ArmToolConfig,
-    ConfigError,
-    Principal,
     Service,
     arm_services,
     load_arms_config,
@@ -30,7 +28,9 @@ from pharma_eval.agent.prompts import (
     system_prompt,
 )
 from pharma_eval.agent.registry import ToolContext
-from pharma_eval.records import Arm, Role
+from pharma_eval.records import Arm
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.principals import Principal
 from pharma_semantic.shared.tool_contract import (
     ARM_D_FIXED_TOOL_SCHEMAS,
     BASE_TOOLS,
@@ -38,6 +38,7 @@ from pharma_semantic.shared.tool_contract import (
     Platform,
     ToolResult,
 )
+from pharma_settings.roles import Role
 
 ROOT = Path(__file__).resolve().parents[2]
 ARMS_YAML = ROOT / "eval/config/arms.yaml"

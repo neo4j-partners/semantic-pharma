@@ -8,11 +8,11 @@ from pathlib import Path
 import pytest
 
 from pharma_eval.agent.config import DatabricksEndpoint, HarnessConfig
-from pharma_eval.agent.principals import DatabricksCredentials, Principal
-from pharma_eval.agent.sql_backends import QueryResult, SqlExecutionError
-from pharma_eval.records import Role
+from pharma_eval.warehouse.principals import DatabricksCredentials, Principal
+from pharma_eval.warehouse.sql import QueryResult, SqlExecutionError
 from pharma_infra.core.context import Context
 from pharma_infra.databricks.warehouse import SHARED_WAREHOUSE_ID
+from pharma_settings.roles import Role
 
 _LIVE = Path(__file__).resolve().parents[2] / "scripts" / "live"
 _HOST = "adb-123.azuredatabricks.net"

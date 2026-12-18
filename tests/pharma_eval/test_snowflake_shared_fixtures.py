@@ -16,11 +16,11 @@ import pytest
 import yaml
 from pydantic import BaseModel, ValidationError
 
-from pharma_eval.agent.config import Principal, SnowflakeCredentials
 from pharma_eval.agent.fakes import FakeSqlBackend
-from pharma_eval.records import Role
 from pharma_eval.scoring.audit_history import SnowflakeQueryHistory
+from pharma_eval.warehouse.principals import Principal, SnowflakeCredentials
 from pharma_semantic.shared.tool_contract import Platform
+from pharma_settings.roles import Role
 
 from ._snowflake_fixtures import (
     COLUMNS,

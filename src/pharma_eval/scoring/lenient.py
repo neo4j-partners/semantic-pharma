@@ -26,9 +26,9 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
-from pharma_eval.agent.config import ConfigError
 from pharma_eval.scoring.answer_schema import Abs, Fact, KeyValue, Rel
 from pharma_eval.scoring.compare import GROUPING, PERCENT, fact_holds, fold
+from pharma_eval.warehouse.config import ConfigError
 
 ALIAS_TABLES = (
     ("DC", "DC_ID", "DC_NM"),

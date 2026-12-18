@@ -17,7 +17,7 @@ from typing import Any
 import numpy as np
 
 from pharma_eval.agent.loop import to_json
-from pharma_eval.agent.sql_backends import fetch_limited, plain_value
+from pharma_eval.warehouse.sql import fetch_limited, plain_value
 
 
 def test_an_array_becomes_a_json_list() -> None:

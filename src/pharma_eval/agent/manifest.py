@@ -8,8 +8,9 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from pharma_eval.agent.config import ConfigError, HarnessConfig, WarehouseSource
+from pharma_eval.agent.config import HarnessConfig, WarehouseSource
 from pharma_eval.agent.prompts import knowledge_snapshot, knowledge_text
+from pharma_eval.warehouse.config import ConfigError
 
 OUTSIDE_DOCS = ("--", ":/", ":(top,exclude)docs")
 

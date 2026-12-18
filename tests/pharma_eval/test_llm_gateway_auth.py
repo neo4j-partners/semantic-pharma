@@ -9,8 +9,9 @@ import pytest
 import requests
 from databricks.sdk import config as sdk_config
 
-from pharma_eval.agent.config import ConfigError, HarnessConfig
+from pharma_eval.agent.config import HarnessConfig
 from pharma_eval.agent.llm import DatabricksTokenAuth, Gateway, _bare_host
+from pharma_eval.warehouse.config import ConfigError
 
 from ._gateway_fakes import CLI_OFFLINE, ENDPOINT, HOST, PROFILE, FakeConfig, _harness
 

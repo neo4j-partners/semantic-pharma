@@ -9,7 +9,7 @@ A run without --live compiles the layer into runs-local/snowflake-layer and
 checks that the compiled check_policy join normalizes its key with
 the check_policy join shape. It then stops. It calls no live service.
 
-With --live it goes on with pharma-sf deploy, pharma-eval snowflake-preflight and
+With --live it goes on with pharma-sf deploy, pharma-sf preflight and
 the table fingerprints, in that order, and stops at the first step that fails.
 A deploy that fails or loses its connection must be run again before anything
 else, because the layer can be left half built.
@@ -25,8 +25,12 @@ import argparse
 import os
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import dev_steps  # type: ignore[import-not-found]
+if TYPE_CHECKING:
+    from scripts.dev import dev_steps
+else:
+    import dev_steps
 
 from pharma_infra.neo4j.aura_ids import scratch_dir
 
@@ -60,7 +64,7 @@ def live_steps(plan_dir: Path) -> tuple[dev_steps.Step, ...]:
         ),
         dev_steps.Step(
             "preflight",
-            (*UV, "pharma-eval", "snowflake-preflight", "--plan-dir", plan),
+            (*UV, "pharma-sf", "preflight", "--plan-dir", plan),
             1800,
         ),
         dev_steps.Step(

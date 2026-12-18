@@ -13,16 +13,17 @@ from typing import Any
 import pytest
 
 from pharma_eval.agent.arm_adapters import GuardedExecutor
-from pharma_eval.agent.config import ConfigError, Principal
 from pharma_eval.agent.fakes import FakeSqlBackend
-from pharma_eval.agent.sql_backends import SqlExecutionError
-from pharma_eval.agent.sql_guard import ReadOnlyViolationError, check_read_only
-from pharma_eval.records import Role
 from pharma_eval.scoring.audit_history import HistoryStatement, StaticQueryHistory
 from pharma_eval.scoring.auditor import Auditor, audit_transcript
 from pharma_eval.scoring.session_audit import check_sessions
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.principals import Principal
+from pharma_eval.warehouse.sql import SqlExecutionError
+from pharma_eval.warehouse.sql_guard import ReadOnlyViolationError, check_read_only
 from pharma_eval.warehouse_names import COMMITTED_DATABASE, USE_LAYER_READER
 from pharma_semantic.shared.tool_contract import Platform
+from pharma_settings.roles import Role
 
 from .audit_fixtures import START
 

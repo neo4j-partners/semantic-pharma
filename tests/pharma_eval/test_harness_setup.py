@@ -10,22 +10,20 @@ import pytest
 
 from pharma_eval.agent import cli
 from pharma_eval.agent.base_tools import TableCatalog
-from pharma_eval.agent.config import (
-    DATABRICKS_AUTH_TYPE,
-    ConfigError,
-    DatabricksCredentials,
-    DatabricksEndpoint,
-    Principal,
-    load_harness_config,
-    load_principals,
-    normalize_host,
-)
+from pharma_eval.agent.config import DatabricksEndpoint, load_harness_config
 from pharma_eval.agent.registry import ToolError
 from pharma_eval.agent.sql_backends import (
     databricks_backend,
 )
 from pharma_eval.questions import load_questions
-from pharma_eval.records import Role
+from pharma_eval.warehouse.config import ConfigError, normalize_host
+from pharma_eval.warehouse.principals import (
+    DATABRICKS_AUTH_TYPE,
+    DatabricksCredentials,
+    Principal,
+    load_principals,
+)
+from pharma_settings.roles import Role
 
 from ._harness_fakes import HOST, SECRET
 from ._harness_fakes import offline_sdk as offline_sdk

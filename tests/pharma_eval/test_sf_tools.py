@@ -23,8 +23,6 @@ from pharma_eval.agent.arm_tools import ArmDeps, build_registry, tool_shape
 from pharma_eval.agent.base_tools import BaseTools
 from pharma_eval.agent.cli import _registries
 from pharma_eval.agent.config import (
-    ConfigError,
-    Principal,
     WarehouseSource,
     load_arms_config,
     load_harness_config,
@@ -32,17 +30,19 @@ from pharma_eval.agent.config import (
 from pharma_eval.agent.fakes import dry_run_catalog
 from pharma_eval.agent.prompts import system_prompt
 from pharma_eval.agent.registry import ToolContext
-from pharma_eval.agent.sf_plan import (
+from pharma_eval.records import Arm
+from pharma_eval.scoring.auditor import AuditCall, Auditor, AuditStatement
+from pharma_eval.sf.plan import (
     PLAN_FILE,
     SNAPSHOT_FILE,
     deployed_snapshot,
     layer_snapshot,
     load_plan,
 )
-from pharma_eval.agent.sql_backends import QueryResult
-from pharma_eval.agent.sql_guard import check_read_only
-from pharma_eval.records import Arm, Role
-from pharma_eval.scoring.auditor import AuditCall, Auditor, AuditStatement
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.principals import Principal
+from pharma_eval.warehouse.sql import QueryResult
+from pharma_eval.warehouse.sql_guard import check_read_only
 from pharma_eval.warehouse_names import SnowflakeNames
 from pharma_semantic.databricks import tools as dbx_tools
 from pharma_semantic.shared.cli_common import DEFAULT_CONFIG
@@ -54,6 +54,7 @@ from pharma_semantic.shared.tool_contract import (
 )
 from pharma_settings import REPO_DIR
 from pharma_settings.resources import DEFAULT_NAMES
+from pharma_settings.roles import Role
 
 DB = "NEO4J_FIELD_SEMANTIC_PHARMA"
 LAYER = f"{DB}.PHARMA_SEMANTIC"

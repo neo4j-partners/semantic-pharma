@@ -15,9 +15,9 @@ from typing import Any
 
 import yaml
 
-from pharma_eval.records import Role
 from pharma_infra.core.context import REPO_DIR, InfraConfigError
 from pharma_settings.resources import principal_name
+from pharma_settings.roles import Role
 
 PRINCIPALS_YAML = REPO_DIR / "eval" / "config" / "principals.yaml"
 

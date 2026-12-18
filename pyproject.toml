@@ -17,8 +17,15 @@ dependencies = [
     "httpx>=0.28.1",
     "httpx2",
     "jsonschema",
+    "langchain>=1.7.0",
+    "langchain-core>=1.9.5",
+    "langchain-openai>=1.8.11",
+    "langgraph>=1.3.4",
+    "langgraph-checkpoint>=4.4.1",
+    "langgraph-checkpoint-sqlite>=3.2.0",
     "microsoft-kiota-abstractions>=1.18.0",
     "microsoft-kiota-authentication-azure>=1.18.0",
+    "mlflow>=3.18.2",
     "msgraph-core>=1.5.2",
     "msgraph-sdk>=1.65.0",
     "mssql-python",
@@ -40,6 +47,7 @@ pharma-knowledge = "pharma_semantic.shared.cli:main"
 pharma-dbx = "pharma_semantic.databricks.cli:main"
 pharma-neo = "pharma_semantic.neo4j.cli:main"
 pharma-eval = "pharma_eval.agent.cli:main"
+pharma-candidate = "pharma_eval.candidate:main"
 pharma-score = "pharma_eval.scoring.cli:main"
 pharma-bench = "pharma_eval.bench:main"
 pharma-infra = "pharma_infra.cli:main"
@@ -49,12 +57,7 @@ pharma-sf = "pharma_eval.sf.cli:main"
 dev = [
     "deptry>=0.25.1",
     "import-linter>=2.17",
-    "langchain>=1.7.0",
     "langchain-ollama>=1.2.0",
-    "langchain-openai>=1.8.11",
-    "langgraph>=1.3.4",
-    "langgraph-checkpoint-sqlite>=3.2.0",
-    "mlflow>=3.18.2",
     "mypy",
     "pip-audit>=2.10.1",
     "pre-commit>=4.7",
@@ -79,6 +82,10 @@ packages = [
     "src/pharma_infra",
     "src/pharma_settings",
 ]
+
+[tool.hatch.build.targets.wheel.force-include]
+"semantic/databricks/governance/40_governance.sql" = "pharma_eval/warehouse/40_governance.sql"
+"semantic/shared/knowledge/policies.yaml" = "pharma_eval/warehouse/policies.yaml"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -157,14 +164,12 @@ max-complexity = 10
 "src/pharma_eval/agent/config.py" = ["ANN401"]
 "src/pharma_eval/agent/gateway.py" = ["ANN401", "PLC0415"]
 "src/pharma_eval/agent/genie.py" = ["ANN401", "PLC0415"]
-"src/pharma_eval/agent/governance_check.py" = ["S608"]
-"src/pharma_eval/agent/infra.py" = ["PLC0415", "S105"]
+"src/pharma_eval/agent/infra.py" = ["PLC0415"]
 "src/pharma_eval/agent/llm.py" = ["ANN401", "PLC0415", "PLR0913"]
 "src/pharma_eval/agent/loop.py" = ["ANN401", "PLR0913"]
-"src/pharma_eval/agent/principals.py" = ["ANN401", "PLC0415"]
 "src/pharma_eval/agent/registry.py" = ["ANN401"]
 "src/pharma_eval/agent/runner.py" = ["PLR0913", "PLR0917"]
-"src/pharma_eval/agent/sql_backends.py" = ["ANN401", "BLE001", "PLC0415"]
+"src/pharma_eval/agent/sql_backends.py" = ["ANN401", "PLC0415"]
 "src/pharma_eval/scoring/audit_evidence.py" = ["ANN401"]
 "src/pharma_eval/scoring/audit_history.py" = ["S608"]
 "src/pharma_eval/scoring/auditor.py" = ["ANN401"]
@@ -404,20 +409,52 @@ name = "pharma_eval is layered"
 type = "layers"
 containers = ["pharma_eval"]
 exhaustive = true
-layers = ["(bench)", "sf", "scoring", "agent", "fingerprints", "questions", "records", "holdout_key", "snowflake_catalog", "warehouse_names", "budget"]
+layers = [
+    "(bench)",
+    "scoring",
+    "agent",
+    "candidate",
+    "sf | graph",
+    "evaluation | tools",
+    "experiment",
+    "tool_context",
+    "fingerprints",
+    "questions",
+    "records",
+    "holdout_key",
+    "snowflake_catalog",
+    "warehouse",
+    "warehouse_names",
+    "budget",
+]
+
+[[tool.importlinter.contracts]]
+id = "candidate-blind"
+name = "Execution and design cannot import evaluation, keys or legacy records"
+type = "forbidden"
+source_modules = [
+    "pharma_eval.graph",
+    "pharma_eval.sf",
+    "pharma_eval.tools",
+    "pharma_eval.experiment",
+    "pharma_eval.tool_context",
+]
+forbidden_modules = [
+    "pharma_eval.evaluation",
+    "pharma_eval.records",
+    "pharma_eval.holdout_key",
+    "pharma_data.golden",
+]
 
 [[tool.importlinter.contracts]]
 id = "scoring-arm-neutral"
-name = "pharma_eval.scoring imports no arm"
+name = "Scoring and evaluation import no arm"
 type = "forbidden"
-source_modules = ["pharma_eval.scoring"]
+source_modules = ["pharma_eval.scoring", "pharma_eval.evaluation"]
 forbidden_modules = ["pharma_semantic.databricks", "pharma_semantic.neo4j"]
 ignore_imports = [
     # An existing import. A new one fails.
     "pharma_eval.scoring.audit_history -> pharma_semantic.databricks.common",
-    # An existing import, which scoring.auditor reaches through
-    # agent.governance_check. A new one fails.
-    "pharma_eval.agent.governance_check -> pharma_semantic.databricks.common",
 ]
 
 # The Databricks code may import the Fabric code, for federation and the smoke
@@ -444,6 +481,12 @@ forbidden_modules = [
     "duckdb",
     "httpx",
     "httpx2",
+    "langchain",
+    "langchain_core",
+    "langchain_ollama",
+    "langchain_openai",
+    "langgraph",
+    "mlflow",
     "msgraph",
     "mssql_python",
     "neo4j",
@@ -463,6 +506,12 @@ forbidden_modules = [
     "duckdb",
     "httpx",
     "httpx2",
+    "langchain",
+    "langchain_core",
+    "langchain_ollama",
+    "langchain_openai",
+    "langgraph",
+    "mlflow",
     "msgraph",
     "mssql_python",
     "neo4j",

@@ -10,7 +10,6 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from pharma_eval.agent.config import ConfigError
 from pharma_eval.questions import Question, load_questions
 from pharma_eval.records import Arm, ExecutedStatement, RunRecord, read_runs
 from pharma_eval.scoring.answer_schema import AnswerSchema, load_answer_schema
@@ -19,6 +18,7 @@ from pharma_eval.scoring.audit_history import QueryHistorySource
 from pharma_eval.scoring.auditor import load_transcript, run_history
 from pharma_eval.scoring.route import RouteKey, load_route_key
 from pharma_eval.scoring.scores import genie_missing, latest_runs
+from pharma_eval.warehouse.config import ConfigError
 from pharma_semantic.shared.tool_contract import Platform
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 

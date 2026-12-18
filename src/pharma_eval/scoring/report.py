@@ -67,7 +67,7 @@ import numpy as np
 import yaml
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
-from pharma_eval.agent.config import ConfigError, HarnessConfig, Prices
+from pharma_eval.agent.config import HarnessConfig, Prices
 from pharma_eval.agent.cost import cost_usd
 from pharma_eval.agent.plan import Plan, finished_ids, infra_stop, planned_runs
 from pharma_eval.records import B2_ARMS, FAILURES, Arm, RunRecord, read_runs
@@ -75,6 +75,7 @@ from pharma_eval.scoring import context, scores, scoring_files
 from pharma_eval.scoring.answer_schema import Fact, FactType
 from pharma_eval.scoring.compare import fact_holds
 from pharma_eval.scoring.scoring_files import questions
+from pharma_eval.warehouse.config import ConfigError
 from pharma_semantic.shared.cli_common import DEFAULT_CONFIG
 from pharma_settings import REPO_DIR
 

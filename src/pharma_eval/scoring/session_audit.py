@@ -20,13 +20,14 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from pharma_eval.agent.config import ConfigError
-from pharma_eval.agent.sql_guard import strip_sql
-from pharma_eval.records import SNOWFLAKE_LAYER_ARMS, Arm, Role
+from pharma_eval.records import SNOWFLAKE_LAYER_ARMS, Arm
 from pharma_eval.scoring.audit_evidence import calls_from_transcript, normal_sql
 from pharma_eval.scoring.audit_history import HistoryStatement, QueryHistorySource
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.sql_guard import strip_sql
 from pharma_eval.warehouse_names import USE_LAYER_READER
 from pharma_semantic.shared.tool_contract import TIMEOUT_S, Platform
+from pharma_settings.roles import Role
 
 _SLACK = timedelta(seconds=30)
 # A tool call's statement can start this long after the call did.

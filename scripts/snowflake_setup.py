@@ -38,18 +38,18 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
-from pharma_eval.agent.principals import (
+from pharma_eval.sf.catalog import NATIVE_CATALOG
+from pharma_eval.sf.plan import (
+    LAYER_SCHEMA,
+    PLAN_FILE,
+    SNAPSHOT_FILE,
+)
+from pharma_eval.warehouse.principals import (
     SnowflakeCredentials,
     load_deployer_principal,
     load_principals,
     load_snowflake_auditor,
 )
-from pharma_eval.agent.sf_plan import (
-    LAYER_SCHEMA,
-    PLAN_FILE,
-    SNAPSHOT_FILE,
-)
-from pharma_eval.sf.catalog import NATIVE_CATALOG
 from pharma_eval.warehouse_names import COMMITTED_DATABASE, TABLES_CONTRACT
 from pharma_infra.core.context import REPO_DIR, Context, InfraConfigError, InfraError
 from pharma_load.content_hash import file_problem
@@ -95,7 +95,7 @@ SNOW_SQL = ("snow", "sql", "--enable-templating", "NONE")
 # snow lets these override the connection, so it never sees the ones in .env.
 HARNESS_ONLY = ("SNOWFLAKE_ACCOUNT", "SNOWFLAKE_WAREHOUSE", "SNOWFLAKE_DATABASE")
 SF_CLI = (sys.executable, "-m", "pharma_eval.sf.cli")
-PREFLIGHT = (sys.executable, "-m", "pharma_eval.agent.cli", "snowflake-preflight")
+PREFLIGHT = (*SF_CLI, "preflight")
 
 
 @dataclass(frozen=True)

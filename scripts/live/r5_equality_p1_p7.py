@@ -34,11 +34,11 @@ sys.path.append(str(Path(__file__).resolve().parents[2]))
 
 from scripts.live.r5_equality import _compare, _sorted
 
-from pharma_eval.records import Role
 from pharma_semantic.shared.knowledge import load_knowledge
 from pharma_semantic.shared.reference_sql import REFERENCE_COLUMNS, reference_input
 from pharma_semantic.shared.tool_contract import TOOL_PAIRS, ToolResult
 from pharma_settings.resources import ResourceNames
+from pharma_settings.roles import Role
 
 Executor = Callable[[str, dict[str, Any], Role], ToolResult]
 DirectSql = Callable[[str, Mapping[str, str | None], Role], ToolResult]

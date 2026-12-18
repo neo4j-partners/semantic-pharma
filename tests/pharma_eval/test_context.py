@@ -8,11 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from pharma_eval.agent.config import ConfigError
 from pharma_eval.records import Arm, read_runs
 from pharma_eval.scoring import context, report, scoring_files
 from pharma_eval.scoring.context import RunContext, RunCost, TokenUsage
 from pharma_eval.scoring.scores import UNREAD_VERDICT
+from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse_names import COMMITTED_DATABASE as DB
 from pharma_semantic.shared.tool_contract import UC_DESCRIBE_TOOLS, Platform
 

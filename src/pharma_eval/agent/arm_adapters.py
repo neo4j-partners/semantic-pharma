@@ -30,11 +30,12 @@ from typing import Any
 from neo4j.exceptions import DriverError, Neo4jError
 
 from pharma_eval.agent import sf_tools
-from pharma_eval.agent.config import ConfigError, Principal
-from pharma_eval.agent.infra import infra_error, is_infra_failure
 from pharma_eval.agent.registry import ToolContext, ToolError, ToolHandler
-from pharma_eval.agent.sql_backends import QueryResult, SqlBackend, SqlExecutionError
-from pharma_eval.agent.sql_guard import ReadOnlyViolationError, check_read_only
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.errors import infra_error, is_infra_failure
+from pharma_eval.warehouse.principals import Principal
+from pharma_eval.warehouse.sql import QueryResult, SqlBackend, SqlExecutionError
+from pharma_eval.warehouse.sql_guard import ReadOnlyViolationError, check_read_only
 from pharma_eval.warehouse_names import SnowflakeNames
 from pharma_semantic.databricks import tools as dbx_tools
 from pharma_semantic.neo4j.config import Neo4jSettings, SettingsError

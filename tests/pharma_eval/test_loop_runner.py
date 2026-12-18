@@ -13,7 +13,7 @@ from pharma_eval.agent import runner as runner_module
 from pharma_eval.agent.base_tools import BaseTools
 from pharma_eval.agent.cli import _registries, print_record, read_layer_snapshot
 from pharma_eval.agent.cli import main as eval_main
-from pharma_eval.agent.config import ConfigError, HarnessConfig, Prices, load_principals
+from pharma_eval.agent.config import HarnessConfig, Prices
 from pharma_eval.agent.cost import Usage, cost_usd
 from pharma_eval.agent.fakes import (
     FakeClock,
@@ -40,12 +40,14 @@ from pharma_eval.records import (
     B2_ARMS,
     CONTEXT_TOO_LONG,
     Arm,
-    Role,
     RunRecord,
     ToolUse,
     read_runs,
 )
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.principals import load_principals
 from pharma_semantic.shared.tool_contract import Platform, ToolResult
+from pharma_settings.roles import Role
 
 
 def _registry() -> ToolRegistry:

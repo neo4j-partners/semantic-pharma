@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from pharma_eval.agent import config as eval_config
+from pharma_eval.warehouse import config as eval_config
 from pharma_load import config as load_config
 from pharma_semantic.neo4j.config import SettingsError
 from pharma_semantic.shared import errors

@@ -47,16 +47,24 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from functools import cache
+from pathlib import Path
 
-from pharma_eval.agent.registry import ToolError
 from pharma_semantic.shared.knowledge import (
     REPO_KNOWLEDGE_DIR,
     AuditorFlags,
     KnowledgeError,
-    load_knowledge,
+    load_policies,
 )
 from pharma_semantic.shared.tool_contract import Platform
 from pharma_settings.resources import ResourceNames
+
+# Wheels ship the canonical policy file beside this module. Source checkouts
+# use the repository copy directly, without loading unrelated knowledge files.
+_POLICY_DIR = (
+    Path(__file__).parent
+    if Path(__file__).with_name("policies.yaml").is_file()
+    else REPO_KNOWLEDGE_DIR
+)
 
 _ALLOWED_FIRST = frozenset({"SELECT", "WITH"})
 _FORBIDDEN = frozenset(
@@ -143,7 +151,7 @@ _MODEL_CALL = re.compile(
 )
 
 
-class ReadOnlyViolationError(ToolError, ValueError):
+class ReadOnlyViolationError(ValueError):
     """Raised when SQL is not a single read-only statement."""
 
 
@@ -575,7 +583,7 @@ def semantic_fence(
 def _semantic_fence(resources: ResourceNames) -> SemanticFence:
     flags = [
         p.auditor_flags
-        for p in load_knowledge(REPO_KNOWLEDGE_DIR).policies
+        for p in load_policies(_POLICY_DIR)
         if p.auditor_flags is not None
     ]
     if len(flags) != 1:

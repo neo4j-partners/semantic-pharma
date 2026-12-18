@@ -13,8 +13,9 @@ from urllib.parse import urlsplit
 
 import httpx2
 
-from pharma_eval.agent.config import DATABRICKS_PROFILE_ENV, ConfigError, HarnessConfig
-from pharma_eval.agent.infra import is_infra_failure
+from pharma_eval.agent.config import DATABRICKS_PROFILE_ENV, HarnessConfig
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.errors import is_infra_failure
 from pharma_settings.databricks_profiles import (
     DatabricksProfile,
     ProfileError,

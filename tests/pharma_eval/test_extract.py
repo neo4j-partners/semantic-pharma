@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from pharma_eval.agent.config import ConfigError, load_arms_config
+from pharma_eval.agent.config import load_arms_config
 from pharma_eval.agent.fakes import FAKE_USAGE, text_response
 from pharma_eval.agent.llm import LLMError, LLMRequestError, LLMResponse
 from pharma_eval.records import Arm
@@ -19,6 +19,7 @@ from pharma_eval.scoring.extract import (
     Extractor,
     Scrubber,
 )
+from pharma_eval.warehouse.config import ConfigError
 from pharma_settings.resources import ResourceNames
 
 ANSWER = "Plant Zeta shipped 4,217 units.\nThe   top lots were Q-ALPHA then Q-BETA."

@@ -12,17 +12,17 @@ from databricks.sql import exc as dbsql
 from neo4j.exceptions import ConfigurationError, ServiceUnavailable, SessionExpired
 
 from pharma_eval.agent import arm_adapters
-from pharma_eval.agent.config import Principal
 from pharma_eval.agent.genie import GenieAdapter, SdkGenieClient
-from pharma_eval.agent.infra import (
+from pharma_eval.agent.registry import ToolContext, ToolError
+from pharma_eval.warehouse.errors import (
     InfraError,
     _http_status,
     error_text,
     infra_error,
     is_infra_failure,
 )
-from pharma_eval.agent.registry import ToolContext, ToolError
-from pharma_eval.agent.sql_backends import SqlExecutionError, SqlTimeoutError
+from pharma_eval.warehouse.principals import Principal
+from pharma_eval.warehouse.sql import SqlExecutionError, SqlTimeoutError
 from pharma_semantic.shared.tool_contract import ToolResult
 
 from ._infra_fakes import Connector, _databricks, _raised_from

@@ -12,8 +12,9 @@ from typing import Any
 
 import pytest
 
-from pharma_eval.records import Arm, Role
+from pharma_eval.records import Arm
 from pharma_semantic.shared.tool_contract import ToolResult
+from pharma_settings.roles import Role
 
 ROOT = Path(__file__).resolve().parents[2]
 W, K, D, N, G = (

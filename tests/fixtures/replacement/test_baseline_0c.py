@@ -11,18 +11,12 @@ from typing import Any
 import pytest
 import yaml
 
-from pharma_eval.agent.config import ConfigError
-from pharma_eval.records import (
-    Arm,
-    ExecutedStatement,
-    Role,
-    RunRecord,
-    append_run,
-    read_runs,
-)
+from pharma_eval.records import Arm, ExecutedStatement, RunRecord, append_run, read_runs
 from pharma_eval.scoring import cli, report, scores
 from pharma_eval.scoring.auditor import Auditor, audit_transcript
+from pharma_eval.warehouse.config import ConfigError
 from pharma_semantic.shared.tool_contract import Platform
+from pharma_settings.roles import Role
 
 BASELINE = yaml.safe_load(
     Path(__file__).with_name("baseline-0c.yaml").read_text(encoding="utf-8")

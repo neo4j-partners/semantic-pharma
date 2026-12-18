@@ -16,19 +16,19 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from pharma_eval.agent.sf_plan import (
-    PHASES,
-    PLAN_FILE,
-    SNAPSHOT_FILE,
-    DeployPlan,
-    Statement,
-)
 from pharma_eval.sf.layer_functions import Function, functions
 from pharma_eval.sf.layer_names import DATA_READER_ROLE, READER_ROLE, SCHEMA, Layer
 from pharma_eval.sf.layer_tables import (
     metadata_statements,
     reference_tables,
     table_statements,
+)
+from pharma_eval.sf.plan import (
+    PHASES,
+    PLAN_FILE,
+    SNAPSHOT_FILE,
+    DeployPlan,
+    Statement,
 )
 from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.shared.knowledge import load_knowledge

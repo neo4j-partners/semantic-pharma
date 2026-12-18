@@ -15,13 +15,13 @@ import pytest
 
 from pharma_eval.agent.cli_check import model_client
 from pharma_eval.agent.config import (
-    ConfigError,
     HarnessConfig,
     LLMRoute,
     LLMSettings,
     load_harness_config,
 )
 from pharma_eval.agent.llm import AnthropicMessagesClient, Gateway, LLMRequestError
+from pharma_eval.warehouse.config import ConfigError
 
 from ._gateway_fakes import ENDPOINT, HOST, PROFILE, _ask
 

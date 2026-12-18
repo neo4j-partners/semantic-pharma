@@ -19,8 +19,8 @@ from pharma_eval.agent.cli import table_catalog_path
 from pharma_eval.agent.config import HarnessConfig, WarehouseSource
 from pharma_eval.agent.fakes import FakeSqlBackend
 from pharma_eval.agent.registry import ToolContext, ToolRegistry
-from pharma_eval.agent.sql_backends import QueryResult
 from pharma_eval.snowflake_catalog import SNOWFLAKE_CATALOG
+from pharma_eval.warehouse.sql import QueryResult
 from pharma_semantic.shared.tool_contract import (
     BASE_TOOL_SCHEMAS,
     SNOWFLAKE_BASE_TOOL_SCHEMAS,

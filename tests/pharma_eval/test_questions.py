@@ -7,8 +7,8 @@ from typing import Any
 import pytest
 
 from pharma_eval.agent import cli
-from pharma_eval.agent.config import ConfigError
 from pharma_eval.questions import Question, QuestionSetError, load_questions
+from pharma_eval.warehouse.config import ConfigError
 from pharma_semantic.shared.cli_common import EXIT_CONFIG
 
 

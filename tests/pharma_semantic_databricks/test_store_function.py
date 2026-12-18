@@ -13,16 +13,18 @@ from sqlglot import exp
 from pharma_eval.agent import fakes
 from pharma_eval.agent.base_tools import BaseTools
 from pharma_eval.agent.cli import _registries
-from pharma_eval.agent.config import Principal, load_arms_config
+from pharma_eval.agent.config import load_arms_config
 from pharma_eval.agent.genie import GenieAdapter
 from pharma_eval.agent.registry import ToolContext
-from pharma_eval.records import Arm, Role
+from pharma_eval.records import Arm
+from pharma_eval.warehouse.principals import Principal
 from pharma_infra.core.names import PHARMA_ROLES
 from pharma_infra.core.templates import sql_statements
 from pharma_infra.databricks.grants import GRANTS_PHARMA_SQL
 from pharma_semantic.databricks.common import CONTEXT_STORE, JOIN_PATHS_FUNCTION
 from pharma_semantic.databricks.common import CONTEXT_STORE_FUNCTION as FN
 from pharma_semantic.shared.tool_contract import Platform
+from pharma_settings.roles import Role
 
 ROOT = Path(__file__).resolve().parents[2]
 CALLER = (

@@ -3,18 +3,15 @@ from pathlib import Path
 
 import pytest
 
-from pharma_eval.agent.config import (
-    ConfigError,
-    Prices,
-    load_harness_config,
-    load_principals,
-)
+from pharma_eval.agent.config import Prices, load_harness_config
 from pharma_eval.agent.cost import Usage, call_cost
 from pharma_eval.agent.fakes import ScriptedLLM, text_response, tool_response, tool_use
 from pharma_eval.agent.registry import ToolRegistry
 from pharma_eval.agent.runner import Runner, RunSpec
 from pharma_eval.questions import load_questions
 from pharma_eval.records import Arm
+from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.principals import load_principals
 
 CONFIG = Path(__file__).resolve().parents[2] / "eval/config"
 HAIKU = load_harness_config(CONFIG / "haiku/harness.yaml")

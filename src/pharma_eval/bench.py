@@ -33,14 +33,11 @@ from pathlib import Path
 
 from pharma_eval.agent import cli
 from pharma_eval.agent import plan as plans
-from pharma_eval.agent.config import (
-    ConfigError,
-    WarehouseSource,
-    load_harness_config,
-)
+from pharma_eval.agent.config import WarehouseSource, load_harness_config
 from pharma_eval.agent.manifest import write_manifest
 from pharma_eval.agent.runner import Runner, sql_timeouts
 from pharma_eval.records import RunRecord, read_runs
+from pharma_eval.warehouse.config import ConfigError
 from pharma_semantic.shared.cli_common import EXIT_INFRA, EXIT_OK
 
 EXIT_CAP = 4
