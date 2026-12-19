@@ -227,6 +227,12 @@ class FakeAccount:
         self.account_values: tuple[Any, ...] = (LOCATOR, ACCOUNT_NAME)
         """CURRENT_ACCOUNT() and CURRENT_ACCOUNT_NAME() of every session."""
         self.hierarchy: list[dict[str, object]] = _hierarchy_rows()
+        self.sees_reader_grants = set(GRANT_ROLES)
+        """Roles SHOW GRANTS TO ROLE <reader> lists the object grants for.
+
+        Snowflake lists only objects the current role holds a privilege on, or
+        all of them with MANAGE GRANTS. Live, USERADMIN saw none of the ten.
+        """
         """What SHOW GRANTS TO ROLE <reader> INCLUDE HIERARCHY lists."""
 
     def connect(self, role: str, warehouse: str | None) -> FakeConnection:
@@ -308,6 +314,11 @@ class FakeAccount:
             raise _refusal(stage_b.ERRNO_ROLE_NOT_GRANTED)
         if sql.startswith("GRANT ") and not sql.startswith("GRANT ROLE "):
             return self._grant(conn, sql)
+        if (
+            sql == f"SHOW GRANTS TO ROLE {READER_ROLE}"
+            and conn.role not in self.sees_reader_grants
+        ):
+            return GRANT_COLUMNS, []
         return self._identity_statement(sql)
 
     def _grant(
@@ -1571,6 +1582,51 @@ def test_step_b_switches_to_the_second_grant_role_once_and_passes(
     )
     doubled = [n for n in report.notes if "is granted once by each of" in n]
     assert len(doubled) == (4 if rows_per_key == 2 else 0)
+
+
+@pytest.mark.parametrize("chosen", GRANT_ROLES)
+def test_step_b_reads_the_reader_grants_as_the_grant_role_not_the_identity_role(
+    account: FakeAccount, public_key: PublicKey, chosen: str
+) -> None:
+    if chosen == "PHARMA_DEPLOYER":
+        account.manages_grants = set()
+    assert IDENTITY_ROLE not in account.sees_reader_grants
+
+    report = _step_b(account, public_key)
+
+    assert (report.verdict, report.exit_code) == ("pass", 0), report.reason
+    reads = [
+        s.role
+        for s in report.statements
+        if s.sql == f"SHOW GRANTS TO ROLE {READER_ROLE}"
+    ]
+    assert reads == [chosen]
+    assert not any("is granted once by each of" in n for n in report.notes)
+
+
+def test_step_b_switch_reads_what_is_granted_as_the_second_grant_role(
+    account: FakeAccount, public_key: PublicKey
+) -> None:
+    account.grant_limit["SECURITYADMIN"] = 4
+
+    report = _step_b(account, public_key)
+
+    assert (report.verdict, report.exit_code) == ("pass", 0), report.reason
+    reads = [
+        s.role
+        for s in report.statements
+        if s.sql == f"SHOW GRANTS TO ROLE {READER_ROLE}"
+    ]
+    assert reads == ["PHARMA_DEPLOYER", "PHARMA_DEPLOYER"]
+    first = {
+        s.sql
+        for s in _grant_sql(report)
+        if s.role == "SECURITYADMIN" and s.outcome == "ok"
+    }
+    second = [s.sql for s in _grant_sql(report) if s.role == "PHARMA_DEPLOYER"]
+    assert len(first) == 4
+    assert len(second) == 6
+    assert first.isdisjoint(second)
 
 
 def test_step_b_both_grant_roles_refused_after_the_creates_is_a_fault(

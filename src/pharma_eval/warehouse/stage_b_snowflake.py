@@ -1311,10 +1311,10 @@ def _run_step_b(
         identity = opened(IDENTITY_ROLE, "identity")
         _refuse_existing(identity)
         _create_reader(identity, public_key, made)
-        _grant_all(
+        used = _grant_all(
             identity, granter, chosen=chosen, held=held, made=made, report=report
         )
-        _check_reader(identity, public_key, report)
+        _check_reader(identity, granter(used), public_key, report)
     except _GrantsRefused as error:
         report.verdict = "fault"
         report.reason = f"{error}. {made.text()}"
@@ -1430,9 +1430,10 @@ def _grant_all(  # noqa: PLR0913 - the sessions, the plan and the record
     held: frozenset[str],
     made: _Made,
     report: StepReport,
-) -> None:
+) -> str:
     """The ten grants as chosen. On a refusal, the next held role in order
-    reads what is granted and sends only what is missing, once."""
+    reads what is granted and sends only what is missing, once. Returns the
+    grant role that sent the last grant."""
     try:
         for _, sql in planned_grants():
             granter(chosen).rows(sql)
@@ -1440,13 +1441,13 @@ def _grant_all(  # noqa: PLR0913 - the sessions, the plan and the record
     except StageBStop as error:
         first = str(error)
     else:
-        return
+        return chosen
     later = GRANT_ROLES[GRANT_ROLES.index(chosen) + 1 :]
     second = next((role for role in later if role in held), None)
     if second is None:
         raise _GrantsRefused(f"{first}; no later grant role is held to switch to")
     report.notes.append(f"grant role switched from {chosen} to {second}: {first}")
-    present = {g.key for g in _role_grants(identity)}
+    present = {g.key for g in _role_grants(granter(second))}
     try:
         for key, sql in planned_grants():
             if key in present:
@@ -1455,9 +1456,18 @@ def _grant_all(  # noqa: PLR0913 - the sessions, the plan and the record
             made.grants.append(sql)
     except StageBStop as error:
         raise _GrantsRefused(f"{first}; then {error}") from error
+    return second
 
 
 def _role_grants(session: Session) -> list[RoleGrantRow]:
+    """The reader role's grants, read as a grant role.
+
+    SHOW GRANTS lists only objects the current role holds a privilege on, or
+    every object with MANAGE GRANTS. The identity role holds neither on the
+    ten objects, so live it saw none. The grant role passed the precheck:
+    SECURITYADMIN through MANAGE GRANTS, PHARMA_DEPLOYER through OWNERSHIP
+    of each object. So the session must be the chosen grant role.
+    """
     return _models(
         RoleGrantRow,
         session.rows(f"SHOW GRANTS TO ROLE {READER_ROLE}"),
@@ -1544,8 +1554,15 @@ def _refuse_existing(identity: Session) -> None:
         raise StageBStop(f"the user {READER_USER} already exists")
 
 
-def _check_reader(session: Session, key: PublicKey, report: StepReport) -> None:
-    """The reader holds exactly its one role, ten grants and a key, no password."""
+def _check_reader(
+    session: Session, grants_as: Session, key: PublicKey, report: StepReport
+) -> None:
+    """The reader holds exactly its one role, ten grants and a key, no password.
+
+    The role, user and ownership reads run as the identity role, which owns
+    the role and the user. The ten object grants are read as grants_as, the
+    grant role that sent the last grant, which can see the objects.
+    """
     rows = _models(
         UserGrantRow,
         session.rows(f"SHOW GRANTS TO USER {READER_USER}"),
@@ -1570,7 +1587,7 @@ def _check_reader(session: Session, key: PublicKey, report: StepReport) -> None:
             f"{READER_ROLE} is held by "
             f"{[(r.granted_to, r.grantee_name) for r in holders]}"
         )
-    _check_role_grants(_role_grants(session), report)
+    _check_role_grants(_role_grants(grants_as), report)
     owners = _models(
         RoleGrantRow,
         session.rows(f"SHOW GRANTS ON ROLE {READER_ROLE}"),
