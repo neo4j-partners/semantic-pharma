@@ -70,4 +70,4 @@ The last three rows prove the local key is the only way in. A user that already 
 UNTESTED live: Snowflake has not run either SQL file yet. Known risks:
 
 - If the verify chain asks for a warehouse, it fails before any work, at no cost. The fallback is then to fetch the DESC USER and SHOW GRANTS output as JSON and check it offline. No warehouse is added, and the fallback is not built yet.
-- The DESC USER docs name the value column two ways. The Output table says property_value, and the example shows value. The verify reads value, which the existing code read live. If the column is property_value, the verify fails at $0 and is fixed offline.
+- The DESC USER docs name the value column two ways. The Output table says property_value, and the example shows value. The verify reads value, as stage_b_snowflake.py does, but no live run has read DESC USER yet. If the column is property_value, the verify fails at $0 and is fixed offline.
