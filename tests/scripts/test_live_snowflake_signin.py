@@ -192,6 +192,7 @@ def test_roles_all_held(script: ModuleType, tmp_path: Path) -> None:
     assert connection.closed
     assert connection.kwargs["connection_name"] == "pharma_stage_b"
     assert connection.kwargs["warehouse"] is None
+    assert connection.kwargs["external_browser_timeout"] < 120
     assert "role" not in connection.kwargs
     assert connection._cursor.ran[1] == 'SHOW GRANTS TO USER "RYAN"'
 

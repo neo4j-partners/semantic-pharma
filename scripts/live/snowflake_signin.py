@@ -59,6 +59,8 @@ DROPPED_KEYS = frozenset({"role", "warehouse", "database", "schema"})
 WANTED_ROLES = ("PHARMA_DEPLOYER", "USERADMIN", "SECURITYADMIN")
 BACKUP_SUFFIX = ".bak-pharma-stage-b"
 LOGIN_TIMEOUT_S = 30
+BROWSER_TIMEOUT_S = 90
+"""Below the outer `timeout 120`, so an unanswered browser sign-in exits 3."""
 STATEMENT_TIMEOUT_S = 60
 BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")
 SAFE_USER = re.compile(r"[A-Za-z0-9_$.@+-]+")
@@ -228,6 +230,7 @@ def read_roles(open_: Opener) -> RolesResult:
             connection_name=ALIAS,
             warehouse=None,
             login_timeout=LOGIN_TIMEOUT_S,
+            external_browser_timeout=BROWSER_TIMEOUT_S,
             session_parameters={"STATEMENT_TIMEOUT_IN_SECONDS": STATEMENT_TIMEOUT_S},
             client_session_keep_alive=False,
         )
