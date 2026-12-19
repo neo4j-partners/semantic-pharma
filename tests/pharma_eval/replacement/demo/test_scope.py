@@ -14,6 +14,10 @@ DEMO.2 and DEMO.3 acceptance rules, both dialects, fake backends only:
   unquoted word that is not ASCII, such as \u017fum, which the parser would
   read as SUM. Strings and quoted names may hold any text, but a quoted name
   used as a call, such as "sum"(a), is refused by name on both platforms.
+- An AI function is refused by name even when the parser knows it as a
+  built-in, such as Databricks ai_classify or Snowflake AI_EMBED, because it
+  is a paid model call. A typed built-in that is not an AI function, such as
+  AVG, still passes.
 - One attempt gets one physical submission. Invalid SQL, an extra tool request
   or a lost reply cannot cause a second one. A second request ends the run.
 """
@@ -23,8 +27,10 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import ClassVar
 
 import pytest
+from sqlglot import exp
 
 from pharma_eval.warehouse.demo import (
     Q1_TABLES,
@@ -32,6 +38,7 @@ from pharma_eval.warehouse.demo import (
     ScopeError,
     SubmissionSpentError,
     TableScope,
+    is_ai_function,
 )
 from pharma_eval.warehouse.errors import InfraError
 from pharma_eval.warehouse.principals import Principal
@@ -191,6 +198,58 @@ def test_a_call_that_is_not_a_known_built_in_is_refused_by_name(
     ],
 )
 def test_known_built_ins_pass(scope: TableScope, sql: str) -> None:
+    scope.check(sql)
+
+
+@pytest.mark.parametrize(
+    ("scope", "sql", "name"),
+    [
+        (DBX, f"SELECT ai_classify(x, array('a', 'b')) {T}", "AI_CLASSIFY"),
+        (DBX, f"SELECT ai_similarity(a, b) {T}", "AI_SIMILARITY"),
+        (DBX, f"SELECT AI_Similarity(a, b) {T}", "AI_SIMILARITY"),
+        (SNOW, f"SELECT AI_CLASSIFY(X, ['a', 'b']) {S}", "AI_CLASSIFY"),
+        (SNOW, f"SELECT AI_SIMILARITY(A, B) {S}", "AI_SIMILARITY"),
+        (SNOW, f"SELECT AI_AGG(X, 'sum up') {S}", "AI_AGG"),
+        (SNOW, f"SELECT AI_SUMMARIZE_AGG(X) {S}", "AI_SUMMARIZE_AGG"),
+        (SNOW, f"SELECT ai_embed('m', X) {S}", "AI_EMBED"),
+        (SNOW, f"SELECT A_I_FORECAST(X) {S}", "A_I_FORECAST"),
+        (
+            SNOW,
+            f"SELECT SUM(TRX_QTY) / NULLIF(AI_SIMILARITY(A, B), 0) {S}",
+            "AI_SIMILARITY",
+        ),
+    ],
+)
+def test_an_ai_function_the_parser_knows_is_refused_by_name(
+    scope: TableScope, sql: str, name: str
+) -> None:
+    with pytest.raises(ScopeError, match=rf"no AI function, not {name}$"):
+        scope.check(sql)
+
+
+def test_ai_functions_match_by_class_name_or_sql_name() -> None:
+    class ModelCall(exp.Func):
+        """A typed AI function a later parser might add under another name."""
+
+        _sql_names: ClassVar[list[str]] = ["ai_model_call"]
+
+    class AinsleyRank(exp.Func):
+        _sql_names: ClassVar[list[str]] = ["RANK_BY_AINSLEY"]
+
+    assert is_ai_function(exp.AIForecast)
+    assert is_ai_function(ModelCall)
+    assert not is_ai_function(exp.Avg)
+    assert not is_ai_function(AinsleyRank)
+
+
+@pytest.mark.parametrize(
+    ("scope", "sql"),
+    [
+        (DBX, f"SELECT AVG(trx_qty), avg(nrx_qty) {T}"),
+        (SNOW, f"SELECT AVG(TRX_QTY), avg(NRX_QTY) {S}"),
+    ],
+)
+def test_a_typed_built_in_that_is_not_ai_passes(scope: TableScope, sql: str) -> None:
     scope.check(sql)
 
 
