@@ -22,9 +22,14 @@ Adapted from the portable Codex starter. Apply repository and user instructions.
 
 ## Check each result once
 
-- Authors run focused offline tests by node ID with fakes. Never read credentials or sealed content to build examples. Keep SQL evidence out of public logs and keys out of agent state. Preserve failed attempts.
-- opopo runs integrated checks once on the candidate. Record commit plus uncommitted inputs, lock and fixture versions, exact selection and pass, fail and skip counts. Reuse results only if all relevant inputs still match. A blocked check stays blocked.
-- For the final offline gate use the repository's pytest, Ruff lint, Ruff format check, mypy and lint-imports commands. Use the documented timeouts and closed input. A changed candidate invalidates affected results.
+- While you build, check only the files you changed. Run `timeout 1200 uv run python scripts/dev/changed_checks.py < /dev/null`. Use a node id only to rerun a single test. If the work under check is already committed, add `--base <commit before the work>`. By default the script compares against `HEAD`, so it checks nothing once the work is committed. See [LIGHT-DEV.md](LIGHT-DEV.md) "The rule".
+- Never run plain `uv run pytest`, `uv run mypy` or `scripts/dev/preflight.py` on your own. The full suite runs in CI, or once before a live step when arq or the user asks for it.
+- If only docs or CSV files changed, run no code checks.
+- Only one agent runs checks at a time. `changed_checks.py` waits for a lock that the main checkout and its worktrees share. Do not work around the lock.
+- Do not start Docker tests locally.
+- Use fakes in tests. Never read credentials or sealed content to build examples. Keep SQL evidence out of public logs and keys out of agent state. Preserve failed attempts.
+- Integrated checks on the candidate run only in CI, or once before a live step when arq or the user asks. Record commit plus uncommitted inputs, lock and fixture versions, exact selection and pass, fail and skip counts. Reuse results only if all relevant inputs still match. A blocked check stays blocked.
+- The final offline gate runs only in CI, or once before a live step when arq or the user asks. It uses the repository's pytest, Ruff lint, Ruff format check, mypy and lint-imports commands. Use the documented timeouts and closed input. A changed candidate invalidates affected results.
 - Agree on experiment cases, exclusions, layer and dataset identities, stop conditions and budget before comparing outputs. The reviewer reconstructs the expected result from evidence before reading author conclusions. A clean tool result alone cannot establish governance compliance.
 
 ## Hand off

@@ -19,7 +19,7 @@ These rules apply to every session that changes code in this repository.
 
 - Write the acceptance rules before the code. Use a recorded fixture for anything that calls a live service.
 - Run the offline checks before any live check: `uv run pytest`, `uv run ruff check`, `uv run ruff format --check`, and `uv run mypy`.
-- While you build, run only the tests you changed, by node id: `uv run pytest tests/x.py::test_name`. Never run a whole slow file to check one test. The whole suite runs once, in CI or as the last offline check before a live step.
+- While you build, run `timeout 1200 uv run python scripts/dev/changed_checks.py < /dev/null`. It checks only the files you changed. To rerun a single test, use its node id: `uv run pytest tests/x.py::test_name`. Never run a whole slow file to check one test. The whole suite runs once, in CI or as the last offline check before a live step.
 - A test checks behavior, not only that IDs or keys exist. Committed generated files must match a fresh build.
 - Do not add a regex to handle one more answer wording. If prose needs parsing, raise it with the user as a design question.
 
