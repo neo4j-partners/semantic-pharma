@@ -9,10 +9,11 @@ import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Any, Protocol
+from typing import Any, NoReturn, Protocol
 
 import numpy as np
 import snowflake.connector
+from snowflake.connector import SnowflakeConnection
 from snowflake.connector import errors as sf
 
 from pharma_eval.warehouse.config import ConfigError
@@ -311,6 +312,16 @@ class DbApiBackend:
                 )
 
 
+class SessionRenewalStop(Exception):  # noqa: N818 - a stop, not a failure to handle
+    """Snowflake asked this session to renew (code 390112).
+
+    The driver would renew and then send the statement again with its transport
+    retries on, so one statement could run and bill twice. The run stops instead.
+    It is neither an InfraError nor a driver error, so SnowflakeBackend with
+    no_retry drops the session and ends the run.
+    """
+
+
 def snowflake_connect(
     credentials: SnowflakeCredentials, endpoint: SnowflakeEndpoint, timeout_s: int
 ) -> DbApiConnection:
@@ -319,6 +330,7 @@ def snowflake_connect(
     The user and key path come from the environment through credentials.sign_in.
     The role is always set, so the session never runs as the user's default role.
     The key is unencrypted, so the driver reads the file with no passphrase.
+    A 390112 renewal request on this connection ends the run (_stop_on_renewal).
     """
 
     sign_in = credentials.sign_in()
@@ -327,7 +339,7 @@ def snowflake_connect(
             f"the Snowflake private key file that "
             f"{credentials.private_key_path_key} names is not a file"
         )
-    conn: DbApiConnection = snowflake.connector.connect(
+    conn = snowflake.connector.connect(
         account=endpoint.account,
         user=sign_in.user,
         private_key_file=str(sign_in.private_key_path),
@@ -339,7 +351,29 @@ def snowflake_connect(
         paramstyle="qmark",
         session_parameters={"STATEMENT_TIMEOUT_IN_SECONDS": timeout_s},
     )
+    _stop_on_renewal(conn)
     return conn
+
+
+def _stop_on_renewal(conn: SnowflakeConnection) -> None:
+    """Make a 390112 renewal request raise SessionRenewalStop on this connection.
+
+    The driver renews in _post_request and in _get_request while it polls. Both
+    catch only ReauthenticationRequest, so the stop leaves the driver at once. Only
+    this connection's REST client changes, never the driver class.
+    """
+    rest = conn.rest
+    if rest is None:
+        conn.close()
+        raise InfraError("the Snowflake connection opened without its REST client")
+
+    def stop() -> NoReturn:
+        raise SessionRenewalStop(
+            "Snowflake asked to renew the session (390112). A renewal would send "
+            "the statement again, so the run stops"
+        )
+
+    rest._renew_session = stop  # type: ignore[method-assign]
 
 
 def positional(sql: str, parameters: Mapping[str, object]) -> tuple[str, list[object]]:
@@ -373,9 +407,11 @@ class SnowflakeBackend(DbApiBackend):
     """DbApiBackend for Snowflake. It binds parameters on the server, and it
     turns each Decimal cell into a float.
 
-    With no_retry the driver sends each statement once. It then reads a lost
-    reply as an empty response and fails outside its own error types, so any
-    such failure drops the session and ends the run.
+    With no_retry the driver's transport retries are off for the first POST of
+    each statement. It then reads a lost reply as an empty response and fails
+    outside its own error types. A 390112 renewal request would re-send the
+    statement with retries on, so snowflake_connect turns it into a
+    SessionRenewalStop. Any such failure drops the session and ends the run.
     """
 
     # Bound to this connection pool at construction, never switched per query.

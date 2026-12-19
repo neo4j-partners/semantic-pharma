@@ -33,6 +33,7 @@ import inspect
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -88,6 +89,8 @@ class Session:
     executed: list[tuple[str, dict[str, object]]] = field(default_factory=list)
     cursors: list[Cursor] = field(default_factory=list)
     closed: bool = False
+    # snowflake_connect sets the renewal stop on it.
+    rest: SimpleNamespace = field(default_factory=SimpleNamespace)
 
     def cursor(self) -> Cursor:
         cursor = Cursor(self)

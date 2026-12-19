@@ -6,10 +6,17 @@ import json
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 import snowflake.connector
+from snowflake.connector import errors as sf
+from snowflake.connector.network import (
+    QUERY_IN_PROGRESS_ASYNC_CODE,
+    SESSION_EXPIRED_GS_CODE,
+    SnowflakeRestful,
+)
 
 from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse.errors import InfraError
@@ -20,6 +27,8 @@ from pharma_eval.warehouse.principals import (
 )
 from pharma_eval.warehouse.sql import (
     DbApiBackend,
+    SessionRenewalStop,
+    SnowflakeBackend,
     SqlExecutionError,
     snowflake_backend,
     snowflake_connect,
@@ -66,6 +75,7 @@ class FakeConnection:
     error: BaseException | None = None
     closed: bool = False
     executed: list[tuple[str, tuple[object, ...]]] = field(default_factory=list)
+    rest: SimpleNamespace = field(default_factory=SimpleNamespace)
 
     def cursor(self) -> FakeCursor:
         return FakeCursor(self.rows, self.error, self.executed)
@@ -299,3 +309,131 @@ def test_a_plain_session_turns_no_role_on(
     driver = fake_driver(monkeypatch, FakeDriver(rows=[(1,)]))
     snowflake_backend(ENDPOINT).execute("SELECT 1", sf_principal, 1, 5)
     assert _statements(driver.made[0]) == ["SELECT 1"]
+
+
+# 390112: the server asks for a session renewal. The driver renews and re-sends the
+# statement with transport retries on, so one statement could run and bill twice.
+
+
+def driver_rest(
+    replies: list[dict[str, Any]],
+) -> tuple[SnowflakeRestful, list[str]]:
+    """The connector's own SnowflakeRestful, with fetch answering replies in order.
+
+    __init__ is skipped because it sets process-wide OCSP settings. Each fetch
+    records its method, so a test counts the POSTs and GETs the driver sent.
+    """
+    rest: Any = object.__new__(SnowflakeRestful)
+    rest._host, rest._port, rest._protocol = "acme.example", 443, "https"
+    rest._inject_client_pause = 0
+    rest._connection = SimpleNamespace(
+        service_name=None, _probe_connection=False, _authenticator="SNOWFLAKE_JWT"
+    )
+    rest._token, rest._master_token = "session-token", "master-token"
+    sent: list[str] = []
+    answers = iter(replies)
+
+    def fetch(method: str, *args: object, **kwargs: object) -> dict[str, Any]:
+        sent.append(method)
+        return next(answers)
+
+    rest.fetch = fetch
+    return rest, sent
+
+
+@dataclass
+class RestCursor:
+    """Sends each statement through the connection's rest, as cmd_query does."""
+
+    rest: Any
+    description: list[tuple[str]] = field(default_factory=lambda: [("n",)])
+
+    def execute(self, operation: str, *args: object, **options: bool) -> None:
+        self.rest.request(
+            "/queries/v1/query-request",
+            {"sqlText": operation},
+            _no_retry=options.get("_no_retry", False),
+        )
+
+    def fetchmany(self, size: int) -> list[tuple[Any, ...]]:
+        return []
+
+    def close(self) -> None:
+        return None
+
+
+@dataclass
+class RestConnection:
+    rest: Any
+    closed: bool = False
+
+    def cursor(self) -> RestCursor:
+        return RestCursor(self.rest)
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def no_retry_backend() -> SnowflakeBackend:
+    """The demo's reader backend: one session, no_retry, over snowflake_connect."""
+    return SnowflakeBackend(
+        platform=Platform.SNOWFLAKE,
+        connect=lambda principal, timeout_s: snowflake_connect(
+            CREDENTIALS, ENDPOINT, timeout_s
+        ),
+        driver_errors=(sf.Error,),
+        connection_errors=(sf.InterfaceError, sf.OperationalError),
+        timeout_markers=(),
+        per_thread=False,
+        no_retry=True,
+    )
+
+
+def run_once(
+    monkeypatch: pytest.MonkeyPatch, sf_principal: Principal, rest: SnowflakeRestful
+) -> RestConnection:
+    conn = RestConnection(rest)
+    monkeypatch.setattr(snowflake.connector, "connect", lambda **_: conn)
+    backend = no_retry_backend()
+    with pytest.raises(InfraError, match="Snowflake reply lost") as raised:
+        backend.execute("SELECT 1", sf_principal, 1, 5)
+    assert isinstance(raised.value.__cause__, SessionRenewalStop)
+    assert conn.closed
+    assert not backend._connections
+    return conn
+
+
+def test_a_renewal_request_on_the_post_sends_the_statement_once(
+    key_file: Path, monkeypatch: pytest.MonkeyPatch, sf_principal: Principal
+) -> None:
+    rest, sent = driver_rest([{"code": SESSION_EXPIRED_GS_CODE}])
+    run_once(monkeypatch, sf_principal, rest)
+    assert sent == ["post"]
+
+
+def test_a_renewal_request_while_polling_sends_the_statement_once(
+    key_file: Path, monkeypatch: pytest.MonkeyPatch, sf_principal: Principal
+) -> None:
+    in_progress = {
+        "code": QUERY_IN_PROGRESS_ASYNC_CODE,
+        "data": {"getResultUrl": "/queries/q-1/result"},
+    }
+    rest, sent = driver_rest([in_progress, {"code": SESSION_EXPIRED_GS_CODE}])
+    run_once(monkeypatch, sf_principal, rest)
+    assert sent == ["post", "get"]
+
+
+def test_the_driver_still_renews_through_renew_session() -> None:
+    # The hook replaces this method. If a driver release renames it, the hook
+    # would set an attribute nothing calls, and a 390112 would re-send again.
+    assert callable(getattr(SnowflakeRestful, "_renew_session", None))
+
+
+def test_a_connection_without_its_rest_client_is_closed_and_ends_the_run(
+    key_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conn = RestConnection(rest=None)
+    monkeypatch.setattr(snowflake.connector, "connect", lambda **_: conn)
+    with pytest.raises(InfraError, match="without its REST client"):
+        snowflake_connect(CREDENTIALS, ENDPOINT, 45)
+    assert conn.closed

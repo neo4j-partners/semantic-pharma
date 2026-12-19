@@ -13,6 +13,7 @@ import json
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -77,6 +78,8 @@ class FakeDriver:
     rows: list[tuple[Any, ...]]
     calls: list[dict[str, object]] = field(default_factory=list)
     executed: list[str] = field(default_factory=list)
+    # snowflake_connect sets the renewal stop on it.
+    rest: SimpleNamespace = field(default_factory=SimpleNamespace)
 
     def __call__(self, **kwargs: object) -> FakeDriver:
         self.calls.append(kwargs)
