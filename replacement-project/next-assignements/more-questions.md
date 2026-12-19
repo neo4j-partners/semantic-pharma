@@ -76,7 +76,7 @@ PUBLIC holds these AI grants:
 
 PUBLIC also owns about 40 objects in `DEMO_DB.PUBLIC`, including three Cortex search services, and holds `CREATE TABLE` and `CREATE CORTEX SEARCH SERVICE` on that schema. So any role can read and change those objects.
 
-PUBLIC also grants read access beyond the demo. SELECT on 167 tables outside `PHARMA_BENCH`, for example in `SNOWFLAKE_SAMPLE_DATA`, `TPCDS_10TB`, `IDGRAPH_DEMO`, `WC2026` and `EMPLOYEE_*`. USAGE on 7 other databases and 13 other schemas. USAGE on 6 other warehouses: `AURA_DEMO`, `COMPUTE_WH`, `IDGRAPH_DEMO_WH`, `MY_WH`, `SYSTEM$STREAMLIT_NOTEBOOK_WH` and `WC2026_WH`. The warehouse grants are a spend path: the reader's credential could run on a warehouse outside the demo's cost bound. The client sends only a single SELECT on the demo connection, so it does not switch warehouses. Option (a) would accept all of these rows too. The exact list will be in a committed file.
+PUBLIC also grants read access beyond the demo. SELECT on 167 tables outside `PHARMA_BENCH`, for example in `SNOWFLAKE_SAMPLE_DATA`, `TPCDS_10TB`, `IDGRAPH_DEMO`, `WC2026` and `EMPLOYEE_*`. USAGE on 7 other databases and 13 other schemas. USAGE on 6 other warehouses: `AURA_DEMO`, `COMPUTE_WH`, `IDGRAPH_DEMO_WH`, `MY_WH`, `SYSTEM$STREAMLIT_NOTEBOOK_WH` and `WC2026_WH`. The warehouse grants are a spend path: the reader's credential could run on a warehouse outside the demo's cost bound. The client sends only a single SELECT on the demo connection, so it does not switch warehouses. Option (a) would accept these rows too, except the role rows. The exact list will be in `exception-rows-q10.md` after rvq's review.
 
 That is also a write path the new role would inherit. On the client side, `sql_guard`'s read-only check allows only a single `SELECT` or `WITH ... SELECT`, so option (a) below would cover the write path in the same way, as a client-only limit.
 
@@ -84,10 +84,11 @@ These are account-wide grants. Other users and demos may depend on them, so agen
 
 **Options:**
 
-- (a) Accept client-side blocking as a known limit for the Snowflake leg. Record it in `SLICE-2-3-preview.md`. The reader can still call Cortex if the client checks are bypassed. Answering (a) also approves a named exception in the code. The SLICE.4 checks accept only the exact grant or endpoint rows listed here, keyed to this answer number. The run record lists every exception that matched, and any other row still stops the run. The rows are the PUBLIC grants listed above.
+- (a) Accept client-side blocking as a known limit for the Snowflake leg. Record it in `SLICE-2-3-preview.md`. The reader can still call Cortex if the client checks are bypassed. Answering (a) also approves a named exception in the code. The SLICE.4 checks accept only the exact grant or endpoint rows listed here, keyed to this answer number. The run record lists every exception that matched, and any other row still stops the run. The rows are the PUBLIC grants listed above, except role rows. (a) cannot accept a grant on a role, database role or application role, such as `SNOWFLAKE.CORTEX_USER`, `SNOWFLAKE."CORTEX-MODEL-ROLE-ALL"` or `SNOWFLAKE_LEARNING_ROLE`. The check does not read what such a role holds, so accepting it would pass grants nobody checked. The code refuses these 16 rows as exceptions. So (a) alone still stops the Snowflake leg until (b) or (c) handles the role rows.
 - (b) Ryan revokes `SNOWFLAKE.CORTEX_USER` and the other AI grants from PUBLIC, and grants them back only to roles that need them. This changes shared access for every user in the account.
+- (c) Agents build a role-expansion check offline. It reads what each role row grants and checks those rows the same way. You then approve the expanded rows by name under (a). This needs one more round of offline work and review, and no change to shared grants.
 
-**Recommendation:** (a) for this demo, because (b) changes shared grants that other work may use. Stage B can still create the role and the minimal grants, because they add nothing to PUBLIC.
+**Recommendation:** (a) plus (c) for this demo, because (b) changes shared grants that other work may use. Stage B can still create the role and the minimal grants, because they add nothing to PUBLIC.
 
 **Answer:**
 
