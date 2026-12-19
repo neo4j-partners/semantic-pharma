@@ -16,7 +16,7 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -36,8 +36,10 @@ from pharma_eval.q1_slice import (
 )
 from pharma_eval.warehouse import stage_b_snowflake as stage_b
 from pharma_eval.warehouse.demo import CHECK_SESSION_ROLES, DROP_SECONDARY_ROLES
+from pharma_eval.warehouse.principals import SnowflakeCredentials, SnowflakeEndpoint
 from pharma_eval.warehouse.stage_b_snowflake import (
     DATABRICKS_ROUND_CAP_MICROS,
+    GRANT_ROLES,
     IDENTITY_ROLE,
     PLAN_A,
     PLAN_C,
@@ -71,6 +73,16 @@ SMALL_ROWS = (3, 2, 2, 1)
 OUTSIDE = "PHARMA_BENCH.CORE.PRESCRIBER"
 OTHER_LEG = "another leg holds an open charge on the round ledger"
 OWN_LEG = "a Snowflake step is unsettled on the round ledger"
+INSUFFICIENT_PRIVILEGES = 3001
+GRANT_COLUMNS = [
+    "privilege",
+    "granted_on",
+    "name",
+    "granted_to",
+    "grantee_name",
+    "grant_option",
+    "granted_by",
+]
 
 _ROWS: dict[str, list[tuple[object, ...]]] = {
     "pharma_demo.raw_3p.rxt_wkly": [
@@ -159,6 +171,12 @@ class FakeAccount:
         self.role_grants: list[dict[str, str]] = []
         self.role_owner = IDENTITY_ROLE
         self.key_fp: str | None = None
+        self.operator_roles = {IDENTITY_ROLE, *GRANT_ROLES}
+        """The roles SHOW GRANTS TO USER lists for the operator."""
+        self.manages_grants = {"SECURITYADMIN"}
+        self.object_owner = "PHARMA_DEPLOYER"
+        self.grant_limit: dict[str, int] = {}
+        """A role here may make this many object grants, then each is refused."""
 
     def connect(self, role: str, warehouse: str | None) -> FakeConnection:
         self.connects.append((role, warehouse))
@@ -222,7 +240,30 @@ class FakeAccount:
             )
         if sql.startswith("USE ROLE "):
             raise _refusal(stage_b.ERRNO_ROLE_NOT_GRANTED)
+        if sql.startswith("GRANT ") and not sql.startswith("GRANT ROLE "):
+            return self._grant(conn, sql)
         return self._identity_statement(sql)
+
+    def _grant(
+        self, conn: FakeConnection, sql: str
+    ) -> tuple[list[str], list[tuple[Any, ...]]]:
+        if conn.role in self.grant_limit:
+            if self.grant_limit[conn.role] <= 0:
+                raise _refusal(INSUFFICIENT_PRIVILEGES)
+            self.grant_limit[conn.role] -= 1
+        words = sql.split()
+        self.role_grants.append(
+            {
+                "privilege": words[1],
+                "granted_on": words[3],
+                "name": words[4],
+                "granted_to": "ROLE",
+                "grantee_name": words[-1],
+                "grant_option": "false",
+                "granted_by": conn.role,
+            }
+        )
+        return ["status"], [("ok",)]
 
     def _warehouses(self) -> tuple[list[str], list[tuple[Any, ...]]]:
         names = [
@@ -247,9 +288,7 @@ class FakeAccount:
         count = self.counts.get(table, len(self.tables.get(table, [])))
         return ["COUNT(*)"], [(count,)]
 
-    def _identity_statement(  # noqa: PLR0911 - one branch per statement kind
-        self, sql: str
-    ) -> tuple[list[str], list[tuple[Any, ...]]]:
+    def _identity_statement(self, sql: str) -> tuple[list[str], list[tuple[Any, ...]]]:
         words = sql.split()
         if sql.startswith("SHOW ROLES LIKE "):
             return ["name"], [(r,) for r in sorted(self.roles)]
@@ -276,22 +315,16 @@ class FakeAccount:
         if sql.startswith("GRANT ROLE "):
             self.user_role_grants.append((words[2], words[5]))
             return ["status"], [("ok",)]
-        if sql.startswith("GRANT "):
-            self.role_grants.append(
-                {
-                    "privilege": words[1],
-                    "granted_on": words[3],
-                    "name": words[4],
-                    "granted_to": "ROLE",
-                    "grantee_name": words[-1],
-                    "grant_option": "false",
-                }
-            )
-            return ["status"], [("ok",)]
         return self._show_grants(sql)
 
-    def _show_grants(self, sql: str) -> tuple[list[str], list[tuple[Any, ...]]]:
+    def _show_grants(  # noqa: PLR0911 - one branch per statement kind
+        self, sql: str
+    ) -> tuple[list[str], list[tuple[Any, ...]]]:
         named = sql.rsplit(maxsplit=1)[-1]
+        if sql == f'SHOW GRANTS TO USER "{OPS_USER}"':
+            return ["role", "granted_to", "grantee_name"], [
+                (role, "USER", OPS_USER) for role in sorted(self.operator_roles)
+            ]
         if sql.startswith("SHOW GRANTS TO USER "):
             return ["role", "granted_to", "grantee_name"], [
                 (role, "USER", user)
@@ -304,16 +337,13 @@ class FakeAccount:
                 for role, user in self.user_role_grants
                 if role == named
             ]
+        if sql.startswith("SHOW GRANTS TO ROLE ") and named != READER_ROLE:
+            manage = ("MANAGE GRANTS", "ACCOUNT", "ACCT", "ROLE", named, "false", "SYS")
+            return GRANT_COLUMNS, [manage] if named in self.manages_grants else []
         if sql.startswith("SHOW GRANTS TO ROLE "):
-            keys = [
-                "privilege",
-                "granted_on",
-                "name",
-                "granted_to",
-                "grantee_name",
-                "grant_option",
+            return GRANT_COLUMNS, [
+                tuple(g.get(k) for k in GRANT_COLUMNS) for g in self.role_grants
             ]
-            return keys, [tuple(g[k] for k in keys) for g in self.role_grants]
         if sql.startswith("SHOW GRANTS ON ROLE "):
             return [
                 "privilege",
@@ -323,6 +353,10 @@ class FakeAccount:
                 "grantee_name",
                 "grant_option",
             ], [("OWNERSHIP", "ROLE", READER_ROLE, "ROLE", self.role_owner, "true")]
+        if sql.startswith("SHOW GRANTS ON "):
+            _, _, _, on_type, name = sql.split()
+            owner = ("OWNERSHIP", on_type, name, "ROLE", self.object_owner, "true", "X")
+            return GRANT_COLUMNS, [owner]
         if sql.startswith("DESC USER "):
             return ["property", "value", "default", "description"], [
                 ("NAME", READER_USER, "null", "Name"),
@@ -520,8 +554,8 @@ def _priced(account: FakeAccount, role: str) -> list[str]:
 
 
 def test_each_step_worst_case_fits_its_priced_window() -> None:
-    assert (PLAN_A.worst_case_s, PLAN_A.priced_window_s) == (1110, 1440)
-    assert (PLAN_C.worst_case_s, PLAN_C.priced_window_s) == (1060, 1080)
+    assert (PLAN_A.worst_case_s, PLAN_A.priced_window_s) == (1120, 1440)
+    assert (PLAN_C.worst_case_s, PLAN_C.priced_window_s) == (1070, 1080)
     assert STEP_A_MICROS + STEP_C_MICROS <= SNOWFLAKE_ROUND_CAP_MICROS
     assert (STEP_A_MICROS, STEP_C_MICROS) == (1_080_000, 810_000)
     assert DATABRICKS_ROUND_CAP_MICROS == 25_000_000
@@ -1010,10 +1044,20 @@ def public_key(tmp_path: Path) -> PublicKey:
     return PublicKey.read(path)
 
 
-def _step_b(
-    account: FakeAccount, key: PublicKey, grant_role: str = "SECURITYADMIN"
-) -> StepReport:
-    return run_step_b(connect=account.connect, grant_role=grant_role, public_key=key)
+def _step_b(account: FakeAccount, key: PublicKey) -> StepReport:
+    return run_step_b(connect=account.connect, public_key=key)
+
+
+def _grant_sql(report: StepReport) -> list[Any]:
+    return [
+        s
+        for s in report.statements
+        if s.sql.startswith(("GRANT USAGE", "GRANT SELECT"))
+    ]
+
+
+def _creates(account: FakeAccount) -> list[str]:
+    return [s.sql for s in account.sent if s.sql.startswith("CREATE")]
 
 
 def test_step_b_creates_the_reader_with_exactly_ten_grants_and_no_warehouse(
@@ -1025,8 +1069,8 @@ def test_step_b_creates_the_reader_with_exactly_ten_grants_and_no_warehouse(
     assert {warehouse for _, warehouse in account.connects} == {None}
     assert [(i.label, i.role) for i in report.identities] == [
         ("observer", STEP_A_ROLE),
-        ("identity", IDENTITY_ROLE),
         ("granter", "SECURITYADMIN"),
+        ("identity", IDENTITY_ROLE),
     ]
     created = [
         s for s in report.statements if s.sql.startswith(("CREATE", "GRANT ROLE"))
@@ -1037,15 +1081,40 @@ def test_step_b_creates_the_reader_with_exactly_ten_grants_and_no_warehouse(
         f"CREATE USER {READER_USER}",
         f"GRANT ROLE {READER_ROLE} TO USER {READER_USER}",
     ]
-    grants = [
-        s
-        for s in report.statements
-        if s.sql.startswith(("GRANT USAGE", "GRANT SELECT"))
-    ]
+    grants = _grant_sql(report)
     assert [s.sql for s in grants] == grant_statements()
     assert {s.role for s in grants} == {"SECURITYADMIN"}
     assert len(grants) == 10
+    assert "grant role precheck: SECURITYADMIN passed" in report.notes
+    assert (
+        "grant role SECURITYADMIN chosen: the first in order that passed"
+        in report.notes
+    )
     assert report.reserved_micros == 0 and report.operation is None
+
+
+def test_step_b_precheck_covers_all_ten_objects_before_any_create(
+    account: FakeAccount, public_key: PublicKey
+) -> None:
+    report = _step_b(account, public_key)
+
+    sql = [s.sql for s in report.statements]
+    first_create = next(i for i, q in enumerate(sql) if q.startswith("CREATE"))
+    shown_on = {
+        tuple(q.split()[3:5])
+        for q in sql[:first_create]
+        if q.startswith("SHOW GRANTS ON ")
+    }
+    assert shown_on == {(on, name) for _, on, name in stage_b.reader_scope().allowed}
+    assert sql.index(f'SHOW GRANTS TO USER "{OPS_USER}"') < first_create
+    assert sql.index("SHOW GRANTS TO ROLE SECURITYADMIN") < first_create
+
+
+def test_step_b_names_no_accountadmin_anywhere() -> None:
+    source = Path(stage_b.__file__).read_text(encoding="utf-8")
+
+    assert "ACCOUNTADMIN" not in source
+    assert stage_b.GRANT_ROLES == ("SECURITYADMIN", "PHARMA_DEPLOYER")
 
 
 def test_step_b_sends_the_key_but_records_only_its_fingerprint(
@@ -1077,22 +1146,134 @@ def test_step_b_grants_nothing_future_and_nothing_on_staging(
     assert "ALL " not in granted
 
 
-def test_step_b_records_the_fallback_grant_role(
-    account: FakeAccount, public_key: PublicKey
+def _not_held(account: FakeAccount) -> None:
+    account.operator_roles = {IDENTITY_ROLE}
+
+
+def _no_manage_and_not_owner(account: FakeAccount) -> None:
+    account.manages_grants = set()
+    account.object_owner = "SYSADMIN"
+
+
+@pytest.mark.parametrize(
+    ("change", "said"),
+    [
+        (_not_held, "SECURITYADMIN: not held by OPS_USER"),
+        (_no_manage_and_not_owner, "does not hold MANAGE GRANTS on the account"),
+    ],
+)
+def test_step_b_stops_before_any_create_when_both_grant_roles_fail_the_precheck(
+    account: FakeAccount,
+    public_key: PublicKey,
+    change: Callable[[FakeAccount], None],
+    said: str,
 ) -> None:
-    report = _step_b(account, public_key, grant_role="ACCOUNTADMIN")
+    change(account)
 
-    assert report.verdict == "pass"
-    assert "the object grants ran as the fallback ACCOUNTADMIN" in report.notes
-
-
-def test_step_b_refuses_any_other_grant_role_before_sending(
-    account: FakeAccount, public_key: PublicKey
-) -> None:
-    report = _step_b(account, public_key, grant_role="SYSADMIN")
+    report = _step_b(account, public_key)
 
     assert (report.verdict, report.exit_code) == ("stop", 3)
-    assert account.connects == [] and account.sent == []
+    assert _creates(account) == []
+    assert not any(s.sql.startswith("GRANT") for s in account.sent)
+    reason = str(report.reason)
+    assert reason.startswith("nothing created: no grant role passed the precheck")
+    assert said in reason
+    assert "PHARMA_DEPLOYER: " in reason
+
+
+def test_step_b_precheck_quotes_what_each_object_owner_check_saw(
+    account: FakeAccount, public_key: PublicKey
+) -> None:
+    account.manages_grants = set()
+    account.object_owner = "SYSADMIN"
+
+    report = _step_b(account, public_key)
+
+    objects = {(on, name) for _, on, name in stage_b.reader_scope().allowed}
+    said = f"PHARMA_DEPLOYER does not own {len(objects)} objects"
+    assert said in str(report.reason)
+    assert "owned by ['SYSADMIN']" in str(report.reason)
+
+
+def test_step_b_takes_pharma_deployer_when_securityadmin_cannot_grant(
+    account: FakeAccount, public_key: PublicKey
+) -> None:
+    account.manages_grants = set()
+
+    report = _step_b(account, public_key)
+
+    assert report.verdict == "pass", report.reason
+    assert {s.role for s in _grant_sql(report)} == {"PHARMA_DEPLOYER"}
+    assert (
+        "grant role PHARMA_DEPLOYER chosen: the first in order that passed"
+        in report.notes
+    )
+
+
+@pytest.mark.parametrize("rows_per_key", [1, 2])
+def test_step_b_switches_to_the_second_grant_role_once_and_passes(
+    account: FakeAccount, public_key: PublicKey, rows_per_key: int
+) -> None:
+    account.grant_limit["SECURITYADMIN"] = 4
+    if rows_per_key == 2:
+        original = account._show_grants
+
+        def present_hidden(sql: str) -> tuple[list[str], list[tuple[Any, ...]]]:
+            names, rows = original(sql)
+            if sql == f"SHOW GRANTS TO ROLE {READER_ROLE}" and not hidden_once:
+                hidden_once.append(True)
+                return names, []
+            return names, rows
+
+        hidden_once: list[bool] = []
+        account._show_grants = present_hidden  # type: ignore[method-assign]
+
+    report = _step_b(account, public_key)
+
+    assert (report.verdict, report.exit_code) == ("pass", 0), report.reason
+    grants = _grant_sql(report)
+    first = [s for s in grants if s.role == "SECURITYADMIN" and s.outcome == "ok"]
+    second = [s for s in grants if s.role == "PHARMA_DEPLOYER"]
+    assert len(first) == 4
+    assert len(second) == (10 if rows_per_key == 2 else 6)
+    assert any(
+        n.startswith("grant role switched from SECURITYADMIN to PHARMA_DEPLOYER")
+        for n in report.notes
+    )
+    doubled = [n for n in report.notes if "is granted once by each of" in n]
+    assert len(doubled) == (4 if rows_per_key == 2 else 0)
+
+
+def test_step_b_both_grant_roles_refused_after_the_creates_is_a_fault(
+    account: FakeAccount, public_key: PublicKey
+) -> None:
+    account.grant_limit["SECURITYADMIN"] = 3
+    account.grant_limit["PHARMA_DEPLOYER"] = 2
+
+    report = _step_b(account, public_key)
+
+    assert (report.verdict, report.exit_code) == ("fault", 2)
+    reason = str(report.reason)
+    assert f"the role {READER_ROLE}" in reason
+    assert f"the user {READER_USER}" in reason
+    assert "with 5 of the 10 object grants" in reason
+    assert "Do not rerun step b" in reason
+    assert "'already exists' check" in reason
+    assert f"answer {stage_b.CLEANUP_ANSWER}" in reason
+    assert stage_b.CLEANUP_ANSWER == 44
+
+
+def test_step_b_does_not_switch_when_no_later_grant_role_is_held(
+    account: FakeAccount, public_key: PublicKey
+) -> None:
+    account.operator_roles = {IDENTITY_ROLE, "SECURITYADMIN"}
+    account.grant_limit["SECURITYADMIN"] = 0
+
+    report = _step_b(account, public_key)
+
+    assert (report.verdict, report.exit_code) == ("fault", 2)
+    assert "no later grant role is held to switch to" in str(report.reason)
+    assert "with 0 of the 10 object grants" in str(report.reason)
 
 
 @pytest.mark.parametrize("existing", ["role", "user"])
@@ -1108,7 +1289,7 @@ def test_step_b_never_reuses_a_role_or_user(
 
     assert (report.verdict, report.exit_code) == ("fail", 1)
     assert "already exists" in str(report.reason)
-    assert not any(s.sql.startswith("CREATE") for s in account.sent)
+    assert _creates(account) == []
 
 
 def test_step_b_matches_names_exactly_not_like_patterns(
@@ -1122,36 +1303,41 @@ def test_step_b_matches_names_exactly_not_like_patterns(
     assert report.verdict == "pass"
 
 
-def _extra_grant(account: FakeAccount) -> None:
+def _reader_rows(
+    account: FakeAccount,
+    edit: Callable[[list[tuple[Any, ...]]], list[tuple[Any, ...]]],
+) -> None:
     original = account._show_grants
 
-    def wider(sql: str) -> tuple[list[str], list[tuple[Any, ...]]]:
+    def edited(sql: str) -> tuple[list[str], list[tuple[Any, ...]]]:
         names, rows = original(sql)
-        if sql.startswith("SHOW GRANTS TO ROLE "):
-            extra = (
-                "SELECT",
-                "TABLE",
-                "PHARMA_BENCH.STAGING.X",
-                "ROLE",
-                READER_ROLE,
-                "false",
-            )
-            rows = [*rows, extra]
+        if sql == f"SHOW GRANTS TO ROLE {READER_ROLE}":
+            rows = edit(rows)
         return names, rows
 
-    account._show_grants = wider  # type: ignore[method-assign]
+    account._show_grants = edited  # type: ignore[method-assign]
+
+
+def _extra_grant(account: FakeAccount) -> None:
+    extra = ("SELECT", "TABLE", "PHARMA_BENCH.STAGING.X", "ROLE", READER_ROLE)
+    _reader_rows(account, lambda rows: [*rows, (*extra, "false", IDENTITY_ROLE)])
+
+
+def _missing_grant(account: FakeAccount) -> None:
+    _reader_rows(account, lambda rows: rows[1:])
+
+
+def _ownership_row(account: FakeAccount) -> None:
+    own = ("OWNERSHIP", "ROLE", READER_ROLE, "ROLE", READER_ROLE, "true", "USERADMIN")
+    _reader_rows(account, lambda rows: [*rows, own])
 
 
 def _grant_option(account: FakeAccount) -> None:
-    original = account._show_grants
+    _reader_rows(account, lambda rows: [(*r[:5], "true", r[6]) for r in rows])
 
-    def optioned(sql: str) -> tuple[list[str], list[tuple[Any, ...]]]:
-        names, rows = original(sql)
-        if sql.startswith("SHOW GRANTS TO ROLE "):
-            rows = [(*r[:5], "true") for r in rows]
-        return names, rows
 
-    account._show_grants = optioned  # type: ignore[method-assign]
+def _same_grantor_twice(account: FakeAccount) -> None:
+    _reader_rows(account, lambda rows: [*rows, rows[0]])
 
 
 def _second_holder(account: FakeAccount) -> None:
@@ -1159,7 +1345,7 @@ def _second_holder(account: FakeAccount) -> None:
 
 
 def _other_owner(account: FakeAccount) -> None:
-    account.role_owner = "ACCOUNTADMIN"
+    account.role_owner = "SYSADMIN"
 
 
 def _password(account: FakeAccount) -> None:
@@ -1184,8 +1370,11 @@ def _other_key(account: FakeAccount) -> None:
 @pytest.mark.parametrize(
     ("change", "said"),
     [
-        (_extra_grant, "are not the ten"),
+        (_extra_grant, "are not the ten: extra [('SELECT', 'TABLE'"),
+        (_missing_grant, "are not the ten: extra [], missing [("),
+        (_ownership_row, "are not the ten: extra [('OWNERSHIP', 'ROLE'"),
         (_grant_option, "has the grant option"),
+        (_same_grantor_twice, "is listed twice by the same grantor"),
         (_second_holder, "is held by"),
         (_other_owner, "grants on it"),
         (_password, "is not a keyed SERVICE user"),
@@ -1204,9 +1393,10 @@ def test_step_b_post_checks_fail_on_any_difference(
 
     assert (report.verdict, report.exit_code) == ("fail", 1)
     assert said in str(report.reason)
+    assert "Do not rerun step b" in str(report.reason)
 
 
-def test_step_b_driver_fault_exits_2_and_says_the_state_may_be_partial(
+def test_step_b_driver_fault_exits_2_and_names_what_exists(
     account: FakeAccount, public_key: PublicKey
 ) -> None:
     account.errors["GRANT SELECT"] = _driver_down()
@@ -1214,19 +1404,64 @@ def test_step_b_driver_fault_exits_2_and_says_the_state_may_be_partial(
     report = _step_b(account, public_key)
 
     assert (report.verdict, report.exit_code) == ("fault", 2)
-    assert "may exist in part" in str(report.reason)
+    reason = str(report.reason)
+    assert "may also have taken effect" in reason
+    assert f"the user {READER_USER}" in reason
+    assert "Do not rerun step b" in reason
     assert URL not in _record(report)
 
 
-def test_step_b_fails_when_the_warehouse_is_not_idle(
+def test_step_b_fails_when_the_warehouse_is_not_idle_as_planned(
+    account: FakeAccount, public_key: PublicKey
+) -> None:
+    original = account._warehouses
+
+    def wider() -> tuple[list[str], list[tuple[Any, ...]]]:
+        names, rows = original()
+        return names, [(*rows[0][:3], "Small", *rows[0][4:])]
+
+    account._warehouses = wider  # type: ignore[method-assign]
+
+    report = _step_b(account, public_key)
+
+    assert report.verdict == "fail"
+    assert "size Small" in str(report.reason)
+    assert _creates(account) == []
+
+
+def test_step_b_a_running_warehouse_before_is_unpriced_compute_and_creates_nothing(
     account: FakeAccount, public_key: PublicKey
 ) -> None:
     account.state = "STARTED"
 
     report = _step_b(account, public_key)
 
-    assert report.verdict == "fail"
-    assert not any(s.sql.startswith("CREATE") for s in account.sent)
+    assert (report.verdict, report.exit_code) == ("fault", 2)
+    reason = str(report.reason)
+    assert "before step b: unpriced compute, needs reconciliation" in reason
+    assert "Step b holds no reservation" in reason
+    assert _creates(account) == []
+
+
+def test_step_b_a_running_warehouse_after_is_unpriced_compute(
+    account: FakeAccount, public_key: PublicKey
+) -> None:
+    calls: list[str] = []
+    real = account._warehouses
+
+    def started_after() -> tuple[list[str], list[tuple[Any, ...]]]:
+        calls.append("show")
+        if len(calls) > 2:
+            account.state = "STARTED"
+        return real()
+
+    account._warehouses = started_after  # type: ignore[method-assign]
+
+    report = _step_b(account, public_key)
+
+    assert (report.verdict, report.exit_code) == ("fault", 2)
+    assert "after step b: unpriced compute, needs reconciliation" in str(report.reason)
+    assert len(_grant_sql(report)) == 10
 
 
 # --- step c ------------------------------------------------------------------
@@ -1387,3 +1622,121 @@ def test_private_key_must_be_outside_the_repo_and_mode_600(tmp_path: Path) -> No
     outside.chmod(0o644)
     with pytest.raises(StageBStop, match="mode 644, not 600"):
         check_private_key(outside, repo)
+
+
+# --- sign-in -------------------------------------------------------------------
+
+
+class _OpenedConnection:
+    def __init__(self, fail_use_role: bool) -> None:
+        self.executed: list[str] = []
+        self.closed = False
+        self.fail_use_role = fail_use_role
+
+    def cursor(self) -> _OpenedConnection:
+        return self
+
+    def execute(self, sql: str) -> None:
+        self.executed.append(sql)
+        if self.fail_use_role:
+            raise _refusal(stage_b.ERRNO_ROLE_NOT_GRANTED)
+
+    def close(self) -> None:
+        self.closed = True
+
+
+@pytest.mark.parametrize("warehouse", [None, stage_b.WAREHOUSE])
+def test_operator_connect_names_the_profile_role_and_warehouse_then_uses_the_role(
+    warehouse: str | None,
+) -> None:
+    calls: list[dict[str, Any]] = []
+    conn = _OpenedConnection(fail_use_role=False)
+
+    def open_(**kwargs: Any) -> Any:  # noqa: ANN401 - the connector's keywords
+        calls.append(kwargs)
+        return conn
+
+    got: object = stage_b.operator_connect("ops", "USERADMIN", warehouse, open_=open_)
+
+    assert got is conn
+    assert calls == [
+        {
+            "connection_name": "ops",
+            "role": "USERADMIN",
+            "warehouse": warehouse,
+            "login_timeout": 30,
+            "session_parameters": {"STATEMENT_TIMEOUT_IN_SECONDS": 60},
+            "client_session_keep_alive": False,
+        }
+    ]
+    assert conn.executed == ["USE ROLE USERADMIN"]
+    assert conn.closed
+
+
+def test_operator_connect_closes_the_connection_when_use_role_is_refused() -> None:
+    conn = _OpenedConnection(fail_use_role=True)
+
+    with pytest.raises(sf.ProgrammingError):
+        stage_b.operator_connect(
+            "ops", "SECURITYADMIN", None, open_=lambda **_: cast("Any", conn)
+        )
+
+    assert conn.closed
+
+
+def test_reader_credentials_are_the_market_access_env_keys_as_the_reader_role() -> None:
+    principals = Path(__file__).parents[4] / "eval" / "config" / "principals.yaml"
+
+    credentials = stage_b.reader_credentials(principals)
+
+    assert credentials.keys == (
+        "PHARMA_SF_MARKET_ACCESS_USER",
+        "PHARMA_SF_MARKET_ACCESS_PRIVATE_KEY_PATH",
+    )
+    assert credentials.role == READER_ROLE == "PHARMA_Q1_MARKET_ACCESS"
+
+
+def test_reader_connect_uses_the_shared_path_with_renewal_stop_and_login_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[tuple[Any, ...]] = []
+
+    def connect(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - recorded as given
+        seen.append((*args, kwargs))
+        return "conn"
+
+    monkeypatch.setattr(stage_b, "snowflake_connect", connect)
+    credentials = SnowflakeCredentials(
+        user="U_KEY", private_key_path="K_KEY", role=READER_ROLE
+    )
+    endpoint = SnowflakeEndpoint(
+        "<account_locator>", stage_b.WAREHOUSE, stage_b.DATABASE
+    )
+
+    got: object = stage_b.reader_connect(credentials, endpoint)
+    assert got == "conn"
+    assert seen == [
+        (
+            credentials,
+            endpoint,
+            stage_b.STATEMENT_TIMEOUT_S,
+            {"stop_on_renewal": True, "login_timeout": 30},
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    ("warehouse", "database"),
+    [("OTHER_WH", stage_b.DATABASE), (stage_b.WAREHOUSE, "OTHER_DB")],
+)
+def test_check_endpoint_stops_unless_both_name_the_plan(
+    warehouse: str, database: str
+) -> None:
+    stage_b.check_endpoint(SnowflakeEndpoint("a", stage_b.WAREHOUSE, stage_b.DATABASE))
+    with pytest.raises(StageBStop, match="must be PHARMA_BENCH_WH and PHARMA_BENCH"):
+        stage_b.check_endpoint(SnowflakeEndpoint("a", warehouse, database))
+
+
+def test_the_suspend_wait_counts_the_last_poll_and_step_c_fits_its_window() -> None:
+    assert stage_b.SUSPEND_WAIT_S == 20 + 240 + 10 + 20 == 290
+    assert (PLAN_C.worst_case_s, PLAN_C.priced_window_s) == (1070, 1080)

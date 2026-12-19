@@ -328,6 +328,7 @@ def snowflake_connect(
     timeout_s: int,
     *,
     stop_on_renewal: bool = False,
+    login_timeout: int | None = None,
 ) -> DbApiConnection:
     """One snowflake-connector-python connection with key pair auth.
 
@@ -336,7 +337,8 @@ def snowflake_connect(
     The key is unencrypted, so the driver reads the file with no passphrase.
     With stop_on_renewal, which is for the demo reader alone, a 390112 renewal
     request on this connection ends the run (_stop_on_renewal). Every other
-    caller keeps the driver's own renewal.
+    caller keeps the driver's own renewal. login_timeout, when set, bounds the
+    sign-in in seconds; None leaves the driver's default.
     """
 
     sign_in = credentials.sign_in()
@@ -345,6 +347,9 @@ def snowflake_connect(
             f"the Snowflake private key file that "
             f"{credentials.private_key_path_key} names is not a file"
         )
+    extra: dict[str, int] = {}
+    if login_timeout is not None:
+        extra["login_timeout"] = login_timeout
     conn = snowflake.connector.connect(
         account=endpoint.account,
         user=sign_in.user,
@@ -356,6 +361,7 @@ def snowflake_connect(
         # values into the text on the client.
         paramstyle="qmark",
         session_parameters={"STATEMENT_TIMEOUT_IN_SECONDS": timeout_s},
+        **extra,
     )
     if stop_on_renewal:
         _stop_on_renewal(conn)

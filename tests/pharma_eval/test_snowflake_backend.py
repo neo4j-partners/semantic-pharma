@@ -146,6 +146,22 @@ def test_connect_sets_the_role_endpoint_key_and_timeout(
     ]
 
 
+def test_connect_passes_a_login_timeout_when_one_is_set(
+    key_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    driver = fake_driver(monkeypatch, FakeDriver())
+    snowflake_connect(CREDENTIALS, ENDPOINT, 45, login_timeout=30)
+    assert [call.get("login_timeout") for call in driver.calls] == [30]
+
+
+def test_connect_leaves_the_login_timeout_unset_by_default(
+    key_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    driver = fake_driver(monkeypatch, FakeDriver())
+    snowflake_connect(CREDENTIALS, ENDPOINT, 45)
+    assert [("login_timeout" in call) for call in driver.calls] == [False]
+
+
 def test_a_missing_key_file_names_its_env_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

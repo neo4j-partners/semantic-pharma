@@ -36,9 +36,10 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, cast
 
 import pyarrow.parquet as pq
+import snowflake.connector
 from pydantic import BaseModel, ConfigDict, ValidationError
 from snowflake.connector import errors as sf
 
@@ -52,10 +53,19 @@ from pharma_eval.budget import (
     settle,
 )
 from pharma_eval.q1_slice import SLICE_TABLES, VerifiedSlice
+from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse.demo import ReaderScope, pin_session_role
 from pharma_eval.warehouse.errors import InfraError
-from pharma_eval.warehouse.principals import SnowflakeEndpoint
-from pharma_eval.warehouse.sql import DbApiCursor, SessionRenewalStop
+from pharma_eval.warehouse.principals import (
+    SnowflakeCredentials,
+    SnowflakeEndpoint,
+    load_principals,
+)
+from pharma_eval.warehouse.sql import (
+    DbApiCursor,
+    SessionRenewalStop,
+    snowflake_connect,
+)
 from pharma_eval.warehouse_names import SnowflakeNames
 from pharma_load.content_hash import (
     RowHashError,
@@ -63,16 +73,21 @@ from pharma_load.content_hash import (
     warehouse_table_hash,
 )
 from pharma_settings.resources import DEFAULT_NAMES
+from pharma_settings.roles import Role
 
 DATABASE = "PHARMA_BENCH"
 WAREHOUSE = "PHARMA_BENCH_WH"
 READER_ROLE = "PHARMA_Q1_MARKET_ACCESS"
 READER_USER = "PHARMA_Q1_SVC"
+READER_PERSONA = Role.MARKET_ACCESS
+"""The reader signs in with this persona's principals.yaml env keys, as
+candidate.py's run_role leg does. The env must name READER_USER."""
 STEP_A_ROLE = "PHARMA_DEPLOYER"
 IDENTITY_ROLE = "USERADMIN"
 GRANT_ROLES = ("SECURITYADMIN", "PHARMA_DEPLOYER")
-FALLBACK_GRANT_ROLE = "ACCOUNTADMIN"
-"""Step b only, and recorded as a fallback in the report."""
+"""The only roles that may run step b's object grants, in the order tried."""
+CLEANUP_ANSWER = 44
+"""The more-questions.md answer that rules how a partial step b is cleaned up."""
 REFUSED_ROLE = "PHARMA_DATA_READER"
 OUTSIDE_SCHEMA = "CORE"
 OUTSIDE_TABLE = "PRESCRIBER"
@@ -83,7 +98,11 @@ AUTO_SUSPEND_S = 60
 EXPECTED_ROWS = (259_059, 12, 12, 6)
 """Row counts of the four tables, in SLICE_TABLES order."""
 SNOWFLAKE_TYPES = {"STRING": "VARCHAR(16777216)", "INT": "NUMBER(10,0)", "DATE": "DATE"}
-"""The DESCRIBE TABLE type each contract type must load as. Any other is refused."""
+"""The DESCRIBE TABLE type each contract type must load as. Any other is refused.
+
+The loader DDL infra/snowflake/snowflake_load.sql declares and casts every INT
+column as NUMBER(10,0), RAW_3P.RXT_WKLY's TRX_QTY and NRX_QTY among them, and
+every STRING column as VARCHAR, which DESCRIBE shows at its 16777216 maximum."""
 _PYTHON_TYPES: dict[str, type] = {"STRING": str, "INT": int, "DATE": date}
 
 STATEMENT_TIMEOUT_S = 60
@@ -112,8 +131,11 @@ SETTLE_LABEL = "bound, not metered"
 
 SUSPEND_DEADLINE_S = 240.0
 SUSPEND_POLL_S = 10.0
-SUSPEND_WAIT_S = METADATA_TIMEOUT_S + SUSPEND_DEADLINE_S + METADATA_TIMEOUT_S
-"""The ALTER, the poll deadline, and one last poll that starts at the deadline."""
+SUSPEND_WAIT_S = (
+    METADATA_TIMEOUT_S + SUSPEND_DEADLINE_S + SUSPEND_POLL_S + METADATA_TIMEOUT_S
+)
+"""The ALTER, the poll deadline, the sleep that can carry past it, and the poll
+after that sleep."""
 
 ERRNO_NOT_AUTHORIZED = 2003
 """Object does not exist or not authorized."""
@@ -300,6 +322,11 @@ class RoleGrantRow(_Row):
     granted_to: str
     grantee_name: str
     grant_option: bool
+    granted_by: str | None = None
+
+    @property
+    def key(self) -> tuple[str, str, str]:
+        return (self.privilege, self.granted_on, self.name)
 
 
 class UserGrantRow(_Row):
@@ -423,7 +450,13 @@ class Session:
         _check_deadline(clock, deadline, session_worst, f"the {label} session")
         try:
             conn = opener()
-        except (sf.Error, SessionRenewalStop, InfraError, OSError) as error:
+        except (
+            sf.Error,
+            SessionRenewalStop,
+            InfraError,
+            ConfigError,
+            OSError,
+        ) as error:
             raise StageBFault(
                 f"the {label} session as {role} did not open: {_driver_error(error)}"
             ) from error
@@ -926,6 +959,79 @@ def _outside(session: Session) -> str:
     return f"{schema}.{OUTSIDE_TABLE}"
 
 
+SESSION_PARAMETERS = {"STATEMENT_TIMEOUT_IN_SECONDS": STATEMENT_TIMEOUT_S}
+"""Also bounds the pin statements and USE ROLE, which send no timeout of their own."""
+
+
+def operator_connect(
+    connection: str,
+    role: str,
+    warehouse: str | None,
+    *,
+    open_: Callable[..., SfConnection] = snowflake.connector.connect,
+) -> SfConnection:
+    """The operator's sign-in through its connections.toml entry, as role.
+
+    The keyword arguments override the entry, so warehouse=None names no
+    warehouse even when the entry names one. USE ROLE then sets the step's exact
+    role, so the entry's default role is never relied on. Session.open drops the
+    secondary roles and checks the pin after this.
+    """
+    conn = open_(
+        connection_name=connection,
+        role=role,
+        warehouse=warehouse,
+        login_timeout=LOGIN_TIMEOUT_S,
+        session_parameters=dict(SESSION_PARAMETERS),
+        client_session_keep_alive=False,
+    )
+    try:
+        with contextlib.closing(conn.cursor()) as cursor:
+            cursor.execute(f"USE ROLE {role}")
+    except sf.Error:
+        conn.close()
+        raise
+    return conn
+
+
+def reader_credentials(principals: Path) -> SnowflakeCredentials:
+    """The READER_PERSONA principal's env keys, signing in as READER_ROLE."""
+    found = load_principals(principals)[READER_PERSONA].snowflake
+    if found is None:
+        raise StageBStop(
+            f"principals.yaml gives {READER_PERSONA.value} no Snowflake sign-in"
+        )
+    return found.model_copy(update={"role": READER_ROLE})
+
+
+def check_endpoint(endpoint: SnowflakeEndpoint) -> None:
+    """The reader's endpoint names the planned warehouse and database."""
+    if (endpoint.warehouse, endpoint.database) != (WAREHOUSE, DATABASE):
+        raise StageBStop(
+            f"SNOWFLAKE_WAREHOUSE and SNOWFLAKE_DATABASE must be {WAREHOUSE} and "
+            f"{DATABASE}, not {endpoint.warehouse} and {endpoint.database}"
+        )
+
+
+def reader_connect(
+    credentials: SnowflakeCredentials, endpoint: SnowflakeEndpoint
+) -> SfConnection:
+    """The reader's key-pair sign-in through the one shared Snowflake path.
+
+    A 390112 renewal request stops the session rather than resend a statement.
+    """
+    conn = snowflake_connect(
+        credentials,
+        endpoint,
+        STATEMENT_TIMEOUT_S,
+        stop_on_renewal=True,
+        login_timeout=LOGIN_TIMEOUT_S,
+    )
+    # snowflake_connect returns the driver's SnowflakeConnection, whose cursor
+    # carries the sfqid this module records.
+    return cast("SfConnection", conn)
+
+
 @dataclass(frozen=True)
 class PublicKey:
     """An RSA public key in PEM SubjectPublicKeyInfo form, and its fingerprint."""
@@ -966,31 +1072,75 @@ def reader_scope() -> ReaderScope:
     return ReaderScope.snowflake(endpoint, SnowflakeNames(DEFAULT_NAMES, DATABASE))
 
 
-def grant_statements() -> list[str]:
+GrantKey = tuple[str, str, str]
+"""(privilege, granted_on, name), as SHOW GRANTS TO ROLE lists a grant."""
+
+
+def planned_grants() -> list[tuple[GrantKey, str]]:
+    """The ten reader grants: warehouse, database, schemas, then tables."""
     order = {"WAREHOUSE": 0, "DATABASE": 1, "SCHEMA": 2, "TABLE": 3}
     allowed = sorted(reader_scope().allowed, key=lambda g: (order[g[1]], g[2]))
     return [
-        f"GRANT {privilege} ON {on_type} {name} TO ROLE {READER_ROLE}"
-        for privilege, on_type, name in allowed
+        (key, f"GRANT {key[0]} ON {key[1]} {key[2]} TO ROLE {READER_ROLE}")
+        for key in allowed
     ]
+
+
+def grant_statements() -> list[str]:
+    return [sql for _, sql in planned_grants()]
+
+
+@dataclass
+class _Made:
+    """What step b has created so far, for any stop after the first CREATE."""
+
+    role: bool = False
+    user: bool = False
+    role_to_user: bool = False
+    grants: list[str] = field(default_factory=list)
+
+    def text(self) -> str:
+        if not (self.role or self.user):
+            return "Nothing was created"
+        made = []
+        if self.role:
+            made.append(f"the role {READER_ROLE}")
+        if self.user:
+            held = " holding that role" if self.role_to_user else ""
+            made.append(f"the user {READER_USER}{held}")
+        grants = "; ".join(self.grants) if self.grants else "none"
+        return (
+            f"Now in the account: {' and '.join(made)}, with "
+            f"{len(self.grants)} of the 10 object grants ({grants}). Do not rerun "
+            "step b: a rerun stops at its 'already exists' check. Cleanup follows "
+            f"answer {CLEANUP_ANSWER} and needs its own release"
+        )
+
+
+@dataclass(frozen=True)
+class GrantPrecheck:
+    """One grant role's $0 precheck: None when it can run all ten grants."""
+
+    role: str
+    problem: str | None
+
+
+class _GrantsRefused(Exception):  # noqa: N818 - a ruled outcome, not a bug
+    """Every grant role tried was refused a GRANT after the CREATEs."""
 
 
 def run_step_b(
     *,
     connect: Callable[[str, str | None], SfConnection],
-    grant_role: str,
     public_key: PublicKey,
 ) -> StepReport:
     """Create the reader role and its service user, with no warehouse.
 
     No ledger charge: no warehouse runs. Cloud services time is unpriced.
+    Before any CREATE, a metadata precheck picks the grant role. After step b,
+    the warehouse must still be suspended.
     """
     report = StepReport("b")
-    if grant_role not in (*GRANT_ROLES, FALLBACK_GRANT_ROLE):
-        report.reason = f"nothing sent: {grant_role} may not run the object grants"
-        return report
-    if grant_role == FALLBACK_GRANT_ROLE:
-        report.notes.append(f"the object grants ran as the fallback {grant_role}")
     sessions: list[Session] = []
 
     def opened(role: str, label: str) -> Session:
@@ -1000,40 +1150,265 @@ def run_step_b(
 
     try:
         observer = opened(STEP_A_ROLE, "observer")
+        if not _check_no_compute(observer, report, "before"):
+            return report
         check_warehouse_idle(observer)
-        identity = opened(IDENTITY_ROLE, "identity")
-        _refuse_existing(identity)
-        identity.rows(f"CREATE ROLE {READER_ROLE}")
-        create_user = (
-            f"CREATE USER {READER_USER} TYPE = SERVICE RSA_PUBLIC_KEY = '{{}}' "
-            f"DEFAULT_ROLE = {READER_ROLE} DEFAULT_SECONDARY_ROLES = ()"
-        )
-        identity.rows(
-            create_user.format(public_key.body),
-            shown=create_user.format(f"<key {public_key.fingerprint}>"),
-        )
-        identity.rows(f"GRANT ROLE {READER_ROLE} TO USER {READER_USER}")
-        granter = opened(grant_role, "granter")
-        for sql in grant_statements():
-            granter.rows(sql)
-        _check_reader(identity, public_key)
-        check_warehouse_idle(observer)
-    except StageBFault as error:
-        report.verdict = "fault"
-        report.reason = (
-            f"{error}. No reservation: step b runs no warehouse. The statements "
-            "up to the fault are in the record, so the role or user may exist "
-            "in part. Do not rerun step b until that is reconciled."
-        )
-        return report
+        _run_step_b(observer, opened, report, public_key)
+        _check_no_compute(observer, report, "after")
     except StageBStop as error:
         report.verdict, report.reason = "fail", str(error)
-        return report
+    except StageBFault as error:
+        report.verdict = "fault"
+        report.reason = f"{error}. Nothing was created; no reservation is held"
     finally:
         for session in sessions:
             session.close()
-    report.verdict = "pass"
     return report
+
+
+def _run_step_b(
+    observer: Session,
+    opened: Callable[[str, str], Session],
+    report: StepReport,
+    public_key: PublicKey,
+) -> None:
+    """Precheck, create, grant and check. Sets the verdict.
+
+    The caller checks the warehouse after this returns.
+    """
+    granters: dict[str, Session] = {}
+
+    def granter(role: str) -> Session:
+        if role not in granters:
+            granters[role] = opened(role, "granter")
+        return granters[role]
+
+    held, checks = precheck_grant_roles(observer, granter)
+    report.notes.extend(
+        f"grant role precheck: {c.role} {'passed' if c.problem is None else c.problem}"
+        for c in checks
+    )
+    chosen = next((c.role for c in checks if c.problem is None), None)
+    if chosen is None:
+        report.verdict = "stop"
+        report.reason = "nothing created: no grant role passed the precheck: " + (
+            "; ".join(f"{c.role}: {c.problem}" for c in checks)
+        )
+        return
+    report.notes.append(f"grant role {chosen} chosen: the first in order that passed")
+    made = _Made()
+    try:
+        identity = opened(IDENTITY_ROLE, "identity")
+        _refuse_existing(identity)
+        _create_reader(identity, public_key, made)
+        _grant_all(
+            identity, granter, chosen=chosen, held=held, made=made, report=report
+        )
+        _check_reader(identity, public_key, report)
+    except _GrantsRefused as error:
+        report.verdict = "fault"
+        report.reason = f"{error}. {made.text()}"
+        return
+    except StageBFault as error:
+        report.verdict = "fault"
+        report.reason = (
+            f"{error}. No reservation: step b runs no warehouse. The statement "
+            f"that faulted may also have taken effect. {made.text()}"
+        )
+        return
+    except StageBStop as error:
+        report.verdict = "fail"
+        report.reason = f"{error}. {made.text()}"
+        return
+    report.verdict = "pass"
+
+
+def _quoted(identifier: str) -> str:
+    return '"' + identifier.replace('"', '""') + '"'
+
+
+def precheck_grant_roles(
+    observer: Session, granter: Callable[[str], Session]
+) -> tuple[frozenset[str], list[GrantPrecheck]]:
+    """The $0 metadata precheck, in GRANT_ROLES order, up to the first pass.
+
+    A role passes when the operator user holds it, per SHOW GRANTS TO USER, and
+    it can grant on all ten objects: SECURITYADMIN through MANAGE GRANTS on the
+    account and a SHOW GRANTS ON that succeeds for each object, PHARMA_DEPLOYER
+    through OWNERSHIP of each object. Returns the held roles and each result.
+    """
+    user = observer.user
+    if user is None:
+        raise StageBStop("the observer session has no CURRENT_USER")
+    try:
+        rows = _models(
+            UserGrantRow,
+            observer.rows(f"SHOW GRANTS TO USER {_quoted(user)}"),
+            "GRANTS TO USER",
+        )
+    except StageBStop as error:
+        return frozenset(), [GrantPrecheck(r, str(error)) for r in GRANT_ROLES]
+    held = frozenset(r.role for r in rows if r.grantee_name == user)
+    checks: list[GrantPrecheck] = []
+    for role in GRANT_ROLES:
+        if role not in held:
+            checks.append(
+                GrantPrecheck(role, f"not held by {user} (holds {sorted(held)})")
+            )
+            continue
+        try:
+            problem = _grant_problem(granter(role), role)
+        except StageBStop as error:
+            problem = str(error)
+        checks.append(GrantPrecheck(role, problem))
+        if problem is None:
+            break
+    return held, checks
+
+
+def _grant_problem(session: Session, role: str) -> str | None:
+    if role == "SECURITYADMIN":
+        own = _models(
+            RoleGrantRow,
+            session.rows(f"SHOW GRANTS TO ROLE {role}"),
+            "GRANTS TO ROLE",
+        )
+        if ("MANAGE GRANTS", "ACCOUNT") not in {
+            (g.privilege, g.granted_on) for g in own
+        }:
+            return f"{role} does not hold MANAGE GRANTS on the account"
+    objects = sorted({(on_type, name) for _, on_type, name in reader_scope().allowed})
+    not_owned = []
+    for on_type, name in objects:
+        grants = _models(
+            RoleGrantRow,
+            session.rows(f"SHOW GRANTS ON {on_type} {name}"),
+            "GRANTS ON",
+        )
+        owners = {g.grantee_name for g in grants if g.privilege == "OWNERSHIP"}
+        if role != "SECURITYADMIN" and owners != {role}:
+            not_owned.append(f"{on_type} {name} owned by {sorted(owners)}")
+    if not_owned:
+        return f"{role} does not own {len(not_owned)} objects: {'; '.join(not_owned)}"
+    return None
+
+
+def _create_reader(identity: Session, public_key: PublicKey, made: _Made) -> None:
+    identity.rows(f"CREATE ROLE {READER_ROLE}")
+    made.role = True
+    create_user = (
+        f"CREATE USER {READER_USER} TYPE = SERVICE RSA_PUBLIC_KEY = '{{}}' "
+        f"DEFAULT_ROLE = {READER_ROLE} DEFAULT_SECONDARY_ROLES = ()"
+    )
+    identity.rows(
+        create_user.format(public_key.body),
+        shown=create_user.format(f"<key {public_key.fingerprint}>"),
+    )
+    made.user = True
+    identity.rows(f"GRANT ROLE {READER_ROLE} TO USER {READER_USER}")
+    made.role_to_user = True
+
+
+def _grant_all(  # noqa: PLR0913 - the sessions, the plan and the record
+    identity: Session,
+    granter: Callable[[str], Session],
+    *,
+    chosen: str,
+    held: frozenset[str],
+    made: _Made,
+    report: StepReport,
+) -> None:
+    """The ten grants as chosen. On a refusal, the next held role in order
+    reads what is granted and sends only what is missing, once."""
+    try:
+        for _, sql in planned_grants():
+            granter(chosen).rows(sql)
+            made.grants.append(sql)
+    except StageBStop as error:
+        first = str(error)
+    else:
+        return
+    later = GRANT_ROLES[GRANT_ROLES.index(chosen) + 1 :]
+    second = next((role for role in later if role in held), None)
+    if second is None:
+        raise _GrantsRefused(f"{first}; no later grant role is held to switch to")
+    report.notes.append(f"grant role switched from {chosen} to {second}: {first}")
+    present = {g.key for g in _role_grants(identity)}
+    try:
+        for key, sql in planned_grants():
+            if key in present:
+                continue
+            granter(second).rows(sql)
+            made.grants.append(sql)
+    except StageBStop as error:
+        raise _GrantsRefused(f"{first}; then {error}") from error
+
+
+def _role_grants(session: Session) -> list[RoleGrantRow]:
+    return _models(
+        RoleGrantRow,
+        session.rows(f"SHOW GRANTS TO ROLE {READER_ROLE}"),
+        "GRANTS TO ROLE",
+    )
+
+
+def _check_no_compute(
+    observer: Session, report: StepReport, when: Literal["before", "after"]
+) -> bool:
+    """Before and after step b, as the operator: the warehouse is suspended.
+
+    Step b reserves nothing, so a warehouse that is not suspended, or a state
+    that cannot be read, is compute no bound priced. That is a fault. Returns
+    whether the warehouse was suspended.
+    """
+    try:
+        row = warehouse_state(observer)
+    except (StageBStop, StageBFault) as error:
+        problem = f"the {WAREHOUSE} state {when} step b could not be read: {error}"
+    else:
+        if row.state == "SUSPENDED" and not (row.running or row.queued):
+            return True
+        problem = (
+            f"{WAREHOUSE} is {row.state} with {row.running} running and "
+            f"{row.queued} queued {when} step b"
+        )
+    text = (
+        f"{problem}: unpriced compute, needs reconciliation. Step b holds no "
+        "reservation, so the ledger has no charge open for it"
+    )
+    if when == "before":
+        text += ". Nothing was created"
+    report.reason = text if report.reason is None else f"{report.reason}. {text}"
+    report.verdict = "fault"
+    return False
+
+
+def _check_role_grants(grants: list[RoleGrantRow], report: StepReport) -> None:
+    """Exactly the ten keys, none with the grant option, all to the reader role.
+
+    No OWNERSHIP may appear: the reader owns nothing. A key listed once per
+    grantor, as after a grant role switch, is allowed and noted.
+    """
+    found = {g.key for g in grants}
+    if found != reader_scope().allowed:
+        raise StageBStop(
+            f"{READER_ROLE} grants are not the ten: extra "
+            f"{sorted(found - reader_scope().allowed)}, missing "
+            f"{sorted(reader_scope().allowed - found)}"
+        )
+    if any(g.grant_option or g.grantee_name != READER_ROLE for g in grants):
+        raise StageBStop(
+            f"a {READER_ROLE} grant has the grant option or another grantee"
+        )
+    grantors: dict[GrantKey, list[str | None]] = {}
+    for g in grants:
+        grantors.setdefault(g.key, []).append(g.granted_by)
+    for grant_key, by in sorted(grantors.items()):
+        if len(by) == 1:
+            continue
+        if len(set(by)) != len(by):
+            raise StageBStop(f"{grant_key} is listed twice by the same grantor {by}")
+        report.notes.append(f"{grant_key} is granted once by each of {by}")
 
 
 def _refuse_existing(identity: Session) -> None:
@@ -1050,7 +1425,7 @@ def _refuse_existing(identity: Session) -> None:
         raise StageBStop(f"the user {READER_USER} already exists")
 
 
-def _check_reader(session: Session, key: PublicKey) -> None:
+def _check_reader(session: Session, key: PublicKey, report: StepReport) -> None:
     """The reader holds exactly its one role, ten grants and a key, no password."""
     roles = _models(
         UserGrantRow,
@@ -1069,16 +1444,7 @@ def _check_reader(session: Session, key: PublicKey) -> None:
             f"{READER_ROLE} is held by "
             f"{[(r.granted_to, r.grantee_name) for r in holders]}"
         )
-    grants = _models(
-        RoleGrantRow,
-        session.rows(f"SHOW GRANTS TO ROLE {READER_ROLE}"),
-        "GRANTS TO ROLE",
-    )
-    found = {(g.privilege, g.granted_on, g.name) for g in grants}
-    if found != reader_scope().allowed or len(grants) != len(found):
-        raise StageBStop(f"{READER_ROLE} grants {sorted(found)} are not the ten")
-    if any(g.grant_option or g.grantee_name != READER_ROLE for g in grants):
-        raise StageBStop(f"a {READER_ROLE} grant has the grant option")
+    _check_role_grants(_role_grants(session), report)
     owners = _models(
         RoleGrantRow,
         session.rows(f"SHOW GRANTS ON ROLE {READER_ROLE}"),
