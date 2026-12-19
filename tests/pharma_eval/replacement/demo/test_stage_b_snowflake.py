@@ -2028,6 +2028,24 @@ def test_step_h_a_refused_hierarchy_read_stops_at_3_and_still_checks_after(
     assert URL not in _record(step.report)
 
 
+def test_step_h_scans_a_failed_hierarchy_read_with_the_account_already_read(
+    account: FakeAccount,
+) -> None:
+    """rvq nit 1: the account is read before the hierarchy read, so a refusal
+    of that read is still scanned. An account name that only the refusal
+    text holds replaces the record."""
+    account.account_values = (LOCATOR, "WAS REFUSED")
+    account.errors[stage_b.HIERARCHY_SQL] = _refusal(INSUFFICIENT_PRIVILEGES)
+
+    step = run_step_h(connect_reader=account.connect_reader)
+
+    assert (step.report.verdict, step.report.exit_code) == ("stop", 3)
+    assert step.fixture is None
+    assert "was refused" not in _record(step.report).casefold()
+    assert "would name the session's account" in str(step.report.reason)
+    assert account.sent[-1].sql == STEP_H_PLAN[-1]
+
+
 def test_step_h_a_reader_that_cannot_sign_in_is_a_fault_with_nothing_sent(
     account: FakeAccount,
 ) -> None:

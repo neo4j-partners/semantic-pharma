@@ -1669,14 +1669,13 @@ def _hierarchy_verdict(
 
 
 def _record_hierarchy(
-    reader: Session, report: StepReport
-) -> tuple[SessionAccount, HierarchyFixture | None]:
-    account = session_account(reader)
+    reader: Session, report: StepReport, account: SessionAccount
+) -> HierarchyFixture | None:
     try:
         recording = record_hierarchy_grants(reader.rows(HIERARCHY_SQL), account=account)
     except GrantScopeError as error:
         report.verdict, report.reason = "stop", str(error)
-        return account, None
+        return None
     report.notes.append(f"recorded {len(recording.rows)} rows")
     verdict, reason = _hierarchy_verdict(recording, report)
     report.verdict, report.reason = verdict, reason
@@ -1686,7 +1685,7 @@ def _record_hierarchy(
         verdict=verdict,
         reason=reason,
     )
-    return account, fixture
+    return fixture
 
 
 def _hidden(step: StepH, account: SessionAccount | None) -> StepH:
@@ -1708,7 +1707,8 @@ def run_step_h(*, connect_reader: Callable[[], SfConnection]) -> StepH:
     Reserves nothing and needs no warehouse: the warehouse must be suspended
     before and after. The rows are recorded, the account placed and scanned,
     before the type, completeness, link and acceptance checks run, so a check
-    that stops still leaves its rows. A refusal stops at exit 3.
+    that stops still leaves its rows. A refusal stops at exit 3. The account
+    is read first, so even a failed hierarchy read is scanned for it.
     """
     report = StepReport("h")
     try:
@@ -1727,7 +1727,8 @@ def run_step_h(*, connect_reader: Callable[[], SfConnection]) -> StepH:
         if not _check_no_compute(reader, report, "before", "h"):
             return StepH(report, None)
         try:
-            account, fixture = _record_hierarchy(reader, report)
+            account = session_account(reader)
+            fixture = _record_hierarchy(reader, report, account)
         except StageBStop as error:
             report.verdict, report.reason = "stop", str(error)
         except StageBFault as error:
