@@ -1,6 +1,6 @@
 # Azure exception rows for Q12 and Q13
 
-These rows come from metadata reads on 2026-12-19, run as the azure-rk-knight operator: C2 at 02:20Z and Stage A at 02:13Z. No new calls were made for this file. Each row has the form the check will match:
+These rows come from metadata reads on 2026-12-19, run as the azure-rk-knight operator: C2 at 02:20Z and Stage A at 02:13Z. One more read filled the metastore row's id: `metastores.current()` as the operator at 02:32Z. Each row has the form the check will match:
 
 `privilege | securable type | full name | principal | inherited through`
 
@@ -33,7 +33,7 @@ USE_SCHEMA | SCHEMA | partner_demo_workspace_v2.information_schema | account use
 ### Other read-only rows
 
 ```text
-USE_MARKETPLACE_ASSETS | METASTORE | (workspace metastore) | account users | direct (derived)
+USE_MARKETPLACE_ASSETS | METASTORE | 62b20e7e-cd6f-4c4f-9475-14dbf36230f5 | account users | direct (derived)
 BROWSE | CATALOG | supplychain | account users | direct (derived)
 USE_SCHEMA | SCHEMA | supplychain.information_schema | account users | direct (derived)
 ```
