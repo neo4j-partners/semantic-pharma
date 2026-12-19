@@ -59,7 +59,8 @@ Status on 2026-12-19. All offline build work is done. On Snowflake, the read-onl
 - **Critical:** "Yes" means the final comparison cannot finish until this task is done. "No" means the task can slip without delaying the result.
 - **Sizes:** XS is under 30 minutes, S is 30 minutes to 2 hours, and M is 2 to 4 hours.
 - **Times:** Times are agent effort and exclude waiting.
-- **Run order:** Live tasks run one at a time, and rvq reads each log before the next one starts. Ryan approves each live task.
+- **Run order:** Live tasks run one at a time. arq releases each live task only after rvq accepts the one before it. Ryan approves each live task.
+- **Switching platforms:** A live task on the other platform starts only when the last one is settled on the ledger with no open charge, and rvq has sent a separate "leg log read" message.
 - **Logs:** Each runner writes its log to `runs-local/demo-round/`.
 
 ### Snowflake
@@ -72,17 +73,17 @@ Status on 2026-12-19. All offline build work is done. On Snowflake, the read-onl
 | R6 | Rerun the permission audit that lists everything the read-only user can reach (step h) | Done | snow, rvq | XS | 15 min | $0 | Done. It correctly stopped on 303 extra rows. | R5 |
 | R2 | Ryan creates the operator account that agents sign in with. This is a one-time setup and the last browser sign-in. | Yes | Ryan | XS | 10 min of Ryan's time | $0 | Ready for Ryan | Nothing |
 | R3 | Fix the setup check, only if Ryan's check in R2 fails | No | buq, rvq | S | 30–60 min | $0 | Only if needed | R2 |
-| R7 | Ryan approves or refuses the 303 extra things the read-only user can reach, and agents turn the approved list into code | Yes | buq writes, Ryan approves | S | 1 h, plus 15–30 min of Ryan's time | $0 | List written and checked by rvq. Waiting on Ryan's answers. | R6 |
-| R4 | Sign in as the read-only user and prove it can read the four tables and nothing else (Stage B step c) | Yes | snow, rvq | XS | 15–30 min | At most $0.81 | Ready once R2 passes | R2 |
-| R9 | Check that the Snowflake data gives the same Q1 answer as the reference calculation (SLICE.4) | Yes | snow, rvq | S–M | 1–2 h | Under $0.50 | Waiting | R4 and R7 |
-| R12 | Ask the agent the Q1 question live on Snowflake (DEMO.4) | Yes | snow, rvq | M | 2–3 h | About $0.14 plus model calls | Waiting | R11 closed out |
+| R7 | Ryan approves or refuses the 303 extra things the read-only user can reach. Agents turn the approved list into code and rerun the permission audit until it passes. | Yes | buq writes, Ryan approves | S | 1 h 15 min, plus 15–30 min of Ryan's time | $0 | List written and checked by rvq. Waiting on Ryan's answers. | R6 |
+| R4 | Sign in as the read-only user and prove it can read the four tables and nothing else (Stage B step c) | Yes | snow, rvq | XS | 15–30 min | At most $0.81 | Ready once R2 passes | R2 with all 14 checks PASS |
+| R9 | Check that the Snowflake data gives the same Q1 answer as the reference calculation (SLICE.4) | Yes | snow, rvq | S–M | 1–2 h | Under $0.50 | Waiting | R4, and R7 with the audit rerun passing |
+| R12 | Ask the agent the Q1 question live on Snowflake (DEMO.4) | Yes | snow, rvq | M | 2–3 h | About $0.14 plus model calls | Waiting | R11 settled with no open charge, and rvq's separate "leg log read" message |
 
 ### Azure Databricks
 
 | # | Task | Critical | Owner | Size | Time | Live cost | Status | Starts after |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | DEMO.2 | Connect the agent to Azure Databricks offline, and write the Azure setup script | Done | bldz, rvq | M | 2 h | $0 | Done. Script integrated through 1904c949. | Nothing |
-| R8 | Check that the four Azure tables match the reference data, create the read-only question user, and prove it can read the four tables and nothing else (Stage B steps a to c) | Yes | dbx, rvq | S | 1–2 h | Limit set when Ryan releases it | Waiting | Snowflake R4 closed out |
+| R8 | Check that the four Azure tables match the reference data, create the read-only question user, and prove it can read the four tables and nothing else (Stage B steps a to c) | Yes | dbx, rvq | S | 1–2 h | Limit set when Ryan releases it | Waiting | Snowflake R4 settled with no open charge, and rvq's separate "leg log read" message |
 | R10 | Check that the Azure data gives the same Q1 answer as the reference calculation (SLICE.4) | Yes | dbx, rvq | S–M | 1–2 h | Limit set when Ryan releases it | Waiting | R8 |
 | R11 | Ask the agent the Q1 question live on Azure Databricks. Azure runs first. (DEMO.4) | Yes | dbx, rvq | M | 2–3 h | Warehouse and model calls, limit set at release | Waiting | R9 and R10 |
 
@@ -102,10 +103,10 @@ Hours are agent effort, using the middle of each range. Done rows count their pl
 
 | Platform | Done | Remaining | Remaining range | Complete |
 | --- | ---: | ---: | --- | ---: |
-| Snowflake | 7 h 0 min | 5 h 20 min | 4 h 15 min to 6 h 30 min | 57% |
+| Snowflake | 7 h 0 min | 5 h 38 min | 4 h 30 min to 6 h 45 min | 55% |
 | Azure Databricks | 2 h 0 min | 5 h 30 min | 4 h to 7 h | 27% |
 | Both platforms | 2 h 55 min | 4 h 0 min | 3 h to 5 h | 42% |
-| **Total** | **11 h 55 min** | **14 h 50 min** | **11 h 15 min to 18 h 30 min** | **44%** |
+| **Total** | **11 h 55 min** | **15 h 8 min** | **11 h 30 min to 18 h 45 min** | **44%** |
 
 Ryan's own time left is about 30 to 45 minutes, for R2, R7 and the live releases. The longest chain of waits is R2, R4, R8, R10, R11, R12 and R13, about 2 elapsed days.
 
@@ -170,10 +171,11 @@ buq fixes three stops offline against the recorded fixture `runs-local/demo-roun
 
 ### R7 · Ryan approves the extra access list (exception-rows-q10c.md)
 
-- [ ] buq writes the rows from `hierarchy-q10c-2.json`. They cover the 16 PUBLIC role rows expanded under Q10 (c), the linked SHARE rows and the INSTANCE_ROLE row if it stopped.
-- [ ] rvq checks that each row matches the recording.
+- [x] buq writes the rows from `hierarchy-q10c-2.json`. They cover the 16 PUBLIC role rows expanded under Q10 (c), the linked SHARE rows and the INSTANCE_ROLE row if it stopped.
+- [x] rvq checks that each row matches the recording.
 - [ ] Ryan approves the rows one by one.
 - [ ] arq integrates the approved list, so the SLICE.4 reader check accepts exactly those rows.
+- [ ] Once Ryan has released it, snow reruns the permission audit (step h) at $0 on the integrated code, and rvq accepts the result. The audit must pass. SLICE.4 on Snowflake (R9) stays held until it does.
 
 ### R8 · Set up and prove the Azure read-only user (Stage B steps a to c)
 
