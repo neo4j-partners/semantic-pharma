@@ -56,7 +56,7 @@ They are uncommitted in the main checkout. They hold the PyArrow pin and the run
 
 ## Q9. What has the Azure Databricks workspace cost so far this month?
 
-Answer 41 needs the month's settled cost and open exposure before any paid Azure step. Stage A could not read it without compute. The one Azure Cost Management query, a free REST read, returned 429 Too Many Requests, and Stage A allows no retry. The Databricks system billing tables need a running warehouse. The account billable-usage API needs an account-level profile, which this project does not have. Gateway and model serving usage sit in the same unread sources. **Recommendation:** Let bldz repeat the free Cost Management read once in Stage B, before any compute. If it fails again, give the month-to-date Azure Databricks figure from the portal, or approve one read of `system.billing.usage` on warehouse 581c0f2b3ff0030c, about $0.50.
+Answer 41 needs the month's settled cost and open exposure before any paid Azure step. Neither could be read without compute. Two Azure Cost Management month-to-date queries, both free REST reads, returned 429 Too Many Requests: one in Stage A at 02:13Z and the one retry arq released at 02:19Z on 2026-12-19. The second response asked for a 28-second wait. The Databricks system billing tables need a running warehouse. The project has an account-level profile (`DATABRICKS_ACCOUNT_PROFILE`), and the account billable-usage API is a free read if that identity is an account admin. Nobody has tried it yet. Gateway and model serving usage sit in the same unread sources. Paid Azure steps stay on hold until the figure is known. **Recommendation:** Give the month-to-date Azure Databricks figure from the portal. Otherwise approve one of these: (a) one account billable-usage read with the account profile, free; (b) up to three Cost Management reads that honor the retry-after header, free; (c) one read of `system.billing.usage` on warehouse 581c0f2b3ff0030c, about $0.50.
 
 **Answer:**
 
@@ -90,5 +90,11 @@ These are account-wide grants. Other users and demos may depend on them, so agen
 ## Q11. What has the Snowflake account cost so far this month?
 
 Answer 41 needs settled cost and open exposure before any paid Snowflake step. From buq, Snowflake Stage A on 2026-12-19: `ACCOUNT_USAGE` metering needs a running warehouse, so it was not read. `PHARMA_BENCH_WH` stayed suspended. The edition could not be read either, so the $2.00 per credit price is still assumed. **Recommendation:** Give the month-to-date figure from Snowsight (Admin, Cost Management), which costs nothing. Otherwise, approve one metering `SELECT` on `PHARMA_BENCH_WH` as the first Stage B step, bounded at $0.135. That read is itself paid work while headroom is unknown, so arq does not release it without your answer.
+
+**Answer:**
+
+## Q12. The Azure reader would inherit CREATE rights in the workspace default catalog. How should we handle it?
+
+Every account principal, including a new service principal, is in `account users`. On 2026-12-19 a metadata read showed that `account users` holds USE CATALOG on the workspace default catalog `partner_demo_workspace_v2`. On its `default` schema it also holds USE SCHEMA, CREATE TABLE, CREATE VOLUME, CREATE FUNCTION, CREATE MODEL and CREATE MATERIALIZED VIEW. Once the Q1 reader has use of warehouse 581c0f2b3ff0030c, its credential could create objects there. The agent's SQL guard refuses writes, but the reader credential itself is not read-only, and answer 45 asks for read-only access. No agent will revoke these grants. They are shared, and the rule is that only you change them. **Recommendation:** Pick one. (a) Accept it as a known limit, because the agent's SQL path refuses every write and TableScope limits it to the four tables. (b) Revoke the CREATE rights on `partner_demo_workspace_v2.default` from `account users` yourself, if nothing else depends on them. (c) Run the Azure leg without the reader, which drops the dedicated-reader design.
 
 **Answer:**
