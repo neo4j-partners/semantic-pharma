@@ -132,7 +132,7 @@ Ryan's ruling on 2026-12-19: "I have zero concerns about users taking the read-o
 - [ ] rvq reviews in full, with a mutant pass that removes each refusal in turn.
 - [ ] bldz, on `task/bldz-tool-boundary-docs`: move the extra access lists and the audit design to `archive/`, and rewrite the plans around the tool boundary. rvq does a light review.
 - [ ] arq integrates both branches, pushes and watches CI.
-- Known limit: the old endpoint check also stopped paid model calls from SQL. Now the tool's refusal of AI functions is the only guard against them. arq reads Ryan's ruling as accepting this, and has raised it with Ryan. The rule never to change workspace or endpoint permissions still stands.
+- Known limit: the old endpoint check also stopped paid model calls from SQL. Now the tool's refusal of AI functions is the only guard against them. Ryan confirmed on 2026-12-19 that this is accepted. The rule never to change workspace or endpoint permissions still stands.
 
 ### R2 · Ryan creates the Snowflake operator account (PHARMA_OPS_SVC)
 
