@@ -139,4 +139,6 @@ Update from rvq. SECURITYADMIN is optional. Step b needs it only if PHARMA_DEPLO
 
 Update after the warehouse read. PHARMA_BENCH_WH is owned by ACCOUNTADMIN, so PHARMA_DEPLOYER cannot be step b's granter. Step b uses SECURITYADMIN, through MANAGE GRANTS. SECURITYADMIN is therefore needed, not optional, and it stays granted after Stage B unless ownership changes, which would need its own ruling. SECURITYADMIN is granted. PHARMA_DEPLOYER and USERADMIN are still missing, because the worksheet ran only the statement at the cursor.
 
+Update, roles check passed. All three roles are now granted directly, and the $0 roles check shows outcome=ok. The free read SHOW GRANTS TO ROLE PHARMA_DEPLOYER (105 direct rows, read by rvq) shows that step a has everything it needs except OPERATE on PHARMA_BENCH_WH, which ALTER WAREHOUSE SUSPEND requires. Stage B change: Ryan grants OPERATE ON WAREHOUSE PHARMA_BENCH_WH TO ROLE PHARMA_DEPLOYER as ACCOUNTADMIN ($0). He can revoke it after Stage B. rvq checks every row of SHOW GRANTS ON WAREHOUSE PHARMA_BENCH_WH before step a is released.
+
 **Answer:**
