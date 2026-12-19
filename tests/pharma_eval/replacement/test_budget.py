@@ -15,6 +15,7 @@ from pharma_eval.budget import (
     BudgetStopError,
     Ledger,
     Service,
+    committed_micros,
     initialize,
     reserve,
     settle,
@@ -222,3 +223,70 @@ def test_interruption_after_witness_publish_freezes_dispatch(
     assert ledger.path.read_bytes() == before
     with pytest.raises(BudgetStopError, match="witness"):
         reserve(ledger, "second", Service.SNOWFLAKE_SQL, 1)
+
+
+def test_committed_on_an_empty_ledger_is_zero(ledger: Ledger, witness: Path) -> None:
+    before = (ledger.path.read_bytes(), witness.read_bytes())
+    for service in Service:
+        assert committed_micros(ledger, service) == 0
+    assert (ledger.path.read_bytes(), witness.read_bytes()) == before
+
+
+def test_committed_counts_open_ceilings_and_settled_actuals_per_group(
+    ledger: Ledger,
+) -> None:
+    reserve(ledger, "gateway", Service.GATEWAY, 700)
+    settle(ledger, "gateway", 300)
+    reserve(ledger, "dbx", Service.DATABRICKS_SQL, 50)
+    settle(ledger, "dbx", 50)
+    reserve(ledger, "snow", Service.SNOWFLAKE_SQL, 1_080_000)
+    assert committed_micros(ledger, Service.SNOWFLAKE_SQL) == 1_080_000
+    assert committed_micros(ledger, Service.GATEWAY) == 350
+    assert committed_micros(ledger, Service.DATABRICKS_SQL) == 350
+    settle(ledger, "snow", 1_080_000)
+    reserve(ledger, "dbx-open", Service.DATABRICKS_SQL, 9_000)
+    restarted = Ledger(ledger.path, ledger.ledger_id)
+    assert committed_micros(restarted, Service.GATEWAY) == 9_350
+    assert committed_micros(restarted, Service.SNOWFLAKE_SQL) == 1_080_000
+
+
+def test_committed_refuses_a_settled_overrun(ledger: Ledger) -> None:
+    reserve(ledger, "snow", Service.SNOWFLAKE_SQL, 200)
+    with pytest.raises(BudgetStopError, match="exceeded"):
+        settle(ledger, "snow", 201)
+    for service in Service:
+        with pytest.raises(BudgetStopError, match="exceeded"):
+            committed_micros(ledger, service)
+
+
+@pytest.mark.parametrize("kind", ["missing", "old", "corrupt"])
+def test_committed_refuses_a_witness_mismatch_and_repairs_nothing(
+    ledger: Ledger, witness: Path, kind: str
+) -> None:
+    original = witness.read_bytes()
+    reserve(ledger, "snow", Service.SNOWFLAKE_SQL, 100)
+    if kind == "missing":
+        witness.unlink()
+    else:
+        witness.write_bytes(original if kind == "old" else b"corrupt")
+    before = ledger.path.read_bytes()
+    with pytest.raises(BudgetStopError, match="witness"):
+        committed_micros(ledger, Service.SNOWFLAKE_SQL)
+    assert ledger.path.read_bytes() == before
+    if kind == "missing":
+        assert not witness.exists()
+    else:
+        assert witness.read_bytes() == (original if kind == "old" else b"corrupt")
+
+
+def test_committed_refuses_a_missing_ledger_or_foreign_identity(
+    ledger: Ledger, tmp_path: Path
+) -> None:
+    missing = tmp_path / "absent.sqlite"
+    with pytest.raises(BudgetStopError):
+        committed_micros(Ledger(missing, uuid4()), Service.SNOWFLAKE_SQL)
+    assert not missing.exists()
+    with pytest.raises(BudgetStopError, match="identity"):
+        committed_micros(Ledger(ledger.path, uuid4()), Service.SNOWFLAKE_SQL)
+    with pytest.raises(BudgetStopError, match="unknown"):
+        committed_micros(ledger, cast(Service, "snowflake_sql"))
