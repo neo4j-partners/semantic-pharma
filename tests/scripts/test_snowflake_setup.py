@@ -408,7 +408,9 @@ def test_a_manifest_without_a_content_hash_stops_before_any_change(
 
 def test_the_confirmation_names_every_account_object(case: Case) -> None:
     case.assume_yes = False
-    scripts = "".join(p.read_text() for p in sorted(setup.SQL_DIR.glob("*.sql")))
+    # Only the scripts setup runs. ops_setup.sql is a separate runbook step.
+    names = (*setup.SCRIPTS, *(load.script for load in setup.LOADS))
+    scripts = "".join((setup.SQL_DIR / name).read_text() for name in names)
     made = re.findall(r"CREATE (?:ROLE|USER|WAREHOUSE) IF NOT EXISTS (\w+)", scripts)
 
     with pytest.raises(InfraError) as error:
