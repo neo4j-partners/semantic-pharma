@@ -8,8 +8,12 @@ name: CI
 on:
   push:
     branches: [main, next, replacement/langgraph-mlflow]
-    # A push that changes only Markdown files runs no checks.
-    paths-ignore: ["**/*.md"]
+    # A push that changes only Markdown under replacement-project/ runs no
+    # checks. The exception-rows files stay in, because tests read them.
+    paths:
+      - "**"
+      - "!replacement-project/**/*.md"
+      - "replacement-project/next-assignements/exception-rows-*.md"
   pull_request:
   workflow_dispatch:
 
