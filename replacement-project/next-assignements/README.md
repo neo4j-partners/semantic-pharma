@@ -23,57 +23,107 @@ The seed 42 snapshot is dated 2026-09-30. The last complete week ends 2026-09-25
 
 ## Work in order
 
-**Reader access approved.** Prefer verified existing tables on each platform. Ryan approved a dedicated Azure service principal and a restricted Snowflake role for the run user, with read access to only the four tables and necessary parent access. Keep existing readers and grants unchanged. Follow [answer 45](FUP-QUESTIONS.md#reader-identity) for the exact scope and cleanup. Paid work still requires the checks below.
+**Reader access approved.** Prefer verified existing tables on each platform. Ryan approved a dedicated Azure service principal and a restricted Snowflake role for the run user, with read access to only the four tables and necessary parent access. Keep existing readers and grants unchanged. Follow [answer 45](questions/FUP-QUESTIONS.md#reader-identity) for the exact scope and cleanup. Paid work still requires the checks below.
 
 | Step | Assignment | Finish when |
 | --- | --- | --- |
-| 1 | [SLICE.1 · Prepare the data](SLICE-four-tables.md) | Done. bldz froze the four-file input list and verified the local answer. Integrated in 63bd8d0a. |
-| 2 | [SLICE.2–3 · Prepare both warehouses](SLICE-four-tables.md) and [DEMO.1–3 · Build the live path](DEMO-internal-comparison.md) | DEMO.1–3 are done offline. SLICE.2–3 are in progress. Status, owners and gates for every task left are in [Remaining work](#remaining-work). The log up to 2026-12-19 is in [tracker-history.md](tracker-history.md). |
-| 3 | [SLICE.4 · Validate parity](SLICE-four-tables.md) | Both warehouses match the expected counts and reproduce the Q1 reference results before inference. |
-| 4 | [DEMO.4–5 · Run and compare](DEMO-internal-comparison.md) | Run Azure first, then Snowflake. Report both live answers, facts matched out of eight, latency, tokens, observed SQL calls and approximate cost. |
+| 1 | [SLICE.1 · Prepare the data](both-todo/SLICE-four-tables.md) | Done. bldz froze the four-file input list and verified the local answer. Integrated in 63bd8d0a. |
+| 2 | [SLICE.2–3 · Prepare both warehouses](both-todo/SLICE-four-tables.md) and [DEMO.1–3 · Build the live path](both-todo/DEMO-internal-comparison.md) | DEMO.1–3 are done offline. SLICE.2–3 are in progress. Status, owners and gates for every task left are in [Remaining work](#remaining-work). The log up to 2026-12-19 is in [tracker-history.md](tracker-history.md). |
+| 3 | [SLICE.4 · Validate parity](both-todo/SLICE-four-tables.md) | Both warehouses match the expected counts and reproduce the Q1 reference results before inference. |
+| 4 | [DEMO.4–5 · Run and compare](both-todo/DEMO-internal-comparison.md) | Run Azure first, then Snowflake. Report both live answers, facts matched out of eight, latency, tokens, observed SQL calls and approximate cost. |
 
-[Active assignment CSV](assignments.csv) · [Operating decisions 36–44](FUP-QUESTIONS.md#follow-up-questions-round-4) · [Reader access and target choice, answer 45](FUP-QUESTIONS.md#reader-identity) · [Spending limits](../12-pilot-decision.md)
+[Active assignment CSV](both-todo/assignments.csv) · [Operating decisions 36–44](questions/FUP-QUESTIONS.md#follow-up-questions-round-4) · [Reader access and target choice, answer 45](questions/FUP-QUESTIONS.md#reader-identity) · [Spending limits](../12-pilot-decision.md)
 
 Initial estimate is **12 h 30 min of effort** across setup and validation (3 h 45 min) and the live workflow (8 h 45 min). These estimates exclude waiting for access or cost information. Use Sol for routine work and reserve Astra for the most complex coding and architecture. Record progress in the two active task files.
 
+## Folders
+
+Files are sorted by platform and by whether their work is still open. When a task finishes, its file moves from the `-todo` folder to the matching `-finish` folder.
+
+| Folder | What it holds |
+| --- | --- |
+| `snow-todo/` | Open Snowflake work: the operator account setup, the extra access list for Ryan, the permission audit design and the Snowflake setup report |
+| `snow-finish/` | Finished Snowflake work: the first extra access list, accepted in Stage A |
+| `dbx-todo/` | Open Azure Databricks work: the extra access rows for the Azure reader |
+| `dbx-finish/` | Finished Azure Databricks work. Nothing is finished there yet. |
+| `both-todo/` | Work that spans both platforms: the data slice, the live comparison, the setup preview and the assignment list |
+| `questions/` | Questions for Ryan and Ryan's answers |
+| `later/` | The deferred cutover backlog, which is out of scope for this milestone |
+
 ## Remaining work
 
-Status on 2026-12-19. SLICE.1 and DEMO.1–3 are done offline. On Snowflake, Stage B step a is done. Step b is closed by the closure check that rvq accepted. Its run report stays fail, exit 1. Step h is recorded. Nothing has run live on Azure Databricks yet. About **15 to 20 agent hours** remain, over about 2 elapsed days. Ryan's own time is about 30 to 45 minutes. Spend so far is $1.08 of the $10 Snowflake round budget and $0 of the $25 Databricks round budget.
+Status on 2026-12-19. All offline build work is done. On Snowflake, the read-only question user exists and its permission audit has run. Nothing has run live on Azure Databricks yet. No agent has answered the question live on either platform yet. Spend so far is $1.08 of the $10 Snowflake round budget and $0 of the $25 Databricks round budget.
 
-Sizes: XS is under 30 minutes, S is 30 minutes to 2 hours, and M is 2 to 4 hours. Times are agent effort and exclude waiting. arq releases each live task only after rvq accepts the one before it. Each runner writes its log to `runs-local/demo-round/`.
+**How to read the tables:**
 
-| # | Task | Platform | Owner | Size | Time | Live cost | Status | Starts after |
+- **Critical:** "Yes" means the final comparison cannot finish until this task is done. "No" means the task can slip without delaying the result.
+- **Sizes:** XS is under 30 minutes, S is 30 minutes to 2 hours, and M is 2 to 4 hours.
+- **Times:** Times are agent effort and exclude waiting.
+- **Run order:** Live tasks run one at a time, and rvq reads each log before the next one starts. Ryan approves each live task.
+- **Logs:** Each runner writes its log to `runs-local/demo-round/`.
+
+### Snowflake
+
+| # | Task | Critical | Owner | Size | Time | Live cost | Status | Starts after |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| R1 | Push and green CI | Both | arq, Ryan approves the push | XS | 15 min plus a 10 min CI run | $0 | Pushed through 42f3b9f9. CI now runs on each push. | Ryan's push approval |
-| R2 | PHARMA_OPS_SVC runbook | Snowflake | Ryan | XS | 10 min | $0 | Ready. Accepted by rvq. | Nothing |
-| R3 | Fix round for the verify | Snowflake | buq, rvq | S | 30–60 min | $0 | Only if R2 fails | R2 |
-| R4 | Stage B step c | Snowflake | snow, rvq | XS | 15–30 min | Bound $0.81 | Gate set | R2 with 14 PASS |
-| R5 | Step h fixes | Snowflake | buq, rvq | M | 3–4 h | $0 | Done. Accepted by rvq, integrated as 3ce989d8. | Nothing |
-| R6 | Step h rerun | Snowflake | snow, rvq | XS | 15 min | $0 | Done. Exit 3, a correct stop, accepted by rvq. | R5 |
-| R7 | exception-rows-q10c.md | Snowflake | buq, Ryan approves | S | 1 h, plus 15–30 min of Ryan's time | $0 | Assigned to buq. 303 rows to approve. | R6 |
-| R8 | Stage B steps a–c | Azure Databricks | dbx, rvq | S | 1–2 h | Bound set at release | Script accepted, integrated through 1904c949 | R4 settled with no open charge, and rvq's separate "leg log read" message |
-| R9 | SLICE.4 parity | Snowflake | snow, rvq | S–M | 1–2 h | Under $0.50 | Reader check integrated | R4 and R7 |
-| R10 | SLICE.4 parity | Azure Databricks | dbx, rvq | S–M | 1–2 h | Bound set at release | Waiting | R8 |
-| R11 | DEMO.4 live run | Azure Databricks | dbx, rvq | M | 2–3 h | Gateway and warehouse, bound set at release | Waiting | R9 and R10 |
-| R12 | DEMO.4 live run | Snowflake | snow, rvq | M | 2–3 h | About $0.14 plus Gateway | Waiting | R11 settled, and rvq's separate "leg log read" message |
-| R13 | DEMO.5 compare and report | Both | rvq checks, arq reports | M | 2–3 h | $0 | Waiting | R11 and R12, with both answers saved |
-| R14 | Cleanup after the live runs | Both | buq, arq | S | 1–2 h | $0 | Listed | R13 |
+| DEMO.3 | Connect the agent to Snowflake, offline | Done | buq, rvq | M | 2 h | $0 | Done | Nothing |
+| SB.ab | Check that the four Snowflake tables match the reference data, and create the read-only question user (Stage B steps a and b) | Done | buq, snow, rvq | M | 1 h 15 min | $1.08 | Done. Step b passed its closure check. Its run report stays marked fail. | Nothing |
+| R5 | Fix the permission audit so it stops only on real extra access (step h fixes) | Done | buq, rvq | M | 3–4 h | $0 | Done as 3ce989d8 | Nothing |
+| R6 | Rerun the permission audit that lists everything the read-only user can reach (step h) | Done | snow, rvq | XS | 15 min | $0 | Done. It correctly stopped on 303 extra rows. | R5 |
+| R2 | Ryan creates the operator account that agents sign in with. This is a one-time setup and the last browser sign-in. | Yes | Ryan | XS | 10 min of Ryan's time | $0 | Ready for Ryan | Nothing |
+| R3 | Fix the setup check, only if Ryan's check in R2 fails | No | buq, rvq | S | 30–60 min | $0 | Only if needed | R2 |
+| R7 | Ryan approves or refuses the 303 extra things the read-only user can reach, and agents turn the approved list into code | Yes | buq writes, Ryan approves | S | 1 h, plus 15–30 min of Ryan's time | $0 | List written and checked by rvq. Waiting on Ryan's answers. | R6 |
+| R4 | Sign in as the read-only user and prove it can read the four tables and nothing else (Stage B step c) | Yes | snow, rvq | XS | 15–30 min | At most $0.81 | Ready once R2 passes | R2 |
+| R9 | Check that the Snowflake data gives the same Q1 answer as the reference calculation (SLICE.4) | Yes | snow, rvq | S–M | 1–2 h | Under $0.50 | Waiting | R4 and R7 |
+| R12 | Ask the agent the Q1 question live on Snowflake (DEMO.4) | Yes | snow, rvq | M | 2–3 h | About $0.14 plus model calls | Waiting | R11 closed out |
 
-**Critical path:** R5, R6, R7, R9, R11, R12, R13. R2 and R4 run alongside R5. R8 and R10 run while R5 to R7 are in progress. No live step on one platform starts while a live step on the other is open. R6 runs between Azure steps and is released like any other step. R9 and R10 never run at the same time.
+### Azure Databricks
 
-**Totals:** Snowflake work is about 10 to 14 agent hours, including DEMO.5. Azure Databricks work is about 4 to 7 agent hours.
+| # | Task | Critical | Owner | Size | Time | Live cost | Status | Starts after |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| DEMO.2 | Connect the agent to Azure Databricks offline, and write the Azure setup script | Done | bldz, rvq | M | 2 h | $0 | Done. Script integrated through 1904c949. | Nothing |
+| R8 | Check that the four Azure tables match the reference data, create the read-only question user, and prove it can read the four tables and nothing else (Stage B steps a to c) | Yes | dbx, rvq | S | 1–2 h | Limit set when Ryan releases it | Waiting | Snowflake R4 closed out |
+| R10 | Check that the Azure data gives the same Q1 answer as the reference calculation (SLICE.4) | Yes | dbx, rvq | S–M | 1–2 h | Limit set when Ryan releases it | Waiting | R8 |
+| R11 | Ask the agent the Q1 question live on Azure Databricks. Azure runs first. (DEMO.4) | Yes | dbx, rvq | M | 2–3 h | Warehouse and model calls, limit set at release | Waiting | R9 and R10 |
 
-### R1 · Push and green CI
+### Both platforms
+
+| # | Task | Critical | Owner | Size | Time | Live cost | Status | Starts after |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| SLICE.1 | Freeze the four data files and check the local Q1 answer | Done | bldz | XS | 30 min | $0 | Done as 63bd8d0a | Nothing |
+| DEMO.1 | Build the shared live agent path, offline | Done | bldz, buq, rvq | M | 2 h | $0 | Done | Nothing |
+| R1 | Push the reviewed work to GitHub and get the automatic tests green | Done | arq | XS | 25 min | $0 | Done. CI passed on 96a9f250. | Nothing |
+| R13 | Score both live answers against the eight known facts and write the comparison report (DEMO.5) | Yes | rvq checks, arq reports | M | 2–3 h | $0 | Waiting | R11 and R12 |
+| R14 | Tidy small code issues found along the way and remove temporary access | No | buq, arq | S | 1–2 h | $0 | Listed | R13 |
+
+### Total work remaining
+
+Hours are agent effort, using the middle of each range. Done rows count their planned time. R3 runs only if R2 fails, so it is left out.
+
+| Platform | Done | Remaining | Remaining range | Complete |
+| --- | ---: | ---: | --- | ---: |
+| Snowflake | 7 h 0 min | 5 h 20 min | 4 h 15 min to 6 h 30 min | 57% |
+| Azure Databricks | 2 h 0 min | 5 h 30 min | 4 h to 7 h | 27% |
+| Both platforms | 2 h 55 min | 4 h 0 min | 3 h to 5 h | 42% |
+| **Total** | **11 h 55 min** | **14 h 50 min** | **11 h 15 min to 18 h 30 min** | **44%** |
+
+Ryan's own time left is about 30 to 45 minutes, for R2, R7 and the live releases. The longest chain of waits is R2, R4, R8, R10, R11, R12 and R13, about 2 elapsed days.
+
+## Task details
+
+Each task below gives the plain goal first, then the checklist the agents work from.
+
+### R1 · Push the reviewed work and get the automatic tests green
 
 - [x] rvq accepted 3e849d5b. It moves the runtime-layer pin for `eval/config/principals-demo.yaml`.
 - [x] Ryan approved the push of bb77783a through 42f3b9f9, six commits. arq pushed them.
 - [x] From 2026-12-19, CI runs on every push to this branch. arq no longer asks before pushing reviewed work.
-- [ ] arq watches the run and polls at most once every 60 seconds. Every step must pass, including Import contracts and the tests.
-- [ ] On a failure, arq names the step and the commit. arq fixes it offline and sends the fix to rvq before the next push.
+- [x] arq watches the run and polls at most once every 60 seconds. Every step must pass, including Import contracts and the tests.
+- [x] On a failure, arq names the step and the commit. arq fixes it offline and sends the fix to rvq before the next push. The ff2d767a run failed one setup test. The fix 96a9f250 passed CI.
 
-### R2 · PHARMA_OPS_SVC runbook
+### R2 · Ryan creates the Snowflake operator account (PHARMA_OPS_SVC)
 
-Ryan follows [pharma-ops-setup.md](pharma-ops-setup.md). This is the last browser sign-in. After it, agents run every Snowflake step with the key pair.
+Ryan follows [pharma-ops-setup.md](snow-todo/pharma-ops-setup.md). This is the last browser sign-in. After it, agents run every Snowflake step with the key pair.
 
 - [ ] Step 1: make the key pair with `scripts/live/make_ops_key.sh`. It prints the fingerprint.
 - [ ] Step 2: run `infra/snowflake/ops_setup.sql` through the `pharma_stage_b` connection. This is the one browser sign-in.
@@ -82,7 +132,7 @@ Ryan follows [pharma-ops-setup.md](pharma-ops-setup.md). This is the last browse
 - [ ] Ryan pastes only the 14 check rows. The key body, the raw DESC USER dump and the account identifier stay out of messages and commits.
 - [ ] rvq checks the 14 rows.
 
-### R3 · Fix round for the verify
+### R3 · Fix the setup check, only if it fails
 
 This task runs only if step 4 of R2 fails. Each failure costs $0.
 
@@ -91,7 +141,7 @@ This task runs only if step 4 of R2 fails. Each failure costs $0.
 - [ ] rvq reviews the fix and arq integrates it.
 - [ ] Ryan reruns step 4 only.
 
-### R4 · Stage B step c on Snowflake
+### R4 · Prove the Snowflake read-only user reads only the four tables (Stage B step c)
 
 - [ ] arq releases step c to snow when the gate holds: the verify shows 14 PASS, and snow runs with `--connection pharma_ops`.
 - [ ] snow runs step c once. It reserves its $0.81 bound before any statement. It signs in as the reader, checks that a table outside the slice is refused, counts the four tables and checks that a role switch is refused. Every statement is logged with its identity. The warehouse is suspended after the run.
@@ -99,7 +149,7 @@ This task runs only if step 4 of R2 fails. Each failure costs $0.
 - [ ] arq settles at the actual charge, at most $0.81. On a fault or exit 124 the charge stays open. rvq reads the log, and arq settles at the full $0.81.
 - [ ] The Azure leg R8 starts only when R4 is settled with no open charge and rvq sends a separate "leg log read" message.
 
-### R5 · Step h fixes
+### R5 · Fix the permission audit (step h fixes)
 
 buq fixes three stops offline against the recorded fixture `runs-local/demo-round/snow/hierarchy-q10c.json`. Each stop came before the designed stop on the 16 PUBLIC role rows.
 
@@ -110,7 +160,7 @@ buq fixes three stops offline against the recorded fixture `runs-local/demo-roun
 - [x] rvq reviews and arq integrates. Done as 3ce989d8: 359 tests pass and all 6 mutants are caught.
 - [x] Replay of the recorded fixture: the share link passes. The check now stops on 303 rows: 113 share, 1 instance role, 16 PUBLIC role, 7 other-role memberships and 166 other-role grants, 133 of them on models.
 
-### R6 · Step h rerun
+### R6 · Rerun the permission audit (step h)
 
 - [x] arq releases step h once, at $0. snow runs it as PHARMA_Q1_SVC with its key. Step h now runs 8 statements. The new one is SHOW DATABASES as the reader. It needs no warehouse and reserves nothing. A stop exits 3.
 - [x] The run writes new files, `step-h-2.json` and `hierarchy-q10c-2.json`. Earlier step files stay unchanged, including `step-b-2.json`.
@@ -118,27 +168,27 @@ buq fixes three stops offline against the recorded fixture `runs-local/demo-roun
 - [x] rvq checks the SHOW DATABASES column names, name, kind and origin, which no live run has read yet.
 - Result on 2026-12-19 07:25Z: exit 3, $0, nothing reserved. The 559 rows match the first run. Both sample shares link to their imported databases. The stop names 303 rows reached through PUBLIC: 113 share rows, 1 instance-role row, 16 PUBLIC role rows, 7 other-role memberships and 166 other-role grants.
 
-### R7 · exception-rows-q10c.md
+### R7 · Ryan approves the extra access list (exception-rows-q10c.md)
 
 - [ ] buq writes the rows from `hierarchy-q10c-2.json`. They cover the 16 PUBLIC role rows expanded under Q10 (c), the linked SHARE rows and the INSTANCE_ROLE row if it stopped.
 - [ ] rvq checks that each row matches the recording.
 - [ ] Ryan approves the rows one by one.
 - [ ] arq integrates the approved list, so the SLICE.4 reader check accepts exactly those rows.
 
-### R8 · Stage B on Azure Databricks
+### R8 · Set up and prove the Azure read-only user (Stage B steps a to c)
 
 Azure needs no new sign-in process. Every Databricks profile, including `azure-rk-knight`, uses OAuth through the Databricks CLI and refreshes without a browser. dbx runs each step with `scripts/live/stage_b_azure.py`.
 
 - [ ] arq releases step a, `reuse`, with its bound on the round ledger. It compares columns, counts and content hashes of the four tables with the frozen slice.
 - [ ] arq releases step b, `reader`, at $0. It creates the reader service principal, writes its secret outside any git work tree, adds the exact grants and the one warehouse CAN_USE row, and reads them back.
 - [ ] arq releases step c, `access`, with its bound. It signs in as the reader, counts the four tables and probes two tables the reader must not read.
-- [ ] rvq reads each log before the next step. The Q12 and Q13 rows in [exception-rows-azure.md](exception-rows-azure.md) are the only accepted extra rows.
+- [ ] rvq reads each log before the next step. The Q12 and Q13 rows in [exception-rows-azure.md](dbx-todo/exception-rows-azure.md) are the only accepted extra rows.
 - [ ] arq settles each step on the ledger.
 - [ ] The first Azure reserve is timestamped after the last Snowflake settle.
 
-### R9 and R10 · SLICE.4 parity on each warehouse
+### R9 and R10 · Check that each warehouse gives the reference Q1 answer (SLICE.4)
 
-The same checklist runs on Snowflake through snow and on Azure Databricks through dbx. See [SLICE.4](SLICE-four-tables.md#slice4-validate-both-warehouses).
+The same checklist runs on Snowflake through snow and on Azure Databricks through dbx. See [SLICE.4](both-todo/SLICE-four-tables.md#slice4-validate-both-warehouses).
 
 - [ ] As the read-only Q1 reader, check the four logical schemas, the key types and the row counts: 259,059, 12, 12 and 6.
 - [ ] Run the reference calculation in the warehouse dialect for the window ending 2026-09-25.
@@ -149,9 +199,9 @@ The same checklist runs on Snowflake through snow and on Azure Databricks throug
 - [ ] Stop on any mismatch and fix the data or the mapping before any agent call.
 - [ ] Record owned objects, cleanup steps and any continuing cost. Stop idle demo compute.
 
-### R11 and R12 · DEMO.4 live runs
+### R11 and R12 · Ask the agent Q1 live on each warehouse (DEMO.4)
 
-Azure runs first, then Snowflake. See [DEMO.4](DEMO-internal-comparison.md#demo4-check-limits-and-run-both-platforms).
+Azure runs first, then Snowflake. See [DEMO.4](both-todo/DEMO-internal-comparison.md#demo4-check-limits-and-run-both-platforms).
 
 - [ ] Before any agent call, confirm that both warehouses passed SLICE.4 on the same snapshot.
 - [ ] Use one clean revision and the same committed lock for both runs.
@@ -161,15 +211,15 @@ Azure runs first, then Snowflake. See [DEMO.4](DEMO-internal-comparison.md#demo4
 - [ ] Record the local MLflow trace, the answer, elapsed time, tokens, SQL calls and cost.
 - [ ] If a leg is blocked, record the failed check, its owner and the next action. Keep any completed attempt and avoid a second charge.
 
-### R13 · DEMO.5 compare and report
+### R13 · Score both answers and write the report (DEMO.5)
 
 - [ ] rvq checks each saved answer against the [eight public facts](../../eval/b1_schemas/Q1.yaml), following answer 32. rvq opens Q1.yaml only after both answers are saved.
-- [ ] arq fills the results table in [DEMO.5](DEMO-internal-comparison.md#demo5-compare-the-live-results) with the same timing and cost coverage for both rows. Unknown values stay marked unknown.
+- [ ] arq fills the results table in [DEMO.5](both-todo/DEMO-internal-comparison.md#demo5-compare-the-live-results) with the same timing and cost coverage for both rows. Unknown values stay marked unknown.
 - [ ] The report is labelled "W with schema supplied". It gives one observation and one limitation. It states that one question on four tables names no general winner.
 - [ ] Setup cost and validation time stay apart from answering cost and latency.
 - [ ] Apply the cleanup plan on success or failure.
 
-### R14 · Cleanup after the live runs
+### R14 · Tidy up after the live runs
 
 - [ ] Remove the dead `cause` branch in `stage_b_snowflake.py`.
 - [ ] Record the precheck row in the step reports.
@@ -190,7 +240,7 @@ Azure runs first, then Snowflake. See [DEMO.4](DEMO-internal-comparison.md#demo4
 - Supply the four-table schema up front. Allow one read-only SQL tool call, no discovery or samples, then one final answer. Keep the two-request ceiling. Label the result “W with schema supplied”.
 - Use the same tested code, lock, answering model revision, settings, timing boundaries and data on both platforms. Use Databricks AI Gateway for both. Keep the agent's answer free-form and the answer key private. Use the existing [offline command](../14-setup-and-run.md) for smoke tests only. The [candidate](../../src/pharma_eval/candidate.py) still needs a live mode.
 - Use local open-source MLflow for both live traces. Skip automated extraction for this comparison. One operator compares the answers manually against [eight public facts](../../eval/b1_schemas/Q1.yaml). No independent auditor, query-history export, statistical study or formal release review is required. This tests SQL generation and interpretation on a supplied schema. It does not measure table discovery.
-- **Expand only after the matched comparison.** Add the next business question and only its required tables. Defer the full 43-table load, Neo4j, Fabric, Genie, semantic layers, broad campaigns and the [cutover backlog](CUTOVER.md).
+- **Expand only after the matched comparison.** Add the next business question and only its required tables. Defer the full 43-table load, Neo4j, Fabric, Genie, semantic layers, broad campaigns and the [cutover backlog](later/CUTOVER.md).
 
 ## Before any paid work
 
