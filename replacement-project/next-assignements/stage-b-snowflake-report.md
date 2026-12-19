@@ -90,7 +90,7 @@ The fix is eace721c. `role` is now `str | None`. Each row is sorted into one of 
 
 ### Attempt 2: everything created, the final check misread
 
-Statements 1 to 16 were the observer and granter prechecks. Statements 17 to 22 created the role `PHARMA_Q1_MARKET_ACCESS` and the service user `PHARMA_Q1_SVC` with its public key, and granted the role to the user. Statements 23 to 32 sent the ten object grants as `SECURITYADMIN`. Every one returned ok with no errno. Statement 36 read the warehouse again after the final check.
+Statements 1 to 16 were the observer and granter prechecks. Statements 17 to 19 confirmed, as `USERADMIN`, that neither the role nor the user existed yet. Statements 20 to 22 created the role `PHARMA_Q1_MARKET_ACCESS` and the service user `PHARMA_Q1_SVC` with its public key, and granted the role to the user. Statements 23 to 32 sent the ten object grants as `SECURITYADMIN`. Every one returned ok with no errno. Statement 36 read the warehouse again after the final check.
 
 The final check then read the reader. Statement 33, `SHOW GRANTS TO USER`, and statement 34, `SHOW GRANTS OF ROLE`, both passed. Statement 35 read `SHOW GRANTS TO ROLE PHARMA_Q1_MARKET_ACCESS` in the identity session, as `USERADMIN`. It returned 0 rows, so the check reported all ten grants missing and step b ended with a fail verdict. `step-b-2.json` keeps that verdict as recorded.
 
