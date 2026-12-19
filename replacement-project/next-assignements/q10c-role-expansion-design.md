@@ -14,7 +14,7 @@ SHOW GRANTS TO ROLE PHARMA_Q1_MARKET_ACCESS INCLUDE HIERARCHY
 
 Snowflake expands the hierarchy itself. The [SHOW GRANTS reference](https://docs.snowflake.com/en/sql-reference/sql/show-grants) says the expansion lists the grants of the named role, of every account role, database role and application role granted to it, recursively, and of PUBLIC. `grantee_name` names the role that holds each grant. So the code does not walk roles one statement at a time, and it does not build its own recursion. This follows the library-first rule.
 
-- The reader session runs it, after `pin_session_role` and before any task statement. It is the reader's own hierarchy.
+- The reader session runs it, after `pin_session_role` and before any task statement. It is the reader's own hierarchy. arq ruled this. If Snowflake refuses the statement as the reader, the step stops at exit 3. It never switches to the operator session without a new ruling.
 - The reference says SHOW GRANTS needs no running warehouse. It is metadata, priced at $0 under the warehouse bound.
 - It runs with the metadata timeout, `METADATA_TIMEOUT_S`, and no retry. A refusal or a driver error raises, and the leg stops. A failed read never returns an empty list.
 - More than 5,000 rows stops the leg. Stage A read 262 rows for PUBLIC alone.
@@ -74,9 +74,9 @@ The record lists each passed role row with its answer, each expanded row that pa
 ## How the rows reach Ryan
 
 1. Offline: build the reader, the placeholder rule, the linking and the check against a synthetic hierarchy fixture. `ACCEPTED_ROLES` stays empty.
-2. Live, at $0, after arq's release and only after step b has created the reader role: snow runs the hierarchy read once and records it as a fixture, with the account written as `<account_locator>`. This could be a read-only step of `stage_b_snowflake.py` or part of step c. arq decides.
+2. Live, at $0, after arq's own release for it and only after step b settles: snow runs the hierarchy read once and records it as a fixture, with the account written as `<account_locator>`. arq ruled that this is a new read-only step of `stage_b_snowflake.py`, not part of step c, whose script is accepted and stays unchanged. It reserves nothing, because the read costs $0 and touches no warehouse. Like step b, it checks before and after that `PHARMA_BENCH_WH` is suspended.
 3. I write `exception-rows-q10c.md` from that fixture: the 16 role rows and every row each one holds, in the same table form as exception-rows-q10.md. rvq reviews it.
-4. Ryan approves the rows by name. The approved role rows become `AcceptedRole("Q10 (c)", ...)`, and the approved expanded rows become `AcceptedGrant("Q10 (c)", ...)`, each pinned row for row by a test against that file.
+4. Ryan approves the rows by name. The approved role rows become `AcceptedRole("Q10 (c)", ...)`, and the approved expanded rows become `AcceptedGrant("Q10 (c)", ...)`, each pinned row for row by a test against that file. arq ruled the key "Q10 (c)": Ryan approves these rows himself, so they stay apart from (a).
 
 ## A limit Ryan must see before step 4
 
@@ -85,7 +85,7 @@ SHOW GRANTS lists only privileges that were explicitly granted. A Snowflake-defi
 ## Ownership
 
 - `warehouse/demo.py`, the new fixture and the tests: buq.
-- `stage_b_snowflake.py`, for the recording step: buq, after arq decides where the step goes.
+- `stage_b_snowflake.py`, for the new read-only recording step: buq.
 - `candidate.py`, to call the Snowflake read and check in place of the refusal: bldz, after rvq accepts this design. The leg stays refused until then.
 
 ## Tests, written first
@@ -103,8 +103,12 @@ SHOW GRANTS lists only privileges that were explicitly granted. A Snowflake-defi
 - `AcceptedRole` refuses a non-role type. `AcceptedGrant` still refuses a role type.
 - The Q10 (a) rows still pass unchanged through a hierarchy read.
 
-## Open points for rvq and arq
+## Rulings and the open point
 
-1. Where the recording step goes: a new read-only step, or inside step c.
-2. Whether the expanded rows are keyed "Q10 (c)" or "Q10 (a)". Q10's option text says "approve the expanded rows by name under (a)". I propose "Q10 (c)", so the record shows which rows came from the expansion.
-3. Whether the reader session or the operator session runs the read. I propose the reader session, because the check is about the reader's own hierarchy.
+arq ruled on 2026-12-18, subject to rvq's ACCEPT:
+
+1. The recording read is a new read-only step with its own release. Step c stays unchanged.
+2. The expanded rows are keyed "Q10 (c)".
+3. The reader session runs the read. A refusal stops the step at exit 3.
+
+Open for rvq: confirm that the reader role can run `SHOW GRANTS TO ROLE` on itself with `INCLUDE HIERARCHY`. The reference says the command "only returns objects for which the current user's current role has been granted at least one access privilege", and does not say who may list a role's grants. If the reader is refused, the step stops at exit 3, as ruled.
