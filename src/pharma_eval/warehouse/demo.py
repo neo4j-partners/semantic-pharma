@@ -815,6 +815,21 @@ session's account. Only the shape is kept, so the stop can be fixed offline."""
 HIERARCHY_ROW_LIMIT = 5_000
 """More rows than this stops the read. Stage A read 262 for PUBLIC alone."""
 
+ACCOUNT_SQL = "SELECT CURRENT_ACCOUNT(), CURRENT_ACCOUNT_NAME()"
+"""The session's account read. Its values are only ever matched, never shown."""
+
+METADATA_TIMEOUT_S = 20
+"""The limit on each SHOW, DESCRIBE, ALTER and identity statement."""
+
+type StatementRows = Callable[[str], Sequence[Mapping[str, object]]]
+"""Runs one statement and gives its rows, keyed by lower-case column name."""
+
+
+def hierarchy_sql(reader: str) -> str:
+    """SHOW GRANTS TO ROLE <reader> INCLUDE HIERARCHY, for a plain role name."""
+    return f"SHOW GRANTS TO ROLE {_identifier(reader, 'reader role')} INCLUDE HIERARCHY"
+
+
 PUBLIC_ROLE = "PUBLIC"
 _MEMBERSHIP_PRIVILEGE = "USAGE"
 _PATH = " -> "
@@ -1171,6 +1186,73 @@ def parse_hierarchy_grants(
     return link_hierarchy_grants(
         record_hierarchy_grants(rows, account=account), scope=scope, reader=reader
     )
+
+
+def read_session_account(run: StatementRows) -> SessionAccount:
+    """CURRENT_ACCOUNT() and CURRENT_ACCOUNT_NAME() of run's session.
+
+    A read of any other shape raises GrantScopeError, and the error gives the
+    shape only. A driver error is run's own to raise.
+    """
+    found = [tuple(row.values()) for row in run(ACCOUNT_SQL)]
+    if len(found) != 1 or len(found[0]) != 2:
+        raise GrantScopeError(
+            f"the account read returned {len(found)} rows of "
+            f"{[len(row) for row in found]} values, not one of two"
+        )
+    locator, name = found[0]
+    if not isinstance(locator, str) or not isinstance(name, str):
+        raise GrantScopeError("the account read returned a value that is not text")
+    return SessionAccount(locator=locator, name=name)
+
+
+def record_hierarchy_read(
+    run: StatementRows, *, account: SessionAccount, reader: str
+) -> HierarchyRecording:
+    """Send the hierarchy read for reader and record its rows."""
+    return record_hierarchy_grants(run(hierarchy_sql(reader)), account=account)
+
+
+def _metadata_rows(conn: DbApiConnection) -> StatementRows:
+    """A StatementRows over conn: each statement on its own cursor, with the
+    metadata timeout and no retry, at most one row past the hierarchy limit.
+
+    A driver error raises InfraError with the class and errno only, and drops
+    the driver's error from the chain: its text can carry the account URL.
+    """
+
+    def run(sql: str) -> list[dict[str, object]]:
+        try:
+            with contextlib.closing(conn.cursor()) as cursor:
+                cursor.execute(sql, _no_retry=True, timeout=METADATA_TIMEOUT_S)
+                names = [str(d[0]).lower() for d in cursor.description or ()]
+                values = cursor.fetchmany(HIERARCHY_ROW_LIMIT + 1)
+        except (sf.Error, SessionRenewalStop) as exc:
+            errno = getattr(exc, "errno", None)
+            raise InfraError(
+                f"Snowflake reader {sql!r} failed: {type(exc).__name__} errno {errno}"
+            ) from None
+        return [dict(zip(names, row, strict=True)) for row in values]
+
+    return run
+
+
+def read_hierarchy_grants(
+    conn: DbApiConnection, *, scope: ReaderScope, reader: str
+) -> HierarchyGrants:
+    """The SLICE.4 Snowflake grant read, on a connection pin_session_role pinned.
+
+    Reads the session's account, then the reader's hierarchy, records the rows
+    and links them. It does not run check_hierarchy_grants, and it never
+    closes conn: the caller opened it and closes it. A driver error raises
+    InfraError and a failed check GrantScopeError, and neither names the
+    account. Step h runs the same reads through its logged Session.
+    """
+    _identifier(reader, "reader role")
+    run = _metadata_rows(conn)
+    account = read_session_account(run)
+    recording = record_hierarchy_read(run, account=account, reader=reader)
+    return link_hierarchy_grants(recording, scope=scope, reader=reader)
 
 
 @dataclass(frozen=True)
@@ -2105,20 +2187,23 @@ class ReaderScopeRecord(BaseModel):
     accepted_warehouses: list[AcceptedWarehouseRow] | Literal["none", "not applicable"]
     unity_catalog_read: UnityCatalogRead | Literal["not applicable"]
     not_checked: list[str]
+    hierarchy: HierarchyRecord | Literal["not applicable"]
 
 
-def reader_scope_record(
+def reader_scope_record(  # noqa: PLR0913 - one argument per check's record
     platform: Platform,
     grants: list[AcceptedGrantRow],
     endpoints: list[AcceptedEndpointRow] | None,
     *,
     warehouses: list[AcceptedWarehouseRow] | None,
     unity_catalog: UnityCatalogRead | None,
+    hierarchy: HierarchyRecord | None = None,
 ) -> ReaderScopeRecord:
     """The record of every named exception matched, or "none".
 
     Pass endpoints, warehouses and the Unity Catalog read on Databricks only.
-    Snowflake has none of those checks. Anything else is ConfigError.
+    Pass the hierarchy check's record on Snowflake only, where it is needed.
+    Anything else is ConfigError.
     """
     databricks = (endpoints, warehouses, unity_catalog)
     if platform is Platform.SNOWFLAKE:
@@ -2126,21 +2211,27 @@ def reader_scope_record(
             raise ConfigError(
                 "endpoint, warehouse or Unity Catalog rows on a snowflake run"
             )
+        if hierarchy is None:
+            raise ConfigError("a snowflake run needs the hierarchy check's record")
         return ReaderScopeRecord(
             accepted_grants=grants or "none",
             accepted_endpoints="not applicable",
             accepted_warehouses="not applicable",
             unity_catalog_read="not applicable",
             not_checked=[],
+            hierarchy=hierarchy,
         )
     if endpoints is None or warehouses is None or unity_catalog is None:
         raise ConfigError(
             f"a {platform.value} run needs endpoint, warehouse and Unity Catalog rows"
         )
+    if hierarchy is not None:
+        raise ConfigError(f"a hierarchy record on a {platform.value} run")
     return ReaderScopeRecord(
         accepted_grants=grants or "none",
         accepted_endpoints=endpoints or "none",
         accepted_warehouses=warehouses or "none",
         unity_catalog_read=unity_catalog,
         not_checked=list(DATABRICKS_NOT_CHECKED),
+        hierarchy="not applicable",
     )

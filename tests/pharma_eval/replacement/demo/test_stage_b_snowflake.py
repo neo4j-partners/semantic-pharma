@@ -38,9 +38,11 @@ from pharma_eval.warehouse import accepted_rows
 from pharma_eval.warehouse import stage_b_snowflake as stage_b
 from pharma_eval.warehouse.demo import (
     ACCOUNT_PLACEHOLDER,
+    ACCOUNT_SQL,
     CHECK_SESSION_ROLES,
     DROP_SECONDARY_ROLES,
     HIERARCHY_COLUMNS,
+    METADATA_TIMEOUT_S,
     AcceptedRole,
 )
 from pharma_eval.warehouse.principals import SnowflakeCredentials, SnowflakeEndpoint
@@ -269,7 +271,7 @@ class FakeAccount:
             user = self.reported_user.get(conn.role, conn.user)
             role = self.reported_role.get(conn.role, conn.role)
             return ["CURRENT_USER()", "CURRENT_ROLE()"], [(user, role)]
-        if sql == stage_b.ACCOUNT_SQL:
+        if sql == ACCOUNT_SQL:
             names = [f"CURRENT_ACCOUNT_{i}()" for i in range(len(self.account_values))]
             return names, [self.account_values]
         if sql == stage_b.HIERARCHY_SQL:
@@ -1862,7 +1864,7 @@ def test_step_h_runs_its_plan_as_the_reader_only_and_reserves_nothing(
         *STEP_H_PLAN,
     ]
     assert all(s.kwargs["_no_retry"] for s in account.sent[2:])
-    assert account.sent[5].kwargs["timeout"] == stage_b.METADATA_TIMEOUT_S
+    assert account.sent[5].kwargs["timeout"] == METADATA_TIMEOUT_S
     assert account.connects == [(READER_ROLE, stage_b.WAREHOUSE)]
     report = step.report
     assert (report.reserved_micros, report.settled_micros, report.operation) == (

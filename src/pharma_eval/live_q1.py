@@ -394,14 +394,16 @@ def _check_scope(platform: Platform, scope: ReaderScopeRecord) -> None:
 
     Snowflake has no endpoint, warehouse or Unity Catalog check and leaves
     nothing unchecked. Databricks has all three and names what they leave out.
+    Only Snowflake has the hierarchy check's record.
     """
     snowflake = platform is Platform.SNOWFLAKE
-    not_applicable = (
+    snowflake_shape = (
         scope.accepted_endpoints == "not applicable",
         scope.accepted_warehouses == "not applicable",
         scope.unity_catalog_read == "not applicable",
+        scope.hierarchy != "not applicable",
     )
-    fits = all(part is snowflake for part in not_applicable) and (
+    fits = all(part is snowflake for part in snowflake_shape) and (
         scope.not_checked == ([] if snowflake else list(DATABRICKS_NOT_CHECKED))
     )
     if not fits:

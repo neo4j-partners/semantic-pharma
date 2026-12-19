@@ -18,6 +18,10 @@ SLICE.4 acceptance rules for the scope record:
 - On Snowflake there is no endpoint, warehouse or Unity Catalog check, so
   each reads "not applicable". Passing any of those on Snowflake, or
   leaving one out on Databricks, is a programming error.
+- On Snowflake the record carries the hierarchy check's record: the role
+  memberships and grants it accepted and the roles held with no grants
+  listed. Leaving it out on Snowflake, or passing one on Databricks, is a
+  programming error. On Databricks it reads "not applicable".
 """
 
 from __future__ import annotations
@@ -39,7 +43,9 @@ from pharma_eval.warehouse.demo import (
     WAREHOUSE_GROUP_ASSUMPTION,
     AcceptedEndpointRow,
     AcceptedGrantRow,
+    AcceptedRoleRow,
     AcceptedWarehouseRow,
+    HierarchyRecord,
     ReaderGroup,
     ReaderScopeRecord,
     UnityCatalogRead,
@@ -71,6 +77,16 @@ UC_READ = UnityCatalogRead(
     securables=11,
     calls=52,
 )
+ROLE = AcceptedRoleRow(
+    grantee="PUBLIC",
+    on_type="DATABASE_ROLE",
+    on_name="SNOWFLAKE.CORTEX_USER",
+    answer="Q10 (c)",
+    inherited_from="PHARMA_Q1_MARKET_ACCESS -> PUBLIC",
+)
+HIERARCHY = HierarchyRecord(
+    accepted_roles=[ROLE], accepted_grants=[], held_no_grants=["SNOWFLAKE.X"]
+)
 
 
 def databricks(
@@ -89,7 +105,12 @@ def databricks(
 
 def snowflake(grants: list[AcceptedGrantRow]) -> ReaderScopeRecord:
     return reader_scope_record(
-        Platform.SNOWFLAKE, grants, None, warehouses=None, unity_catalog=None
+        Platform.SNOWFLAKE,
+        grants,
+        None,
+        warehouses=None,
+        unity_catalog=None,
+        hierarchy=HIERARCHY,
     )
 
 
@@ -134,6 +155,7 @@ def test_matched_rows_appear_in_the_written_record() -> None:
             "calls": 52,
         },
         "not_checked": list(DATABRICKS_NOT_CHECKED),
+        "hierarchy": "not applicable",
     }
 
 
@@ -189,6 +211,50 @@ def test_a_snowflake_record_has_no_databricks_checks() -> None:
     assert dumped(record)["accepted_grants"] == [GRANT.model_dump()]
 
 
+def test_a_snowflake_record_carries_the_hierarchy_record() -> None:
+    record = snowflake([])
+    assert record.hierarchy == HIERARCHY
+    assert dumped(record)["hierarchy"] == {
+        "accepted_roles": [
+            {
+                "grantee": "PUBLIC",
+                "on_type": "DATABASE_ROLE",
+                "on_name": "SNOWFLAKE.CORTEX_USER",
+                "answer": "Q10 (c)",
+                "inherited_from": "PHARMA_Q1_MARKET_ACCESS -> PUBLIC",
+            }
+        ],
+        "accepted_grants": [],
+        "held_no_grants": ["SNOWFLAKE.X"],
+    }
+
+
+def test_a_snowflake_record_needs_the_hierarchy_record() -> None:
+    with pytest.raises(ConfigError, match="snowflake run needs the hierarchy"):
+        reader_scope_record(
+            Platform.SNOWFLAKE, [], None, warehouses=None, unity_catalog=None
+        )
+
+
+def test_a_hierarchy_record_on_databricks_is_refused() -> None:
+    with pytest.raises(ConfigError, match="hierarchy record on a databricks run"):
+        reader_scope_record(
+            Platform.DATABRICKS,
+            [],
+            [],
+            warehouses=[],
+            unity_catalog=UC_READ,
+            hierarchy=HIERARCHY,
+        )
+
+
+def test_the_record_refuses_a_missing_hierarchy_field() -> None:
+    data = dumped(databricks([], [], []))
+    del data["hierarchy"]
+    with pytest.raises(ValueError, match="hierarchy"):
+        ReaderScopeRecord.model_validate_json(json.dumps(data))
+
+
 @pytest.mark.parametrize(
     ("endpoints", "warehouses", "unity_catalog"),
     [
@@ -209,6 +275,7 @@ def test_databricks_rows_on_snowflake_are_refused(
             endpoints,
             warehouses=warehouses,
             unity_catalog=unity_catalog,
+            hierarchy=HIERARCHY,
         )
 
 

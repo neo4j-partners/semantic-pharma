@@ -60,15 +60,19 @@ from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse.demo import (
     ACCEPTED_GRANTS,
     ACCEPTED_ROLES,
+    ACCOUNT_SQL,
+    METADATA_TIMEOUT_S,
     GrantScopeError,
     HierarchyFixture,
     HierarchyRecording,
     ReaderScope,
     SessionAccount,
     check_hierarchy_grants,
+    hierarchy_sql,
     link_hierarchy_grants,
     pin_session_role,
-    record_hierarchy_grants,
+    read_session_account,
+    record_hierarchy_read,
 )
 from pharma_eval.warehouse.errors import InfraError
 from pharma_eval.warehouse.principals import (
@@ -123,8 +127,6 @@ _PYTHON_TYPES: dict[str, type] = {"STRING": str, "INT": int, "DATE": date}
 STATEMENT_TIMEOUT_S = 60
 """The limit on each priced statement, and the session's own
 STATEMENT_TIMEOUT_IN_SECONDS, which also bounds the two role-pin statements."""
-METADATA_TIMEOUT_S = 20
-"""The limit on each SHOW, DESCRIBE, ALTER and identity statement."""
 LOGIN_TIMEOUT_S = 30
 """The sign-in limit the caller's connect must pass to the connector."""
 PIN_STATEMENTS = 2
@@ -136,8 +138,7 @@ MICROS_PER_STATEMENT = 135_000
 """Each priced statement is priced at 180 s: the 60 s timeout plus 120 s."""
 STEP_A_STATEMENTS = 8
 STEP_C_STATEMENTS = 6
-ACCOUNT_SQL = "SELECT CURRENT_ACCOUNT(), CURRENT_ACCOUNT_NAME()"
-HIERARCHY_SQL = f"SHOW GRANTS TO ROLE {READER_ROLE} INCLUDE HIERARCHY"
+HIERARCHY_SQL = hierarchy_sql(READER_ROLE)
 STEP_H_PLAN = (
     f"SHOW WAREHOUSES LIKE '{WAREHOUSE}'",
     ACCOUNT_SQL,
@@ -1633,19 +1634,11 @@ _HIDDEN = (
 def session_account(session: Session) -> SessionAccount:
     """CURRENT_ACCOUNT() and CURRENT_ACCOUNT_NAME(), never shown.
 
-    A read of any other shape stops, and the error gives the shape only.
+    demo.read_session_account through the logged session. A read of any other
+    shape stops, and the error gives the shape only.
     """
-    found = [tuple(row.values()) for row in session.rows(ACCOUNT_SQL)]
-    if len(found) != 1 or len(found[0]) != 2:
-        raise StageBStop(
-            f"the account read returned {len(found)} rows of "
-            f"{[len(row) for row in found]} values, not one of two"
-        )
-    locator, name = found[0]
-    if not isinstance(locator, str) or not isinstance(name, str):
-        raise StageBStop("the account read returned a value that is not text")
     try:
-        return SessionAccount(locator=locator, name=name)
+        return read_session_account(session.rows)
     except GrantScopeError as error:
         raise StageBStop(str(error)) from None
 
@@ -1672,7 +1665,9 @@ def _record_hierarchy(
     reader: Session, report: StepReport, account: SessionAccount
 ) -> HierarchyFixture | None:
     try:
-        recording = record_hierarchy_grants(reader.rows(HIERARCHY_SQL), account=account)
+        recording = record_hierarchy_read(
+            reader.rows, account=account, reader=READER_ROLE
+        )
     except GrantScopeError as error:
         report.verdict, report.reason = "stop", str(error)
         return None
