@@ -132,7 +132,7 @@ Ryan's ruling on 2026-12-19: "I have zero concerns about users taking the read-o
 - [ ] rvq reviews in full, with a mutant pass that removes each refusal in turn.
 - [ ] bldz, on `task/bldz-tool-boundary-docs`: move the extra access lists and the audit design to `archive/`, and rewrite the plans around the tool boundary. rvq does a light review.
 - [ ] arq integrates both branches, pushes and watches CI.
-- Known limit: the old endpoint check also stopped paid model calls from SQL. Now the tool's refusal of AI functions is the only guard against them. Ryan's ruling accepts this.
+- Known limit: the old endpoint check also stopped paid model calls from SQL. Now the tool's refusal of AI functions is the only guard against them. arq reads Ryan's ruling as accepting this, and has raised it with Ryan. The rule never to change workspace or endpoint permissions still stands.
 
 ### R2 · Ryan creates the Snowflake operator account (PHARMA_OPS_SVC)
 
@@ -193,7 +193,7 @@ On Azure this runs as the last part of R8, through dbx. On Snowflake it is R9, t
 
 ### R11 and R12 · Ask the agent Q1 live on each warehouse (DEMO.4)
 
-Azure runs first. Snowflake R12 is paused. See [DEMO.4](both-todo/DEMO-internal-comparison.md#demo4-check-limits-and-run-both-platforms).
+Azure runs first. Snowflake R12 is paused. When Snowflake resumes, R12 must run on Azure's revision and lock, or Azure R11 reruns, so the comparison stays matched. Whether the two platforms may run live at the same time is decided again then, because they share one ledger. See [DEMO.4](both-todo/DEMO-internal-comparison.md#demo4-check-limits-and-run-both-platforms).
 
 - [ ] Before the agent call on a platform, confirm that the platform passed SLICE.4 on the same snapshot.
 - [ ] Use one clean revision and the same committed lock for both runs.
