@@ -7,6 +7,9 @@ DEMO.2 and DEMO.3 acceptance rules, both dialects, fake backends only:
 - A qualified function call, or a call to a function the parser does not
   know as built in, is refused before the warehouse sees it. The refusal names
   the function. Built-ins such as SUM, DATE_TRUNC and COALESCE pass.
+- The few built-ins the parser does not know that the demo allows, Databricks
+  make_date and Snowflake RATIO_TO_REPORT, pass unqualified and unquoted in
+  any case, on their own platform only. Qualified or quoted, they are refused.
 - One attempt gets one physical submission. Invalid SQL, an extra tool request
   or a lost reply cannot cause a second one. A second request ends the run.
 """
@@ -185,6 +188,76 @@ def test_a_call_that_is_not_a_known_built_in_is_refused_by_name(
 )
 def test_known_built_ins_pass(scope: TableScope, sql: str) -> None:
     scope.check(sql)
+
+
+@pytest.mark.parametrize(
+    ("scope", "sql"),
+    [
+        pytest.param(DBX, f"SELECT make_date(2026, 7, 3) {T}", id="dbx-make-date"),
+        pytest.param(
+            DBX, f"SELECT MAKE_DATE(2026, 7, 3) {T}", id="dbx-make-date-upper"
+        ),
+        pytest.param(
+            SNOW,
+            f"SELECT RATIO_TO_REPORT(SUM(TRX_QTY)) OVER (PARTITION BY CHNL_CD) {S}",
+            id="snow-ratio-to-report",
+        ),
+        pytest.param(
+            SNOW,
+            f"SELECT ratio_to_report(trx_qty) OVER () {S}",
+            id="snow-ratio-to-report-lower",
+        ),
+    ],
+)
+def test_an_allowed_built_in_the_parser_does_not_know_passes(
+    scope: TableScope, sql: str
+) -> None:
+    scope.check(sql)
+
+
+@pytest.mark.parametrize(
+    ("scope", "sql", "name"),
+    [
+        pytest.param(
+            DBX,
+            f"SELECT pharma_demo.core.make_date(2026, 7, 3) {T}",
+            "pharma_demo.core.make_date",
+            id="dbx-make-date-qualified",
+        ),
+        pytest.param(
+            DBX, f"SELECT `make_date`(2026, 7, 3) {T}", "make_date", id="dbx-quoted"
+        ),
+        pytest.param(
+            SNOW,
+            f"SELECT X.Y.RATIO_TO_REPORT(TRX_QTY) OVER () {S}",
+            "X.Y.RATIO_TO_REPORT",
+            id="snow-ratio-to-report-qualified",
+        ),
+        pytest.param(
+            SNOW,
+            f'SELECT "ratio_to_report"(TRX_QTY) OVER () {S}',
+            "ratio_to_report",
+            id="snow-quoted",
+        ),
+        pytest.param(
+            SNOW,
+            f"SELECT make_date(2026, 7, 3) {S}",
+            "make_date",
+            id="dbx-name-on-snowflake",
+        ),
+        pytest.param(
+            DBX,
+            f"SELECT ratio_to_report(trx_qty) OVER () {T}",
+            "ratio_to_report",
+            id="snowflake-name-on-dbx",
+        ),
+    ],
+)
+def test_an_allowed_built_in_is_refused_qualified_quoted_or_elsewhere(
+    scope: TableScope, sql: str, name: str
+) -> None:
+    with pytest.raises(ScopeError, match=rf"not {re.escape(name)}$"):
+        scope.check(sql)
 
 
 def test_identifier_case_follows_each_platform() -> None:

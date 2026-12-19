@@ -64,6 +64,13 @@ _DIALECTS: Mapping[Platform, Literal["databricks", "snowflake"]] = {
     Platform.DATABRICKS: "databricks",
     Platform.SNOWFLAKE: "snowflake",
 }
+# Real built-ins that sqlglot parses as unknown functions, which TableScope
+# would otherwise refuse. Each is allowed only unqualified and unquoted, in any
+# case. The list grows only when a probe shows a real built-in being refused.
+_UNPARSED_BUILT_INS: Mapping[Platform, frozenset[str]] = {
+    Platform.DATABRICKS: frozenset({"MAKE_DATE"}),
+    Platform.SNOWFLAKE: frozenset({"RATIO_TO_REPORT"}),
+}
 # Every counter of the driver's urllib3 retry policy. At zero, any further
 # attempt raises MaxRetryError instead of sending the request again.
 _RETRY_COUNTERS = ("total", "connect", "read", "other", "status", "redirect")
@@ -127,13 +134,18 @@ class TableScope:
         A user-defined function, such as http_request through an external
         access integration or SNOWFLAKE.CORTEX.COMPLETE, can reach the network
         or a paid model. Its name can be anything, so only the built-ins the
-        parser knows are allowed. A built-in it does not know is refused too.
+        parser knows, and the few in _UNPARSED_BUILT_INS, are allowed. Another
+        built-in it does not know is refused too. A quoted name is refused,
+        because in Snowflake a quoted name can be a different function.
         """
         for dot in tree.find_all(exp.Dot):
             if isinstance(dot.expression, exp.Func):
                 name = f"{dot.this.sql(dialect=self.dialect)}.{dot.expression.name}"
                 raise ScopeError(f"the demo calls no qualified function, not {name}")
+        known = _UNPARSED_BUILT_INS[self.platform]
         for call in tree.find_all(exp.Anonymous):
+            if isinstance(call.this, str) and call.name.upper() in known:
+                continue
             raise ScopeError(f"the demo calls only built-in functions, not {call.name}")
 
     def tables_in(self, sql: str) -> frozenset[str]:
