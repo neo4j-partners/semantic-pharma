@@ -7,6 +7,13 @@ DEMO.2 and DEMO.3 acceptance rules, both dialects, fake backends only:
 - A qualified function call, or a call to a function the parser does not
   know as built in, is refused before the warehouse sees it. The refusal names
   the function. Built-ins such as SUM, DATE_TRUNC and COALESCE pass.
+- The few built-ins the parser does not know that the demo allows, Databricks
+  make_date and Snowflake RATIO_TO_REPORT, pass unqualified and unquoted in
+  any case, on their own platform only. Qualified, quoted or spelled with a
+  non-ASCII look-alike such as a dotless i, they are refused. So is any
+  unquoted word that is not ASCII, such as \u017fum, which the parser would
+  read as SUM. Strings and quoted names may hold any text, but a quoted name
+  used as a call, such as "sum"(a), is refused by name on both platforms.
 - One attempt gets one physical submission. Invalid SQL, an extra tool request
   or a lost reply cannot cause a second one. A second request ends the run.
 """
@@ -185,6 +192,136 @@ def test_a_call_that_is_not_a_known_built_in_is_refused_by_name(
 )
 def test_known_built_ins_pass(scope: TableScope, sql: str) -> None:
     scope.check(sql)
+
+
+@pytest.mark.parametrize(
+    ("scope", "sql"),
+    [
+        pytest.param(DBX, f"SELECT make_date(2026, 7, 3) {T}", id="dbx-make-date"),
+        pytest.param(
+            DBX, f"SELECT MAKE_DATE(2026, 7, 3) {T}", id="dbx-make-date-upper"
+        ),
+        pytest.param(
+            SNOW,
+            f"SELECT RATIO_TO_REPORT(SUM(TRX_QTY)) OVER (PARTITION BY CHNL_CD) {S}",
+            id="snow-ratio-to-report",
+        ),
+        pytest.param(
+            SNOW,
+            f"SELECT ratio_to_report(trx_qty) OVER () {S}",
+            id="snow-ratio-to-report-lower",
+        ),
+    ],
+)
+def test_an_allowed_built_in_the_parser_does_not_know_passes(
+    scope: TableScope, sql: str
+) -> None:
+    scope.check(sql)
+
+
+@pytest.mark.parametrize(
+    ("scope", "sql", "name"),
+    [
+        pytest.param(
+            DBX,
+            f"SELECT pharma_demo.core.make_date(2026, 7, 3) {T}",
+            "pharma_demo.core.make_date",
+            id="dbx-make-date-qualified",
+        ),
+        pytest.param(
+            DBX, f"SELECT `make_date`(2026, 7, 3) {T}", "make_date", id="dbx-quoted"
+        ),
+        pytest.param(
+            SNOW,
+            f"SELECT X.Y.RATIO_TO_REPORT(TRX_QTY) OVER () {S}",
+            "X.Y.RATIO_TO_REPORT",
+            id="snow-ratio-to-report-qualified",
+        ),
+        pytest.param(
+            SNOW,
+            f'SELECT "ratio_to_report"(TRX_QTY) OVER () {S}',
+            "ratio_to_report",
+            id="snow-quoted",
+        ),
+        pytest.param(
+            SNOW,
+            f"SELECT make_date(2026, 7, 3) {S}",
+            "make_date",
+            id="dbx-name-on-snowflake",
+        ),
+        pytest.param(
+            DBX,
+            f"SELECT ratio_to_report(trx_qty) OVER () {T}",
+            "ratio_to_report",
+            id="snowflake-name-on-dbx",
+        ),
+        pytest.param(
+            SNOW,
+            f"SELECT rat\u0131o_to_report(TRX_QTY) OVER () {S}",
+            "rat\u0131o_to_report",
+            id="snow-dotless-i",
+        ),
+        pytest.param(
+            DBX,
+            f"SELECT make_date(2026, 7, 3), \u017fum(1) {T}",
+            "\u017fum",
+            id="dbx-long-s",
+        ),
+        pytest.param(
+            SNOW,
+            f"SELECT \ufb01rst_value(TRX_QTY) OVER () {S}",
+            "\ufb01rst_value",
+            id="snow-fi-ligature",
+        ),
+    ],
+)
+def test_an_allowed_built_in_is_refused_qualified_quoted_or_elsewhere(
+    scope: TableScope, sql: str, name: str
+) -> None:
+    with pytest.raises(ScopeError, match=rf"not {re.escape(name)}$"):
+        scope.check(sql)
+
+
+@pytest.mark.parametrize(
+    ("scope", "sql", "name"),
+    [
+        pytest.param(SNOW, f'SELECT "sum"(TRX_QTY) {S}', "sum", id="snow-sum"),
+        pytest.param(SNOW, f'SELECT "SUM"(TRX_QTY) {S}', "SUM", id="snow-SUM"),
+        pytest.param(
+            SNOW, f'SELECT "\u017fum"(TRX_QTY) {S}', "\u017fum", id="snow-long-s"
+        ),
+        pytest.param(
+            SNOW,
+            f'SELECT "first_value"(TRX_QTY) OVER () {S}',
+            "first_value",
+            id="snow-first-value",
+        ),
+        pytest.param(
+            SNOW, f'SELECT "sum" /*x*/ (TRX_QTY) {S}', "sum", id="snow-block-comment"
+        ),
+        pytest.param(SNOW, f'SELECT "sum"\n(TRX_QTY) {S}', "sum", id="snow-newline"),
+        pytest.param(
+            SNOW, f'SELECT "sum" -- x\n (TRX_QTY) {S}', "sum", id="snow-line-comment"
+        ),
+        pytest.param(DBX, f"SELECT `sum`(trx_qty) {T}", "sum", id="dbx-sum"),
+        pytest.param(
+            DBX, f"SELECT `sum` /* x */\n(trx_qty) {T}", "sum", id="dbx-comment-newline"
+        ),
+        pytest.param(
+            DBX, f"SELECT `\u017fum`(trx_qty) {T}", "\u017fum", id="dbx-long-s"
+        ),
+    ],
+)
+def test_a_quoted_name_used_as_a_call_is_refused_by_name(
+    scope: TableScope, sql: str, name: str
+) -> None:
+    with pytest.raises(ScopeError, match=rf"quoted name, not {re.escape(name)}$"):
+        scope.check(sql)
+
+
+def test_strings_and_quoted_names_may_hold_any_text() -> None:
+    DBX.check(f"SELECT 'caf\u00e9 \u017f' AS `n\u00e9` {T}")
+    SNOW.check(f"SELECT '\u0131' AS \"N\u00c9\" {S}")
 
 
 def test_identifier_case_follows_each_platform() -> None:
