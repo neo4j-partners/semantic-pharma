@@ -10,8 +10,11 @@ Acceptance rules, from arq's SLICE.4 task:
   most HIERARCHY_ROW_LIMIT + 1 rows are fetched, so an over-limit read stops.
 - A clean read gives the same linked grants as parse_hierarchy_grants.
 - A driver error, the session renewal stop included, raises InfraError and
-  never GrantScopeError. The error gives the class and errno only, and no
-  traceback carries the driver's text, which can name the account.
+  never GrantScopeError. The error gives the class and errno only, and
+  neither its cause nor its context holds the driver's error, whose text can
+  name the account.
+- A row whose value count does not match the columns raises InfraError,
+  never a bare ValueError, and gives the counts only.
 - A failed check raises GrantScopeError: an account read of the wrong shape,
   an empty account value, an over-limit read, a field naming the account and
   a grant out of scope. No error names either account value.
@@ -197,7 +200,23 @@ def test_a_driver_error_is_infra_error_with_class_and_errno_only(
     assert type(failure).__name__ in str(error)
     assert f"errno {getattr(failure, 'errno', None)}" in str(error)
     assert error.__cause__ is None
-    assert error.__suppress_context__
+    assert error.__context__ is None
+
+
+@pytest.mark.parametrize("on", ["account", "hierarchy"])
+def test_a_row_shorter_than_the_columns_is_infra_error_with_counts_only(
+    on: str,
+) -> None:
+    full = _account() if on == "account" else hg._read()
+    short = {k: v for k, v in full[0].items() if k != list(full[0])[-1]}
+    leaky = {k: hg.LOCATOR for k in short}
+    conn = _conn(**{on: [*full, leaky]})  # type: ignore[arg-type]
+    error = _raised(conn)
+    assert type(error) is InfraError
+    width = len(full[0])
+    assert f"a row of {width - 1} values for {width} columns" in str(error)
+    assert error.__context__ is None
+    assert all(cursor.closed for cursor in conn.cursors)
 
 
 def test_a_driver_error_on_the_account_read_sends_nothing_more() -> None:

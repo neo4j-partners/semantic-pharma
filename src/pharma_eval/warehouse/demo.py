@@ -1217,11 +1217,14 @@ def _metadata_rows(conn: DbApiConnection) -> StatementRows:
     """A StatementRows over conn: each statement on its own cursor, with the
     metadata timeout and no retry, at most one row past the hierarchy limit.
 
-    A driver error raises InfraError with the class and errno only, and drops
-    the driver's error from the chain: its text can carry the account URL.
+    A driver error raises InfraError with the class and errno only. The
+    driver's error is in neither its cause nor its context: its text can carry
+    the account URL. A row whose value count does not match the columns raises
+    InfraError with the counts only.
     """
 
     def run(sql: str) -> list[dict[str, object]]:
+        failed: InfraError | None = None
         try:
             with contextlib.closing(conn.cursor()) as cursor:
                 cursor.execute(sql, _no_retry=True, timeout=METADATA_TIMEOUT_S)
@@ -1229,9 +1232,17 @@ def _metadata_rows(conn: DbApiConnection) -> StatementRows:
                 values = cursor.fetchmany(HIERARCHY_ROW_LIMIT + 1)
         except (sf.Error, SessionRenewalStop) as exc:
             errno = getattr(exc, "errno", None)
-            raise InfraError(
+            failed = InfraError(
                 f"Snowflake reader {sql!r} failed: {type(exc).__name__} errno {errno}"
-            ) from None
+            )
+        if failed is not None:
+            raise failed
+        for row in values:
+            if len(row) != len(names):
+                raise InfraError(
+                    f"Snowflake reader {sql!r} returned a row of {len(row)} "
+                    f"values for {len(names)} columns"
+                )
         return [dict(zip(names, row, strict=True)) for row in values]
 
     return run
