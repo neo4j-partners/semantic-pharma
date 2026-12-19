@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import stat
+import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -15,6 +16,8 @@ import pyarrow.parquet as pq
 import pytest
 from databricks.sdk.service.catalog import PermissionsChange
 from databricks.sdk.service.sql import (
+    QueryFilter,
+    QueryStatus,
     State,
     WarehouseAccessControlRequest,
     WarehousePermissionLevel,
@@ -37,6 +40,7 @@ from pharma_settings import read_env_file
 BENCH = "581c0f2b3ff0030c"
 HOST = "adb-1.2.azuredatabricks.net"
 APP_ID = "0b6e5a8e-3c55-4c0e-9a77-2f1f3b0a1c11"
+READER = uuid.UUID(APP_ID)
 
 COLUMNS: dict[str, tuple[tuple[str, str], ...]] = {
     SLICE_TABLES[0]: (
@@ -157,7 +161,15 @@ class FakeConnection:
 @dataclass
 class FakeWarehouses:
     error: Exception | None = None
+    blocker: str | Exception | None = None
     stopped: list[str] = field(default_factory=list)
+    checked: list[str] = field(default_factory=list)
+
+    def stop_blocker(self, warehouse_id: str) -> str | None:
+        self.checked.append(warehouse_id)
+        if isinstance(self.blocker, Exception):
+            raise self.blocker
+        return self.blocker
 
     def stop(self, warehouse_id: str) -> None:
         self.stopped.append(warehouse_id)
@@ -165,13 +177,31 @@ class FakeWarehouses:
             raise self.error
 
 
+@dataclass
+class FakeOperator:
+    missing: frozenset[str] = frozenset()
+    is_reader: bool = False
+    confirmed: list[uuid.UUID | None] = field(default_factory=list)
+    looked_up: list[str] = field(default_factory=list)
+
+    def confirm_not_reader(self, reader: uuid.UUID | None) -> None:
+        self.confirmed.append(reader)
+        if self.is_reader:
+            raise sb.StageBError("SCIM Me names the reader, not the operator")
+
+    def table_exists(self, full_name: str) -> bool:
+        self.looked_up.append(full_name)
+        return full_name not in self.missing
+
+
 class Clock:
-    def __init__(self) -> None:
+    def __init__(self, step_s: int = 90) -> None:
         self.t = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
+        self.step = timedelta(seconds=step_s)
 
     def __call__(self) -> datetime:
         now = self.t
-        self.t += timedelta(seconds=90)
+        self.t += self.step
         return now
 
 
@@ -195,20 +225,25 @@ class Rig:
     cursor: FakeCursor
     conn: FakeConnection
     warehouses: FakeWarehouses
+    operator: FakeOperator
     lines: list[str]
     connects: list[int]
 
 
-def _rig(
+def _rig(  # noqa: PLR0913 - one switch per fake
     ledger: Ledger,
     results: dict[str, Result | Exception],
     *,
     open_services: frozenset[Service] = frozenset(),
     stop_error: Exception | None = None,
+    blocker: str | Exception | None = None,
+    operator: FakeOperator | None = None,
+    clock_step_s: int = 90,
 ) -> Rig:
     cursor = FakeCursor(results)
     conn = FakeConnection(cursor)
-    warehouses = FakeWarehouses(stop_error)
+    warehouses = FakeWarehouses(stop_error, blocker)
+    operator = operator or FakeOperator()
     lines: list[str] = []
     connects: list[int] = []
 
@@ -225,10 +260,11 @@ def _rig(
         funds=sb.RoundBudget(ledger, open_on),
         connect=connect,
         warehouses=warehouses,
+        operator=operator,
         log=lines.append,
-        now=Clock(),
+        now=Clock(clock_step_s),
     )
-    return Rig(ports, cursor, conn, warehouses, lines, connects)
+    return Rig(ports, cursor, conn, warehouses, operator, lines, connects)
 
 
 def _spent(ledger: Ledger, service: Service, micros: int) -> None:
@@ -293,6 +329,75 @@ def test_reuse_reserves_stops_then_settles_at_the_bound(
     assert spend.window.seconds == 90
     assert not _open_reservations(ledger)
     assert spend.operation.startswith("stage-b-azure-reuse-")
+    assert spend.window.stop == "stopped"
+    assert rig.warehouses.checked == [BENCH]
+
+
+def test_reuse_confirms_the_operator_before_the_reservation(
+    slice_: VerifiedSlice, ledger: Ledger
+) -> None:
+    rig = _rig(ledger, _reuse_results())
+    sb.run_reuse(rig.ports, slice_)
+    assert rig.operator.confirmed == [None]
+    assert rig.lines[0] == "reuse operator confirmed by SCIM Me (not the reader)"
+    assert rig.lines[1].startswith("reuse reserved")
+
+
+def test_reuse_as_the_reader_stops_before_the_reservation(
+    slice_: VerifiedSlice, ledger: Ledger
+) -> None:
+    rig = _rig(ledger, _reuse_results(), operator=FakeOperator(is_reader=True))
+    with pytest.raises(sb.StageBError, match="names the reader"):
+        sb.run_reuse(rig.ports, slice_)
+    assert rig.connects == []
+    assert not _open_reservations(ledger)
+
+
+@pytest.mark.parametrize(
+    ("blocker", "reason"),
+    [
+        ("the warehouse creator is not the operator", "creator is not the operator"),
+        ("1 statement(s) running or queued", "1 statement(s) running or queued"),
+        (InfraError("read failed"), "could not be read (InfraError)"),
+    ],
+)
+def test_a_blocked_stop_is_skipped_and_the_step_settles_at_the_bound(
+    slice_: VerifiedSlice, ledger: Ledger, blocker: str | Exception, reason: str
+) -> None:
+    rig = _rig(ledger, _reuse_results(), blocker=blocker)
+    result = sb.run_reuse(rig.ports, slice_)
+    assert rig.warehouses.stopped == []
+    assert result.spend.window.stop == "skipped"
+    assert result.spend.settled_micros == sb.REUSE_BOUND_MICROS
+    assert not _open_reservations(ledger)
+    [skipped] = [line for line in rig.lines if "stop skipped" in line]
+    assert skipped.startswith("reuse stop skipped, auto-stop tail counted: ")
+    assert reason in skipped
+
+
+def test_a_window_past_its_priced_length_is_not_settled(
+    slice_: VerifiedSlice, ledger: Ledger
+) -> None:
+    rig = _rig(ledger, _reuse_results(), clock_step_s=sb.REUSE_WINDOW_S + 1)
+    with pytest.raises(sb.StageBError, match="reconciled from billing"):
+        sb.run_reuse(rig.ports, slice_)
+    assert rig.warehouses.stopped == [BENCH]
+    assert _open_reservations(ledger)
+    assert any("exceeds the priced 900 s" in line for line in rig.lines)
+
+
+def test_a_window_of_exactly_the_priced_length_settles(
+    slice_: VerifiedSlice, ledger: Ledger
+) -> None:
+    rig = _rig(ledger, _reuse_results(), clock_step_s=sb.REUSE_WINDOW_S)
+    assert sb.run_reuse(rig.ports, slice_).spend.window.seconds == sb.REUSE_WINDOW_S
+    assert not _open_reservations(ledger)
+
+
+def test_the_worst_case_statement_times_fit_the_priced_windows() -> None:
+    stop_s = sb.STOP_TIMEOUT.total_seconds()
+    assert 4 * sb.REUSE_STATEMENT_TIMEOUT_S + stop_s < sb.REUSE_WINDOW_S
+    assert 6 * sb.ACCESS_STATEMENT_TIMEOUT_S + stop_s < sb.ACCESS_WINDOW_S
 
 
 def test_reuse_log_holds_no_row_values(slice_: VerifiedSlice, ledger: Ledger) -> None:
@@ -456,6 +561,19 @@ def test_a_failed_statement_stops_the_warehouse_and_leaves_the_step_unsettled(
     assert any("reservation unsettled" in line for line in rig.lines)
 
 
+def test_a_failed_statement_with_a_blocked_stop_skips_it(
+    slice_: VerifiedSlice, ledger: Ledger
+) -> None:
+    results = _reuse_results()
+    results[next(iter(results))] = InfraError("lost reply")
+    rig = _rig(ledger, results, blocker="1 statement(s) running or queued")
+    with pytest.raises(InfraError, match="lost reply"):
+        sb.run_reuse(rig.ports, slice_)
+    assert rig.warehouses.stopped == []
+    assert _open_reservations(ledger)
+    assert any("stop skipped, auto-stop tail counted" in line for line in rig.lines)
+
+
 def test_a_failed_early_stop_still_raises_the_first_error(
     slice_: VerifiedSlice, ledger: Ledger
 ) -> None:
@@ -517,13 +635,26 @@ def test_a_table_outside_pharma_demo_is_refused() -> None:
 # Step b.
 
 
+ACL_BASE = frozenset(
+    {
+        sb.AclRow("user", "op@example.com", "IS_OWNER", inherited=False),
+        sb.AclRow("group", "admins", "CAN_MANAGE", inherited=True),
+    }
+)
+READER_ROW = sb.AclRow("service_principal", APP_ID, "CAN_USE", inherited=False)
+
+
 @dataclass
 class FakeAdmin:
     existing: list[sb.Principal] = field(default_factory=list)
     extra_privilege: tuple[str, str] | None = None
-    warehouse_levels_: frozenset[str] = frozenset({"CAN_USE"})
+    groups: frozenset[str] = frozenset({"users", "account users"})
+    acl: set[sb.AclRow] = field(default_factory=lambda: set(ACL_BASE))
+    grant_adds: frozenset[sb.AclRow] = frozenset({READER_ROW})
+    grant_removes: frozenset[sb.AclRow] = frozenset()
     calls: list[tuple[object, ...]] = field(default_factory=list)
     granted: dict[tuple[str, str], set[str]] = field(default_factory=dict)
+    expires: str = "2027-01-31T00:00:00Z"
 
     def principals_named(self, name: str) -> list[sb.Principal]:
         self.calls.append(("list", name))
@@ -535,7 +666,7 @@ class FakeAdmin:
 
     def create_secret(self, principal: sb.Principal, lifetime_s: int) -> sb.Secret:
         self.calls.append(("secret", principal.scim_id, lifetime_s))
-        return sb.Secret("s3cr3t-value", "2027-01-31T00:00:00Z")
+        return sb.Secret("s3cr3t-value", self.expires)
 
     def grant(
         self, securable: str, full_name: str, application_id: str, privilege: str
@@ -551,25 +682,33 @@ class FakeAdmin:
             held.add(self.extra_privilege[1])
         return frozenset(held)
 
+    def principal_groups(self, principal: sb.Principal) -> frozenset[str]:
+        self.calls.append(("groups", principal.scim_id))
+        return self.groups
+
     def grant_warehouse_use(self, warehouse_id: str, application_id: str) -> None:
         self.calls.append(("warehouse", warehouse_id, application_id))
+        self.acl = (self.acl | self.grant_adds) - self.grant_removes
 
-    def warehouse_levels(
-        self, warehouse_id: str, application_id: str
-    ) -> frozenset[str]:
-        return self.warehouse_levels_
+    def warehouse_acl(self, warehouse_id: str) -> frozenset[sb.AclRow]:
+        self.calls.append(("acl", warehouse_id))
+        return frozenset(self.acl)
 
 
 def _reader(
-    slice_: VerifiedSlice, admin: FakeAdmin, secret_file: Path, repo: Path
+    slice_: VerifiedSlice,
+    admin: FakeAdmin,
+    secret_file: Path,
+    repo: Path,
+    operator: FakeOperator | None = None,
 ) -> tuple[sb.ReaderResult, list[str]]:
     lines: list[str] = []
     result = sb.run_reader(
         target=sb.StageBTarget(HOST, BENCH),
         slice_=slice_,
         admin=admin,
+        operator=operator or FakeOperator(),
         secret_file=secret_file,
-        secret_lifetime_s=86_400,
         repo_root=repo,
         log=lines.append,
     )
@@ -608,9 +747,110 @@ def test_the_reader_is_created_after_the_name_check(
     admin = FakeAdmin()
     _reader(slice_, admin, tmp_path / "reader.env", repo)
     kinds = [c[0] for c in admin.calls]
-    assert kinds[:3] == ["list", "create", "secret"]
+    assert kinds[:4] == ["list", "create", "secret", "groups"]
+    assert kinds[4:13] == ["grant"] * 9
+    assert kinds[13:] == ["acl", "warehouse", "acl"]
     assert admin.calls[0] == ("list", "pharma-sp-q1-market-access")
-    assert admin.calls[2] == ("secret", "123", 86_400)
+    assert admin.calls[2] == ("secret", "123", 1_209_600)
+
+
+def test_the_secret_lives_14_days_and_its_expiry_is_recorded_in_utc(
+    slice_: VerifiedSlice, tmp_path: Path, repo: Path
+) -> None:
+    admin = FakeAdmin(expires="2027-01-01T05:30:00+05:30")
+    result, lines = _reader(slice_, admin, tmp_path / "reader.env", repo)
+    assert sb.SECRET_LIFETIME_S == 14 * 24 * 3600
+    assert result.secret_expires_utc == datetime(2027, 1, 1, 0, 0, tzinfo=UTC)
+    assert "reader secret written expires_utc=2027-01-01T00:00:00+00:00" in lines
+
+
+@pytest.mark.parametrize("expires", ["2027-01-01T00:00:00", "next month"])
+def test_an_expiry_with_no_zone_or_no_time_stops_after_the_file_is_written(
+    slice_: VerifiedSlice, tmp_path: Path, repo: Path, expires: str
+) -> None:
+    admin = FakeAdmin(expires=expires)
+    path = tmp_path / "reader.env"
+    with pytest.raises(InfraError, match="secret expiry"):
+        _reader(slice_, admin, path, repo)
+    assert read_env_file(path)[sb.SECRET_EXPIRES_KEY] == expires
+    assert "grant" not in [c[0] for c in admin.calls]
+
+
+def test_the_reader_confirms_the_operator_before_any_call(
+    slice_: VerifiedSlice, tmp_path: Path, repo: Path
+) -> None:
+    admin = FakeAdmin()
+    operator = FakeOperator(is_reader=True)
+    with pytest.raises(sb.StageBError, match="names the reader"):
+        _reader(slice_, admin, tmp_path / "reader.env", repo, operator)
+    assert admin.calls == []
+    _, lines = _reader(slice_, FakeAdmin(), tmp_path / "r2.env", repo)
+    assert lines[0] == "reader operator confirmed by SCIM Me (not the reader)"
+
+
+def test_the_built_in_groups_are_listed_and_pass(
+    slice_: VerifiedSlice, tmp_path: Path, repo: Path
+) -> None:
+    result, lines = _reader(slice_, FakeAdmin(), tmp_path / "reader.env", repo)
+    assert result.groups == ("account users", "users")
+    assert "reader groups as read: account users, users" in lines
+
+
+def test_a_group_beyond_the_built_in_two_stops_before_any_grant(
+    slice_: VerifiedSlice, tmp_path: Path, repo: Path
+) -> None:
+    admin = FakeAdmin(groups=frozenset({"users", "account users", "admins"}))
+    with pytest.raises(sb.StageBError, match="1 group"):
+        _reader(slice_, admin, tmp_path / "reader.env", repo)
+    kinds = [c[0] for c in admin.calls]
+    assert "grant" not in kinds and "warehouse" not in kinds
+    assert not any(c[0] in {"add_member", "remove_member"} for c in admin.calls)
+
+
+def test_the_acl_differs_by_exactly_the_reader_can_use_row(
+    slice_: VerifiedSlice, tmp_path: Path, repo: Path
+) -> None:
+    result, lines = _reader(slice_, FakeAdmin(), tmp_path / "reader.env", repo)
+    assert result.acl_before == (
+        sb.AclCount("group", "CAN_MANAGE", inherited=True, rows=1),
+        sb.AclCount("user", "IS_OWNER", inherited=False, rows=1),
+    )
+    assert result.acl_after == (
+        sb.AclCount("group", "CAN_MANAGE", inherited=True, rows=1),
+        sb.AclCount("service_principal", "CAN_USE", inherited=False, rows=1),
+        sb.AclCount("user", "IS_OWNER", inherited=False, rows=1),
+    )
+    assert "warehouse ACL difference: exactly the reader's CAN_USE row" in lines
+    text = "\n".join(lines)
+    assert "op@example.com" not in text and "admins" not in text
+
+
+@pytest.mark.parametrize(
+    ("adds", "removes"),
+    [
+        (
+            frozenset({READER_ROW, sb.AclRow("group", "x", "CAN_USE", False)}),
+            frozenset(),
+        ),
+        (frozenset({READER_ROW}), frozenset({next(iter(sorted(ACL_BASE)))})),
+        (
+            frozenset({sb.AclRow("service_principal", APP_ID, "CAN_MANAGE", False)}),
+            frozenset(),
+        ),
+        (frozenset(), frozenset()),
+    ],
+)
+def test_any_other_acl_difference_stops_the_step(
+    slice_: VerifiedSlice,
+    tmp_path: Path,
+    repo: Path,
+    adds: frozenset[sb.AclRow],
+    removes: frozenset[sb.AclRow],
+) -> None:
+    admin = FakeAdmin(grant_adds=adds, grant_removes=removes)
+    with pytest.raises(sb.StageBError, match="not only the reader's CAN_USE row"):
+        _reader(slice_, admin, tmp_path / "reader.env", repo)
+    assert [c[0] for c in admin.calls][-3:] == ["acl", "warehouse", "acl"]
 
 
 def test_the_secret_goes_to_a_new_private_file_and_never_to_the_log(
@@ -660,6 +900,18 @@ def test_an_existing_secret_file_is_never_overwritten(
     assert path.read_text() == "KEEP=1\n"
 
 
+def test_a_secret_file_inside_any_git_work_tree_is_refused(
+    slice_: VerifiedSlice, tmp_path: Path, repo: Path
+) -> None:
+    worktree = tmp_path / "other-worktree"
+    (worktree / "deep").mkdir(parents=True)
+    (worktree / ".git").write_text("gitdir: elsewhere\n")
+    admin = FakeAdmin()
+    with pytest.raises(ConfigError, match="inside a git work tree"):
+        _reader(slice_, admin, worktree / "deep" / "reader.env", repo)
+    assert admin.calls == []
+
+
 def test_a_relative_secret_path_is_refused(slice_: VerifiedSlice, repo: Path) -> None:
     with pytest.raises(ConfigError, match="not an absolute path"):
         _reader(slice_, FakeAdmin(), Path("reader.env"), repo)
@@ -673,14 +925,6 @@ def test_an_extra_privilege_on_read_back_is_not_exact(
     assert not result.exact
     assert [g.full_name for g in result.grants if not g.exact] == ["pharma_demo.core"]
     assert lines[-1] == "reader grants NOT exact"
-
-
-def test_an_extra_warehouse_level_is_not_exact(
-    slice_: VerifiedSlice, tmp_path: Path, repo: Path
-) -> None:
-    admin = FakeAdmin(warehouse_levels_=frozenset({"CAN_USE", "CAN_MANAGE"}))
-    result, _ = _reader(slice_, admin, tmp_path / "reader.env", repo)
-    assert not result.warehouse_use_exact and not result.exact
 
 
 # Step c.
@@ -715,7 +959,7 @@ def test_access_passes_four_reads_and_two_refusals(
     slice_: VerifiedSlice, ledger: Ledger
 ) -> None:
     rig = _rig(ledger, _access_results())
-    result = sb.run_access(rig.ports, slice_, (RefusedError,))
+    result = sb.run_access(rig.ports, slice_, (RefusedError,), READER)
     assert result.isolated
     assert [(c.fq_name, c.expected, c.outcome) for c in result.checks] == [
         *((t, "allowed", "allowed") for t in SLICE_TABLES),
@@ -728,6 +972,34 @@ def test_access_passes_four_reads_and_two_refusals(
     assert result.spend.settled_micros == sb.ACCESS_BOUND_MICROS
     assert rig.warehouses.stopped == [BENCH]
     assert not _open_reservations(ledger)
+    assert rig.operator.confirmed == [READER]
+    assert rig.operator.looked_up == list(sb.REFUSED_TABLES)
+    assert rig.lines[:4] == [
+        "access operator confirmed by SCIM Me (not the reader)",
+        "access pharma_demo.core.account exists, as read by the operator",
+        "access pharma_demo.mart.pyr_shr_wk exists, as read by the operator",
+        f"access reserved micros={sb.ACCESS_BOUND_MICROS}",
+    ]
+
+
+def test_a_missing_refused_table_stops_access_before_the_reservation(
+    slice_: VerifiedSlice, ledger: Ledger
+) -> None:
+    operator = FakeOperator(missing=frozenset({sb.REFUSED_TABLES[1]}))
+    rig = _rig(ledger, _access_results(), operator=operator)
+    with pytest.raises(sb.StageBError, match="does not exist"):
+        sb.run_access(rig.ports, slice_, (RefusedError,), READER)
+    assert rig.connects == []
+    assert not _open_reservations(ledger)
+
+
+def test_access_past_its_priced_window_is_not_settled(
+    slice_: VerifiedSlice, ledger: Ledger
+) -> None:
+    rig = _rig(ledger, _access_results(), clock_step_s=sb.ACCESS_WINDOW_S + 1)
+    with pytest.raises(sb.StageBError, match="priced length of 600 s"):
+        sb.run_access(rig.ports, slice_, (RefusedError,), READER)
+    assert _open_reservations(ledger)
 
 
 def test_a_read_that_should_be_refused_but_runs_fails_isolation(
@@ -739,7 +1011,7 @@ def test_a_read_that_should_be_refused_but_runs_fails_isolation(
             refused=[Result(("1",), [(1,)]), RefusedError("[PERMISSION_DENIED] no")]
         ),
     )
-    result = sb.run_access(rig.ports, slice_, (RefusedError,))
+    result = sb.run_access(rig.ports, slice_, (RefusedError,), READER)
     assert not result.isolated
     assert result.checks[4].outcome == "allowed"
     assert result.checks[5].outcome == "refused"
@@ -749,7 +1021,7 @@ def test_a_count_mismatch_fails_isolation(
     slice_: VerifiedSlice, ledger: Ledger
 ) -> None:
     rig = _rig(ledger, _access_results(counts=[3, 2, 2, 4]))
-    result = sb.run_access(rig.ports, slice_, (RefusedError,))
+    result = sb.run_access(rig.ports, slice_, (RefusedError,), READER)
     assert not result.isolated
     assert result.checks[3].count_match is False
 
@@ -765,7 +1037,7 @@ def test_a_refusal_that_is_not_a_permission_error_stops_the_step(
         ledger, _access_results(refused=[RefusedError(message), RefusedError(message)])
     )
     with pytest.raises(sb.StageBError, match="not a permission error"):
-        sb.run_access(rig.ports, slice_, (RefusedError,))
+        sb.run_access(rig.ports, slice_, (RefusedError,), READER)
     assert rig.warehouses.stopped == [BENCH]
     assert _open_reservations(ledger)
 
@@ -777,7 +1049,7 @@ def test_a_count_that_is_not_one_number_stops_the_step(
     results[sb.count_statement(SLICE_TABLES[0])] = Result(("c",), [("3",)])
     rig = _rig(ledger, results)
     with pytest.raises(InfraError, match="no single number"):
-        sb.run_access(rig.ports, slice_, (RefusedError,))
+        sb.run_access(rig.ports, slice_, (RefusedError,), READER)
     assert _open_reservations(ledger)
 
 
@@ -787,7 +1059,7 @@ def test_access_refuses_past_the_round_cap(
     _spent(ledger, Service.DATABRICKS_SQL, sb.ROUND_CAP_MICROS)
     rig = _rig(ledger, _access_results())
     with pytest.raises(BudgetStopError):
-        sb.run_access(rig.ports, slice_, (RefusedError,))
+        sb.run_access(rig.ports, slice_, (RefusedError,), READER)
     assert rig.connects == []
 
 
@@ -844,10 +1116,111 @@ def test_sdk_warehouses_raises_when_the_stop_is_not_confirmed(
         sb.SdkWarehouses(client).stop(BENCH)  # type: ignore[arg-type]
 
 
+def _stop_client(
+    creator: str | None, pages: list[list[object]]
+) -> tuple[SimpleNamespace, list[dict[str, object]]]:
+    calls: list[dict[str, object]] = []
+
+    def list_(**kwargs: object) -> SimpleNamespace:
+        calls.append(kwargs)
+        index = len(calls) - 1
+        more = index + 1 < len(pages)
+        return SimpleNamespace(
+            res=pages[index],
+            has_next_page=more,
+            next_page_token=f"t{index + 1}" if more else None,
+        )
+
+    client = SimpleNamespace(
+        warehouses=SimpleNamespace(
+            get=lambda wid: SimpleNamespace(creator_name=creator)
+        ),
+        current_user=SimpleNamespace(
+            me=lambda: SimpleNamespace(user_name="op@example.com")
+        ),
+        query_history=SimpleNamespace(list=list_),
+    )
+    return client, calls
+
+
+def test_stop_blocker_is_clear_for_the_operators_idle_warehouse() -> None:
+    client, calls = _stop_client("op@example.com", [[], []])
+    assert sb.SdkWarehouses(client).stop_blocker(BENCH) is None  # type: ignore[arg-type]
+    first = calls[0]["filter_by"]
+    assert isinstance(first, QueryFilter)
+    assert first.warehouse_ids == [BENCH]
+    assert set(first.statuses or []) == {
+        QueryStatus.QUEUED,
+        QueryStatus.STARTED,
+        QueryStatus.COMPILING,
+        QueryStatus.COMPILED,
+        QueryStatus.RUNNING,
+    }
+    assert [c["page_token"] for c in calls] == [None, "t1"]
+
+
+@pytest.mark.parametrize("creator", [None, "", "someone@example.com"])
+def test_stop_blocker_refuses_a_warehouse_another_identity_made(
+    creator: str | None,
+) -> None:
+    client, calls = _stop_client(creator, [[]])
+    found = sb.SdkWarehouses(client).stop_blocker(BENCH)  # type: ignore[arg-type]
+    assert found == "the warehouse creator is not the operator"
+    assert calls == []
+
+
+def test_stop_blocker_counts_open_statements_on_every_page() -> None:
+    client, _ = _stop_client("op@example.com", [[object()], [], [object(), object()]])
+    found = sb.SdkWarehouses(client).stop_blocker(BENCH)  # type: ignore[arg-type]
+    assert found == "3 statement(s) running or queued"
+
+
+def test_sdk_operator_confirms_an_identity_that_is_not_the_reader() -> None:
+    def client(user_name: str | None, display: str | None) -> SimpleNamespace:
+        return SimpleNamespace(
+            current_user=SimpleNamespace(
+                me=lambda: SimpleNamespace(user_name=user_name, display_name=display)
+            )
+        )
+
+    sb.SdkOperator(client("op@example.com", "Op")).confirm_not_reader(READER)  # type: ignore[arg-type]
+    with pytest.raises(sb.StageBError, match="names the reader"):
+        sb.SdkOperator(client(APP_ID, "x")).confirm_not_reader(READER)  # type: ignore[arg-type]
+    with pytest.raises(sb.StageBError, match="names the reader"):
+        sb.SdkOperator(client("y", sb.READER_NAME)).confirm_not_reader(None)  # type: ignore[arg-type]
+    with pytest.raises(InfraError, match="no user name"):
+        sb.SdkOperator(client(None, "Op")).confirm_not_reader(None)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(("answer", "expected"), [(True, True), (False, False)])
+def test_sdk_operator_reads_table_existence(answer: bool, expected: bool) -> None:
+    seen: list[str] = []
+
+    def exists(full_name: str) -> SimpleNamespace:
+        seen.append(full_name)
+        return SimpleNamespace(table_exists=answer)
+
+    client = SimpleNamespace(tables=SimpleNamespace(exists=exists))
+    assert sb.SdkOperator(client).table_exists(sb.REFUSED_TABLES[0]) is expected  # type: ignore[arg-type]
+    assert seen == [sb.REFUSED_TABLES[0]]
+
+
+def test_sdk_operator_raises_on_no_existence_answer() -> None:
+    client = SimpleNamespace(
+        tables=SimpleNamespace(exists=lambda _: SimpleNamespace(table_exists=None))
+    )
+    with pytest.raises(InfraError, match="no answer"):
+        sb.SdkOperator(client).table_exists("pharma_demo.core.account")  # type: ignore[arg-type]
+
+
 def test_sdk_adapters_never_touch_the_shared_warehouse() -> None:
     client = SimpleNamespace()
     with pytest.raises(ConfigError):
         sb.SdkWarehouses(client).stop("1ad956697a680c71")  # type: ignore[arg-type]
+    with pytest.raises(ConfigError):
+        sb.SdkWarehouses(client).stop_blocker("1ad956697a680c71")  # type: ignore[arg-type]
+    with pytest.raises(ConfigError):
+        sb.SdkReaderAdmin(client).warehouse_acl("1ad956697a680c71")  # type: ignore[arg-type]
     with pytest.raises(ConfigError):
         sb.SdkReaderAdmin(client).grant_warehouse_use(  # type: ignore[arg-type]
             "1ad956697a680c71", APP_ID
@@ -883,16 +1256,27 @@ def test_sdk_reader_admin_sends_add_only_changes_and_reads_one_principal() -> No
         acl.append((warehouse_id, access_control_list))
 
     def get_permissions(warehouse_id: str) -> SimpleNamespace:
-        def entry(who: str, level: str) -> SimpleNamespace:
+        def entry(kind: str, who: str, level: str, inherited: bool) -> SimpleNamespace:
+            names: dict[str, str | None] = dict.fromkeys(
+                ("user_name", "group_name", "service_principal_name")
+            )
+            names[kind] = who
             return SimpleNamespace(
-                service_principal_name=who,
+                **names,
                 all_permissions=[
-                    SimpleNamespace(permission_level=SimpleNamespace(value=level))
+                    SimpleNamespace(
+                        permission_level=SimpleNamespace(value=level),
+                        inherited=inherited,
+                    )
                 ],
             )
 
         return SimpleNamespace(
-            access_control_list=[entry(APP_ID, "CAN_USE"), entry("other", "CAN_MANAGE")]
+            access_control_list=[
+                entry("service_principal_name", APP_ID, "CAN_USE", False),
+                entry("group_name", "admins", "CAN_MANAGE", True),
+                entry("user_name", "op@example.com", "IS_OWNER", False),
+            ]
         )
 
     client = SimpleNamespace(
@@ -915,7 +1299,47 @@ def test_sdk_reader_admin_sends_add_only_changes_and_reads_one_principal() -> No
     assert warehouse_id == BENCH
     assert request.service_principal_name == APP_ID
     assert request.permission_level is WarehousePermissionLevel.CAN_USE
-    assert admin.warehouse_levels(BENCH, APP_ID) == {"CAN_USE"}
+    assert admin.warehouse_acl(BENCH) == {
+        READER_ROW,
+        sb.AclRow("group", "admins", "CAN_MANAGE", inherited=True),
+        sb.AclRow("user", "op@example.com", "IS_OWNER", inherited=False),
+    }
+
+
+@pytest.mark.parametrize(
+    "names",
+    [
+        {"user_name": None, "group_name": None, "service_principal_name": None},
+        {"user_name": "a", "group_name": "b", "service_principal_name": None},
+    ],
+)
+def test_an_acl_entry_that_does_not_name_one_principal_raises(
+    names: dict[str, str | None],
+) -> None:
+    entry = SimpleNamespace(**names, all_permissions=[])
+    client = SimpleNamespace(
+        warehouses=SimpleNamespace(
+            get_permissions=lambda _: SimpleNamespace(access_control_list=[entry])
+        )
+    )
+    with pytest.raises(InfraError, match="exactly one principal"):
+        sb.SdkReaderAdmin(client).warehouse_acl(BENCH)  # type: ignore[arg-type]
+
+
+def test_sdk_reader_admin_reads_groups_and_refuses_a_nameless_one() -> None:
+    def client(*names: str | None) -> SimpleNamespace:
+        groups = [SimpleNamespace(display=n) for n in names]
+        return SimpleNamespace(
+            service_principals=SimpleNamespace(
+                get=lambda scim_id: SimpleNamespace(groups=groups)
+            )
+        )
+
+    principal = sb.Principal("7", APP_ID)
+    admin = sb.SdkReaderAdmin(client("users", "account users"))  # type: ignore[arg-type]
+    assert admin.principal_groups(principal) == {"users", "account users"}
+    with pytest.raises(InfraError, match="no display name"):
+        sb.SdkReaderAdmin(client("users", None)).principal_groups(principal)  # type: ignore[arg-type]
 
 
 def test_sdk_reader_admin_refuses_a_principal_with_no_application_id() -> None:
@@ -958,6 +1382,24 @@ def test_operator_config_refuses_another_workspace(tmp_path: Path) -> None:
     path = _profile_file(tmp_path, "https://adb-9.9.azuredatabricks.net")
     with pytest.raises(ConfigError, match="another workspace"):
         sb.operator_config(sb.StageBTarget(HOST, BENCH), "op", path)
+
+
+def test_operator_config_reads_the_profile_file_it_was_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[dict[str, object]] = []
+
+    def config(**kwargs: object) -> SimpleNamespace:
+        seen.append(kwargs)
+        return SimpleNamespace(**kwargs)
+
+    monkeypatch.setattr(sb, "Config", config)
+    path = _profile_file(tmp_path, f"https://{HOST}")
+    sb.operator_config(sb.StageBTarget(HOST, BENCH), "op", path)
+    [kwargs] = seen
+    assert kwargs["config_file"] == str(path)
+    assert kwargs["profile"] == "op"
+    assert kwargs["auth_type"] == "databricks-cli"
 
 
 def test_operator_config_refuses_a_missing_profile(tmp_path: Path) -> None:

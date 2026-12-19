@@ -29,7 +29,7 @@ Names in angle brackets are configuration. None of them is in generic code. Each
 | Schemas | `raw_3p`, `biz`, `core`, `ref` | dbx | yes |
 | Tables | `raw_3p.rxt_wkly`, `biz.mkt_def_driver`, `core.product`, `ref.chnl` | [Databricks loader](../../src/pharma_load/databricks_loader.py) with the four-file manifest | yes |
 | Staging volume | `/Volumes/<q1_catalog>/<staging_schema>/load`, outside the four schemas | dbx | yes, disposable |
-| Reader identity, **approved in Q45** | new service principal, for example `pharma-sp-q1-market-access`, with its own OAuth secret. No group membership and no entitlements beyond SQL access. | workspace admin | yes |
+| Reader identity, **approved in Q45** | new service principal, for example `pharma-sp-q1-market-access`, with its own OAuth secret. No group membership added by the project; the automatic `users` and `account users` memberships remain, covered by answer 12 and the SLICE.4 grant and warehouse checks. No entitlements beyond SQL access. | workspace admin | yes |
 | Reader grants, **approved in Q45** | `USE CATALOG` on `<q1_catalog>`, `USE SCHEMA` on the four schemas, `SELECT` on the four tables, `CAN USE` on the warehouse. Nothing on `pharma_demo` or the semantic catalog. | dbx | yes |
 
 The staging volume sits in a fifth schema, so the reader identity gets no `USE SCHEMA` on it. Before the run, a check as the reader identity lists its visible catalogs and tables through the Unity Catalog API and must find only `<q1_catalog>` and the four tables. `PHARMA_STAGING_VOLUME_PATH` must name the configured catalog, as [pharma_load/config.py](../../src/pharma_load/config.py) already checks.
@@ -101,7 +101,7 @@ The run passes `run_role="PHARMA_Q1_MARKET_ACCESS"`, and the MARKET_ACCESS princ
 
 ## Warehouse access, checked in SLICE.4
 
-**The Databricks reader may use the bench warehouse `581c0f2b3ff0030c` and no other.** Two reads in demo.py check this before any inference. No call names `1ad956697a680c71`, and agents never change a warehouse ACL.
+**The Databricks reader may use the bench warehouse `581c0f2b3ff0030c` and no other.** Two reads in demo.py check this before any inference. No call names `1ad956697a680c71`, and agents never change a warehouse ACL, except Stage B step b adds the one reader CAN_USE row on the bench warehouse under answer 45.
 
 1. **The reader's list.** `read_reader_warehouses` reads `warehouses.list` as the reader, to the end of the list. Both clients must report the same workspace id. An empty list, an entry with no id, an id listed twice or any read error raises `InfraError`. `check_reader_warehouses` then requires the bench warehouse in the list, or `InfraError`. Any other listed warehouse raises `WarehouseScopeError`, unless a named exception keyed to Ryan's answer accepts its exact id. Its level is never worked out. The shared warehouse can never be an exception, so listing it always stops the run. The shipped exception list is empty.
 2. **The bench warehouse ACL (B1).** `read_bench_warehouse_permissions` makes one `warehouses.get_permissions` call as the operator, naming only the bench id. `check_warehouse_permissions` passes `CAN_USE` and `CAN_VIEW`. Any other level held by the reader, a group from its Me list, `users` or `account users` raises `WarehouseScopeError`, `CAN_MONITOR` included. Rows held by anyone else, such as the operator's `CAN_MANAGE` or the owner, are not the reader's. A failed or empty read, an entry with no principal or more than one, or a permission with no level raises `InfraError`.

@@ -353,8 +353,9 @@ def databricks_clients(
     if (dbx := config.databricks) is None:
         raise ConfigError("The live config has no databricks block")
     url = f"https://{dbx.host}"
+    profiles = path or config_file()
     try:
-        found = read_profile(path or config_file(), dbx.operator_profile)
+        found = read_profile(profiles, dbx.operator_profile)
     except ProfileError as exc:
         raise ConfigError(f"Databricks profile {dbx.operator_profile}: {exc}") from exc
     if (found.host or "").rstrip("/") != url:
@@ -369,6 +370,7 @@ def databricks_clients(
     operator = Config(
         host=url,
         profile=dbx.operator_profile,
+        config_file=str(profiles),
         auth_type="databricks-cli",
         clock=OneAttemptClock(),
     )
@@ -407,8 +409,9 @@ def reader_scope_checks(
 
     On Databricks: the reader's identities, its Unity Catalog grants, its
     serving endpoint levels, the warehouses it lists and the bench warehouse's
-    access list, in that order. Each check raises before the next read. The
-    Snowflake grant read is not built yet, so a Snowflake leg is refused.
+    access list, in that order. Each check raises before the next read. A
+    read throttled with HTTP 429 stops as throttling, since no read is retried.
+    The Snowflake grant read is not built yet, so a Snowflake leg is refused.
     """
     if platform is Platform.SNOWFLAKE:
         raise ConfigError(
@@ -423,7 +426,36 @@ def reader_scope_checks(
         raise ConfigError(
             f"the reader application id {dbx.reader_application_id!r} is not a UUID"
         ) from exc
-    reads = reads or DatabricksReads()
+    try:
+        return _databricks_reader_scope(config, app_id, reads or DatabricksReads())
+    except Exception as exc:
+        if _throttled(exc):
+            raise InfraError(
+                "a SLICE.4 Databricks read was throttled (HTTP 429) and is not "
+                "retried; this is throttling, not a reader scope failure"
+            ) from exc
+        raise
+
+
+def _throttled(exc: BaseException) -> bool:
+    """A Databricks HTTP 429 anywhere in the exception's cause chain."""
+    from databricks.sdk.errors import TooManyRequests  # noqa: PLC0415
+
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        if isinstance(current, TooManyRequests):
+            return True
+        seen.add(id(current))
+        current = current.__cause__ or current.__context__
+    return False
+
+
+def _databricks_reader_scope(
+    config: LiveConfig, app_id: uuid.UUID, reads: DatabricksReads
+) -> ReaderScopeRecord:
+    if (dbx := config.databricks) is None:
+        raise ConfigError("The live config has no databricks block")
     clients = reads.clients(config)
     identities = reads.identities(clients.reader, app_id)
     scope = ReaderScope.databricks(dbx.catalog)

@@ -1,11 +1,13 @@
 """The SLICE.4 reader checks that --live runs before sign-in, on fake reads."""
 
+import dataclasses
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
+from databricks.sdk.errors import TooManyRequests
 from tests.pharma_eval.replacement.test_candidate_live import (
     READER_APP,
     WAREHOUSE,
@@ -31,6 +33,7 @@ from pharma_eval.warehouse.demo import (
     WarehouseScopeError,
     reader_scope_record,
 )
+from pharma_eval.warehouse.errors import InfraError
 from pharma_eval.warehouse.principals import DatabricksCredentials
 from pharma_semantic.shared.tool_contract import Platform
 
@@ -274,5 +277,50 @@ def test_the_clients_sign_in_once_as_the_reader_and_the_operator(
     assert operator_kwargs == {
         "host": "https://adb-1.azuredatabricks.invalid",
         "profile": "operator",
+        "config_file": str(cfg),
         "auth_type": "databricks-cli",
     }
+
+
+@dataclass
+class ThrottledReads(FakeReads):
+    """The grant read fails as demo.py does on a 429: InfraError from the SDK error."""
+
+    def grants(
+        self,
+        reader: object,
+        operator: object,
+        scope: ReaderScope,
+        identities: ReaderIdentities,
+    ) -> ReaderGrants:
+        self.log.append(("grants",))
+        error = InfraError("could not read reader grants")
+        error.__cause__ = TooManyRequests(
+            "slow down", error_code="REQUEST_LIMIT_EXCEEDED"
+        )
+        raise error
+
+
+def test_a_throttled_read_stops_as_throttling_not_as_a_scope_failure(
+    tmp_path: Path,
+) -> None:
+    fake = ThrottledReads()
+    with pytest.raises(InfraError, match="throttled \\(HTTP 429\\)") as info:
+        checks(tmp_path, fake)
+    assert "not a reader scope failure" in str(info.value)
+    assert isinstance(info.value.__cause__, InfraError)
+    assert [entry[0] for entry in fake.log] == ["clients", "identities", "grants"]
+
+
+def test_a_read_error_that_is_not_a_429_is_raised_unchanged(tmp_path: Path) -> None:
+    fake = FakeReads()
+    error = InfraError("could not read reader grants")
+
+    def grants(*_: object) -> ReaderGrants:
+        raise error
+
+    reads = dataclasses.replace(fake.reads(), grants=grants)
+    config = candidate.load_live_config(write_config(tmp_path))
+    with pytest.raises(InfraError) as info:
+        candidate.reader_scope_checks(config, Platform.DATABRICKS, reads=reads)
+    assert info.value is error

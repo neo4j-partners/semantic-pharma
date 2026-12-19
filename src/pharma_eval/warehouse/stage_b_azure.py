@@ -7,14 +7,19 @@ a. ``reuse``: the operator reads the four Q1 tables in ``pharma_demo`` on the
    order. The row count and ``warehouse_table_hash`` of each table must equal
    the frozen slice file's. Bound $1.17.
 b. ``reader``: the operator creates the reader service principal, writes its
-   OAuth secret to a new file outside the repository, adds the exact grants
-   and reads them back. No warehouse statement runs. $0.
+   14-day OAuth secret to a new file outside the repository, checks that it
+   is in no group beyond the two built-in ones, adds the exact grants and the
+   one bench warehouse CAN_USE row, and reads them back. The warehouse ACL is
+   read before and after; the only difference allowed is that one row. No
+   warehouse statement runs. $0.
 c. ``access``: the reader runs four allowed reads, whose counts must match the
    slice, and two reads that must be refused. Bound $0.94.
 
 Steps a and c reserve their full bound on the round ledger first, try each
-statement once, stop the bench warehouse and settle at the bound. A step that
-stops after the reservation, or whose warehouse stop is not confirmed, stays
+statement once and settle at the bound, which counts the $0.47 auto-stop tail.
+They stop the bench warehouse only when its creator is the operator and no
+other statement is running or queued on it; otherwise auto-stop runs. A step
+that stops after the reservation, or whose stop is not confirmed, stays
 unsettled, so the ledger blocks the next step. Results hold matches and
 mismatches only, never row values, counts or secrets.
 """
@@ -35,8 +40,11 @@ from databricks.sdk import WorkspaceClient
 from databricks.sdk.core import Config, oauth_service_principal
 from databricks.sdk.service.catalog import PermissionsChange, Privilege
 from databricks.sdk.service.sql import (
+    QueryFilter,
+    QueryStatus,
     State,
     WarehouseAccessControlRequest,
+    WarehouseAccessControlResponse,
     WarehousePermissionLevel,
 )
 
@@ -65,8 +73,20 @@ ROUND_CAP_MICROS = 25_000_000
 REUSE_BOUND_MICROS = 1_170_000
 ACCESS_BOUND_MICROS = 940_000
 SETTLED_AS = "bound, not metered"
+REUSE_WINDOW_S = 900
+"""The priced reuse window: 15 minutes, before the auto-stop tail."""
+ACCESS_WINDOW_S = 600
+"""The priced access window: 10 minutes, before the auto-stop tail."""
+REUSE_STATEMENT_TIMEOUT_S = 90
+"""Four reads at 90 s plus the stop wait fit the 15-minute window."""
+ACCESS_STATEMENT_TIMEOUT_S = 45
+"""Six reads at 45 s plus the stop wait fit the 10-minute window."""
 
 READER_NAME = "pharma-sp-q1-market-access"
+SECRET_LIFETIME_S = 1_209_600
+"""14 days. The retention end is 14 days after DEMO.5 sign-off."""
+BUILTIN_GROUPS = frozenset({"users", "account users"})
+"""Azure adds every workspace service principal to these; the project adds none."""
 CATALOG = "pharma_demo"
 CLIENT_ID_KEY = "PHARMA_DBX_Q1_READER_CLIENT_ID"
 # Env key names, not secrets.
@@ -79,7 +99,7 @@ REFUSAL_CLASSES = frozenset({"INSUFFICIENT_PERMISSIONS", "PERMISSION_DENIED"})
 """The Databricks error classes that count as a refused read."""
 
 FETCH_ROWS = 50_000
-STOP_TIMEOUT = timedelta(minutes=10)
+STOP_TIMEOUT = timedelta(minutes=3)
 _WAREHOUSE_ID_CHARS = frozenset("0123456789abcdef")
 _NAME_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_")
 
@@ -119,9 +139,26 @@ class Connection(Protocol):
 
 
 class Warehouses(Protocol):
+    def stop_blocker(self, warehouse_id: str) -> str | None:
+        """Why the step must not stop the warehouse, or None when it may.
+
+        Raises when a check cannot be read; the caller then skips the stop.
+        """
+        ...
+
     def stop(self, warehouse_id: str) -> None:
         """Stop the warehouse. Returns only once it reports STOPPED."""
         ...
+
+
+class Operator(Protocol):
+    """Reads as the operator that cost nothing and run no statement."""
+
+    def confirm_not_reader(self, reader: uuid.UUID | None) -> None:
+        """Raise unless SCIM Me is a signed-in identity other than the reader."""
+        ...
+
+    def table_exists(self, full_name: str) -> bool: ...
 
 
 @dataclass(frozen=True)
@@ -134,6 +171,45 @@ class Principal:
 class Secret:
     value: str
     expires: str
+    """The expiry exactly as the API returned it."""
+
+
+PrincipalKind = Literal["user", "group", "service_principal"]
+
+
+@dataclass(frozen=True, order=True)
+class AclRow:
+    """One permission on one principal in a warehouse ACL."""
+
+    kind: PrincipalKind
+    principal: str
+    level: str
+    inherited: bool
+
+
+@dataclass(frozen=True, order=True)
+class AclCount:
+    """ACL rows by principal type and level, with no principal names."""
+
+    kind: PrincipalKind
+    level: str
+    inherited: bool
+    rows: int
+
+
+def acl_counts(rows: frozenset[AclRow]) -> tuple[AclCount, ...]:
+    counts: dict[tuple[PrincipalKind, str, bool], int] = {}
+    for row in rows:
+        key = (row.kind, row.level, row.inherited)
+        counts[key] = counts.get(key, 0) + 1
+    return tuple(sorted(AclCount(*key, n) for key, n in counts.items()))
+
+
+def _counts_text(counts: tuple[AclCount, ...]) -> str:
+    return ", ".join(
+        f"{c.kind}:{c.level}{':inherited' if c.inherited else ''}={c.rows}"
+        for c in counts
+    )
 
 
 class ReaderAdmin(Protocol):
@@ -151,11 +227,11 @@ class ReaderAdmin(Protocol):
         self, securable: str, full_name: str, application_id: str
     ) -> frozenset[str]: ...
 
+    def principal_groups(self, principal: Principal) -> frozenset[str]: ...
+
     def grant_warehouse_use(self, warehouse_id: str, application_id: str) -> None: ...
 
-    def warehouse_levels(
-        self, warehouse_id: str, application_id: str
-    ) -> frozenset[str]: ...
+    def warehouse_acl(self, warehouse_id: str) -> frozenset[AclRow]: ...
 
 
 Log = Callable[[str], None]
@@ -200,7 +276,7 @@ class RoundBudget:
     """The DEMO round ledger and its Databricks cap."""
 
     ledger: Ledger
-    open_services: OpenServices
+    open_services: OpenServices = budget.open_services
     committed: Committed = budget.committed_micros
 
     def reserve(self, step: str, ceiling_micros: int) -> str:
@@ -229,14 +305,16 @@ class RoundBudget:
 
 @dataclass(frozen=True)
 class WarehouseWindow:
-    """From just before the connection opened until the stop was confirmed."""
+    """From just before the connection opened until the stop was confirmed or
+    skipped. A skipped stop leaves the auto-stop tail, which the bound counts."""
 
     opened: datetime
-    stopped: datetime
+    ended: datetime
+    stop: Literal["stopped", "skipped"]
 
     @property
     def seconds(self) -> float:
-        return (self.stopped - self.opened).total_seconds()
+        return (self.ended - self.opened).total_seconds()
 
 
 @dataclass(frozen=True)
@@ -284,13 +362,16 @@ class ReaderResult:
     display_name: str
     application_id: str
     secret_file: Path
-    secret_expires: str
+    secret_expires_utc: datetime
+    groups: tuple[str, ...]
     grants: tuple[GrantCheck, ...]
-    warehouse_use_exact: bool
+    acl_before: tuple[AclCount, ...]
+    acl_after: tuple[AclCount, ...]
 
     @property
     def exact(self) -> bool:
-        return self.warehouse_use_exact and all(g.exact for g in self.grants)
+        """The ACL difference was checked before this result was made."""
+        return all(g.exact for g in self.grants)
 
 
 @dataclass(frozen=True)
@@ -395,18 +476,55 @@ class WindowPorts:
     funds: RoundBudget
     connect: Callable[[], Connection]
     warehouses: Warehouses
+    operator: Operator
     log: Log
     now: Now = _now
 
 
-def _windowed[T](
-    ports: WindowPorts, step: str, bound: int, work: Callable[[Cursor], T]
-) -> tuple[T, Spend]:
-    """Reserve, open one session, run ``work``, close, stop the warehouse, settle.
+OPERATOR_CONFIRMED = "operator confirmed by SCIM Me (not the reader)"
+READER_CONFIRMED = "reader confirmed by SCIM Me"
 
-    Any exception after the reservation leaves it unsettled and propagates.
+
+def _end_window(ports: WindowPorts, step: str, opened: datetime) -> WarehouseWindow:
+    """Stop the warehouse only when both run-time checks pass.
+
+    A failed or refused check skips the stop and leaves auto-stop to run; the
+    window then ends when the check ends, after the last statement, and the
+    idle time until auto-stop is the tail the bound counts. A stop that is
+    attempted and not confirmed raises.
     """
     log, warehouse_id = ports.log, ports.target.warehouse_id
+    try:
+        blocker = ports.warehouses.stop_blocker(warehouse_id)
+    except Exception as exc:  # noqa: BLE001 - any failed read means no stop.
+        blocker = f"the stop check could not be read ({type(exc).__name__})"
+    if blocker is not None:
+        window = WarehouseWindow(opened, ports.now(), "skipped")
+        log(
+            f"{step} stop skipped, auto-stop tail counted: {blocker}; "
+            f"window_s={window.seconds:.0f}"
+        )
+        return window
+    ports.warehouses.stop(warehouse_id)
+    window = WarehouseWindow(opened, ports.now(), "stopped")
+    log(f"{step} warehouse stopped window_s={window.seconds:.0f}")
+    return window
+
+
+def _windowed[T](
+    ports: WindowPorts,
+    step: str,
+    bound: int,
+    priced_s: int,
+    work: Callable[[Cursor], T],
+) -> tuple[T, Spend]:
+    """Reserve, open one session, run ``work``, close, end the window, settle.
+
+    Any exception after the reservation leaves it unsettled and propagates. A
+    window longer than ``priced_s`` is not settled either: the bound may then
+    understate the charge, which only billing can show.
+    """
+    log = ports.log
     operation = ports.funds.reserve(step, bound)
     log(f"{step} reserved micros={bound}")
     opened = ports.now()
@@ -421,17 +539,24 @@ def _windowed[T](
         finally:
             conn.close()
     except BaseException:
-        # The reservation stays open. Stop the warehouse anyway, so no idle
+        # The reservation stays open. Stop the warehouse if allowed, so no idle
         # compute is left; a failed stop is logged and the first error raised.
+        log(f"{step} stopped early; reservation unsettled")
         try:
-            ports.warehouses.stop(warehouse_id)
-            log(f"{step} stopped early; warehouse stopped; reservation unsettled")
+            _end_window(ports, step, opened)
         except Exception as stop_error:  # noqa: BLE001 - the first error must win.
-            log(f"{step} stopped early; warehouse stop failed: {stop_error}")
+            log(f"{step} warehouse stop failed: {stop_error}")
         raise
-    ports.warehouses.stop(warehouse_id)
-    window = WarehouseWindow(opened, ports.now())
-    log(f"{step} warehouse stopped window_s={window.seconds:.0f}")
+    window = _end_window(ports, step, opened)
+    if window.seconds > priced_s:
+        log(
+            f"{step} window_s={window.seconds:.0f} exceeds the priced {priced_s} s; "
+            "reservation unsettled"
+        )
+        raise StageBError(
+            f"the {step} window exceeded its priced length of {priced_s} s and "
+            "must be reconciled from billing"
+        )
     ports.funds.settle(operation, bound)
     log(f"{step} settled micros={bound} as={SETTLED_AS!r}")
     return result, Spend(operation, bound, bound, SETTLED_AS, window)
@@ -444,6 +569,8 @@ def run_reuse(ports: WindowPorts, slice_: VerifiedSlice) -> ReuseResult:
         raise StageBError("the slice does not hold the four Q1 tables in order")
     for table, _ in files:
         reuse_statement(table)  # refuse a bad name before any reservation
+    ports.operator.confirm_not_reader(None)
+    ports.log(f"reuse {OPERATOR_CONFIRMED}")
 
     def work(cursor: Cursor) -> tuple[TableReuse, ...]:
         checks = []
@@ -453,7 +580,7 @@ def run_reuse(ports: WindowPorts, slice_: VerifiedSlice) -> ReuseResult:
             checks.append(check)
         return tuple(checks)
 
-    tables, spend = _windowed(ports, "reuse", REUSE_BOUND_MICROS, work)
+    tables, spend = _windowed(ports, "reuse", REUSE_BOUND_MICROS, REUSE_WINDOW_S, work)
     return ReuseResult(tables, spend)
 
 
@@ -479,12 +606,19 @@ def _inside(path: Path, root: Path) -> bool:
     return path.resolve().is_relative_to(root.resolve())
 
 
+def _in_work_tree(path: Path) -> bool:
+    """Whether any folder above ``path`` holds ``.git``: any checkout or worktree."""
+    return any((folder / ".git").exists() for folder in path.resolve().parents)
+
+
 def check_secret_path(path: Path, *, repo_root: Path) -> None:
-    """The secret file must be new, absolute and outside the repository."""
+    """The secret file must be new, absolute and outside any git work tree."""
     if not path.is_absolute():
         raise ConfigError(f"the secret file {path} is not an absolute path")
     if _inside(path, repo_root):
         raise ConfigError(f"the secret file {path} is inside the repository")
+    if _in_work_tree(path):
+        raise ConfigError(f"the secret file {path} is inside a git work tree")
     if path.exists():
         raise ConfigError(f"the secret file {path} already exists")
     if not path.parent.is_dir():
@@ -508,13 +642,64 @@ def _env_line(key: str, value: str) -> str:
     return f'{key}="{value}"\n'
 
 
+def _expiry_utc(expires: str) -> datetime:
+    try:
+        when = datetime.fromisoformat(expires)
+    except ValueError as exc:
+        raise InfraError("the secret expiry is not an ISO time") from exc
+    if when.tzinfo is None:
+        raise InfraError("the secret expiry has no time zone")
+    return when.astimezone(UTC)
+
+
+def _check_groups(
+    admin: ReaderAdmin, principal: Principal, log: Log
+) -> tuple[str, ...]:
+    groups = admin.principal_groups(principal)
+    if extra := groups - BUILTIN_GROUPS:
+        log(f"reader is in {len(extra)} group(s) beyond the built-in two")
+        raise StageBError(
+            f"the reader is in {len(extra)} group(s) beyond {sorted(BUILTIN_GROUPS)}"
+        )
+    found = tuple(sorted(groups))
+    log(f"reader groups as read: {', '.join(found) or 'none'}")
+    return found
+
+
+def _grant_warehouse(
+    admin: ReaderAdmin, warehouse_id: str, application_id: str, log: Log
+) -> tuple[tuple[AclCount, ...], tuple[AclCount, ...]]:
+    """Add the one CAN_USE row and prove the ACL changed by exactly that row."""
+    before = admin.warehouse_acl(warehouse_id)
+    log(f"warehouse ACL before: {_counts_text(acl_counts(before))}")
+    admin.grant_warehouse_use(warehouse_id, application_id)
+    log(f"reader granted CAN_USE on warehouse {warehouse_id}")
+    after = admin.warehouse_acl(warehouse_id)
+    log(f"warehouse ACL after: {_counts_text(acl_counts(after))}")
+    added = after - before
+    removed = before - after
+    wanted = AclRow(
+        "service_principal",
+        application_id,
+        WarehousePermissionLevel.CAN_USE.value,
+        inherited=False,
+    )
+    if removed or added != {wanted}:
+        raise StageBError(
+            f"the warehouse ACL changed by {len(added)} added and {len(removed)} "
+            "removed rows, not only the reader's CAN_USE row"
+        )
+    log("warehouse ACL difference: exactly the reader's CAN_USE row")
+    return acl_counts(before), acl_counts(after)
+
+
 def run_reader(  # noqa: PLR0913
     *,
     target: StageBTarget,
     slice_: VerifiedSlice,
     admin: ReaderAdmin,
+    operator: Operator,
     secret_file: Path,
-    secret_lifetime_s: int,
     repo_root: Path,
     log: Log,
 ) -> ReaderResult:
@@ -522,13 +707,14 @@ def run_reader(  # noqa: PLR0913
 
     A bad secret path or an existing principal of that name stops the step
     before anything is created. The secret file is created before the
-    principal. A stop after that leaves what was done; the log names each
-    action.
+    principal. No groups or membership call is made: a group beyond the two
+    built-in ones stops the step before any grant. A stop after creation
+    leaves what was done; the log names each action.
     """
-    if secret_lifetime_s <= 0:
-        raise ConfigError("the secret lifetime must be a positive number of seconds")
     grants = expected_grants(slice_)
     check_secret_path(secret_file, repo_root=repo_root)
+    operator.confirm_not_reader(None)
+    log(f"reader {OPERATOR_CONFIRMED}")
     if found := admin.principals_named(READER_NAME):
         raise StageBError(
             f"{len(found)} service principals are already named {READER_NAME}"
@@ -537,18 +723,21 @@ def run_reader(  # noqa: PLR0913
     with os.fdopen(fd, "w", encoding="utf-8") as stream:
         principal = admin.create_principal(READER_NAME)
         log("reader created; its application id goes only to the secret file")
-        secret = admin.create_secret(principal, secret_lifetime_s)
+        secret = admin.create_secret(principal, SECRET_LIFETIME_S)
         stream.write(_env_line(CLIENT_ID_KEY, principal.application_id))
         stream.write(_env_line(CLIENT_SECRET_KEY, secret.value))
         stream.write(_env_line(SECRET_EXPIRES_KEY, secret.expires))
         stream.flush()
         os.fsync(stream.fileno())
-        log(f"reader secret written expires={secret.expires}")
+    expires = _expiry_utc(secret.expires)
+    log(f"reader secret written expires_utc={expires.isoformat()}")
+    groups = _check_groups(admin, principal, log)
     for securable, full_name, privilege in grants:
         admin.grant(securable, full_name, principal.application_id, privilege)
         log(f"reader granted {privilege} on {securable} {full_name}")
-    admin.grant_warehouse_use(target.warehouse_id, principal.application_id)
-    log(f"reader granted CAN_USE on warehouse {target.warehouse_id}")
+    acl_before, acl_after = _grant_warehouse(
+        admin, target.warehouse_id, principal.application_id, log
+    )
     checks = tuple(
         GrantCheck(
             securable,
@@ -559,14 +748,15 @@ def run_reader(  # noqa: PLR0913
         )
         for securable, full_name, privilege in grants
     )
-    levels = admin.warehouse_levels(target.warehouse_id, principal.application_id)
     result = ReaderResult(
         display_name=READER_NAME,
         application_id=principal.application_id,
         secret_file=secret_file,
-        secret_expires=secret.expires,
+        secret_expires_utc=expires,
+        groups=groups,
         grants=checks,
-        warehouse_use_exact=levels == {WarehousePermissionLevel.CAN_USE.value},
+        acl_before=acl_before,
+        acl_after=acl_after,
     )
     log(f"reader grants {'exact' if result.exact else 'NOT exact'}")
     return result
@@ -631,16 +821,30 @@ def run_access(
     ports: WindowPorts,
     slice_: VerifiedSlice,
     refused_errors: tuple[type[Exception], ...],
+    reader: uuid.UUID,
 ) -> AccessResult:
-    """Step c. ``connect`` must sign in as the reader and confirm it first."""
+    """Step c. ``connect`` must sign in as the reader and confirm it first.
+
+    Before the reservation the operator proves both refused tables exist, so
+    a refused read cannot mean a missing table.
+    """
     for table, _ in slice_.files():
         count_statement(table.fq_name)
     for fq_name in REFUSED_TABLES:
         probe_statement(fq_name)
+    ports.operator.confirm_not_reader(reader)
+    ports.log(f"access {OPERATOR_CONFIRMED}")
+    for fq_name in REFUSED_TABLES:
+        if not ports.operator.table_exists(fq_name):
+            raise StageBError(
+                f"{fq_name} does not exist; its refusal would prove nothing"
+            )
+        ports.log(f"access {fq_name} exists, as read by the operator")
     checks, spend = _windowed(
         ports,
         "access",
         ACCESS_BOUND_MICROS,
+        ACCESS_WINDOW_S,
         lambda cursor: check_access(
             cursor, slice_, refused_errors=refused_errors, log=ports.log
         ),
@@ -651,11 +855,71 @@ def run_access(
 # Live adapters. Each SDK call is tried once; the clients carry OneAttemptClock.
 
 
-class SdkWarehouses:
-    """warehouses.stop, waiting until the warehouse reports STOPPED."""
+_OPEN_STATUSES = [
+    QueryStatus.QUEUED,
+    QueryStatus.STARTED,
+    QueryStatus.COMPILING,
+    QueryStatus.COMPILED,
+    QueryStatus.RUNNING,
+]
+"""Every query history status that is not final."""
+
+
+class SdkOperator:
+    """The operator's SCIM Me and table existence reads. $0, no statement."""
 
     def __init__(self, client: WorkspaceClient) -> None:
         self._client = client
+
+    def confirm_not_reader(self, reader: uuid.UUID | None) -> None:
+        me = self._client.current_user.me()
+        if not me.user_name:
+            raise InfraError("SCIM Me returned no user name for the operator")
+        names = {me.user_name, me.display_name or ""}
+        if READER_NAME in names or (reader is not None and str(reader) in names):
+            raise StageBError("SCIM Me names the reader, not the operator")
+
+    def table_exists(self, full_name: str) -> bool:
+        found = self._client.tables.exists(full_name).table_exists
+        if found is None:
+            raise InfraError(f"the existence read of {full_name} returned no answer")
+        return found
+
+
+class SdkWarehouses:
+    """The operator's stop checks and warehouses.stop, for the bench id only."""
+
+    def __init__(self, client: WorkspaceClient) -> None:
+        self._client = client
+
+    def stop_blocker(self, warehouse_id: str) -> str | None:
+        """Creator must be the operator, and no statement may be open on it.
+
+        This step's own statements are closed before the check; any open
+        statement, whoever runs it, blocks the stop.
+        """
+        if warehouse_id == SHARED_WAREHOUSE:
+            raise ConfigError("Stage B never reads or stops the shared warehouse")
+        creator = self._client.warehouses.get(warehouse_id).creator_name
+        operator = self._client.current_user.me().user_name
+        if not creator or not operator or creator != operator:
+            return "the warehouse creator is not the operator"
+        open_statements, token = 0, None
+        while True:
+            page = self._client.query_history.list(
+                filter_by=QueryFilter(
+                    warehouse_ids=[warehouse_id], statuses=_OPEN_STATUSES
+                ),
+                max_results=100,
+                page_token=token,
+            )
+            open_statements += len(page.res or [])
+            token = page.next_page_token if page.has_next_page else None
+            if not token:
+                break
+        if open_statements:
+            return f"{open_statements} statement(s) running or queued"
+        return None
 
     def stop(self, warehouse_id: str) -> None:
         if warehouse_id == SHARED_WAREHOUSE:
@@ -731,21 +995,47 @@ class SdkReaderAdmin:
             ],
         )
 
-    def warehouse_levels(
-        self, warehouse_id: str, application_id: str
-    ) -> frozenset[str]:
+    def principal_groups(self, principal: Principal) -> frozenset[str]:
+        """The groups SCIM lists for the principal. Read only."""
+        got = self._client.service_principals.get(principal.scim_id)
+        names = [g.display for g in got.groups or []]
+        if any(not name for name in names):
+            raise InfraError("a group of the reader has no display name")
+        return frozenset(name for name in names if name)
+
+    def warehouse_acl(self, warehouse_id: str) -> frozenset[AclRow]:
+        """Every row of the warehouse ACL. Read only."""
+        if warehouse_id == SHARED_WAREHOUSE:
+            raise ConfigError("Stage B never reads the shared warehouse ACL")
         got = self._client.warehouses.get_permissions(warehouse_id)
-        return frozenset(
-            p.permission_level.value
-            for entry in got.access_control_list or []
-            if entry.service_principal_name == application_id
-            for p in entry.all_permissions or []
-            if p.permission_level is not None
-        )
+        rows: set[AclRow] = set()
+        for entry in got.access_control_list or []:
+            kind, name = _acl_principal(entry)
+            for permission in entry.all_permissions or []:
+                if permission.permission_level is None:
+                    raise InfraError("a warehouse ACL row has no permission level")
+                rows.add(
+                    AclRow(
+                        kind,
+                        name,
+                        permission.permission_level.value,
+                        bool(permission.inherited),
+                    )
+                )
+        return frozenset(rows)
 
 
-STATEMENT_TIMEOUT_S = 180
-"""The per-statement limit the step bounds were priced with."""
+def _acl_principal(entry: WarehouseAccessControlResponse) -> tuple[PrincipalKind, str]:
+    named: list[tuple[PrincipalKind, str | None]] = [
+        ("user", entry.user_name),
+        ("group", entry.group_name),
+        ("service_principal", entry.service_principal_name),
+    ]
+    present = [(kind, name) for kind, name in named if name]
+    if len(present) != 1:
+        raise InfraError("a warehouse ACL entry does not name exactly one principal")
+    kind, name = present[0]
+    return kind, name or ""
 
 
 def operator_config(target: StageBTarget, profile: str, path: Path) -> Config:
@@ -761,19 +1051,22 @@ def operator_config(target: StageBTarget, profile: str, path: Path) -> Config:
     return Config(
         host=target.url,
         profile=profile,
+        config_file=str(path),
         auth_type="databricks-cli",
         clock=OneAttemptClock(),
     )
 
 
 def _sql_connect(
-    target: StageBTarget, credentials_provider: Callable[[], object]
+    target: StageBTarget,
+    credentials_provider: Callable[[], object],
+    statement_timeout_s: int,
 ) -> Connection:
     conn = dbsql.connect(
         server_hostname=target.host,
         http_path=target.http_path,
         credentials_provider=credentials_provider,
-        session_configuration={"STATEMENT_TIMEOUT": str(STATEMENT_TIMEOUT_S)},
+        session_configuration={"STATEMENT_TIMEOUT": str(statement_timeout_s)},
         # One Thrift attempt and no telemetry; pin_no_resend closes the rest.
         _retry_stop_after_attempts_count=1,
         _retry_dangerous_codes=[],
@@ -786,7 +1079,9 @@ def _sql_connect(
 
 def operator_connect(target: StageBTarget, config: Config) -> Callable[[], Connection]:
     """A SQL session as the operator on the bench warehouse, for step a."""
-    return lambda: _sql_connect(target, lambda: config.authenticate)
+    return lambda: _sql_connect(
+        target, lambda: config.authenticate, REUSE_STATEMENT_TIMEOUT_S
+    )
 
 
 def reader_application_id(secret_file: Path) -> uuid.UUID:
@@ -800,7 +1095,9 @@ def reader_application_id(secret_file: Path) -> uuid.UUID:
         raise ConfigError(f"{CLIENT_ID_KEY} in {secret_file} is not a UUID") from exc
 
 
-def reader_connect(target: StageBTarget, secret_file: Path) -> Callable[[], Connection]:
+def reader_connect(
+    target: StageBTarget, secret_file: Path, log: Log
+) -> Callable[[], Connection]:
     """A SQL session as the reader, opened only after SCIM Me names the reader."""
 
     def connect() -> Connection:
@@ -810,7 +1107,10 @@ def reader_connect(target: StageBTarget, secret_file: Path) -> Callable[[], Conn
             target.url, env=env, clock=OneAttemptClock()
         )
         confirm_reader(config, reader)
-        return _sql_connect(target, lambda: oauth_service_principal(config))
+        log(f"access {READER_CONFIRMED}")
+        return _sql_connect(
+            target, lambda: oauth_service_principal(config), ACCESS_STATEMENT_TIMEOUT_S
+        )
 
     return connect
 
