@@ -27,8 +27,8 @@ The seed 42 snapshot is dated 2026-09-30. The last complete week ends 2026-09-25
 
 | Step | Assignment | Finish when |
 | --- | --- | --- |
-| 1 | [SLICE.1 · Prepare the data](SLICE-four-tables.md) | opopo freezes one four-file input list and verifies the local answer. |
-| 2 | [SLICE.2–3 · Prepare both warehouses](SLICE-four-tables.md) and [DEMO.1–3 · Build the live path](DEMO-internal-comparison.md) | dbx and snow verify isolated matching data or load the same files. In parallel, opopo builds the shared LangGraph and MLflow workflow. |
+| 1 | [SLICE.1 · Prepare the data](SLICE-four-tables.md) | bldz freezes one four-file input list and verifies the local answer (built, rvq reviewing). |
+| 2 | [SLICE.2–3 · Prepare both warehouses](SLICE-four-tables.md) and [DEMO.1–3 · Build the live path](DEMO-internal-comparison.md) | SLICE.2–3 wait for paid approval. In parallel, bldz builds the shared LangGraph and MLflow workflow (DEMO.1) and buq builds the offline Azure and Snowflake paths (DEMO.2–3). rvq reviews both. |
 | 3 | [SLICE.4 · Validate parity](SLICE-four-tables.md) | Both warehouses match the expected counts and reproduce the Q1 reference results before inference. |
 | 4 | [DEMO.4–5 · Run and compare](DEMO-internal-comparison.md) | Run Azure first, then Snowflake. Report both live answers, facts matched out of eight, latency, tokens, observed SQL calls and approximate cost. |
 
