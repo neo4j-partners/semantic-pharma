@@ -72,7 +72,7 @@ Status on 2026-12-19. **The agent's tool is the only scope boundary, on both pla
 | SLICE.1 | Freeze the four data files and check the local Q1 answer | Done | bldz | XS | 30 min | $0 | Done as 63bd8d0a | Nothing |
 | DEMO.1 | Build the shared live agent path, offline | Done | bldz, buq, rvq | M | 2 h | $0 | Done | Nothing |
 | R1 | Push the reviewed work to GitHub and get the automatic tests green | Done | arq | XS | 25 min | $0 | Done. CI passed on 9d836479. | Nothing |
-| TB | Make the agent's tool the only boundary: delete the permission audits and extra access lists, prove the tool refuses each kind of extra access, and update the docs | Yes | buq code, bldz docs, arq tracker, rvq reviews | M | 2–3 h | $0 | Done. Pushed as cc8984c2. | Nothing |
+| TB | Make the agent's tool the only boundary: delete the permission audits and extra access lists, prove the tool refuses each kind of extra access, and update the docs | Yes | buq code, bldz docs, arq tracker, rvq reviews | M | 2–3 h | $0 | Done. CI passed on cc8984c2. | Nothing |
 | R13 | Score both live answers against the eight known facts and write the comparison report (DEMO.5) | Yes | rvq checks, arq reports | M | 2–3 h | $0 | Waiting. Needs Snowflake R12, which is paused. | R11 and R12 |
 | R14 | Tidy small code issues found along the way and remove temporary access | No | buq, arq | S | 1–2 h | $0 | Listed | R13 |
 
@@ -131,7 +131,7 @@ Ryan's ruling on 2026-12-19: "I have zero concerns about users taking the read-o
 - [x] buq adds one refusal test per kind of extra access on each platform, through the agent's real tool path. Each test checks the refusal and that the warehouse received no statement. The kinds are: a table outside the four, a qualified function, a non-built-in function, a quoted function name, AI and model functions, a table function, IDENTIFIER, system functions and query history reads, a non-SELECT statement and a second statement.
 - [x] rvq reviews in full, with a mutant pass that removes each refusal in turn. rvq accepted cc8984c2. All 16 mutants were caught.
 - [x] bldz, on `task/bldz-tool-boundary-docs`: move the extra access lists and the audit design to `archive/`, and rewrite the plans around the tool boundary. rvq does a light review.
-- [x] arq integrates both branches, pushes and watches CI. The docs went out in 4e9bf329 and the code in cc8984c2.
+- [x] arq integrates both branches, pushes and watches CI. The docs went out in 4e9bf329 and the code in cc8984c2. CI passed on cc8984c2.
 - [x] The tool also refuses `IDENTIFIER(...)`, `secret()`, `read_csv`, `read_parquet` and `TO_FILE`. buq found IDENTIFIER, read_csv and read_parquet. rvq's review found secret() and TO_FILE.
 - Known limit: the old endpoint check also stopped paid model calls from SQL. Now the tool's refusal of AI functions is the only guard against them. Ryan confirmed on 2026-12-19 that this is accepted. The rule never to change workspace or endpoint permissions still stands.
 - Known limit: the tool still lets through about 550 built-in functions the parser knows, shared by both platforms. These are ordinary math, text, date and JSON functions, plus lookups such as the current user, role or account name. A search of their names found none that reads another table, a file, a secret or the network.
