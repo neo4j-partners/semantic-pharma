@@ -2,14 +2,14 @@
 
 Prepared December 18, 2026, by buq on `task/buq-demo2-demo3`. This is a paper preview. No login, SQL, model request, upload, grant or warehouse start was made for it. Prices come from the public rates already recorded in [09-dbx-readiness.md](../09-dbx-readiness.md) and [09-snow-readiness.md](../09-snow-readiness.md). Nothing here lifts the paid hold. Under [answer 42](FUP-QUESTIONS.md) opopo releases each priced step after its checks pass.
 
-## Isolation plan: option A, pending Q45
+## Isolation plan: option A, approved in Q45
 
 **The existing reader identities cannot give MARKET_ACCESS a four-table view.** [Answer 38](FUP-QUESTIONS.md) says: if the effective principal can read unrelated objects, use an authorized isolated target instead, and never regrant shared assets to make them fit.
 
 - **Azure.** [grants_pharma.sql](../../infra/databricks/sql/grants_pharma.sql) gives every role principal, `pharma-sp-market-access` included, `USE CATALOG, USE SCHEMA, SELECT` on the whole data catalog and `BROWSE` plus `EXECUTE` on the semantic catalog. A new isolated catalog does not change that. The same principal can still read all of `pharma_demo`.
 - **Snowflake.** [snowflake_roles.sql](../../infra/snowflake/snowflake_roles.sql) grants `PHARMA_DATA_READER` to `MARKET_ACCESS`. That reader holds `SELECT` on all tables and future tables in seven `PHARMA_BENCH` schemas. A new database granted to `MARKET_ACCESS` leaves `PHARMA_BENCH` readable.
 
-**The coordinator chose option A:** a new isolated target plus a new reader identity on each platform that can read only the four tables. The new identities are a new resource outside approved scope, so under [answer 42](FUP-QUESTIONS.md) they go to Ryan as question 45. **Every identity step below is pending Q45. Nothing is created until Ryan answers.**
+**The coordinator chose option A:** a new isolated target plus a new reader identity on each platform that can read only the four tables. The new identities are a new resource outside approved scope, so under [answer 42](FUP-QUESTIONS.md) they go to Ryan as question 45. **Ryan approved both readers and the minimal grants on 2026-12-18 (answer 45).** Every identity step below is cleared for Stage B once arq releases it.
 
 **TableScope stays as a second layer.** The DEMO.2 and DEMO.3 code refuses any statement outside the four tables before it is sent (`TableScope` in [demo.py](../../src/pharma_eval/warehouse/demo.py)), and the answering model sees only `run_sql` and the four-table schema under answer 36. These client controls back up the grants. They never replace them. TableScope is defense in depth, not the boundary: a statement that names no table, such as `SELECT current_metastore()` or Snowflake `SELECT GET_DDL('database', 'OTHER_DB')`, passes it. The reader identity's grants are the boundary.
 
@@ -29,8 +29,8 @@ Names in angle brackets are configuration. None of them is in generic code. Each
 | Schemas | `raw_3p`, `biz`, `core`, `ref` | dbx | yes |
 | Tables | `raw_3p.rxt_wkly`, `biz.mkt_def_driver`, `core.product`, `ref.chnl` | [Databricks loader](../../src/pharma_load/databricks_loader.py) with the four-file manifest | yes |
 | Staging volume | `/Volumes/<q1_catalog>/<staging_schema>/load`, outside the four schemas | dbx | yes, disposable |
-| Reader identity, **pending Q45** | new service principal, for example `pharma-sp-q1-market-access`, with its own OAuth secret. No group membership and no entitlements beyond SQL access. | workspace admin | yes |
-| Reader grants, **pending Q45** | `USE CATALOG` on `<q1_catalog>`, `USE SCHEMA` on the four schemas, `SELECT` on the four tables, `CAN USE` on the warehouse. Nothing on `pharma_demo` or the semantic catalog. | dbx | yes |
+| Reader identity, **approved in Q45** | new service principal, for example `pharma-sp-q1-market-access`, with its own OAuth secret. No group membership and no entitlements beyond SQL access. | workspace admin | yes |
+| Reader grants, **approved in Q45** | `USE CATALOG` on `<q1_catalog>`, `USE SCHEMA` on the four schemas, `SELECT` on the four tables, `CAN USE` on the warehouse. Nothing on `pharma_demo` or the semantic catalog. | dbx | yes |
 
 The staging volume sits in a fifth schema, so the reader identity gets no `USE SCHEMA` on it. Before the run, a check as the reader identity lists its visible catalogs and tables through the Unity Catalog API and must find only `<q1_catalog>` and the four tables. `PHARMA_STAGING_VOLUME_PATH` must name the configured catalog, as [pharma_load/config.py](../../src/pharma_load/config.py) already checks.
 
@@ -46,9 +46,9 @@ The run signs in as the new service principal through configuration alone, with 
 | Schemas | `RAW_3P`, `BIZ`, `CORE`, `REF` | snow | yes |
 | Tables | `RAW_3P.RXT_WKLY`, `BIZ.MKT_DEF_DRIVER`, `CORE.PRODUCT`, `REF.CHNL`, names from [warehouse_names.py](../../src/pharma_eval/warehouse_names.py) | snow | yes |
 | Stage | `<q1_database>.STAGING.LOAD`, internal, `FILE_FORMAT = (TYPE = PARQUET)` | snow | yes, disposable |
-| Reader role, **pending Q45** | `PHARMA_Q1_MARKET_ACCESS`, not granted `PHARMA_DATA_READER` or any other role | `SECURITYADMIN` or `ACCOUNTADMIN` | yes |
-| Reader user, **pending Q45** | new service user, for example `PHARMA_Q1_SVC`, key-pair auth, `DEFAULT_SECONDARY_ROLES = ()`, holding only the reader role. Reusing `PHARMA_BENCH_SVC` would let a session switch to the shared roles, so a new user is safer. | `SECURITYADMIN` or `ACCOUNTADMIN` | yes |
-| Reader grants, **pending Q45** | `USAGE` on the database and four schemas, `SELECT` on the four tables, `USAGE` on the warehouse. No future grants, no `STAGING`. | snow | yes |
+| Reader role, **approved in Q45** | `PHARMA_Q1_MARKET_ACCESS`, not granted `PHARMA_DATA_READER` or any other role | `SECURITYADMIN` or `ACCOUNTADMIN` | yes |
+| Reader user, **approved in Q45** | new service user, for example `PHARMA_Q1_SVC`, key-pair auth, `DEFAULT_SECONDARY_ROLES = ()`, holding only the reader role. Reusing `PHARMA_BENCH_SVC` would let a session switch to the shared roles, so a new user is safer. | `SECURITYADMIN` or `ACCOUNTADMIN` | yes |
+| Reader grants, **approved in Q45** | `USAGE` on the database and four schemas, `SELECT` on the four tables, `USAGE` on the warehouse. No future grants, no `STAGING`. | snow | yes |
 
 The run passes `run_role="PHARMA_Q1_MARKET_ACCESS"`, and the MARKET_ACCESS principal's Snowflake credentials name that role and the new user's keys. `SHOW GRANTS TO ROLE PHARMA_Q1_MARKET_ACCESS` must list only the grants above. The reader user keeps `DEFAULT_SECONDARY_ROLES = ()`. The demo backend still runs `USE SECONDARY ROLES NONE` and checks `CURRENT_ROLE()` and `CURRENT_SECONDARY_ROLES()` before the task statement.
 
@@ -114,7 +114,7 @@ The Azure checks are metadata reads through the Databricks SDK. Snowflake check 
 
 **Verify and reuse (answer 38).** Use an existing target only when all of these hold: target identity, permitted use, snapshot ID, four schemas, the four content hashes from SLICE.1, the four row counts (259,059, 12, 12 and 6), applicable controls, four-table isolation for the new reader identity and passing SLICE.4 results. A prior deployment note is not enough. Stop on any conflicting object. Never overwrite, regrant or drop a shared asset.
 
-Reusing the four tables in `pharma_demo` or `PHARMA_BENCH` is allowed only where the new reader can be granted the four tables without regranting shared objects. On both platforms that grant adds entries to the shared catalog or database and its schemas: `USE CATALOG` and `USE SCHEMA` on Azure, and `USAGE` on the database and schemas in Snowflake. Treat those as changes to shared assets. Q45 asks this as a sub-question: approve those grants, or load fresh on both platforms. The fresh load is the default path. Reuse the shared copies only if Q45 says those added grants are acceptable.
+Reusing the four tables in `pharma_demo` or `PHARMA_BENCH` is allowed only where the new reader can be granted the four tables without regranting shared objects. On both platforms that grant adds entries to the shared catalog or database and its schemas: `USE CATALOG` and `USE SCHEMA` on Azure, and `USAGE` on the database and schemas in Snowflake. Treat those as changes to shared assets. Answer 45 approves those added grants and prefers reuse. Load fresh only where the shared tables are missing or do not match.
 
 **Create and load what is missing.** Create only the objects named above. Load each table once with the manifest types. Preserve dates, numeric types and leading zeros in product codes. On restart reuse only a load whose hash and count match. A conflicting existing object stops the step.
 
@@ -129,8 +129,8 @@ The Azure figures assume a demonstrated maximum window per step and add the full
 | Q39 target checks, metadata only | $0 compute | $0 warehouse; cloud services unpriced |
 | Reuse check: four counts and four hashes | one 15-minute window $0.70 + tail $0.47 = **$1.17** | 8 statements × 180 s = **$1.08** |
 | Create and load: namespace, schemas, staging, upload, four loads, four counts | one 20-minute window $0.94 + tail $0.47 = **$1.41** | 4 `COPY INTO` + 4 counts, 8 × 180 s = **$1.08** |
-| Create the reader identity, **pending Q45** | **$0** (account and workspace API, no warehouse) | **$0** warehouse; cloud services unpriced |
-| Grants and deny checks as the reader identity: 4 allowed, 2 refused, **pending Q45** | one 10-minute window $0.47 + tail $0.47 = **$0.94** | 6 statements × 180 s = **$0.81** |
+| Create the reader identity, **approved in Q45** | **$0** (account and workspace API, no warehouse) | **$0** warehouse; cloud services unpriced |
+| Grants and deny checks as the reader identity: 4 allowed, 2 refused, **approved in Q45** | one 10-minute window $0.47 + tail $0.47 = **$0.94** | 6 statements × 180 s = **$0.81** |
 | Cleanup: drop staging, stop compute | **$0** (Files API and `warehouses.stop`) | **$0** warehouse (`REMOVE`, `DROP STAGE`, `ALTER WAREHOUSE ... SUSPEND`) |
 | **Setup total, create path** | **$2.35** | **$1.89** |
 
@@ -208,8 +208,8 @@ This is the DEMO.2 and DEMO.3 statement of what limits one DEMO.4 attempt. The p
 The offline DEMO.2 and DEMO.3 checks are done. These items need a live step and stay open until opopo releases it:
 
 1. Azure workspace host, calling identity, model support and generation settings for the answering route, under answer 40.
-2. Governance, masking, row filters and read-only access on the isolated SLICE.2 target, checked as the reader identity, pending Q45.
-3. Four-table visibility for the new reader identity on both platforms, pending Q45.
+2. Governance, masking, row filters and read-only access on the isolated SLICE.2 target, checked as the reader identity, approved in Q45.
+3. Four-table visibility for the new reader identity on both platforms, approved in Q45.
 4. The Snowflake data snapshot and the eight Q1 reference facts on the isolated SLICE.3 target, in SLICE.4.
 5. The Q39 target checks on both platforms.
 6. The Gateway server-side limits and the logging and add-on meters on the route.
@@ -224,8 +224,8 @@ The offline DEMO.2 and DEMO.3 checks are done. These items need a live step and 
 | Azure staging volume and files | yes | drop after SLICE.4 passes | end of SLICE.4 | $0 after drop |
 | Snowflake stage and staged files | yes | `REMOVE`, then `DROP STAGE` | end of SLICE.4 | $0 after drop |
 | Four tables per platform | yes | keep through DEMO.5, then drop the catalog or database | proposed: 14 days after DEMO.5 sign-off; opopo confirms or changes it before provisioning | under $0.01 a month |
-| Azure reader service principal, its OAuth secret and grants, **pending Q45** | yes | revoke grants, delete the secret, then delete the service principal | same retention end as the tables; the secret expires no later than that date | $0 |
-| Snowflake reader user, role and grants, **pending Q45** | yes | `DROP USER`, then `DROP ROLE`, which removes its grants | same retention end as the tables | $0 warehouse; cloud services unpriced |
+| Azure reader service principal, its OAuth secret and grants, **approved in Q45** | yes | revoke grants, delete the secret, then delete the service principal | same retention end as the tables; the secret expires no later than that date | $0 |
+| Snowflake reader user, role and grants, **approved in Q45** | yes | `DROP USER`, then `DROP ROLE`, which removes its grants | same retention end as the tables | $0 warehouse; cloud services unpriced |
 | Azure warehouse | no | `warehouses.stop` only if Q39 shows project ownership and no other work needs it; otherwise let auto-stop run and count the tail | after each stage | $0.47 tail per activation |
 | `PHARMA_BENCH_WH` | project-made | `ALTER WAREHOUSE ... SUSPEND` after each stage | after each stage | $0.045 minimum per resume |
 | `pharma_demo`, `PHARMA_BENCH`, shared roles | no | none | never | none |
