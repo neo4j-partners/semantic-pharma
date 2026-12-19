@@ -25,6 +25,7 @@ from databricks.sdk import WorkspaceClient
 from databricks.sdk.clock import Clock
 from databricks.sdk.core import Config, oauth_service_principal
 from databricks.sdk.errors import DatabricksError
+from databricks.sdk.service.serving import ServingEndpointPermissions
 from databricks.sql.auth.retry import DatabricksRetryPolicy
 from databricks.sql.backend.thrift_backend import ThriftDatabricksClient
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -597,3 +598,112 @@ def check_reader_grants(platform: Platform, rows: list[GrantRow]) -> None:
             for row in refused
         )
         raise GrantScopeError(f"the reader may only read tables, but {names}")
+
+
+class EndpointPermissionRow(BaseModel):
+    """One serving-endpoint permission that reaches the Databricks reader.
+
+    The endpoint name, the principal or group that holds the permission as the
+    permissions API names it, and the level, such as CAN_QUERY.
+    """
+
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    endpoint: str
+    grantee: str
+    level: str
+
+
+class EndpointScopeError(InfraError):
+    """The reader can query a serving endpoint. The run ends here."""
+
+
+# The only endpoint level that cannot query. Every other level, CAN_QUERY,
+# CAN_MANAGE or one the API adds later, lets SQL call the endpoint through
+# ai_query or another AI function, which the Unity Catalog grants do not show.
+_VIEW_ONLY = frozenset({"CAN_VIEW"})
+
+# The workspace group every user and service principal belongs to.
+_ALL_USERS = "users"
+
+
+def check_endpoint_permissions(
+    rows: list[EndpointPermissionRow],
+    *,
+    answering_endpoint: str,
+    reader_calls_gateway: bool,
+) -> None:
+    """Raise EndpointScopeError if the reader can query any serving endpoint.
+
+    The one exception is the answering endpoint, and only when the SQL reader
+    is also the Gateway caller, since that caller must query it. The error
+    names every refused permission.
+    """
+    refused = [
+        row
+        for row in rows
+        if _grant_key(row.level) not in _VIEW_ONLY
+        and not (reader_calls_gateway and row.endpoint == answering_endpoint)
+    ]
+    if refused:
+        names = "; ".join(
+            f"{row.grantee} holds {row.level} on endpoint {row.endpoint}"
+            for row in refused
+        )
+        raise EndpointScopeError(f"the reader may not query endpoints, but {names}")
+
+
+def _reader_holders(client: WorkspaceClient) -> set[str]:
+    """The names a permission reaching the signed-in principal can carry."""
+    me = client.current_user.me()
+    if not me.user_name:
+        raise InfraError("the signed-in principal has no user name")
+    holders = {me.user_name, _ALL_USERS}
+    for group in me.groups or []:
+        if not group.display:
+            raise InfraError("a group of the reader has no name")
+        holders.add(group.display)
+    return holders
+
+
+def _endpoint_rows(
+    endpoint: str, acl: ServingEndpointPermissions, holders: set[str]
+) -> list[EndpointPermissionRow]:
+    """The permissions on one endpoint whose holder is in holders."""
+    rows: list[EndpointPermissionRow] = []
+    for entry in acl.access_control_list or []:
+        holder = entry.service_principal_name or entry.user_name or entry.group_name
+        if holder is None or holder not in holders:
+            continue
+        for permission in entry.all_permissions or []:
+            if permission.permission_level is None:
+                raise InfraError(f"a permission on endpoint {endpoint} has no level")
+            rows.append(
+                EndpointPermissionRow(
+                    endpoint=endpoint,
+                    grantee=holder,
+                    level=permission.permission_level.value,
+                )
+            )
+    return rows
+
+
+def read_endpoint_permissions(client: WorkspaceClient) -> list[EndpointPermissionRow]:
+    """The endpoint permissions that reach the principal client signs in as.
+
+    Run it with the reader's client. It lists every serving endpoint the
+    reader can see and keeps the permissions held by the reader, by one of
+    its direct groups, or by the users group. A failed or incomplete read
+    raises InfraError, never an empty list.
+    """
+    try:
+        holders = _reader_holders(client)
+        rows: list[EndpointPermissionRow] = []
+        for endpoint in client.serving_endpoints.list():
+            if not endpoint.id or not endpoint.name:
+                raise InfraError("a serving endpoint has no id or name")
+            acl = client.serving_endpoints.get_permissions(endpoint.id)
+            rows.extend(_endpoint_rows(endpoint.name, acl, holders))
+    except DatabricksError as exc:
+        raise InfraError("could not read serving endpoint permissions") from exc
+    return rows

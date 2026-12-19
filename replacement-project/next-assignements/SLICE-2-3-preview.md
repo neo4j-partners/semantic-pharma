@@ -68,6 +68,28 @@ The run passes `run_role="PHARMA_Q1_MARKET_ACCESS"`, and the MARKET_ACCESS princ
 
 **TableScope backs this up in the client.** It refuses a qualified function call, such as `SNOWFLAKE.CORTEX.COMPLETE(...)` or `MYDB.MYSCH.fn(...)`, and any call the parser does not know as built in, such as `http_request(...)` or `ai_gen(...)`. The refusal names the function. Two built-ins the parser does not know are allowed, unqualified and unquoted only: Snowflake `RATIO_TO_REPORT`, a natural way to compute a share, and Databricks `make_date`. Any other built-in the parser does not know is refused too, which costs that attempt but sends no statement. The list grows only when a probe shows a real built-in being refused. An unquoted word that is not ASCII is refused as well, because the parser would read a look-alike such as `ſum`, with a long s, as `SUM` while the warehouse receives another name. A quoted name used as a call, such as `"sum"(a)` or `` `sum`(a) ``, is refused even with a comment or line break before the bracket. In Snowflake a quoted name is exact and can name a UDF, while the parser may read it as the built-in.
 
+**Known limits of TableScope, covered by the grant checks.** These calls pass TableScope. No code round closes them, because the SLICE.4 checks stop the run before inference if the reader could use them.
+
+- **Snowflake `IDENTIFIER('db.s.fn')(x)`.** The parser reads it as a dynamic identifier, not as a function call, and Snowflake accepts `IDENTIFIER()` as a function name. A UDF called this way needs `USAGE` on the function, which the reader may not hold. A Cortex function needs `CORTEX_USER`, which is the `PUBLIC` stop condition. `IDENTIFIER()` in `FROM` or `JOIN` is still refused.
+- **Snowflake `AI_CLASSIFY`, `AI_SIMILARITY`, `AI_AGG`, `AI_SUMMARIZE_AGG` and `AI_EMBED`.** The parser knows these as built-ins, so they pass. Each is a paid Cortex function that needs `CORTEX_USER`, so the `PUBLIC` stop condition covers them.
+- **Databricks `ai_query` against the answering endpoint, when the SQL reader is also the Gateway caller.** The endpoint check must then allow that endpoint, so only TableScope refuses `ai_query`. In DEMO.2 the two are different principals, so this case does not arise. See "Serving endpoint permissions, checked in SLICE.4".
+
+## Serving endpoint permissions, checked in SLICE.4
+
+**Databricks AI functions are not UDFs, so the Unity Catalog grant check does not cover them.** `ai_query`, `ai_gen`, the other `ai_*` functions and `vector_search` call a model serving endpoint. The endpoint's own permissions decide who can call it. A reader that can query an endpoint can make paid model calls from a plain `SELECT`.
+
+**DEMO.2 uses two different principals.** The SQL reader is the reader service principal. It signs in with OAuth M2M, and `confirm_reader` in [demo.py](../../src/pharma_eval/warehouse/demo.py) checks its application id before any SQL session opens. The Gateway caller is the operator's Databricks CLI profile, because `bind_gateway_model` in [gateway.py](../../src/pharma_eval/gateway.py) accepts only a named `databricks-cli` profile. So the reader needs no query access to any endpoint, the answering endpoint included.
+
+**SLICE.4 reads the endpoint permissions as the reader, before any inference.**
+
+1. Build a `WorkspaceClient` from the reader's own OAuth M2M config and pass it to `read_endpoint_permissions` in demo.py. It lists every serving endpoint the reader can see with `serving_endpoints.list` and reads each one's access list with `serving_endpoints.get_permissions`, as SDK objects, never as text. It keeps the permissions held by the reader, by each of its direct groups from `current_user.me`, and by the `users` group. These are REST reads with no warehouse compute and no model call.
+2. Pass the rows to `check_endpoint_permissions` with `reader_calls_gateway=False`. `CAN_VIEW` passes. `CAN_QUERY`, `CAN_MANAGE` or any other level raises `EndpointScopeError`, which names each endpoint, the holder and the level. The answering endpoint passes only when the SQL reader is also the Gateway caller, which is not the case in DEMO.2.
+3. A read that fails or comes back incomplete raises `InfraError`, and the step stops. If the reader may not read an endpoint's access list, the step stops and reports it. It does not fall back to a read by another identity without Ryan.
+
+**Stop condition: broad access to an endpoint.** If the check refuses a permission, for example `users` holding `CAN_QUERY` on a `system.ai` endpoint, SLICE.4 stops before inference and names the endpoint. The run never changes endpoint permissions. That is Ryan's call.
+
+**The check covers only endpoints the reader can see, and only its direct groups.** An endpoint hidden from the reader cannot be queried by it. A permission that reaches the reader through a nested group is not read. SLICE.4 records the reader's group list next to the rows, so a nested group is visible to Ryan.
+
 ## Q39 checks before any write
 
 The Azure checks are metadata reads through the Databricks SDK. Snowflake check 2 is a `SHOW` command sent through the connector, read as rows. It needs no running warehouse and bills only cloud services, expected near $0 but unpriced (see Unpriced items). No text output is parsed.
@@ -137,6 +159,7 @@ Under the round-4 limits each platform gets two answering requests, one SQL subm
 | One physical task SQL submission per platform. A second call raises `SubmissionSpentError` before any SQL is sent, whether caused by invalid SQL, a second tool call or a lost reply. | `OneSubmission` in demo.py |
 | Reads limited to the four tables. Table functions, `RESULT_SCAN`, lateral views, non-query statements and more than one statement are refused before send. So are qualified function calls and calls to any function the parser does not know as built in, such as `http_request`, and the refusal names the function. | `TableScope` in demo.py |
 | The reader holds only table-reading grants. Any function, procedure, integration, connection, role, database role or `EXECUTE` grant to the reader, `PUBLIC` or a reader group ends the run when SLICE.4 checks the grants. | `check_reader_grants`, `GrantRow` in demo.py, tested with fixture rows in `test_reader_grants.py` |
+| The Databricks reader can query no serving endpoint. `CAN_QUERY` or higher held by the reader, a direct group of it or `users` ends the run when SLICE.4 checks the endpoints. The answering endpoint is allowed only when the SQL reader is also the Gateway caller. | `read_endpoint_permissions`, `check_endpoint_permissions`, `EndpointPermissionRow` in demo.py, tested with fixture rows and SDK objects in `test_endpoint_permissions.py` |
 | Databricks driver resends off: urllib3 `total`, `connect`, `read`, `status`, `other` and `redirect` all 0, and any client other than Thrift refused. | `pin_no_resend` in demo.py |
 | Snowflake connector resends off with `_no_retry`. A lost reply closes the session and ends the run. | `SnowflakeBackend` in [sql.py](../../src/pharma_eval/warehouse/sql.py) |
 | Snowflake session runs as the one run role with no secondary roles, checked before the task statement. The run role defaults to the persona's role and can be set only to that persona's own four-table reader role, `PHARMA_Q1_<persona>`; any other role, such as `ACCOUNTADMIN`, is refused when the backend is built. A wrong persona, or credentials that name another Snowflake role, are refused before sign-in. The backend exposes the pinned role as `session_role`, which the tool layer checks again before send. | `pin_session_role`, `snowflake_demo_backend(run_role=...)`, `expected_run_roles` in [roles.py](../../src/pharma_settings/roles.py) |
@@ -191,6 +214,7 @@ The offline DEMO.2 and DEMO.3 checks are done. These items need a live step and 
 6. The Gateway server-side limits and the logging and add-on meters on the route.
 7. Before DEMO.4, check whether the Snowflake connector re-posts the task statement after a `SESSION_EXPIRED` (390112) reply. In the connector's `network.py`, that reply renews the session and sends the same body again without `_no_retry`. If it does re-post, decide whether the re-post counts against the limit of one physical SQL submission. `OneSubmission` counts one call from the tool, not posts made inside the driver.
 8. The function and integration grant check on both platforms, as the reader, before inference in SLICE.4. See "Function and integration grants, checked in SLICE.4". A refused grant on `PUBLIC` or `account users` stops the step for Ryan.
+9. The serving endpoint check on Databricks, as the reader, before inference in SLICE.4. See "Serving endpoint permissions, checked in SLICE.4". Broad access to any endpoint stops the step for Ryan.
 
 ## Cleanup and retention (answer 44)
 
