@@ -23,10 +23,12 @@ from pharma_eval.q1_slice import SLICE_TABLES, SliceColumn, SliceManifest, Slice
 from pharma_eval.snowflake_catalog import Catalog
 from pharma_eval.tools.warehouse import warehouse_tools
 from pharma_eval.warehouse.demo import (
-    SYSTEM_AI_NOT_CHECKED,
+    DATABRICKS_NOT_CHECKED,
     AcceptedEndpointRow,
     AcceptedGrantRow,
+    ReaderGroup,
     ReaderScopeRecord,
+    UnityCatalogRead,
     reader_scope_record,
 )
 from pharma_eval.warehouse.errors import InfraError
@@ -94,10 +96,24 @@ def _slice() -> SliceManifest:
 
 SLICE = _slice()
 
+# How a Databricks grant read ran, for the record.
+UC_READ = UnityCatalogRead(
+    listed_as="00000000-0000-4000-8000-000000000001",
+    grants_read_as="7001",
+    groups=[ReaderGroup(name="pharma-readers", membership="direct")],
+    principals=["00000000-0000-4000-8000-000000000001", "pharma-readers"],
+    securables=11,
+    calls=52,
+)
+
 # What the SLICE.4 reader checks hand the leg when no named exception matched.
 SCOPES = {
-    Platform.DATABRICKS: reader_scope_record(Platform.DATABRICKS, [], []),
-    Platform.SNOWFLAKE: reader_scope_record(Platform.SNOWFLAKE, [], None),
+    Platform.DATABRICKS: reader_scope_record(
+        Platform.DATABRICKS, [], [], warehouses=[], unity_catalog=UC_READ
+    ),
+    Platform.SNOWFLAKE: reader_scope_record(
+        Platform.SNOWFLAKE, [], None, warehouses=None, unity_catalog=None
+    ),
 }
 
 
@@ -734,8 +750,14 @@ def test_matched_exception_rows_appear_in_the_saved_record(
     endpoint = AcceptedEndpointRow(
         endpoint="databricks-claude-opus-5-5", level="CAN_QUERY", answer="Q13 (a2)"
     )
-    endpoints = [endpoint] if platform is Platform.DATABRICKS else None
-    scope = reader_scope_record(platform, [grant], endpoints)
+    databricks = platform is Platform.DATABRICKS
+    scope = reader_scope_record(
+        platform,
+        [grant],
+        [endpoint] if databricks else None,
+        warehouses=[] if databricks else None,
+        unity_catalog=UC_READ if databricks else None,
+    )
     record = make_leg(platform, [tool_call("run_sql"), text(ANSWER)]).run(
         store, edit=partial(replace, reader_scope=scope)
     )
@@ -760,7 +782,7 @@ def test_matched_exception_rows_appear_in_the_saved_record(
                 "answer": "Q13 (a2)",
             }
         ]
-        assert written["not_checked"] == [SYSTEM_AI_NOT_CHECKED]
+        assert written["not_checked"] == list(DATABRICKS_NOT_CHECKED)
     else:
         assert written["accepted_endpoints"] == "not applicable"
         assert written["not_checked"] == []
@@ -776,7 +798,7 @@ def test_no_matched_exception_reads_none_in_the_saved_record(
     assert written["accepted_grants"] == "none"
     if platform is Platform.DATABRICKS:
         assert written["accepted_endpoints"] == "none"
-        assert written["not_checked"] == [SYSTEM_AI_NOT_CHECKED]
+        assert written["not_checked"] == list(DATABRICKS_NOT_CHECKED)
     else:
         assert written["accepted_endpoints"] == "not applicable"
         assert written["not_checked"] == []
@@ -789,16 +811,36 @@ def test_no_matched_exception_reads_none_in_the_saved_record(
         (Platform.SNOWFLAKE, SCOPES[Platform.DATABRICKS]),
         (
             Platform.DATABRICKS,
-            ReaderScopeRecord(
-                accepted_grants="none", accepted_endpoints="none", not_checked=[]
+            SCOPES[Platform.DATABRICKS].model_copy(update={"not_checked": []}),
+        ),
+        (
+            Platform.SNOWFLAKE,
+            SCOPES[Platform.SNOWFLAKE].model_copy(
+                update={"not_checked": list(DATABRICKS_NOT_CHECKED)}
+            ),
+        ),
+        (
+            Platform.DATABRICKS,
+            SCOPES[Platform.DATABRICKS].model_copy(
+                update={"accepted_warehouses": "not applicable"}
+            ),
+        ),
+        (
+            Platform.DATABRICKS,
+            SCOPES[Platform.DATABRICKS].model_copy(
+                update={"unity_catalog_read": "not applicable"}
             ),
         ),
         (
             Platform.SNOWFLAKE,
-            ReaderScopeRecord(
-                accepted_grants="none",
-                accepted_endpoints="not applicable",
-                not_checked=[SYSTEM_AI_NOT_CHECKED],
+            SCOPES[Platform.SNOWFLAKE].model_copy(
+                update={"accepted_warehouses": "none"}
+            ),
+        ),
+        (
+            Platform.SNOWFLAKE,
+            SCOPES[Platform.SNOWFLAKE].model_copy(
+                update={"unity_catalog_read": UC_READ}
             ),
         ),
     ],
@@ -816,13 +858,16 @@ def test_a_scope_record_that_does_not_fit_the_platform_is_refused(
 def test_every_reader_scope_field_has_a_platform_rule() -> None:
     """A new ReaderScopeRecord field fails here until _check_scope covers it.
 
-    accepted_grants fits both platforms. accepted_endpoints and not_checked
-    have the platform rules in _check_scope, tested by the refusal cases
-    above. Add the new field's rule and a refusal case, then its name here.
+    accepted_grants fits both platforms. accepted_endpoints,
+    accepted_warehouses, unity_catalog_read and not_checked have the platform
+    rules in _check_scope, tested by the refusal cases above. Add the new
+    field's rule and a refusal case, then its name here.
     """
     assert set(ReaderScopeRecord.model_fields) == {
         "accepted_grants",
         "accepted_endpoints",
+        "accepted_warehouses",
+        "unity_catalog_read",
         "not_checked",
     }
 

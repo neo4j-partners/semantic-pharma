@@ -14,8 +14,9 @@ import contextlib
 import math
 import re
 import threading
+import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
@@ -26,6 +27,7 @@ from databricks.sdk import WorkspaceClient
 from databricks.sdk.clock import Clock
 from databricks.sdk.core import Config, oauth_service_principal
 from databricks.sdk.errors import DatabricksError
+from databricks.sdk.service.catalog import EffectivePrivilege
 from databricks.sql.auth.retry import DatabricksRetryPolicy
 from databricks.sql.backend.thrift_backend import ThriftDatabricksClient
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -940,9 +942,580 @@ def read_endpoint_permissions(
     return rows
 
 
+class ReaderGroup(BaseModel):
+    """A group SCIM Me lists for the reader, with how it belongs."""
+
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    name: str
+    membership: Literal["direct", "indirect"]
+
+
+ACCOUNT_USERS = "account users"
+WORKSPACE_USERS = "users"
+
+
+class ReaderIdentities(BaseModel):
+    """Who the reader is: its application id and the groups Me lists.
+
+    A nested account group that Me does not list is missed. Stage B compares
+    the service principal's own effective grants with the union over these.
+    """
+
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    app_id: str
+    groups: list[ReaderGroup]
+
+    def principals(self) -> list[str]:
+        """The service principal, each group, then account users once."""
+        names = [self.app_id, *(group.name for group in self.groups)]
+        return names if ACCOUNT_USERS in names else [*names, ACCOUNT_USERS]
+
+
+# SCIM Me's group types: a direct member, or a member through another group.
+_MEMBERSHIP: dict[str, Literal["direct", "indirect"]] = {
+    "direct": "direct",
+    "indirect": "indirect",
+}
+
+
+def read_reader_identities(
+    reader: WorkspaceClient, app_id: uuid.UUID
+) -> ReaderIdentities:
+    """The reader's identities from its own SCIM Me, never anyone else's.
+
+    The signed-in user must be the reader's application id. A group with no
+    name, an unknown membership type, a group listed twice or a failed read
+    raises InfraError.
+    """
+    try:
+        me = reader.current_user.me()
+    except _SDK_READ_ERRORS as exc:
+        raise InfraError("could not read the reader's groups") from exc
+    if me.user_name != str(app_id):
+        raise InfraError(
+            f"the grant read is for application {app_id}, "
+            f"but {me.user_name!r} signed in"
+        )
+    groups: list[ReaderGroup] = []
+    for group in me.groups or []:
+        if not group.display:
+            raise InfraError("a group the reader belongs to has no name")
+        membership = _MEMBERSHIP.get(group.type or "")
+        if membership is None:
+            raise InfraError(
+                f"the reader's group {group.display} has membership {group.type!r}"
+            )
+        if any(seen.name == group.display for seen in groups):
+            raise InfraError(f"SCIM Me lists group {group.display} twice")
+        groups.append(ReaderGroup(name=group.display, membership=membership))
+    return ReaderIdentities(app_id=str(app_id), groups=groups)
+
+
+# The grant read stops at these, and never returns part of a read. Stage B
+# records the real call count; these are set well above the expected size.
+MAX_GRANT_READ_CALLS = 10_000
+GRANT_READ_SECONDS = 1_800.0
+
+
+class UnityCatalogRead(BaseModel):
+    """How the Databricks grant read ran, for the run record.
+
+    The reader listed the securables as itself. The operator, named by its
+    SCIM id, read each identity's effective grants on them.
+    """
+
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    listed_as: str
+    grants_read_as: str
+    groups: list[ReaderGroup]
+    principals: list[str]
+    securables: int
+    calls: int
+
+
+@dataclass(frozen=True)
+class ReaderGrants:
+    """Every grant row in the reader's reach, and how the read ran."""
+
+    rows: tuple[GrantRow, ...]
+    read: UnityCatalogRead
+
+
+class _ReadBudget:
+    """Counts calls and checks the deadline before each one."""
+
+    def __init__(
+        self, max_calls: int, seconds: float, clock: Callable[[], float]
+    ) -> None:
+        self.max_calls = max_calls
+        self.seconds = seconds
+        self.clock = clock
+        self.deadline = clock() + seconds
+        self.calls = 0
+
+    def check(self) -> None:
+        if self.clock() > self.deadline:
+            raise InfraError(
+                f"reader grant read too large: over {self.seconds} seconds"
+            )
+
+    def spend(self) -> None:
+        self.check()
+        if self.calls >= self.max_calls:
+            raise InfraError(
+                f"reader grant read too large: more than {self.max_calls} calls"
+            )
+        self.calls += 1
+
+
+def _listed_names(
+    items: Iterable[Any], attr: str, what: str, budget: _ReadBudget
+) -> list[str]:
+    """Each name a list returns, read to its end, in order and once."""
+    names: list[str] = []
+    for item in items:
+        budget.check()
+        name = getattr(item, attr)
+        if not name:
+            raise InfraError(f"a {what} the reader lists has no name")
+        if name not in names:
+            names.append(name)
+    return names
+
+
+def _reader_securables(
+    reader: WorkspaceClient, budget: _ReadBudget
+) -> list[tuple[str, str]]:
+    """Every securable the reader lists, as (grants API type, full name).
+
+    BROWSE-only securables are listed too. A view or materialized view is a
+    table to the grants API. A registered model's grants type is function.
+    """
+    budget.spend()
+    metastore = reader.metastores.current().metastore_id
+    if not metastore:
+        raise InfraError("the reader's metastore has no id")
+    found = [("metastore", metastore)]
+    budget.spend()
+    catalogs = _listed_names(
+        reader.catalogs.list(include_browse=True), "full_name", "catalog", budget
+    )
+    for catalog in catalogs:
+        found.append(("catalog", catalog))
+        budget.spend()
+        schemas = _listed_names(
+            reader.schemas.list(catalog, include_browse=True),
+            "full_name",
+            "schema",
+            budget,
+        )
+        for full_schema in schemas:
+            catalog_part, _, schema = full_schema.partition(".")
+            if catalog_part != catalog or not schema:
+                raise InfraError(
+                    f"catalog {catalog} lists schema {full_schema} from elsewhere"
+                )
+            found.append(("schema", full_schema))
+            budget.spend()
+            tables = reader.tables.list(
+                catalog,
+                schema,
+                include_browse=True,
+                omit_columns=True,
+                omit_properties=True,
+            )
+            found += [
+                ("table", n)
+                for n in _listed_names(tables, "full_name", "table", budget)
+            ]
+            budget.spend()
+            functions = reader.functions.list(catalog, schema, include_browse=True)
+            found += [
+                ("function", n)
+                for n in _listed_names(functions, "full_name", "function", budget)
+            ]
+            budget.spend()
+            volumes = reader.volumes.list(catalog, schema, include_browse=True)
+            found += [
+                ("volume", n)
+                for n in _listed_names(volumes, "full_name", "volume", budget)
+            ]
+            budget.spend()
+            models = reader.registered_models.list(
+                catalog_name=catalog, schema_name=schema, include_browse=True
+            )
+            found += [
+                ("function", n)
+                for n in _listed_names(models, "full_name", "registered model", budget)
+            ]
+    budget.spend()
+    locations = reader.external_locations.list(include_browse=True)
+    found += [
+        ("external_location", n)
+        for n in _listed_names(locations, "name", "external location", budget)
+    ]
+    budget.spend()
+    credentials = reader.storage_credentials.list()
+    found += [
+        ("storage_credential", n)
+        for n in _listed_names(credentials, "name", "storage credential", budget)
+    ]
+    budget.spend()
+    connections = reader.connections.list()
+    found += [
+        ("connection", n)
+        for n in _listed_names(connections, "name", "connection", budget)
+    ]
+    return list(dict.fromkeys(found))
+
+
+def _effective_rows(
+    operator: WorkspaceClient,
+    securable: tuple[str, str],
+    principal: str,
+    budget: _ReadBudget,
+) -> list[GrantRow]:
+    """One principal's effective grants on one securable, every page.
+
+    An inherited privilege becomes a row on the securable it comes from.
+    """
+    kind, name = securable
+    rows: list[GrantRow] = []
+    token: str | None = None
+    while True:
+        budget.spend()
+        page = operator.grants.get_effective(
+            kind, name, principal=principal, max_results=0, page_token=token
+        )
+        for assignment in page.privilege_assignments or []:
+            if assignment.principal != principal:
+                raise InfraError(
+                    f"the grant read for {principal} returned a row for "
+                    f"{assignment.principal}"
+                )
+            rows.extend(
+                _grant_row(effective, kind, name, principal)
+                for effective in assignment.privileges or []
+            )
+        token = page.next_page_token
+        if not token:
+            return rows
+
+
+def _grant_row(
+    effective: EffectivePrivilege, kind: str, name: str, principal: str
+) -> GrantRow:
+    if effective.privilege is None:
+        raise InfraError(f"{principal} has a privilege with no name on {kind} {name}")
+    source_type = effective.inherited_from_type
+    source_name = effective.inherited_from_name
+    if (source_type is None) != (not source_name):
+        raise InfraError(
+            f"{principal}'s {effective.privilege.value} on {kind} {name} has half "
+            "an inherited source"
+        )
+    if source_type is None or not source_name:
+        return GrantRow(
+            grantee=principal,
+            privilege=effective.privilege.value,
+            on_type=kind.upper(),
+            on_name=name,
+        )
+    on_type = source_type.value.upper()
+    return GrantRow(
+        grantee=principal,
+        privilege=effective.privilege.value,
+        on_type=on_type,
+        on_name=source_name,
+        inherited_from=f"{on_type} {source_name}",
+    )
+
+
+def read_reader_grants(  # noqa: PLR0913
+    reader: WorkspaceClient,
+    operator: WorkspaceClient,
+    scope: ReaderScope,
+    identities: ReaderIdentities,
+    *,
+    max_calls: int = MAX_GRANT_READ_CALLS,
+    seconds: float = GRANT_READ_SECONDS,
+    clock: Callable[[], float] = time.monotonic,
+) -> ReaderGrants:
+    """Every Unity Catalog grant in the reader's reach, as rows.
+
+    Both clients must report the same workspace id. The reader lists the
+    securables it can see; that list is its own view. The operator reads
+    grants.get_effective on each one for each identity. Rows are deduplicated
+    on principal, privilege, type and name. The read must hold every contract
+    grant in scope, or it raises "reader grant read incomplete". It raises
+    "reader grant read too large" past max_calls or seconds, and returns
+    nothing then. Any SDK or transport error raises InfraError.
+    """
+    if scope.platform is not Platform.DATABRICKS:
+        raise ConfigError("the Unity Catalog grant read takes a Databricks scope")
+    budget = _ReadBudget(max_calls, seconds, clock)
+    principals = identities.principals()
+    rows: dict[tuple[str, str, str, str], GrantRow] = {}
+    try:
+        budget.spend()
+        reader_workspace = reader.get_workspace_id()
+        budget.spend()
+        if reader_workspace != operator.get_workspace_id():
+            raise InfraError("the reader and operator are not the same workspace")
+        budget.spend()
+        operator_id = operator.current_user.me().id
+        if not operator_id:
+            raise InfraError("the operator has no SCIM id")
+        securables = _reader_securables(reader, budget)
+        for securable in securables:
+            for principal in principals:
+                for row in _effective_rows(operator, securable, principal, budget):
+                    key = (row.grantee, row.privilege, row.on_type, row.on_name)
+                    rows.setdefault(key, row)
+    except _SDK_READ_ERRORS as exc:
+        raise InfraError("could not read reader grants") from exc
+    held = {
+        (_grant_key(row.privilege), _grant_key(row.on_type), row.on_name)
+        for row in rows.values()
+    }
+    missing = sorted(scope.allowed - held)
+    if missing:
+        names = "; ".join(
+            f"no identity holds {privilege} on {kind} {name}"
+            for privilege, kind, name in missing
+        )
+        raise InfraError(f"reader grant read incomplete: {names}")
+    return ReaderGrants(
+        rows=tuple(rows.values()),
+        read=UnityCatalogRead(
+            listed_as=identities.app_id,
+            grants_read_as=operator_id,
+            groups=identities.groups,
+            principals=principals,
+            securables=len(securables),
+            calls=budget.calls,
+        ),
+    )
+
+
+class WarehouseScopeError(InfraError):
+    """The reader can use more than the bench warehouse. The run ends here."""
+
+
+def _bench_id(bench: str) -> str:
+    if not _WAREHOUSE_ID.fullmatch(bench):
+        raise ConfigError(f"the bench warehouse {bench!r} is not a warehouse id")
+    if bench == SHARED_WAREHOUSE:
+        raise ConfigError("the bench warehouse cannot be the shared warehouse")
+    return bench
+
+
+@dataclass(frozen=True)
+class AcceptedWarehouse:
+    """One exact warehouse id Ryan's answer accepts in the reader's list.
+
+    The shared warehouse can never be one.
+    """
+
+    answer: str
+    warehouse_id: str
+
+    def __post_init__(self) -> None:
+        _answer(self.answer)
+        if not _WAREHOUSE_ID.fullmatch(self.warehouse_id):
+            raise ValueError(f"{self.warehouse_id!r} is not a warehouse id")
+        if self.warehouse_id == SHARED_WAREHOUSE:
+            raise ValueError("the shared warehouse can never be accepted")
+
+
+class AcceptedWarehouseRow(BaseModel):
+    """A listed warehouse a named exception passed, for the run record."""
+
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    warehouse_id: str
+    answer: str
+
+
+# The warehouses Ryan's answers accept. Filled only from those answers.
+# Empty until then.
+ACCEPTED_WAREHOUSES: tuple[AcceptedWarehouse, ...] = ()
+
+
+def read_reader_warehouses(
+    reader: WorkspaceClient, operator: WorkspaceClient
+) -> list[str]:
+    """Every warehouse id the reader lists, read to the end of the list.
+
+    Both clients must report the same workspace id. The operator makes no
+    other call. An empty list, an entry with no id, an id listed twice or a
+    failed read raises InfraError.
+    """
+    ids: list[str] = []
+    try:
+        if reader.get_workspace_id() != operator.get_workspace_id():
+            raise InfraError("the reader and operator are not the same workspace")
+        for warehouse in reader.warehouses.list():
+            if not warehouse.id:
+                raise InfraError("a warehouse the reader lists has no id")
+            if warehouse.id in ids:
+                raise InfraError(f"the reader lists warehouse {warehouse.id} twice")
+            ids.append(warehouse.id)
+    except _SDK_READ_ERRORS as exc:
+        raise InfraError("could not read the reader's warehouses") from exc
+    if not ids:
+        raise InfraError("the reader lists no warehouses")
+    return ids
+
+
+def check_reader_warehouses(
+    ids: list[str],
+    bench: str,
+    accepted: tuple[AcceptedWarehouse, ...] = ACCEPTED_WAREHOUSES,
+) -> list[AcceptedWarehouseRow]:
+    """Raise WarehouseScopeError if the reader lists any other warehouse.
+
+    The bench warehouse must be listed, or InfraError. Another warehouse
+    passes only by a named exception on its exact id, whatever its level.
+    The shared warehouse always ends the run. It returns the rows a named
+    exception passed, for the run record.
+    """
+    bench = _bench_id(bench)
+    if bench not in ids:
+        raise InfraError(f"the reader does not list the bench warehouse {bench}")
+    matched: list[AcceptedWarehouseRow] = []
+    refused: list[str] = []
+    for warehouse in ids:
+        if warehouse == bench:
+            continue
+        exception = next((a for a in accepted if a.warehouse_id == warehouse), None)
+        if exception is None:
+            refused.append(warehouse)
+            continue
+        matched.append(
+            AcceptedWarehouseRow(warehouse_id=warehouse, answer=exception.answer)
+        )
+    if refused:
+        names = "; ".join(
+            f"it lists the shared warehouse {w}"
+            if w == SHARED_WAREHOUSE
+            else f"it lists warehouse {w}"
+            for w in refused
+        )
+        raise WarehouseScopeError(
+            f"the reader may only use the bench warehouse {bench}, but {names}"
+        )
+    return matched
+
+
+class WarehousePermissionRow(BaseModel):
+    """One level one principal holds on the bench warehouse."""
+
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    principal: str
+    level: str
+    inherited: bool
+
+
+# The levels that let the reader run statements and nothing more.
+_WAREHOUSE_PASS = frozenset({"CAN_USE", "CAN_VIEW"})
+
+
+def read_bench_warehouse_permissions(
+    operator: WorkspaceClient, bench: str
+) -> list[WarehousePermissionRow]:
+    """The bench warehouse's access list, read by the operator by its id.
+
+    The call names the bench id only. An empty list, an entry with no
+    principal or more than one, an entry with no levels, a level with no
+    name or a failed read raises InfraError.
+    """
+    bench = _bench_id(bench)
+    try:
+        acl = operator.warehouses.get_permissions(bench).access_control_list
+    except _SDK_READ_ERRORS as exc:
+        raise InfraError("could not read the bench warehouse permissions") from exc
+    if not acl:
+        raise InfraError("the bench warehouse has no permissions to read")
+    rows: list[WarehousePermissionRow] = []
+    for entry in acl:
+        named = [
+            n
+            for n in (entry.group_name, entry.service_principal_name, entry.user_name)
+            if n
+        ]
+        if not named:
+            raise InfraError("the bench warehouse has an entry with no principal")
+        if len(named) > 1:
+            raise InfraError(
+                "the bench warehouse has an entry with more than one principal"
+            )
+        if not entry.all_permissions:
+            raise InfraError(
+                f"the bench warehouse entry for {named[0]} has no permissions"
+            )
+        for permission in entry.all_permissions:
+            if permission.permission_level is None:
+                raise InfraError(
+                    f"the bench warehouse entry for {named[0]} has a permission "
+                    "with no level"
+                )
+            rows.append(
+                WarehousePermissionRow(
+                    principal=named[0],
+                    level=permission.permission_level.value,
+                    inherited=bool(permission.inherited),
+                )
+            )
+    return rows
+
+
+def check_warehouse_permissions(
+    rows: list[WarehousePermissionRow], identities: ReaderIdentities, bench: str
+) -> None:
+    """Raise WarehouseScopeError if the reader's reach holds more than CAN_USE.
+
+    The reach is the reader, each group Me lists, users and account users.
+    CAN_USE and CAN_VIEW pass. Any other level, CAN_MONITOR included, ends
+    the run. A row held by anyone else is not the reader's.
+    """
+    bench = _bench_id(bench)
+    reach = {*identities.principals(), WORKSPACE_USERS}
+    refused = [
+        row
+        for row in rows
+        if row.principal in reach and _grant_key(row.level) not in _WAREHOUSE_PASS
+    ]
+    if refused:
+        names = "; ".join(f"{row.principal} holds {row.level} on it" for row in refused)
+        raise WarehouseScopeError(
+            f"the reader may only use the bench warehouse {bench}, but {names}"
+        )
+
+
 SYSTEM_AI_NOT_CHECKED = (
     "system.ai AI Functions: not checked server-side. system.ai EXECUTE is "
     "unreadable; AI Functions on system models are covered client-side only"
+)
+UNITY_CATALOG_NOT_READ = (
+    "Unity Catalog shares, clean rooms and online tables: not read. The grant "
+    "read covers the metastore, catalogs, schemas, tables and views, functions, "
+    "volumes, registered models, external locations, storage credentials and "
+    "connections the reader lists"
+)
+WAREHOUSE_GROUP_ASSUMPTION = (
+    "a warehouse the reader can use through a group is assumed to appear in its "
+    "list; unverified"
+)
+# What a Databricks run's checks leave out, in the record's order.
+DATABRICKS_NOT_CHECKED = (
+    SYSTEM_AI_NOT_CHECKED,
+    UNITY_CATALOG_NOT_READ,
+    WAREHOUSE_GROUP_ASSUMPTION,
 )
 
 
@@ -953,6 +1526,8 @@ class ReaderScopeRecord(BaseModel):
 
     accepted_grants: list[AcceptedGrantRow] | Literal["none"]
     accepted_endpoints: list[AcceptedEndpointRow] | Literal["none", "not applicable"]
+    accepted_warehouses: list[AcceptedWarehouseRow] | Literal["none", "not applicable"]
+    unity_catalog_read: UnityCatalogRead | Literal["not applicable"]
     not_checked: list[str]
 
 
@@ -960,21 +1535,36 @@ def reader_scope_record(
     platform: Platform,
     grants: list[AcceptedGrantRow],
     endpoints: list[AcceptedEndpointRow] | None,
+    *,
+    warehouses: list[AcceptedWarehouseRow] | None,
+    unity_catalog: UnityCatalogRead | None,
 ) -> ReaderScopeRecord:
     """The record of every named exception matched, or "none".
 
-    Pass endpoints on Databricks only: Snowflake has no endpoint check.
+    Pass endpoints, warehouses and the Unity Catalog read on Databricks only.
+    Snowflake has none of those checks. Anything else is ConfigError.
     """
-    if (endpoints is None) != (platform is Platform.SNOWFLAKE):
-        raise ConfigError(f"endpoint rows do not fit a {platform.value} run")
-    if endpoints is None:
+    databricks = (endpoints, warehouses, unity_catalog)
+    if platform is Platform.SNOWFLAKE:
+        if any(part is not None for part in databricks):
+            raise ConfigError(
+                "endpoint, warehouse or Unity Catalog rows on a snowflake run"
+            )
         return ReaderScopeRecord(
             accepted_grants=grants or "none",
             accepted_endpoints="not applicable",
+            accepted_warehouses="not applicable",
+            unity_catalog_read="not applicable",
             not_checked=[],
+        )
+    if endpoints is None or warehouses is None or unity_catalog is None:
+        raise ConfigError(
+            f"a {platform.value} run needs endpoint, warehouse and Unity Catalog rows"
         )
     return ReaderScopeRecord(
         accepted_grants=grants or "none",
         accepted_endpoints=endpoints or "none",
-        not_checked=[SYSTEM_AI_NOT_CHECKED],
+        accepted_warehouses=warehouses or "none",
+        unity_catalog_read=unity_catalog,
+        not_checked=list(DATABRICKS_NOT_CHECKED),
     )

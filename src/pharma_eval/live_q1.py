@@ -72,7 +72,7 @@ from pharma_eval.q1_slice import SliceManifest
 from pharma_eval.snowflake_catalog import Catalog, snowflake_type
 from pharma_eval.tool_context import AttemptContext, AttemptResult, AttemptStatus
 from pharma_eval.tools.warehouse import TableCatalog, warehouse_tools
-from pharma_eval.warehouse.demo import SYSTEM_AI_NOT_CHECKED, ReaderScopeRecord
+from pharma_eval.warehouse.demo import DATABRICKS_NOT_CHECKED, ReaderScopeRecord
 from pharma_eval.warehouse.errors import InfraError
 from pharma_eval.warehouse.principals import Principal
 from pharma_eval.warehouse.sql import QueryResult
@@ -392,12 +392,17 @@ def _check_leg(leg: LiveLeg) -> None:
 def _check_scope(platform: Platform, scope: ReaderScopeRecord) -> None:
     """Refuse a reader scope record that another platform's checks wrote.
 
-    Snowflake has no endpoint check and leaves nothing unchecked. Databricks
-    checks endpoints and names the system.ai AI Functions it cannot check.
+    Snowflake has no endpoint, warehouse or Unity Catalog check and leaves
+    nothing unchecked. Databricks has all three and names what they leave out.
     """
     snowflake = platform is Platform.SNOWFLAKE
-    fits = (scope.accepted_endpoints == "not applicable") is snowflake and (
-        scope.not_checked == ([] if snowflake else [SYSTEM_AI_NOT_CHECKED])
+    not_applicable = (
+        scope.accepted_endpoints == "not applicable",
+        scope.accepted_warehouses == "not applicable",
+        scope.unity_catalog_read == "not applicable",
+    )
+    fits = all(part is snowflake for part in not_applicable) and (
+        scope.not_checked == ([] if snowflake else list(DATABRICKS_NOT_CHECKED))
     )
     if not fits:
         raise ValueError(f"The reader scope record does not fit a {platform.value} leg")

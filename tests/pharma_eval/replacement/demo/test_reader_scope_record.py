@@ -4,12 +4,17 @@ SLICE.4 acceptance rules for the scope record:
 
 - Each grant and endpoint row a named exception passed is in the record,
   with the answer that approved it. With none, the record says "none".
+- Each listed warehouse a named exception passed is in the record too, or
+  "none".
+- On Databricks the record carries how the Unity Catalog grant read ran:
+  who listed, who read the grants, the groups, the call count.
 - On Databricks the record says what the server-side checks leave out:
   system.ai EXECUTE is unreadable, so AI Functions on system models are
-  covered client-side only.
-- On Snowflake there is no endpoint check, so endpoints read "not
-  applicable". Passing endpoint rows on Snowflake, or none on Databricks, is
-  a programming error.
+  covered client-side only. Shares, clean rooms and online tables are not
+  read. A warehouse usable through a group is assumed to be listed.
+- On Snowflake there is no endpoint, warehouse or Unity Catalog check, so
+  each reads "not applicable". Passing any of those on Snowflake, or
+  leaving one out on Databricks, is a programming error.
 """
 
 from __future__ import annotations
@@ -20,10 +25,16 @@ import pytest
 
 from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse.demo import (
+    DATABRICKS_NOT_CHECKED,
     SYSTEM_AI_NOT_CHECKED,
+    UNITY_CATALOG_NOT_READ,
+    WAREHOUSE_GROUP_ASSUMPTION,
     AcceptedEndpointRow,
     AcceptedGrantRow,
+    AcceptedWarehouseRow,
+    ReaderGroup,
     ReaderScopeRecord,
+    UnityCatalogRead,
     reader_scope_record,
 )
 from pharma_semantic.shared.tool_contract import Platform
@@ -39,6 +50,40 @@ ENDPOINT = AcceptedEndpointRow(
     endpoint="databricks-claude-opus-5-5", level="CAN_QUERY", answer="Q13 (a2)"
 )
 
+WAREHOUSE = AcceptedWarehouseRow(warehouse_id="0a1b2c3d4e5f6789", answer="Q14 (a)")
+UC_READ = UnityCatalogRead(
+    listed_as="00000000-0000-4000-8000-000000000001",
+    grants_read_as="7001",
+    groups=[ReaderGroup(name="pharma-readers", membership="direct")],
+    principals=[
+        "00000000-0000-4000-8000-000000000001",
+        "pharma-readers",
+        "account users",
+    ],
+    securables=11,
+    calls=52,
+)
+
+
+def databricks(
+    grants: list[AcceptedGrantRow],
+    endpoints: list[AcceptedEndpointRow],
+    warehouses: list[AcceptedWarehouseRow],
+) -> ReaderScopeRecord:
+    return reader_scope_record(
+        Platform.DATABRICKS,
+        grants,
+        endpoints,
+        warehouses=warehouses,
+        unity_catalog=UC_READ,
+    )
+
+
+def snowflake(grants: list[AcceptedGrantRow]) -> ReaderScopeRecord:
+    return reader_scope_record(
+        Platform.SNOWFLAKE, grants, None, warehouses=None, unity_catalog=None
+    )
+
 
 def dumped(record: ReaderScopeRecord) -> dict[str, object]:
     data: dict[str, object] = json.loads(record.model_dump_json())
@@ -46,7 +91,7 @@ def dumped(record: ReaderScopeRecord) -> dict[str, object]:
 
 
 def test_matched_rows_appear_in_the_written_record() -> None:
-    record = reader_scope_record(Platform.DATABRICKS, [GRANT], [ENDPOINT])
+    record = databricks([GRANT], [ENDPOINT], [WAREHOUSE])
     assert dumped(record) == {
         "accepted_grants": [
             {
@@ -65,14 +110,30 @@ def test_matched_rows_appear_in_the_written_record() -> None:
                 "answer": "Q13 (a2)",
             }
         ],
-        "not_checked": [SYSTEM_AI_NOT_CHECKED],
+        "accepted_warehouses": [
+            {"warehouse_id": "0a1b2c3d4e5f6789", "answer": "Q14 (a)"}
+        ],
+        "unity_catalog_read": {
+            "listed_as": "00000000-0000-4000-8000-000000000001",
+            "grants_read_as": "7001",
+            "groups": [{"name": "pharma-readers", "membership": "direct"}],
+            "principals": [
+                "00000000-0000-4000-8000-000000000001",
+                "pharma-readers",
+                "account users",
+            ],
+            "securables": 11,
+            "calls": 52,
+        },
+        "not_checked": list(DATABRICKS_NOT_CHECKED),
     }
 
 
 def test_no_matched_rows_reads_none() -> None:
-    record = reader_scope_record(Platform.DATABRICKS, [], [])
+    record = databricks([], [], [])
     assert dumped(record)["accepted_grants"] == "none"
     assert dumped(record)["accepted_endpoints"] == "none"
+    assert dumped(record)["accepted_warehouses"] == "none"
 
 
 def test_the_databricks_record_names_the_unchecked_ai_functions() -> None:
@@ -82,15 +143,74 @@ def test_the_databricks_record_names_the_unchecked_ai_functions() -> None:
     )
 
 
-def test_a_snowflake_record_has_no_endpoint_check() -> None:
-    record = reader_scope_record(Platform.SNOWFLAKE, [GRANT], None)
+def test_the_databricks_record_names_every_unchecked_part() -> None:
+    assert DATABRICKS_NOT_CHECKED == (
+        SYSTEM_AI_NOT_CHECKED,
+        UNITY_CATALOG_NOT_READ,
+        WAREHOUSE_GROUP_ASSUMPTION,
+    )
+    assert UNITY_CATALOG_NOT_READ == (
+        "Unity Catalog shares, clean rooms and online tables: not read. The grant "
+        "read covers the metastore, catalogs, schemas, tables and views, functions, "
+        "volumes, registered models, external locations, storage credentials and "
+        "connections the reader lists"
+    )
+    assert WAREHOUSE_GROUP_ASSUMPTION == (
+        "a warehouse the reader can use through a group is assumed to appear in "
+        "its list; unverified"
+    )
+
+
+def test_a_snowflake_record_has_no_databricks_checks() -> None:
+    record = snowflake([GRANT])
     assert dumped(record)["accepted_endpoints"] == "not applicable"
+    assert dumped(record)["accepted_warehouses"] == "not applicable"
+    assert dumped(record)["unity_catalog_read"] == "not applicable"
     assert dumped(record)["not_checked"] == []
     assert dumped(record)["accepted_grants"] == [GRANT.model_dump()]
 
 
-def test_endpoint_rows_must_match_the_platform() -> None:
-    with pytest.raises(ConfigError, match="endpoint"):
-        reader_scope_record(Platform.SNOWFLAKE, [], [])
-    with pytest.raises(ConfigError, match="endpoint"):
-        reader_scope_record(Platform.DATABRICKS, [], None)
+@pytest.mark.parametrize(
+    ("endpoints", "warehouses", "unity_catalog"),
+    [
+        ([], None, None),
+        (None, [], None),
+        (None, None, UC_READ),
+    ],
+)
+def test_databricks_rows_on_snowflake_are_refused(
+    endpoints: list[AcceptedEndpointRow] | None,
+    warehouses: list[AcceptedWarehouseRow] | None,
+    unity_catalog: UnityCatalogRead | None,
+) -> None:
+    with pytest.raises(ConfigError, match="snowflake run"):
+        reader_scope_record(
+            Platform.SNOWFLAKE,
+            [],
+            endpoints,
+            warehouses=warehouses,
+            unity_catalog=unity_catalog,
+        )
+
+
+@pytest.mark.parametrize(
+    ("endpoints", "warehouses", "unity_catalog"),
+    [
+        (None, [], UC_READ),
+        ([], None, UC_READ),
+        ([], [], None),
+    ],
+)
+def test_a_databricks_record_needs_every_check(
+    endpoints: list[AcceptedEndpointRow] | None,
+    warehouses: list[AcceptedWarehouseRow] | None,
+    unity_catalog: UnityCatalogRead | None,
+) -> None:
+    with pytest.raises(ConfigError, match="needs endpoint, warehouse"):
+        reader_scope_record(
+            Platform.DATABRICKS,
+            [],
+            endpoints,
+            warehouses=warehouses,
+            unity_catalog=unity_catalog,
+        )
