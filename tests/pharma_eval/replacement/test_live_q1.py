@@ -766,18 +766,6 @@ def test_an_open_store_is_refused(store: Path) -> None:
     assert leg.log == []
 
 
-@pytest.mark.parametrize("platform", ["databricks", "snowflake"])
-def test_cli_live_refuses_until_services_are_configured(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], platform: str
-) -> None:
-    out = tmp_path / "live"
-    with pytest.raises(SystemExit) as exit_info:
-        candidate.main(["--live", platform, "--output-dir", str(out)])
-    assert exit_info.value.code == 2
-    assert "live services are not configured" in capsys.readouterr().err
-    assert not out.exists()
-
-
 def test_cli_live_takes_one_warehouse(tmp_path: Path) -> None:
     with pytest.raises(SystemExit) as exit_info:
         candidate.main(["--live", "fabric", "--output-dir", str(tmp_path / "x")])

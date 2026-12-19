@@ -10,8 +10,23 @@ checkpoints.db and records/. Open it with
 ``mlflow ui --backend-store-uri sqlite:///<store>/tracking.db --port 5050``
 and pick the ``q1-live-comparison`` experiment.
 
-Run each live attempt under an outer timeout, with no input:
-``timeout 900 uv run pharma-candidate --live <databricks|snowflake> < /dev/null``.
+Run each live attempt from the repository root under an outer timeout, with
+no input::
+
+    timeout 900 uv run pharma-candidate --live <databricks|snowflake> \\
+        --live-config runs-local/q1-live/live.json \\
+        --output-dir runs-local/q1-live/store < /dev/null
+
+The config follows ``eval/config/q1-live.example.json`` and holds IDs and
+paths only. Keep the real config and the Gateway route file it names under
+the git-ignored ``runs-local/``. Both legs use the same config and store.
+Credentials come from the named Databricks CLI profile, whose host must be
+the route's workspace, and from the env keys in the principals file. The
+attempt ID is ``<comparison_id>-<platform>``, so a second run on one
+warehouse is refused before any sign-in. The CLI prints the platform, status,
+record path and trace ID. It exits 0 for an answered attempt, 1 for any
+other status and 2 for a refusal.
+
 The timed steps of one attempt must fit in 720 of the 900 seconds. They are
 the two Gateway requests at the route file's ``timeout_s`` and, at the 60 s
 statement timeout, the Databricks identity read and the task statement, or
@@ -365,6 +380,11 @@ def _check_leg(leg: LiveLeg) -> None:
         raise ValueError("The Q1 leg leaves reasoning effort and structured output off")
 
 
+def record_path(store: Path, platform: Platform, attempt_id: str) -> Path:
+    """Where run_leg writes one attempt's record."""
+    return store / "records" / f"{platform.value}-{attempt_id}.json"
+
+
 def _check(leg: LiveLeg, store: Path, run_id: str, attempt_id: str) -> Path:
     """Refuse a leg before any session opens or any request leaves."""
     if not all(_ID.fullmatch(v) for v in (leg.comparison_id, run_id, attempt_id)):
@@ -374,7 +394,7 @@ def _check(leg: LiveLeg, store: Path, run_id: str, attempt_id: str) -> Path:
         raise ValueError("The store must be a private directory (mode 0700)")
     if mlflow.get_tracking_uri() != f"sqlite:///{store}/tracking.db":
         raise ValueError("Tracking must use the store's local tracking.db")
-    record = store / "records" / f"{leg.platform.value}-{attempt_id}.json"
+    record = record_path(store, leg.platform, attempt_id)
     if record.exists():
         raise FileExistsError(f"{record.name} already exists")
     return record

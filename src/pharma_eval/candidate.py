@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import hashlib
 import json
 import os
+import subprocess  # noqa: TID251 - the code revision reads git's own output
 import sys
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import redirect_stdout
@@ -18,9 +20,22 @@ import httpx
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.sqlite import SqliteSaver
-from pydantic import SecretStr
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    NonNegativeFloat,
+    SecretStr,
+    ValidationError,
+    field_validator,
+)
 
 from pharma_eval.arms import ArmInputs, compose_arm
+from pharma_eval.gateway import (
+    GatewayRoute,
+    bind_gateway_model,
+    gateway_http_client,
+    load_gateway_route,
+)
 from pharma_eval.graph import CandidateAgent, build_agent
 from pharma_eval.prompts import user_message
 from pharma_eval.tool_context import Arm, AttemptContext, terminal_stop, validate_arm
@@ -28,23 +43,39 @@ from pharma_eval.tools.preflight import check_databricks_governance
 from pharma_eval.tools.warehouse import TableCatalog
 from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse.demo import (
+    SHARED_WAREHOUSE,
+    WAREHOUSE_PATH,
     OneSubmission,
     SessionBackend,
     TableScope,
     databricks_demo_backend,
     snowflake_demo_backend,
 )
-from pharma_eval.warehouse.principals import Principal, SnowflakeEndpoint
+from pharma_eval.warehouse.principals import (
+    Principal,
+    SnowflakeEndpoint,
+    load_principals,
+)
 from pharma_eval.warehouse.sql import QueryResult, SqlBackend
 from pharma_semantic.shared.tool_contract import BASE_TOOLS, Platform
+from pharma_settings import REPO_DIR
+from pharma_settings.databricks_profiles import ProfileError, config_file, read_profile
 from pharma_settings.roles import Role
 
 if TYPE_CHECKING:
+    from databricks.sdk.config import Config
     from databricks.sdk.service.dashboards import GenieAPI
 
     from pharma_eval.evaluation.audit import AttemptAudit
     from pharma_eval.evaluation.databricks_history import DatabricksHistoryRow
-    from pharma_eval.live_q1 import DemoBackend
+    from pharma_eval.live_q1 import (
+        CodeRevision,
+        DemoBackend,
+        LiveLeg,
+        LiveModel,
+        LiveRecord,
+    )
+    from pharma_eval.q1_slice import SliceManifest
     from pharma_eval.tool_context import AttemptResult
     from pharma_semantic.neo4j.graph import Graph
 
@@ -131,6 +162,144 @@ def snowflake_opener(
         return OneSubmission(backend, TableScope.snowflake(endpoint.database))
 
     return open_session
+
+
+class _LiveModel(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
+
+
+class DatabricksTarget(_LiveModel):
+    """The demo warehouse and the four-table reader on Databricks."""
+
+    host: str
+    warehouse_id: str
+    catalog: str
+    reader_application_id: str
+
+    @field_validator("warehouse_id")
+    @classmethod
+    def _not_shared(cls, value: str) -> str:
+        if value == SHARED_WAREHOUSE:
+            raise ValueError("the demo never runs on the shared warehouse")
+        return value
+
+
+class SnowflakeTarget(_LiveModel):
+    """The Snowflake endpoint. run_role null keeps the principal's own role."""
+
+    account: str
+    warehouse: str
+    database: str
+    run_role: str | None
+
+
+class LivePrices(_LiveModel):
+    """List prices in USD per million tokens, for the cost estimate."""
+
+    input_usd_per_m: NonNegativeFloat
+    output_usd_per_m: NonNegativeFloat
+
+
+class LiveConfig(_LiveModel):
+    """The live Q1 config: IDs and paths only, never secrets.
+
+    Credentials come from the Databricks CLI profile and the env keys that the
+    principals file names. Relative paths are read from the repository root.
+    Every key is required except the two platform blocks. prices may be null,
+    which records no cost estimate.
+    """
+
+    comparison_id: str
+    gateway_route: Path
+    gateway_profile: str
+    principals: Path
+    slice_root: Path
+    tables_contract: Path
+    snowflake_catalog: Path
+    questions: Path
+    prices: LivePrices | None
+    databricks: DatabricksTarget | None = None
+    snowflake: SnowflakeTarget | None = None
+
+    def path(self, value: Path) -> Path:
+        return value if value.is_absolute() else REPO_DIR / value
+
+
+def load_live_config(path: Path) -> LiveConfig:
+    """Read the live config. A missing, unreadable or invalid file raises."""
+    try:
+        return LiveConfig.model_validate_json(path.read_bytes())
+    except OSError as exc:
+        raise ConfigError(f"Cannot read the live config {path}: {exc}") from exc
+    except ValidationError as exc:
+        raise ConfigError(f"Invalid live config {path}: {exc}") from exc
+
+
+def cli_auth(route: GatewayRoute, profile: str, *, path: Path | None = None) -> Config:
+    """Sign in to the Gateway workspace through the named Databricks CLI profile.
+
+    The profile is read first, so a missing profile or one for another
+    workspace fails before the SDK runs the CLI.
+    """
+    from databricks.sdk.config import Config  # noqa: PLC0415
+
+    host = f"https://{route.workspace_host}"
+    try:
+        found = read_profile(path or config_file(), profile)
+    except ProfileError as exc:
+        raise ConfigError(f"Databricks profile {profile}: {exc}") from exc
+    if (found.host or "").rstrip("/") != host:
+        raise ConfigError(
+            f"Databricks profile {profile} is for another workspace than the "
+            "Gateway route"
+        )
+    return Config(host=host, profile=profile, auth_type="databricks-cli")
+
+
+def code_revision(root: Path = REPO_DIR) -> CodeRevision:
+    """The checked-out commit, whether the tree is clean, and the lock's hash."""
+    from pharma_eval.live_q1 import CodeRevision  # noqa: PLC0415
+
+    def git(*args: str) -> str:
+        run = subprocess.run(  # noqa: S603
+            ["git", *args],  # noqa: S607
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if run.returncode:
+            raise ConfigError(f"git {args[0]}: {run.stderr.strip()}")
+        return run.stdout
+
+    commit = git("rev-parse", "HEAD").strip()
+    clean = not git("status", "--porcelain").strip()
+    lock = hashlib.sha256((root / "uv.lock").read_bytes()).hexdigest()
+    return CodeRevision(commit=commit, clean=clean, lock_sha256=lock)
+
+
+def verified_slice(
+    root: Path, contract: Path, snowflake: Path
+) -> tuple[SliceManifest, date]:
+    """The frozen slice's record and last week, after q1_slice.verify accepts it."""
+    from pharma_eval.q1_slice import verify  # noqa: PLC0415
+
+    verified = verify(root, contract=contract, snowflake=snowflake)
+    return verified.manifest, verified.latest_week()
+
+
+@dataclass(frozen=True, kw_only=True)
+class LiveServices:
+    """The live services --live opens. Tests replace each with a fake."""
+
+    databricks: DatabricksBackendFactory = databricks_demo_backend
+    snowflake: SnowflakeBackendFactory = snowflake_demo_backend
+    gateway_auth: Callable[[GatewayRoute, str], Config] = cli_auth
+    http_client: Callable[[float], httpx.Client] = gateway_http_client
+    code: Callable[[], CodeRevision] = code_revision
+    load_slice: Callable[[Path, Path, Path], tuple[SliceManifest, date]] = (
+        verified_slice
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -516,7 +685,165 @@ def _run_offline(root: Path, section: str | None) -> dict[str, object]:
     return rehearsal.publish(root, manifest, cases, dataset)
 
 
-def main(argv: list[str] | None = None) -> int:
+# Never inherit a remote tracker or exporter.
+_TRACKING_PREFIXES = ("MLFLOW_", "LANGCHAIN_", "LANGSMITH_", "OTEL_", "OPENAI_")
+# The offline demo also drops credentials. The live leg reads them from here.
+_CREDENTIAL_PREFIXES = ("PHARMA_", "DATABRICKS_")
+
+
+def _isolate(root: Path, prefixes: tuple[str, ...]) -> None:
+    """Drop inherited settings and point MLflow at the store's tracking.db."""
+    for key in tuple(os.environ):
+        if key.startswith(prefixes):
+            del os.environ[key]
+    os.environ.update(
+        MLFLOW_DISABLE_TELEMETRY="true",
+        MLFLOW_ENABLE_OTLP_EXPORTER="false",
+        MLFLOW_ENABLE_ASYNC_TRACE_LOGGING="false",
+        MLFLOW_TRACKING_URI=f"sqlite:///{root}/tracking.db",
+        LANGCHAIN_OPENAI_TCP_KEEPALIVE="0",
+        LANGSMITH_TRACING="false",
+    )
+
+
+def _live_leg(
+    config: LiveConfig, platform: Platform, services: LiveServices
+) -> Callable[[LiveModel, CodeRevision], LiveLeg]:
+    """Read and check every local input of one leg, before any sign-in.
+
+    Gives a binder that completes the leg once the model is bound. Only the
+    chosen platform's session factory is used.
+    """
+    from pharma_eval import live_q1  # noqa: PLC0415
+    from pharma_eval.questions import load_questions  # noqa: PLC0415
+    from pharma_eval.snowflake_catalog import Catalog  # noqa: PLC0415
+
+    principal = load_principals(config.path(config.principals))[live_q1.ROLE]
+    question = load_questions(config.path(config.questions)).by_id(live_q1.CASE_ID)
+    if question.role is not live_q1.ROLE:
+        raise ConfigError(f"{live_q1.CASE_ID} is not a {live_q1.ROLE} question")
+    contract = Catalog.model_validate_json(
+        config.path(config.tables_contract).read_bytes()
+    )
+    slice_manifest, latest_week = services.load_slice(
+        config.path(config.slice_root),
+        config.path(config.tables_contract),
+        config.path(config.snowflake_catalog),
+    )
+    opener: SessionOpener
+    if platform is Platform.DATABRICKS:
+        if (dbx := config.databricks) is None:
+            raise ConfigError("The live config has no databricks block")
+        database = dbx.catalog
+        opener = databricks_opener(
+            host=dbx.host,
+            http_path=WAREHOUSE_PATH.format(dbx.warehouse_id),
+            warehouse_id=dbx.warehouse_id,
+            catalog=dbx.catalog,
+            reader_application_id=dbx.reader_application_id,
+            factory=services.databricks,
+        )
+    else:
+        if (sf := config.snowflake) is None:
+            raise ConfigError("The live config has no snowflake block")
+        database = sf.database
+        opener = snowflake_opener(
+            SnowflakeEndpoint(sf.account, sf.warehouse, sf.database),
+            run_role=sf.run_role,
+            factory=services.snowflake,
+        )
+
+    def bind(model: LiveModel, code: CodeRevision) -> LiveLeg:
+        return live_q1.LiveLeg(
+            platform=platform,
+            database=database,
+            principal=principal,
+            open_backend=opener,
+            slice_manifest=slice_manifest,
+            latest_week=latest_week,
+            contract=contract,
+            question=question.question,
+            model=model,
+            code=code,
+            comparison_id=config.comparison_id,
+        )
+
+    return bind
+
+
+def _run_live(
+    root: Path, config: LiveConfig, platform: Platform, services: LiveServices
+) -> LiveRecord:
+    """Run one leg into the store. One platform, one attempt, no retries."""
+    from pharma_eval import live_q1  # noqa: PLC0415
+
+    route = load_gateway_route(config.path(config.gateway_route))
+    bind = _live_leg(config, platform, services)
+    code = services.code()
+    prices = config.prices
+    attempt_id = f"{config.comparison_id}-{platform.value}"
+    if live_q1.record_path(root, platform, attempt_id).exists():
+        raise FileExistsError(f"The {platform.value} leg already has a record")
+    root.mkdir(mode=0o700, exist_ok=True)
+    with (root / "candidate.lock").open("a") as owner:
+        fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        auth = services.gateway_auth(route, config.gateway_profile)
+        with services.http_client(route.timeout_s) as client:
+            model = live_q1.LiveModel(
+                chat=bind_gateway_model(
+                    route.settings(), auth=auth, http_client=client
+                ),
+                settings=route.settings(),
+                digest=route.digest(),
+                served_revision=route.served_revision,
+                prices=None
+                if prices is None
+                else live_q1.TokenPrices(
+                    prices.input_usd_per_m, prices.output_usd_per_m
+                ),
+            )
+            return live_q1.run_leg(
+                bind(model, code), store=root, run_id=attempt_id, attempt_id=attempt_id
+            )
+
+
+def _live_main(
+    parser: argparse.ArgumentParser, args: argparse.Namespace, services: LiveServices
+) -> int:
+    """The --live path: refuse before the store exists, then run one leg."""
+    if args.live_config is None or args.section is not None:
+        parser.error("--live needs --live-config and takes no --section")
+    platform = Platform(args.live)
+    try:
+        config = load_live_config(args.live_config)
+    except ConfigError as exc:
+        parser.error(str(exc))
+    if getattr(config, platform.value) is None:
+        parser.error(f"The live config has no {platform.value} block")
+    root = args.output_dir.resolve()
+    _isolate(root, _TRACKING_PREFIXES)
+    with redirect_stdout(sys.stderr):
+        try:
+            record = _run_live(root, config, platform, services)
+        except BlockingIOError:
+            parser.error("The store is busy. Wait for the other leg to finish.")
+        except (OSError, ValueError, KeyError) as exc:
+            parser.error(f"Live leg refused ({type(exc).__name__}): {exc}")
+    from pharma_eval.live_q1 import record_path  # noqa: PLC0415
+
+    result = {
+        "platform": record.platform,
+        "status": record.status,
+        "record": str(record_path(root, platform, record.attempt_id)),
+        "trace_id": record.trace_id,
+    }
+    sys.stdout.write(json.dumps(result) + "\n")
+    return 0 if record.status == "answered" else 1
+
+
+def main(
+    argv: list[str] | None = None, *, live_services: LiveServices | None = None
+) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument(
@@ -529,10 +856,16 @@ def main(argv: list[str] | None = None) -> int:
         choices=("databricks", "snowflake"),
         help="Run the live Q1 leg on one warehouse instead of the synthetic demo.",
     )
+    parser.add_argument(
+        "--live-config",
+        type=Path,
+        help="The live Q1 JSON config. See eval/config/q1-live.example.json.",
+    )
     args = parser.parse_args(argv)
     if args.live is not None:
-        # The live backends and Gateway route are wired in with DEMO.2/3.
-        parser.error("live services are not configured in this build")
+        return _live_main(parser, args, live_services or LiveServices())
+    if args.live_config is not None:
+        parser.error("--live-config needs --live")
     root = args.output_dir.resolve()
     if args.section in ("resume", "replay"):
         if not all(
@@ -545,28 +878,8 @@ def main(argv: list[str] | None = None) -> int:
             root.mkdir(mode=0o700)
         except OSError as exc:
             parser.error(f"Cannot create a fresh output directory: {exc}")
-    # Dedicated offline CLI process. Never inherit a remote tracker or exporter.
-    for key in tuple(os.environ):
-        if key.startswith(
-            (
-                "MLFLOW_",
-                "LANGCHAIN_",
-                "LANGSMITH_",
-                "OTEL_",
-                "OPENAI_",
-                "PHARMA_",
-                "DATABRICKS_",
-            )
-        ):
-            del os.environ[key]
-    os.environ.update(
-        MLFLOW_DISABLE_TELEMETRY="true",
-        MLFLOW_ENABLE_OTLP_EXPORTER="false",
-        MLFLOW_ENABLE_ASYNC_TRACE_LOGGING="false",
-        MLFLOW_TRACKING_URI=f"sqlite:///{root}/tracking.db",
-        LANGCHAIN_OPENAI_TCP_KEEPALIVE="0",
-        LANGSMITH_TRACING="false",
-    )
+    # Dedicated offline CLI process with no credentials.
+    _isolate(root, _TRACKING_PREFIXES + _CREDENTIAL_PREFIXES)
     with redirect_stdout(sys.stderr):
         try:
             result = _demo(root, args.section)

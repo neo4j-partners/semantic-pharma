@@ -1,0 +1,23 @@
+{
+  "comparison_id": "q1-cmp-example",
+  "gateway_route": "runs-local/q1-live/gateway-route.json",
+  "gateway_profile": "example-profile",
+  "principals": "eval/config/principals.yaml",
+  "slice_root": "runs-local/q1-live/slice",
+  "tables_contract": "contracts/tables.json",
+  "snowflake_catalog": "eval/config/tables.snowflake.json",
+  "questions": "eval/questions/questions.yaml",
+  "prices": null,
+  "databricks": {
+    "host": "adb-0000000000000000.0.azuredatabricks.net",
+    "warehouse_id": "0000000000000000",
+    "catalog": "demo_q1",
+    "reader_application_id": "00000000-0000-0000-0000-000000000000"
+  },
+  "snowflake": {
+    "account": "EXAMPLE-ACCOUNT",
+    "warehouse": "EXAMPLE_WH",
+    "database": "DEMO_Q1",
+    "run_role": null
+  }
+}
