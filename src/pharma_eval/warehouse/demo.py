@@ -76,6 +76,14 @@ _UNPARSED_BUILT_INS: Mapping[Platform, frozenset[str]] = {
 # Search functions that send the query text to a model index. They are refused
 # by name, before parsing, because the parser cannot read every form of them.
 _SEARCH_FUNCTIONS = frozenset({"VECTOR_SEARCH", "CORTEX_SEARCH_DATA_SCAN"})
+# Built-ins the parser knows that reach past the four tables: a secret's
+# value, a file's rows or a staged file. The demo needs none of them.
+_OUTSIDE_READS: tuple[type[exp.Func], ...] = (
+    exp.Secret,
+    exp.ReadCSV,
+    exp.ReadParquet,
+    exp.ToFile,
+)
 # Every counter of the driver's urllib3 retry policy. At zero, any further
 # attempt raises MaxRetryError instead of sending the request again.
 _RETRY_COUNTERS = ("total", "connect", "read", "other", "status", "redirect")
@@ -157,7 +165,8 @@ class TableScope:
         parser knows, and the few in _UNPARSED_BUILT_INS, are allowed. Another
         built-in it does not know is refused too. A quoted name is refused,
         because in Snowflake a quoted name can be a different function.
-        An AI function is refused even when the parser knows it.
+        An AI function is refused even when the parser knows it, and so is
+        a built-in in _OUTSIDE_READS, such as SECRET or READ_CSV.
         """
         for dot in tree.find_all(exp.Dot):
             if isinstance(dot.expression, exp.Func):
@@ -172,6 +181,12 @@ class TableScope:
                 continue
             raise ScopeError(f"the demo calls only built-in functions, not {call.name}")
         for func in tree.find_all(exp.Func):
+            if isinstance(func, _OUTSIDE_READS):
+                name = type(func).sql_names()[0]
+                raise ScopeError(
+                    f"the demo calls no function that reads outside the four "
+                    f"tables, not {name}"
+                )
             # Unknown names were checked above; only _UNPARSED_BUILT_INS remain.
             if not isinstance(func, exp.Anonymous) and is_ai_function(type(func)):
                 name = type(func).sql_names()[0]

@@ -20,6 +20,7 @@ The classes, on each platform:
 - a table function;
 - IDENTIFIER(...);
 - system functions, DDL readers, RESULT_SCAN and query history;
+- a built-in that reads past the four tables: a secret, a file or a stage;
 - a statement that is not a query;
 - a second statement.
 """
@@ -59,6 +60,7 @@ PLAIN_NAMES = "only plain three-part table names may be read"
 NOT_A_QUERY = "only a query may be sent"
 ONE_STATEMENT = "send exactly one statement"
 DYNAMIC_NAME = "the demo names nothing through IDENTIFIER"
+OUTSIDE_READ = "the demo calls no function that reads outside the four tables, not "
 
 
 @dataclass
@@ -193,6 +195,23 @@ DATABRICKS = [
         NOT_BUILT_IN + "IDENTIFIER",
         "identifier-column",
     ),
+    # A built-in that reads past the four tables.
+    _case(DBX, f"SELECT secret('s', 'k') {T}", OUTSIDE_READ + "SECRET", "secret"),
+    _case(
+        DBX,
+        f"SELECT 1 {T} WHERE secret('s', 'k') = 'x'",
+        OUTSIDE_READ + "SECRET",
+        "secret-where",
+    ),
+    _case(DBX, f"SELECT SECRET('s', 'k') {T}", OUTSIDE_READ + "SECRET", "secret-upper"),
+    _case(DBX, f"SELECT read_csv('/x') {T}", OUTSIDE_READ + "READ_CSV", "read-csv"),
+    _case(
+        DBX,
+        f"SELECT read_parquet('/x') {T}",
+        OUTSIDE_READ + "READ_PARQUET",
+        "read-parquet",
+    ),
+    _case(DBX, f"SELECT to_file('@s/f') {T}", OUTSIDE_READ + "TO_FILE", "to-file"),
     # Query history.
     _case(
         DBX,
@@ -340,6 +359,16 @@ SNOWFLAKE = [
         DYNAMIC_NAME,
         "identifier-where",
     ),
+    # A built-in that reads past the four tables.
+    _case(SNOW, f"SELECT SECRET('s', 'k') {S}", OUTSIDE_READ + "SECRET", "secret"),
+    _case(SNOW, f"SELECT READ_CSV('x') {S}", OUTSIDE_READ + "READ_CSV", "read-csv"),
+    _case(
+        SNOW,
+        f"SELECT READ_PARQUET('x') {S}",
+        OUTSIDE_READ + "READ_PARQUET",
+        "read-parquet",
+    ),
+    _case(SNOW, f"SELECT TO_FILE('@s/f') {S}", OUTSIDE_READ + "TO_FILE", "to-file"),
     # System functions, DDL readers, RESULT_SCAN and query history.
     _case(
         SNOW,
