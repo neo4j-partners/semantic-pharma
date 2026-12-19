@@ -47,13 +47,13 @@ uv run --locked replacement-project/run.py setup
 
 ## 2. Run and replay
 
-**Repeat the whole offline rehearsal** in a fresh private folder. The smoke test checks the synthetic answer 42, strict score 1 and both policy flags. The two invented questions exercise warehouse tools alone (W) and warehouse tools with knowledge (K). They cannot establish real model accuracy.
+**Repeat the whole offline rehearsal.** The script creates a fresh private run folder automatically under `~/.local/share/semantic-pharma` and prints its path. After a successful run, `show`, `ui` and `replay` use that folder automatically. The smoke test checks the synthetic answer 42, strict score 1 and both policy flags. The two invented questions exercise warehouse tools alone (W) and warehouse tools with knowledge (K). They cannot establish real model accuracy.
 
 ```bash
 uv run --locked replacement-project/run.py run
 ```
 
-**To practice recovery manually**, start a separate section. This intentionally pauses after one case and selects that run for subsequent commands.
+**To practice recovery manually**, start a separate section. The script creates another private run folder, pauses after one case and selects that folder for `resume`.
 
 ```bash
 uv run --locked replacement-project/run.py init
@@ -79,15 +79,23 @@ List the section files and preview the report.
 uv run --locked replacement-project/run.py show
 ```
 
-Open [local MLflow](http://127.0.0.1:5050) after starting the following command. Select the experiment and **Traces**. Stop with Control-C before replaying. The UI listens only on localhost and stops after an hour.
+### Start local MLflow
+
+From the repository root, run the following command after `run` or `quickstart`. It opens the tracking database for the same run that `show` displays.
 
 ```bash
 uv run --locked replacement-project/run.py ui
 ```
 
+Leave the command running. When the server is ready, open [local MLflow](http://127.0.0.1:5050), select **Experiments → synthetic**, then open **Traces**. Press **Control-C** in Terminal to stop MLflow before replaying. The server listens only on localhost and stops after an hour.
+
+If port `5050` is busy, run `PHARMA_MLFLOW_PORT=5051 uv run --locked replacement-project/run.py ui` and open [local MLflow on port 5051](http://127.0.0.1:5051).
+
+### Select or recover a run
+
 - **Selecting a run.** `quickstart`, `run` and `init` update the `latest` file only on success. For an older run, append `--run-root "/absolute/path/to/run.folder"` to `show`, `ui`, `resume` or `replay`. Use the parent of `section`. With the previous guide’s exported variable, append `--run-root "$RUN_ROOT"`.
 - **If a command fails**, stop at the first error. Exit 124 means a timeout. Preserve the printed run folder for opopo, including the locks, databases, manifest, history and audits. Do not delete locks, edit evidence or start another writer to force recovery. The previous selection may still point to a different run.
-- **Warnings.** The locked environment can warn about optional Snowflake pandas/PyArrow versions and missing MLflow tool inputs. The synthetic checks passed with these warnings.
+- **Warnings.** MLflow can warn about missing tool inputs during the synthetic run. If an older checkout reports a Snowflake/PyArrow version warning, use the updated `pyproject.toml` and `uv.lock` and rerun quickstart. `uv run --locked` syncs the compatible PyArrow version for Python 3.14.
 
 ## 4. Offline checks
 
