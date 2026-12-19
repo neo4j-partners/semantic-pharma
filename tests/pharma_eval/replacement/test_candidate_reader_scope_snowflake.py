@@ -271,7 +271,7 @@ def test_a_failed_sign_in_gives_class_and_errno_only(
     assert type(failure).__name__ in str(error)
     assert f"errno {getattr(failure, 'errno', None)}" in str(error)
     assert error.__cause__ is None
-    assert error.__suppress_context__
+    assert error.__context__ is None
     text = "".join(traceback.format_exception(error))
     assert hg.LOCATOR not in text
     assert hg.ACCOUNT_NAME not in text

@@ -570,14 +570,19 @@ def _snowflake_reader_scope(
     except ValueError as exc:
         raise ConfigError(str(exc)) from exc
     scope = ReaderScope.snowflake(endpoint, names)
+    # Built here, raised after the except block, so the driver's error, whose
+    # text can name the account, is in neither the cause nor the context.
+    failed: InfraError | None = None
     try:
         conn = reads.connect(credentials, endpoint)
     except (snowflake_errors.Error, SessionRenewalStop) as exc:
         errno = getattr(exc, "errno", None)
-        raise InfraError(
+        failed = InfraError(
             "the SLICE.4 Snowflake reader sign-in failed: "
             f"{type(exc).__name__} errno {errno}"
-        ) from None
+        )
+    if failed is not None:
+        raise failed
     try:
         reads.pin(conn, target.run_role)
         read = reads.hierarchy(conn, scope=scope, reader=target.run_role)
