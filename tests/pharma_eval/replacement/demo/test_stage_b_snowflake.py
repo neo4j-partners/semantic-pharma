@@ -227,13 +227,13 @@ class FakeAccount:
         self.account_values: tuple[Any, ...] = (LOCATOR, ACCOUNT_NAME)
         """CURRENT_ACCOUNT() and CURRENT_ACCOUNT_NAME() of every session."""
         self.hierarchy: list[dict[str, object]] = _hierarchy_rows()
+        """What SHOW GRANTS TO ROLE <reader> INCLUDE HIERARCHY lists."""
         self.sees_reader_grants = set(GRANT_ROLES)
         """Roles SHOW GRANTS TO ROLE <reader> lists the object grants for.
 
         Snowflake lists only objects the current role holds a privilege on, or
         all of them with MANAGE GRANTS. Live, USERADMIN saw none of the ten.
         """
-        """What SHOW GRANTS TO ROLE <reader> INCLUDE HIERARCHY lists."""
 
     def connect(self, role: str, warehouse: str | None) -> FakeConnection:
         self.connects.append((role, warehouse))
