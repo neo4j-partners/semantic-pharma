@@ -623,8 +623,10 @@ class EndpointScopeError(InfraError):
 # ai_query or another AI function, which the Unity Catalog grants do not show.
 _VIEW_ONLY = frozenset({"CAN_VIEW"})
 
-# The workspace group every user and service principal belongs to.
-_ALL_USERS = "users"
+# The groups every principal belongs to, which current_user.me may not list:
+# the workspace users group and, in an identity-federated workspace, the
+# account-level account users group.
+_ALL_PRINCIPALS = frozenset({"users", "account users"})
 
 
 def check_endpoint_permissions(
@@ -658,7 +660,7 @@ def _reader_holders(client: WorkspaceClient) -> set[str]:
     me = client.current_user.me()
     if not me.user_name:
         raise InfraError("the signed-in principal has no user name")
-    holders = {me.user_name, _ALL_USERS}
+    holders = {me.user_name, *_ALL_PRINCIPALS}
     for group in me.groups or []:
         if not group.display:
             raise InfraError("a group of the reader has no name")
@@ -673,7 +675,9 @@ def _endpoint_rows(
     rows: list[EndpointPermissionRow] = []
     for entry in acl.access_control_list or []:
         holder = entry.service_principal_name or entry.user_name or entry.group_name
-        if holder is None or holder not in holders:
+        if holder is None:
+            raise InfraError(f"an access entry on endpoint {endpoint} has no holder")
+        if holder not in holders:
             continue
         for permission in entry.all_permissions or []:
             if permission.permission_level is None:
@@ -692,9 +696,9 @@ def read_endpoint_permissions(client: WorkspaceClient) -> list[EndpointPermissio
     """The endpoint permissions that reach the principal client signs in as.
 
     Run it with the reader's client. It lists every serving endpoint the
-    reader can see and keeps the permissions held by the reader, by one of
-    its direct groups, or by the users group. A failed or incomplete read
-    raises InfraError, never an empty list.
+    reader can see and keeps the permissions held by the reader, by a group
+    current_user.me lists for it, or by users or account users. A failed or
+    incomplete read raises InfraError, never an empty list.
     """
     try:
         holders = _reader_holders(client)

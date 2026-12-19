@@ -10,8 +10,9 @@ SLICE.4 acceptance rules for the endpoint check, fixture rows only:
 - The answering endpoint passes only when the SQL reader is also the Gateway
   caller. Any other endpoint is refused either way, system.ai ones included.
 - The error names every refused permission, its holder and its endpoint.
-- The read keeps the permissions of the reader, its direct groups and the
-  users group, and nobody else's. A read that fails or comes back incomplete
+- The read keeps the permissions of the reader, the groups /Me lists for it,
+  and the users and account users groups, and nobody else's. A read that
+  fails or comes back incomplete, such as an access entry with no holder,
   raises, never returns an empty list.
 """
 
@@ -215,6 +216,15 @@ def test_the_read_keeps_the_reader_its_groups_and_users_only() -> None:
     ]
 
 
+def test_account_users_access_is_read_and_refused() -> None:
+    stub = client({OTHER: [entry(Q, group="account users")]}, groups=())
+    assert read(stub) == [row(OTHER, "account users", "CAN_QUERY")]
+    with pytest.raises(
+        EndpointScopeError, match=f"account users holds CAN_QUERY on endpoint {OTHER}$"
+    ):
+        check(read(stub), reader_calls_gateway=True)
+
+
 def test_read_rows_feed_the_check_end_to_end() -> None:
     stub = client({OTHER: [entry(Q, group="users")], ANSWERING: [entry(V, sp=READER)]})
     with pytest.raises(
@@ -238,6 +248,10 @@ def test_a_refused_permissions_read_raises() -> None:
         (client({}, user_name=None), "no user name"),
         (client({}, groups=(None,)), "group of the reader has no name"),
         (client({OTHER: [entry(None, sp=READER)]}), f"endpoint {OTHER} has no level"),
+        (
+            client({OTHER: [entry(Q)]}),
+            f"access entry on endpoint {OTHER} has no holder",
+        ),
     ],
 )
 def test_an_incomplete_read_raises(stub: StubClient, message: str) -> None:
