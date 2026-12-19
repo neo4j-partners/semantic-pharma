@@ -43,8 +43,18 @@ from pharma_settings.resources import DEFAULT_NAMES
 
 ROOT = Path(__file__).resolve().parents[4]
 DOCS = ROOT / "replacement-project" / "next-assignements"
-Q10_DOC = DOCS / "exception-rows-q10.md"
-AZURE_DOC = DOCS / "exception-rows-azure.md"
+
+
+def find_doc(name: str) -> Path:
+    """The one file called name under DOCS, so moving it needs no test edit."""
+    matches = sorted(DOCS.rglob(name))
+    if len(matches) != 1:
+        raise AssertionError(f"expected one {name} under {DOCS}, found {matches}")
+    return matches[0]
+
+
+Q10_DOC = find_doc("exception-rows-q10.md")
+AZURE_DOC = find_doc("exception-rows-azure.md")
 FIXTURE = Path(__file__).parent / "fixtures" / "snowflake_public_grants.json"
 ROLE_TYPES = frozenset({"ROLE", "DATABASE_ROLE", "APPLICATION_ROLE"})
 

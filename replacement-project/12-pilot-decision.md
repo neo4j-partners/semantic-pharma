@@ -1,10 +1,10 @@
 # Internal demo and live spending limits
 
-**The [internal comparison](next-assignements/README.md) requires two live runs of the replacement.** Support empty targets and allow verified reuse with four-table isolation. [Prepare the same four full Q1 tables](next-assignements/SLICE-four-tables.md) and develop the live path in parallel. Use actual answers, application traces and available usage records. No separate reviewer, auditor account, query-history export or December 22 recording is required. Keep role-based access, masking and read-only controls. Mark observed measurements, estimates and unknowns separately.
+**The [internal comparison](next-assignements/README.md) requires two live runs of the replacement.** Support empty targets and allow verified reuse with four-table isolation. [Prepare the same four full Q1 tables](next-assignements/both-todo/SLICE-four-tables.md) and develop the live path in parallel. Use actual answers, application traces and available usage records. No separate reviewer, auditor account, query-history export or December 22 recording is required. Keep role-based access, masking and read-only controls. Mark observed measurements, estimates and unknowns separately.
 
 **New paid runs remain on hold.** The replacement command uses simulated services. Current blockers for a fresh comparison include a live execution path, a compatible model route, confirmed remaining budgets and enforceable upper bounds. Removing the auditor does not supply those missing pieces.
 
-Before provisioning, loading or inference, opopo checks the applicable limits and releases only authorized, bounded steps. See [the operating decisions](next-assignements/FUP-QUESTIONS.md#follow-up-questions-round-4).
+Before provisioning, loading or inference, opopo checks the applicable limits and releases only authorized, bounded steps. See [the operating decisions](next-assignements/questions/FUP-QUESTIONS.md#follow-up-questions-round-4).
 
 - Bound setup, staging, storage, loading, reference SQL and cleanup before spending. Use separate setup and read-only agent identities. Record these costs separately within each cap. Require matching table counts and six-channel DuckDB reference results from both warehouses before inference.
 - Use public Q1, MARKET_ACCESS and warehouse tools only. Check actual roles and required governance before inference. Run Azure first and then eligible Snowflake, one worker and one attempt per platform.

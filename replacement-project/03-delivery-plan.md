@@ -1,6 +1,6 @@
 # Delivery plan for the replacement
 
-**Deferred for the internal demo.** Start with the [four-table setup](next-assignements/SLICE-four-tables.md), then follow the [live comparison checklist](next-assignements/DEMO-internal-comparison.md). The phase reviews, formal audit and release milestones below apply to a future cutover.
+**Deferred for the internal demo.** Start with the [four-table setup](next-assignements/both-todo/SLICE-four-tables.md), then follow the [live comparison checklist](next-assignements/both-todo/DEMO-internal-comparison.md). The phase reviews, formal audit and release milestones below apply to a future cutover.
 
 | Task name | Brief summary | Estimated T-shirt size | Time to complete | Percentage complete |
 |---|---|---|---:|---:|
@@ -45,7 +45,7 @@
 
 ## Approved scope and operating limits
 
-The [deferred cutover handoff](next-assignements/CUTOVER.md) breaks the remaining work into assignable specifications. It preserves this historical baseline and estimates the additional pilot integration and caller migrations separately.
+The [deferred cutover handoff](next-assignements/later/CUTOVER.md) breaks the remaining work into assignable specifications. It preserves this historical baseline and estimates the additional pilot integration and caller migrations separately.
 
 **18 December review.** The [cutover findings](13-cutover-review.md) and [next assignments](13-cutover-review.md#next-assignments) refine the work required for 6C and 7D. The table above retains the original 73-hour baseline. The 78% figure measures accepted scope against that baseline. It does not estimate remaining calendar time.
 

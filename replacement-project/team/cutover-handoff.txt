@@ -1,6 +1,6 @@
 First milestone. Support empty Azure Databricks and Snowflake targets.
-Read replacement-project/next-assignements/README.md. Use SLICE-four-tables.md,
-DEMO-internal-comparison.md and assignments.csv for current work.
+Read replacement-project/next-assignements/README.md. Use both-todo/SLICE-four-tables.md,
+both-todo/DEMO-internal-comparison.md and both-todo/assignments.csv for current work.
 
 opopo freezes the four complete Q1 tables from seed 42. Keep every row of
 raw_3p.rxt_wkly, biz.mkt_def_driver, core.product and ref.chnl. Reuse only
@@ -10,7 +10,7 @@ before any model calls.
 Run the same public Q1 as MARKET_ACCESS with W on Azure, then Snowflake.
 Supply the four-table schema up front. Use one read-only SQL call and two
 answering requests at most. Score by hand in local MLflow. Read answers
-36–44 in FUP-QUESTIONS.md. Local tests cannot complete the comparison.
+36–44 in questions/FUP-QUESTIONS.md. Local tests cannot complete the comparison.
 
 Budget for setup, validation, model calls and shutdown under the existing
 limits. Skip unpriced work. No formal audit or full-stack rollout is required.

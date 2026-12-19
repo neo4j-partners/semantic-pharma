@@ -1,7 +1,8 @@
 """The exact rows Ryan's answers accept, outside the reader's scope.
 
 Each tuple is copied row for row from a committed exception-rows file in
-replacement-project/next-assignements, and tests check them against it.
+replacement-project/next-assignements (in any subfolder), and tests check them
+against it.
 demo.py turns them into AcceptedGrant and AcceptedEndpoint values.
 
 No account id is written here. Snowflake ACCOUNT rows name the account
