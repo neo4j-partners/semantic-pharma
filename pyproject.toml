@@ -58,6 +58,7 @@ pharma-sf = "pharma_eval.sf.cli:main"
 [dependency-groups]
 dev = [
     "deptry>=0.25.1",
+    "grimp>=3.20",
     "import-linter>=2.17",
     "langchain-ollama>=1.2.0",
     "mypy",

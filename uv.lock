@@ -3682,6 +3682,7 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "deptry" },
+    { name = "grimp" },
     { name = "import-linter" },
     { name = "langchain-ollama" },
     { name = "mypy" },
@@ -3737,6 +3738,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "deptry", specifier = ">=0.25.1" },
+    { name = "grimp", specifier = ">=3.20" },
     { name = "import-linter", specifier = ">=2.17" },
     { name = "langchain-ollama", specifier = ">=1.2.0" },
     { name = "mypy" },
