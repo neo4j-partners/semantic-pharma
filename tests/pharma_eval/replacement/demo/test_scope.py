@@ -12,7 +12,8 @@ DEMO.2 and DEMO.3 acceptance rules, both dialects, fake backends only:
   any case, on their own platform only. Qualified, quoted or spelled with a
   non-ASCII look-alike such as a dotless i, they are refused. So is any
   unquoted word that is not ASCII, such as \u017fum, which the parser would
-  read as SUM. Strings and quoted names may hold any text.
+  read as SUM. Strings and quoted names may hold any text, but a quoted name
+  used as a call, such as "sum"(a), is refused by name on both platforms.
 - One attempt gets one physical submission. Invalid SQL, an extra tool request
   or a lost reply cannot cause a second one. A second request ends the run.
 """
@@ -278,6 +279,43 @@ def test_an_allowed_built_in_is_refused_qualified_quoted_or_elsewhere(
     scope: TableScope, sql: str, name: str
 ) -> None:
     with pytest.raises(ScopeError, match=rf"not {re.escape(name)}$"):
+        scope.check(sql)
+
+
+@pytest.mark.parametrize(
+    ("scope", "sql", "name"),
+    [
+        pytest.param(SNOW, f'SELECT "sum"(TRX_QTY) {S}', "sum", id="snow-sum"),
+        pytest.param(SNOW, f'SELECT "SUM"(TRX_QTY) {S}', "SUM", id="snow-SUM"),
+        pytest.param(
+            SNOW, f'SELECT "\u017fum"(TRX_QTY) {S}', "\u017fum", id="snow-long-s"
+        ),
+        pytest.param(
+            SNOW,
+            f'SELECT "first_value"(TRX_QTY) OVER () {S}',
+            "first_value",
+            id="snow-first-value",
+        ),
+        pytest.param(
+            SNOW, f'SELECT "sum" /*x*/ (TRX_QTY) {S}', "sum", id="snow-block-comment"
+        ),
+        pytest.param(SNOW, f'SELECT "sum"\n(TRX_QTY) {S}', "sum", id="snow-newline"),
+        pytest.param(
+            SNOW, f'SELECT "sum" -- x\n (TRX_QTY) {S}', "sum", id="snow-line-comment"
+        ),
+        pytest.param(DBX, f"SELECT `sum`(trx_qty) {T}", "sum", id="dbx-sum"),
+        pytest.param(
+            DBX, f"SELECT `sum` /* x */\n(trx_qty) {T}", "sum", id="dbx-comment-newline"
+        ),
+        pytest.param(
+            DBX, f"SELECT `\u017fum`(trx_qty) {T}", "\u017fum", id="dbx-long-s"
+        ),
+    ],
+)
+def test_a_quoted_name_used_as_a_call_is_refused_by_name(
+    scope: TableScope, sql: str, name: str
+) -> None:
+    with pytest.raises(ScopeError, match=rf"quoted name, not {re.escape(name)}$"):
         scope.check(sql)
 
 

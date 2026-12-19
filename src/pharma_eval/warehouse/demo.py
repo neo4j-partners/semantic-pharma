@@ -159,13 +159,23 @@ class TableScope:
         a look-alike such as \u017fum, with a long s, would read as SUM while
         the warehouse receives another name. Unquoted names on both platforms
         are ASCII, so this refuses no real statement. Strings and quoted names
-        may hold any text.
+        may hold any text, but a quoted name may not be called, as in "sum"(a).
         """
         try:
             tokens = Dialect.get_or_raise(self.dialect).tokenize(sql)
         except sqlglot.errors.SqlglotError as exc:
             raise ScopeError("the statement could not be read") from exc
-        for token in tokens:
+        for token, after in zip(tokens, [*tokens[1:], None], strict=True):
+            # A quoted name used as a call. The parser may read "sum"(a) as
+            # SUM, but in Snowflake a quoted name is exact and can be a UDF.
+            if (
+                token.token_type is TokenType.IDENTIFIER
+                and after is not None
+                and after.token_type is TokenType.L_PAREN
+            ):
+                raise ScopeError(
+                    f"the demo calls no function by a quoted name, not {token.text}"
+                )
             if token.token_type in (TokenType.STRING, TokenType.IDENTIFIER):
                 continue
             if not token.text.isascii():
