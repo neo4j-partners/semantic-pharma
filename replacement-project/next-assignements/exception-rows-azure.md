@@ -6,9 +6,13 @@ These rows come from metadata reads on 2026-12-19, run as the azure-rk-knight op
 
 "Inherited through" was not read directly. The C2 read listed each group's effective privileges per securable but not their source. A row is marked `direct (derived)` when the privilege is missing from the parent's and the metastore's effective rows, so it can only be granted on the securable itself.
 
-## Q12. `account users` on the workspace default catalog
+## Q12. `account users` rows outside the bench objects
 
-Ryan's option (a) would approve exactly these rows as a known limit. The CREATE rows are the write privileges that make this a C2 stop.
+The check refuses any row outside the bench warehouse, `pharma_demo`, its four schemas and its four tables, even a read-only one. Ryan's option (a) would approve exactly the rows in this section as known limits.
+
+### The workspace default catalog
+
+The CREATE rows are the write privileges that make this a C2 stop.
 
 ```text
 USE_CATALOG | CATALOG | partner_demo_workspace_v2 | account users | direct (derived)
@@ -20,10 +24,29 @@ CREATE_VOLUME | SCHEMA | partner_demo_workspace_v2.default | account users | dir
 USE_SCHEMA | SCHEMA | partner_demo_workspace_v2.default | account users | direct (derived)
 ```
 
-The same read also showed this row. It is read-only, not a write, and it applies to every catalog's `information_schema`. The check must match it too:
+The same read also showed this read-only row:
 
 ```text
 USE_SCHEMA | SCHEMA | partner_demo_workspace_v2.information_schema | account users | direct (derived)
+```
+
+### Other read-only rows
+
+```text
+USE_MARKETPLACE_ASSETS | METASTORE | (workspace metastore) | account users | direct (derived)
+BROWSE | CATALOG | supplychain | account users | direct (derived)
+USE_SCHEMA | SCHEMA | supplychain.information_schema | account users | direct (derived)
+```
+
+### Unread catalogs
+
+The operator's effective-grant reads were refused on these catalogs, so their `account users` rows are unknown:
+
+```text
+unread | CATALOG | samples | account users | unread, SLICE.4 probes as the reader
+unread | CATALOG | system | account users | unread, SLICE.4 probes as the reader
+unread | CATALOG | boeing_test | account users | unread, SLICE.4 probes as the reader
+unread | CATALOG | wc_2026 | account users | unread, SLICE.4 probes as the reader
 ```
 
 ## Q13. Pay-per-token serving endpoints
@@ -68,15 +91,3 @@ The `system.ai` row could not be read. The operator lacks READ METADATA on that 
 ```text
 EXECUTE | SCHEMA | system.ai | account users | unread
 ```
-
-## Other `account users` rows seen in C2, not part of Q12 or Q13
-
-None of these is a write. They are listed so the check can account for every row C2 found outside `pharma_demo`:
-
-```text
-USE_MARKETPLACE_ASSETS | METASTORE | (workspace metastore) | account users | direct (derived)
-BROWSE | CATALOG | supplychain | account users | direct (derived)
-USE_SCHEMA | SCHEMA | supplychain.information_schema | account users | direct (derived)
-```
-
-The operator's effective-grant reads were refused on `samples`, `system`, `boeing_test` and `wc_2026`. Their rows are unknown until SLICE.4 reads them as the reader.
