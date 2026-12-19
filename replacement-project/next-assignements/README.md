@@ -132,9 +132,9 @@ Ryan's ruling on 2026-12-19: "I have zero concerns about users taking the read-o
 - [x] rvq reviews in full, with a mutant pass that removes each refusal in turn. rvq accepted cc8984c2. All 16 mutants were caught.
 - [x] bldz, on `task/bldz-tool-boundary-docs`: move the extra access lists and the audit design to `archive/`, and rewrite the plans around the tool boundary. rvq does a light review.
 - [x] arq integrates both branches, pushes and watches CI. The docs went out in 4e9bf329 and the code in cc8984c2.
-- [x] The tool also refuses `IDENTIFIER(...)`, `secret()`, `read_csv`, `read_parquet` and `TO_FILE`. buq found these gaps while writing the tests.
+- [x] The tool also refuses `IDENTIFIER(...)`, `secret()`, `read_csv`, `read_parquet` and `TO_FILE`. buq found IDENTIFIER, read_csv and read_parquet. rvq's review found secret() and TO_FILE.
 - Known limit: the old endpoint check also stopped paid model calls from SQL. Now the tool's refusal of AI functions is the only guard against them. Ryan confirmed on 2026-12-19 that this is accepted. The rule never to change workspace or endpoint permissions still stands.
-- Known limit: the tool still lets through about 530 built-in functions per platform. These are ordinary math, text, date and JSON functions, plus lookups such as the current user, role or account name. None of them reads another table, a file, a secret or the network.
+- Known limit: the tool still lets through about 550 built-in functions the parser knows, shared by both platforms. These are ordinary math, text, date and JSON functions, plus lookups such as the current user, role or account name. A search of their names found none that reads another table, a file, a secret or the network.
 - Later, when more questions are added: replace the refused-function list with a list of allowed functions. A function nobody listed would then be refused, so each new question would first need a list update. Not planned for Q1.
 
 ### R2 · Ryan creates the Snowflake operator account (PHARMA_OPS_SVC)
