@@ -1,39 +1,47 @@
 """The Databricks reader cannot query a serving endpoint.
 
-SLICE.4 acceptance rules for the endpoint check, fixture rows only:
+SLICE.4 acceptance rules for the endpoint check, fixture objects only:
 
 - AI functions such as ai_query, ai_gen and vector_search are not UDFs, so
   serving-endpoint permissions, not Unity Catalog grants, decide who can call
   them.
-- CAN_VIEW passes. CAN_QUERY, CAN_MANAGE or any other level ends the run, in
-  any case and spacing.
-- The answering endpoint passes only when the SQL reader is also the Gateway
-  caller. Any other endpoint is refused either way, system.ai ones included.
-- The error names every refused permission, its holder and its endpoint.
-- The read keeps the permissions of the reader, the groups /Me lists for it,
-  and the users and account users groups, and nobody else's. A read that
-  fails or comes back incomplete, such as an access entry with no holder,
-  raises, never returns an empty list.
+- The reader and the operator clients report the same workspace id, or the
+  read raises. Endpoint names alone cannot prove it: system endpoint names are
+  the same in every workspace.
+- The operator lists the endpoints. The reader must list exactly the same
+  names, and the list must not be empty, or the read raises. A reader that
+  cannot see an endpoint is a safe false stop.
+- As the reader, get(name) gives the reader's own level on each endpoint. The
+  operator never calls get. A missing level, any SDK error or a transport
+  error the SDK lets through, such as a refused connection or its retry
+  timeout, raises InfraError, never "no access".
+- CAN_VIEW passes. CAN_QUERY, CAN_MANAGE or any other level ends the run, on
+  the answering endpoint too. There is no Gateway-caller exception.
+- A named exception keyed to Ryan's answer passes CAN_QUERY only: on an exact
+  name, or by the "databricks-pay-per-token" rule on a databricks-* endpoint
+  that the operator lists with no id. CAN_MANAGE never passes. The check
+  returns each matched row for the run record. The shipped list is empty.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
-from dataclasses import dataclass
+from collections.abc import Iterator
+from dataclasses import dataclass, field
 
 import pytest
-from databricks.sdk.errors import PermissionDenied
-from databricks.sdk.service.iam import ComplexValue, User
+import requests
+from databricks.sdk.errors import DatabricksError, NotFound, PermissionDenied
 from databricks.sdk.service.serving import (
     ServingEndpoint,
-    ServingEndpointAccessControlResponse,
-    ServingEndpointPermission,
-    ServingEndpointPermissionLevel,
-    ServingEndpointPermissions,
+    ServingEndpointDetailed,
+    ServingEndpointDetailedPermissionLevel,
 )
 from pydantic import ValidationError
 
 from pharma_eval.warehouse.demo import (
+    ACCEPTED_ENDPOINTS,
+    AcceptedEndpoint,
+    AcceptedEndpointRow,
     EndpointPermissionRow,
     EndpointScopeError,
     check_endpoint_permissions,
@@ -41,226 +49,302 @@ from pharma_eval.warehouse.demo import (
 )
 from pharma_eval.warehouse.errors import InfraError
 
-READER = "8a0f4c52-0000-4000-8000-000000000045"
-ANSWERING = "system.ai.claude-opus-5-5"
-OTHER = "system.ai.gpt-oss-120b"
+ANSWERING = "databricks-claude-opus-5-5"
+OTHER = "databricks-gpt-oss-120b"
+CUSTOM = "q1-vector-search"
+WORKSPACE = 1234567890123456
+
+Q = ServingEndpointDetailedPermissionLevel.CAN_QUERY
+V = ServingEndpointDetailedPermissionLevel.CAN_VIEW
+M = ServingEndpointDetailedPermissionLevel.CAN_MANAGE
 
 
-def row(endpoint: str, grantee: str, level: str) -> EndpointPermissionRow:
-    return EndpointPermissionRow(endpoint=endpoint, grantee=grantee, level=level)
+def row(endpoint: str, level: str, *, system: bool = True) -> EndpointPermissionRow:
+    return EndpointPermissionRow(endpoint=endpoint, level=level, system_endpoint=system)
 
 
-def check(rows: list[EndpointPermissionRow], *, reader_calls_gateway: bool) -> None:
-    check_endpoint_permissions(
-        rows, answering_endpoint=ANSWERING, reader_calls_gateway=reader_calls_gateway
-    )
+# The check.
 
 
-@pytest.mark.parametrize("reader_calls_gateway", [False, True])
-def test_view_only_and_no_rows_pass(reader_calls_gateway: bool) -> None:
-    check([], reader_calls_gateway=reader_calls_gateway)
-    check(
-        [row(OTHER, READER, "CAN_VIEW"), row(ANSWERING, "users", "can view")],
-        reader_calls_gateway=reader_calls_gateway,
-    )
+def test_view_only_passes_and_matches_nothing() -> None:
+    assert check_endpoint_permissions([row(OTHER, "CAN_VIEW")]) == []
+    assert check_endpoint_permissions([row(ANSWERING, "can view")]) == []
+
+
+def test_no_rows_raises() -> None:
+    with pytest.raises(InfraError, match="no serving endpoints to check"):
+        check_endpoint_permissions([])
 
 
 @pytest.mark.parametrize("level", ["CAN_QUERY", "can_query", "CAN MANAGE", "CAN_RUN"])
-def test_any_level_above_view_on_another_endpoint_is_refused(level: str) -> None:
-    for reader_calls_gateway in (False, True):
-        with pytest.raises(
-            EndpointScopeError,
-            match=f"^the reader may not query endpoints, but {READER} holds "
-            f"{level} on endpoint {OTHER}$",
-        ):
-            check(
-                [row(OTHER, READER, level)], reader_calls_gateway=reader_calls_gateway
-            )
+def test_any_level_above_view_is_refused(level: str) -> None:
+    with pytest.raises(
+        EndpointScopeError,
+        match=f"^the reader may not query endpoints, but it holds "
+        f"{level} on endpoint {OTHER}$",
+    ):
+        check_endpoint_permissions([row(OTHER, level)])
 
 
 @pytest.mark.parametrize("level", ["CAN_QUERY", "CAN_MANAGE"])
-def test_the_answering_endpoint_passes_only_for_the_gateway_caller(level: str) -> None:
-    rows = [row(ANSWERING, READER, level)]
-    check(rows, reader_calls_gateway=True)
+def test_the_answering_endpoint_has_no_exception(level: str) -> None:
     with pytest.raises(EndpointScopeError, match=f"endpoint {ANSWERING}$"):
-        check(rows, reader_calls_gateway=False)
+        check_endpoint_permissions([row(ANSWERING, level)])
 
 
-def test_the_exception_matches_the_answering_endpoint_name_exactly() -> None:
-    for name in (ANSWERING.upper(), f"{ANSWERING}-v2", "claude-opus-5-5"):
-        with pytest.raises(EndpointScopeError, match=f"endpoint {name}$"):
-            check([row(name, READER, "CAN_QUERY")], reader_calls_gateway=True)
-
-
-def test_broad_access_through_the_users_group_is_refused() -> None:
-    with pytest.raises(
-        EndpointScopeError, match=f"users holds CAN_QUERY on endpoint {OTHER}$"
-    ):
-        check([row(OTHER, "users", "CAN_QUERY")], reader_calls_gateway=True)
-
-
-def test_the_error_names_every_refused_permission() -> None:
+def test_the_error_names_every_refused_endpoint() -> None:
     rows = [
-        row(OTHER, "users", "CAN_QUERY"),
-        row(ANSWERING, READER, "CAN_VIEW"),
-        row("vs-endpoint", "q1-readers", "CAN_MANAGE"),
+        row(OTHER, "CAN_QUERY"),
+        row(ANSWERING, "CAN_VIEW"),
+        row(CUSTOM, "CAN_MANAGE", system=False),
     ]
     with pytest.raises(EndpointScopeError) as raised:
-        check(rows, reader_calls_gateway=False)
+        check_endpoint_permissions(rows)
     assert str(raised.value) == (
-        "the reader may not query endpoints, but "
-        f"users holds CAN_QUERY on endpoint {OTHER}; "
-        "q1-readers holds CAN_MANAGE on endpoint vs-endpoint"
+        "the reader may not query endpoints, but it holds "
+        f"CAN_QUERY on endpoint {OTHER}; it holds CAN_MANAGE on endpoint {CUSTOM}"
     )
     assert isinstance(raised.value, InfraError)
 
 
-def test_a_row_that_is_not_all_text_is_refused() -> None:
+def test_a_row_that_is_not_typed_is_refused() -> None:
     with pytest.raises(ValidationError):
         EndpointPermissionRow.model_validate(
-            {"endpoint": OTHER, "grantee": READER, "level": None}
+            {"endpoint": OTHER, "level": None, "system_endpoint": True}
         )
     with pytest.raises(ValidationError):
         EndpointPermissionRow.model_validate(
-            {"endpoint": OTHER, "grantee": READER, "level": "CAN_VIEW", "x": "y"}
+            {"endpoint": OTHER, "level": "CAN_VIEW", "system_endpoint": "yes"}
+        )
+    with pytest.raises(ValidationError):
+        EndpointPermissionRow.model_validate(
+            {"endpoint": OTHER, "level": "CAN_VIEW", "system_endpoint": True, "x": 1}
         )
 
 
-# The read, against SDK dataclasses in a stub client.
+# Named exceptions.
+
+EXACT = AcceptedEndpoint("Q13 (a1)", "exact", frozenset({ANSWERING, CUSTOM}))
+RULE = AcceptedEndpoint("Q13 (a2)", "databricks-pay-per-token")
 
 
-def entry(
-    *levels: ServingEndpointPermissionLevel | None,
-    sp: str | None = None,
-    user: str | None = None,
-    group: str | None = None,
-) -> ServingEndpointAccessControlResponse:
-    return ServingEndpointAccessControlResponse(
-        service_principal_name=sp,
-        user_name=user,
-        group_name=group,
-        all_permissions=[ServingEndpointPermission(permission_level=x) for x in levels],
+def test_the_shipped_exception_list_is_empty() -> None:
+    assert ACCEPTED_ENDPOINTS == ()
+    with pytest.raises(EndpointScopeError):
+        check_endpoint_permissions([row(ANSWERING, "CAN_QUERY")])
+
+
+def test_an_exact_name_with_can_query_passes_and_is_returned() -> None:
+    matched = check_endpoint_permissions(
+        [row(ANSWERING, "CAN_QUERY"), row(OTHER, "CAN_VIEW")], (EXACT,)
     )
+    assert matched == [
+        AcceptedEndpointRow(endpoint=ANSWERING, level="CAN_QUERY", answer="Q13 (a1)")
+    ]
 
 
-Q = ServingEndpointPermissionLevel.CAN_QUERY
-V = ServingEndpointPermissionLevel.CAN_VIEW
-M = ServingEndpointPermissionLevel.CAN_MANAGE
+def test_an_exact_name_with_can_manage_raises() -> None:
+    with pytest.raises(EndpointScopeError, match=f"CAN_MANAGE on endpoint {ANSWERING}"):
+        check_endpoint_permissions([row(ANSWERING, "CAN_MANAGE")], (EXACT,))
 
 
-@dataclass
-class StubUsers:
-    me_user: User
+def test_an_exact_rule_does_not_match_another_name() -> None:
+    with pytest.raises(EndpointScopeError, match=f"endpoint {OTHER}$"):
+        check_endpoint_permissions([row(OTHER, "CAN_QUERY")], (EXACT,))
 
-    def me(self) -> User:
-        return self.me_user
+
+def test_the_named_rule_passes_a_system_databricks_endpoint() -> None:
+    matched = check_endpoint_permissions(
+        [row(ANSWERING, "CAN_QUERY"), row(OTHER, "CAN_QUERY")], (RULE,)
+    )
+    assert [(m.endpoint, m.answer) for m in matched] == [
+        (ANSWERING, "Q13 (a2)"),
+        (OTHER, "Q13 (a2)"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "refused",
+    [
+        pytest.param(row(OTHER, "CAN_QUERY", system=False), id="endpoint-with-an-id"),
+        pytest.param(row(CUSTOM, "CAN_QUERY"), id="name-not-databricks"),
+        pytest.param(row("Databricks-x", "CAN_QUERY"), id="name-case"),
+        pytest.param(row(OTHER, "CAN_MANAGE"), id="can-manage"),
+    ],
+)
+def test_the_named_rule_refuses_anything_else(refused: EndpointPermissionRow) -> None:
+    with pytest.raises(EndpointScopeError, match=f"endpoint {refused.endpoint}$"):
+        check_endpoint_permissions([refused], (RULE,))
+
+
+@pytest.mark.parametrize(
+    ("answer", "rule", "names", "message"),
+    [
+        ("Q13 (a1)", "exact", frozenset(), "exact rule needs names"),
+        ("Q13 (a2)", "databricks-pay-per-token", frozenset({OTHER}), "takes no names"),
+        ("answer 13", "exact", frozenset({OTHER}), "answer"),
+        ("Q13", "exact", frozenset({OTHER}), "answer"),
+        ("Q13 (a1)", "exact", frozenset({""}), "empty"),
+        ("Q13 (a1)", "prefix", frozenset({OTHER}), "rule"),
+    ],
+)
+def test_an_exception_is_checked_when_built(
+    answer: str, rule: str, names: frozenset[str], message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        AcceptedEndpoint(answer, rule, names)  # type: ignore[arg-type]
+
+
+# The read, against SDK dataclasses in stub clients.
 
 
 @dataclass
 class StubEndpoints:
-    endpoints: list[ServingEndpoint]
-    acls: Mapping[str, list[ServingEndpointAccessControlResponse]]
-    denied: bool = False
+    listed: list[ServingEndpoint]
+    levels: dict[str, ServingEndpointDetailedPermissionLevel | None]
+    error: Exception | None = None
+    got: list[str] = field(default_factory=list)
 
     def list(self) -> Iterator[ServingEndpoint]:
-        return iter(self.endpoints)
+        return iter(self.listed)
 
-    def get_permissions(self, serving_endpoint_id: str) -> ServingEndpointPermissions:
-        if self.denied:
-            raise PermissionDenied("no CAN_MANAGE")
-        return ServingEndpointPermissions(
-            access_control_list=self.acls[serving_endpoint_id]
-        )
+    def get(self, name: str) -> ServingEndpointDetailed:
+        self.got.append(name)
+        if self.error is not None:
+            raise self.error
+        return ServingEndpointDetailed(name=name, permission_level=self.levels[name])
 
 
 @dataclass
 class StubClient:
-    current_user: StubUsers
     serving_endpoints: StubEndpoints
+    workspace_id: int | DatabricksError = WORKSPACE
+
+    def get_workspace_id(self) -> int:
+        if isinstance(self.workspace_id, DatabricksError):
+            raise self.workspace_id
+        return self.workspace_id
 
 
-def client(
-    acls: Mapping[str, list[ServingEndpointAccessControlResponse]],
-    *,
-    groups: tuple[str | None, ...] = ("q1-readers",),
-    user_name: str | None = READER,
-    denied: bool = False,
+def system(name: str) -> ServingEndpoint:
+    return ServingEndpoint(name=name)
+
+
+def custom(name: str) -> ServingEndpoint:
+    return ServingEndpoint(name=name, id=f"id-{name}")
+
+
+def operator(*endpoints: ServingEndpoint) -> StubClient:
+    return StubClient(StubEndpoints(list(endpoints), {}))
+
+
+def reader(
+    levels: dict[str, ServingEndpointDetailedPermissionLevel | None],
 ) -> StubClient:
-    me = User(user_name=user_name, groups=[ComplexValue(display=g) for g in groups])
-    endpoints = [ServingEndpoint(id=f"id-{name}", name=name) for name in acls]
-    by_id = {f"id-{name}": acl for name, acl in acls.items()}
-    return StubClient(StubUsers(me), StubEndpoints(endpoints, by_id, denied))
+    return StubClient(StubEndpoints([custom(n) for n in levels], levels))
 
 
-def read(stub: StubClient) -> list[EndpointPermissionRow]:
-    return read_endpoint_permissions(stub)  # type: ignore[arg-type]
+def read(
+    reader_client: StubClient, operator_client: StubClient
+) -> list[EndpointPermissionRow]:
+    return read_endpoint_permissions(reader_client, operator_client)  # type: ignore[arg-type]
 
 
-def test_the_read_keeps_the_reader_its_groups_and_users_only() -> None:
-    stub = client(
-        {
-            ANSWERING: [
-                entry(Q, sp=READER),
-                entry(M, user="ryan@example.com"),
-                entry(Q, sp="another-sp"),
-            ],
-            OTHER: [entry(V, Q, group="users"), entry(M, group="admins")],
-            "vs-endpoint": [entry(M, group="q1-readers")],
-        }
-    )
-    assert read(stub) == [
-        row(ANSWERING, READER, "CAN_QUERY"),
-        row(OTHER, "users", "CAN_VIEW"),
-        row(OTHER, "users", "CAN_QUERY"),
-        row("vs-endpoint", "q1-readers", "CAN_MANAGE"),
+def test_the_read_takes_the_reader_levels_and_the_operator_system_flag() -> None:
+    reader_client = reader({ANSWERING: V, CUSTOM: Q})
+    operator_client = operator(system(ANSWERING), custom(CUSTOM))
+    assert read(reader_client, operator_client) == [
+        row(ANSWERING, "CAN_VIEW", system=True),
+        row(CUSTOM, "CAN_QUERY", system=False),
     ]
+    assert reader_client.serving_endpoints.got == [ANSWERING, CUSTOM]
+    assert operator_client.serving_endpoints.got == []
 
 
-def test_account_users_access_is_read_and_refused() -> None:
-    stub = client({OTHER: [entry(Q, group="account users")]}, groups=())
-    assert read(stub) == [row(OTHER, "account users", "CAN_QUERY")]
-    with pytest.raises(
-        EndpointScopeError, match=f"account users holds CAN_QUERY on endpoint {OTHER}$"
-    ):
-        check(read(stub), reader_calls_gateway=True)
+def test_all_view_only_passes_end_to_end() -> None:
+    rows = read(
+        reader({ANSWERING: V, OTHER: V}), operator(system(ANSWERING), system(OTHER))
+    )
+    assert check_endpoint_permissions(rows) == []
 
 
-def test_read_rows_feed_the_check_end_to_end() -> None:
-    stub = client({OTHER: [entry(Q, group="users")], ANSWERING: [entry(V, sp=READER)]})
-    with pytest.raises(
-        EndpointScopeError, match=f"users holds CAN_QUERY on endpoint {OTHER}$"
-    ):
-        check(read(stub), reader_calls_gateway=True)
+def test_can_query_on_the_answering_endpoint_stops_end_to_end() -> None:
+    rows = read(
+        reader({ANSWERING: Q, OTHER: V}), operator(system(ANSWERING), system(OTHER))
+    )
+    with pytest.raises(EndpointScopeError, match=f"CAN_QUERY on endpoint {ANSWERING}$"):
+        check_endpoint_permissions(rows)
 
 
-def test_no_endpoints_reads_as_no_rows() -> None:
-    assert read(client({})) == []
+def test_a_workspace_id_mismatch_raises() -> None:
+    reader_client = reader({OTHER: V})
+    reader_client.workspace_id = WORKSPACE + 1
+    with pytest.raises(InfraError, match="not the same workspace"):
+        read(reader_client, operator(system(OTHER)))
+    assert reader_client.serving_endpoints.got == []
 
 
-def test_a_refused_permissions_read_raises() -> None:
-    with pytest.raises(InfraError, match="could not read serving endpoint permissions"):
-        read(client({OTHER: [entry(V, sp=READER)]}, denied=True))
+def test_a_failed_workspace_id_read_raises() -> None:
+    operator_client = operator(system(OTHER))
+    operator_client.workspace_id = PermissionDenied("no")
+    with pytest.raises(InfraError, match="could not read serving endpoint"):
+        read(reader({OTHER: V}), operator_client)
 
 
 @pytest.mark.parametrize(
-    ("stub", "message"),
+    ("levels", "listed"),
     [
-        (client({}, user_name=None), "no user name"),
-        (client({}, groups=(None,)), "group of the reader has no name"),
-        (client({OTHER: [entry(None, sp=READER)]}), f"endpoint {OTHER} has no level"),
-        (
-            client({OTHER: [entry(Q)]}),
-            f"access entry on endpoint {OTHER} has no holder",
+        pytest.param(
+            {OTHER: V}, (system(OTHER), system(ANSWERING)), id="reader-sees-fewer"
         ),
+        pytest.param({OTHER: V, CUSTOM: V}, (system(OTHER),), id="reader-sees-more"),
+        pytest.param({ANSWERING: V}, (system(OTHER),), id="different-names"),
     ],
 )
-def test_an_incomplete_read_raises(stub: StubClient, message: str) -> None:
-    with pytest.raises(InfraError, match=message):
-        read(stub)
+def test_a_name_set_mismatch_raises(
+    levels: dict[str, ServingEndpointDetailedPermissionLevel | None],
+    listed: tuple[ServingEndpoint, ...],
+) -> None:
+    reader_client = reader(levels)
+    with pytest.raises(InfraError, match="the reader does not see the same endpoints"):
+        read(reader_client, operator(*listed))
+    assert reader_client.serving_endpoints.got == []
 
 
-def test_an_endpoint_without_an_id_raises() -> None:
-    stub = client({})
-    stub.serving_endpoints.endpoints = [ServingEndpoint(name=OTHER)]
-    with pytest.raises(InfraError, match="no id or name"):
-        read(stub)
+def test_an_empty_list_raises() -> None:
+    with pytest.raises(InfraError, match="lists no serving endpoints"):
+        read(reader({}), operator())
+
+
+def test_a_missing_level_raises() -> None:
+    with pytest.raises(InfraError, match=f"no permission level on endpoint {OTHER}"):
+        read(reader({OTHER: None}), operator(system(OTHER)))
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        PermissionDenied("no"),
+        NotFound("gone"),
+        DatabricksError("other"),
+        requests.ConnectionError("refused"),
+        requests.Timeout("slow"),
+        TimeoutError("Timed out after 0:05:00"),
+    ],
+    ids=["permission-denied", "not-found", "any", "connection", "timeout", "retries"],
+)
+def test_an_sdk_error_on_get_raises_never_no_access(error: Exception) -> None:
+    reader_client = reader({OTHER: V})
+    reader_client.serving_endpoints.error = error
+    with pytest.raises(InfraError, match="could not read serving endpoint"):
+        read(reader_client, operator(system(OTHER)))
+
+
+def test_an_endpoint_without_a_name_raises() -> None:
+    with pytest.raises(InfraError, match="has no name"):
+        read(reader({OTHER: V}), operator(system(OTHER), ServingEndpoint(id="x")))
+
+
+def test_a_name_listed_twice_raises() -> None:
+    with pytest.raises(InfraError, match=f"lists endpoint {OTHER} twice"):
+        read(reader({OTHER: V}), operator(system(OTHER), system(OTHER)))

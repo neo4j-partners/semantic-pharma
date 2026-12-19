@@ -19,13 +19,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
+import requests
 import sqlglot
 from databricks import sql as dbsql
 from databricks.sdk import WorkspaceClient
 from databricks.sdk.clock import Clock
 from databricks.sdk.core import Config, oauth_service_principal
 from databricks.sdk.errors import DatabricksError
-from databricks.sdk.service.serving import ServingEndpointPermissions
 from databricks.sql.auth.retry import DatabricksRetryPolicy
 from databricks.sql.backend.thrift_backend import ThriftDatabricksClient
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -33,6 +33,7 @@ from snowflake.connector import errors as sf
 from sqlglot import TokenType, exp
 from sqlglot.dialects.dialect import Dialect
 
+from pharma_eval.q1_slice import SLICE_TABLES
 from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse.errors import InfraError, infra_error
 from pharma_eval.warehouse.principals import Principal, SnowflakeEndpoint
@@ -45,6 +46,7 @@ from pharma_eval.warehouse.sql import (
     SqlExecutionError,
     snowflake_connect,
 )
+from pharma_eval.warehouse_names import SnowflakeNames
 from pharma_semantic.shared.tool_contract import Platform
 from pharma_settings.roles import Role, expected_run_roles
 
@@ -556,7 +558,9 @@ class GrantRow(BaseModel):
     On Snowflake a row of SHOW GRANTS TO ROLE: privilege, granted_on, name and
     grantee_name. On Databricks one effective privilege from the Unity Catalog
     grants API: the privilege, the securable type where it was granted, its
-    full name and the principal.
+    full name and the principal. inherited_from is the securable the platform
+    says the privilege comes from, as it names it, or None. It goes into the
+    run record and is never part of an exception's key.
     """
 
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
@@ -565,73 +569,223 @@ class GrantRow(BaseModel):
     privilege: str
     on_type: str
     on_name: str
+    inherited_from: str | None = None
 
 
 class GrantScopeError(InfraError):
     """The reader can do more than read the four tables. The run ends here."""
 
 
-# The only grants a four-table reader needs, as (privilege, object type). Any
-# other grant is refused, whatever its name: a function, procedure, external
-# access integration, connection, model, service, role or database role can
-# each run code or reach the network, and their names can be anything.
-READER_GRANTS: Mapping[Platform, frozenset[tuple[str, str]]] = {
-    Platform.SNOWFLAKE: frozenset(
-        {
-            ("USAGE", "DATABASE"),
-            ("USAGE", "SCHEMA"),
-            ("USAGE", "WAREHOUSE"),
-            ("SELECT", "TABLE"),
-        }
-    ),
-    Platform.DATABRICKS: frozenset(
-        {
-            ("USE_CATALOG", "CATALOG"),
-            ("USE_SCHEMA", "SCHEMA"),
-            ("SELECT", "TABLE"),
-        }
-    ),
-}
-
-
 def _grant_key(word: str) -> str:
     return "_".join(word.upper().split())
 
 
-def check_reader_grants(platform: Platform, rows: list[GrantRow]) -> None:
-    """Raise GrantScopeError unless every grant is one a table reader needs.
+def _identifier(name: str, what: str) -> str:
+    if not _IDENTIFIER.fullmatch(name):
+        raise ConfigError(f"the {what} {name!r} is not a plain identifier")
+    return name
+
+
+@dataclass(frozen=True)
+class ReaderScope:
+    """The only grants a four-table reader may hold, by exact name.
+
+    Each entry is (privilege, object type, object name). Build it with
+    snowflake or databricks, which take the names from the committed table
+    contract, SLICE_TABLES, never from text typed in by hand. Any other grant
+    is refused: one of the right type on another object, and any grant of
+    another type, such as a function, procedure, integration, connection,
+    model, role or database role, which can run code or reach the network.
+
+    On Databricks the warehouse is not a Unity Catalog grant, so it is not in
+    this scope. The warehouse ACL is checked on its own.
+    """
+
+    platform: Platform
+    allowed: frozenset[tuple[str, str, str]]
+
+    @classmethod
+    def snowflake(
+        cls, endpoint: SnowflakeEndpoint, names: SnowflakeNames
+    ) -> ReaderScope:
+        """Canonical Snowflake names: upper case and unquoted."""
+        warehouse = _identifier(endpoint.warehouse, "warehouse").upper()
+        database = _identifier(endpoint.database, "database").upper()
+        if database != names.database:
+            raise ConfigError(
+                f"the endpoint database {endpoint.database} is not the "
+                f"contract's database {names.database}"
+            )
+        tables = [names.snowflake_name(fq) for fq in SLICE_TABLES]
+        schemas = {table.rsplit(".", 1)[0] for table in tables}
+        return cls(
+            Platform.SNOWFLAKE,
+            frozenset(
+                {
+                    ("USAGE", "WAREHOUSE", warehouse),
+                    ("USAGE", "DATABASE", database),
+                    *(("USAGE", "SCHEMA", schema) for schema in schemas),
+                    *(("SELECT", "TABLE", table) for table in tables),
+                }
+            ),
+        )
+
+    @classmethod
+    def databricks(cls, catalog: str) -> ReaderScope:
+        """Unity Catalog names: lower case, in the run's catalog.
+
+        The schema and table parts come from the contract. Only the catalog
+        part is the run's own, such as pharma_demo or pharma_q1_demo.
+        """
+        catalog = _identifier(catalog, "catalog").lower()
+        tables = [f"{catalog}.{fq.split('.', 1)[1].lower()}" for fq in SLICE_TABLES]
+        schemas = {table.rsplit(".", 1)[0] for table in tables}
+        return cls(
+            Platform.DATABRICKS,
+            frozenset(
+                {
+                    ("USE_CATALOG", "CATALOG", catalog),
+                    *(("USE_SCHEMA", "SCHEMA", schema) for schema in schemas),
+                    *(("SELECT", "TABLE", table) for table in tables),
+                }
+            ),
+        )
+
+    def allows(self, row: GrantRow) -> bool:
+        """Privilege and type in any case and spacing; the name exactly."""
+        key = (_grant_key(row.privilege), _grant_key(row.on_type), row.on_name)
+        return key in self.allowed
+
+
+# Grants on these pass on everything the role holds, which the check does
+# not read.
+_ROLE_TYPES = frozenset({"ROLE", "DATABASE_ROLE", "APPLICATION_ROLE"})
+
+# An answer key such as "Q10 (a)" or "Q13 (a2)": a question number and one
+# option of Ryan's answer, nothing else.
+_ANSWER = re.compile(r"Q[0-9]+ \([a-z][0-9]*\)")
+
+
+def _answer(answer: str) -> str:
+    if not _ANSWER.fullmatch(answer):
+        raise ValueError(f"the answer {answer!r} is not in the form 'Q10 (a)'")
+    return answer
+
+
+@dataclass(frozen=True)
+class AcceptedGrant:
+    """One exact grant row Ryan's answer accepts, outside the reader's scope.
+
+    It matches a row only when grantee, privilege, object type and object
+    name are all equal as the platform wrote them. There are no wildcards and
+    no case folding.
+
+    A role, database role or application role can never be one. The check
+    does not read what a role holds, so accepting the role would accept
+    grants nobody has seen. Such a row passes only through a check that
+    expands the role's own grants, and there is none yet.
+    """
+
+    answer: str
+    grantee: str
+    privilege: str
+    on_type: str
+    on_name: str
+
+    def __post_init__(self) -> None:
+        _answer(self.answer)
+        if not all((self.grantee, self.privilege, self.on_type, self.on_name)):
+            raise ValueError("an accepted grant has an empty field")
+        if _grant_key(self.on_type) in _ROLE_TYPES:
+            raise ValueError(
+                f"a grant on {self.on_type} {self.on_name} cannot be accepted: "
+                "the check does not read what a role holds"
+            )
+
+    def matches(self, row: GrantRow) -> bool:
+        return (self.grantee, self.privilege, self.on_type, self.on_name) == (
+            row.grantee,
+            row.privilege,
+            row.on_type,
+            row.on_name,
+        )
+
+
+class AcceptedGrantRow(BaseModel):
+    """A grant row a named exception passed, for the run record."""
+
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    grantee: str
+    privilege: str
+    on_type: str
+    on_name: str
+    answer: str
+    inherited_from: str | None = None
+
+
+# The grant rows Ryan's answers accept. Filled only from those answers, row
+# for row with the committed exception-rows files. Empty until then.
+ACCEPTED_GRANTS: tuple[AcceptedGrant, ...] = ()
+
+
+def check_reader_grants(
+    scope: ReaderScope,
+    rows: list[GrantRow],
+    accepted: tuple[AcceptedGrant, ...] = ACCEPTED_GRANTS,
+) -> list[AcceptedGrantRow]:
+    """Raise GrantScopeError unless every grant is in scope or accepted.
 
     Pass the rows of every identity whose grants reach the reader: on
     Snowflake the reader role and PUBLIC, on Databricks the reader service
-    principal and each of its groups, account users included. The error names
-    every refused grant.
+    principal and each of its groups, account users included. It returns the
+    rows a named exception passed, for the run record. The error names every
+    refused grant.
+
+    A scope grant passes whoever holds it. PUBLIC holding SELECT on one of the
+    four tables passes, since that table is in the reader's reach anyway.
     """
-    allowed = READER_GRANTS[platform]
-    refused = [
-        row
-        for row in rows
-        if (_grant_key(row.privilege), _grant_key(row.on_type)) not in allowed
-    ]
+    matched: list[AcceptedGrantRow] = []
+    refused: list[GrantRow] = []
+    for row in rows:
+        if scope.allows(row):
+            continue
+        exception = next((a for a in accepted if a.matches(row)), None)
+        if exception is None:
+            refused.append(row)
+            continue
+        matched.append(
+            AcceptedGrantRow(
+                grantee=row.grantee,
+                privilege=row.privilege,
+                on_type=row.on_type,
+                on_name=row.on_name,
+                answer=exception.answer,
+                inherited_from=row.inherited_from,
+            )
+        )
     if refused:
         names = "; ".join(
             f"{row.grantee} holds {row.privilege} on {row.on_type} {row.on_name}"
             for row in refused
         )
-        raise GrantScopeError(f"the reader may only read tables, but {names}")
+        raise GrantScopeError(f"the reader may only read the four tables, but {names}")
+    return matched
 
 
 class EndpointPermissionRow(BaseModel):
-    """One serving-endpoint permission that reaches the Databricks reader.
+    """The reader's own level on one serving endpoint.
 
-    The endpoint name, the principal or group that holds the permission as the
-    permissions API names it, and the level, such as CAN_QUERY.
+    system_endpoint is True when the operator's list shows the endpoint with
+    no id, as Databricks lists its own pay-per-token endpoints. It comes from
+    that list, never from the name.
     """
 
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
     endpoint: str
-    grantee: str
     level: str
+    system_endpoint: bool
 
 
 class EndpointScopeError(InfraError):
@@ -641,93 +795,186 @@ class EndpointScopeError(InfraError):
 # The only endpoint level that cannot query. Every other level, CAN_QUERY,
 # CAN_MANAGE or one the API adds later, lets SQL call the endpoint through
 # ai_query or another AI function, which the Unity Catalog grants do not show.
-_VIEW_ONLY = frozenset({"CAN_VIEW"})
+_VIEW_ONLY = "CAN_VIEW"
+# The one level a named exception can accept.
+_QUERY = "CAN_QUERY"
+_SYSTEM_ENDPOINT_PREFIX = "databricks-"
 
-# The groups every principal belongs to, which current_user.me may not list:
-# the workspace users group and, in an identity-federated workspace, the
-# account-level account users group.
-_ALL_PRINCIPALS = frozenset({"users", "account users"})
+EndpointRule = Literal["exact", "databricks-pay-per-token"]
+_ENDPOINT_RULES: frozenset[str] = frozenset({"exact", "databricks-pay-per-token"})
+
+
+@dataclass(frozen=True)
+class AcceptedEndpoint:
+    """CAN_QUERY on endpoints Ryan's answer accepts. Never CAN_MANAGE.
+
+    The "exact" rule names each endpoint. The "databricks-pay-per-token" rule
+    takes no names: it accepts any endpoint the operator lists with no id
+    whose name starts with "databricks-", including ones Databricks adds
+    later.
+    """
+
+    answer: str
+    rule: EndpointRule
+    names: frozenset[str] = field(default_factory=frozenset)
+
+    def __post_init__(self) -> None:
+        _answer(self.answer)
+        if self.rule not in _ENDPOINT_RULES:
+            raise ValueError(f"the endpoint rule {self.rule!r} is not a known rule")
+        if self.rule == "exact" and not self.names:
+            raise ValueError("an exact rule needs names")
+        if self.rule != "exact" and self.names:
+            raise ValueError(f"the {self.rule} rule takes no names")
+        if not all(self.names):
+            raise ValueError("an accepted endpoint name is empty")
+
+    def matches(self, row: EndpointPermissionRow) -> bool:
+        if _grant_key(row.level) != _QUERY:
+            return False
+        if self.rule == "exact":
+            return row.endpoint in self.names
+        return row.system_endpoint and row.endpoint.startswith(_SYSTEM_ENDPOINT_PREFIX)
+
+
+class AcceptedEndpointRow(BaseModel):
+    """An endpoint level a named exception passed, for the run record."""
+
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    endpoint: str
+    level: str
+    answer: str
+
+
+# The endpoint rules Ryan's answers accept. Filled only from those answers.
+# Empty until then.
+ACCEPTED_ENDPOINTS: tuple[AcceptedEndpoint, ...] = ()
 
 
 def check_endpoint_permissions(
     rows: list[EndpointPermissionRow],
-    *,
-    answering_endpoint: str,
-    reader_calls_gateway: bool,
-) -> None:
+    accepted: tuple[AcceptedEndpoint, ...] = ACCEPTED_ENDPOINTS,
+) -> list[AcceptedEndpointRow]:
     """Raise EndpointScopeError if the reader can query any serving endpoint.
 
-    The one exception is the answering endpoint, and only when the SQL reader
-    is also the Gateway caller, since that caller must query it. The error
-    names every refused permission.
+    CAN_VIEW passes. Any other level ends the run, on the answering endpoint
+    too, unless a named exception accepts it. It returns the rows a named
+    exception passed, for the run record. The error names every refused level.
     """
-    refused = [
-        row
-        for row in rows
-        if _grant_key(row.level) not in _VIEW_ONLY
-        and not (reader_calls_gateway and row.endpoint == answering_endpoint)
-    ]
+    if not rows:
+        raise InfraError("there are no serving endpoints to check")
+    matched: list[AcceptedEndpointRow] = []
+    refused: list[EndpointPermissionRow] = []
+    for row in rows:
+        if _grant_key(row.level) == _VIEW_ONLY:
+            continue
+        exception = next((a for a in accepted if a.matches(row)), None)
+        if exception is None:
+            refused.append(row)
+            continue
+        matched.append(
+            AcceptedEndpointRow(
+                endpoint=row.endpoint, level=row.level, answer=exception.answer
+            )
+        )
     if refused:
         names = "; ".join(
-            f"{row.grantee} holds {row.level} on endpoint {row.endpoint}"
-            for row in refused
+            f"it holds {row.level} on endpoint {row.endpoint}" for row in refused
         )
         raise EndpointScopeError(f"the reader may not query endpoints, but {names}")
+    return matched
 
 
-def _reader_holders(client: WorkspaceClient) -> set[str]:
-    """The names a permission reaching the signed-in principal can carry."""
-    me = client.current_user.me()
-    if not me.user_name:
-        raise InfraError("the signed-in principal has no user name")
-    holders = {me.user_name, *_ALL_PRINCIPALS}
-    for group in me.groups or []:
-        if not group.display:
-            raise InfraError("a group of the reader has no name")
-        holders.add(group.display)
-    return holders
+# What a Databricks SDK read can raise: an API error, a transport error it
+# does not retry, or TimeoutError when its retries run out.
+_SDK_READ_ERRORS = (DatabricksError, requests.RequestException, TimeoutError)
 
 
-def _endpoint_rows(
-    endpoint: str, acl: ServingEndpointPermissions, holders: set[str]
+def _listed_endpoints(client: WorkspaceClient, who: str) -> dict[str, bool]:
+    """Each endpoint name the client lists, mapped to whether it has no id."""
+    listed: dict[str, bool] = {}
+    for endpoint in client.serving_endpoints.list():
+        if not endpoint.name:
+            raise InfraError(f"a serving endpoint the {who} lists has no name")
+        if endpoint.name in listed:
+            raise InfraError(f"the {who} lists endpoint {endpoint.name} twice")
+        listed[endpoint.name] = endpoint.id is None
+    return listed
+
+
+def read_endpoint_permissions(
+    reader: WorkspaceClient, operator: WorkspaceClient
 ) -> list[EndpointPermissionRow]:
-    """The permissions on one endpoint whose holder is in holders."""
-    rows: list[EndpointPermissionRow] = []
-    for entry in acl.access_control_list or []:
-        holder = entry.service_principal_name or entry.user_name or entry.group_name
-        if holder is None:
-            raise InfraError(f"an access entry on endpoint {endpoint} has no holder")
-        if holder not in holders:
-            continue
-        for permission in entry.all_permissions or []:
-            if permission.permission_level is None:
-                raise InfraError(f"a permission on endpoint {endpoint} has no level")
-            rows.append(
-                EndpointPermissionRow(
-                    endpoint=endpoint,
-                    grantee=holder,
-                    level=permission.permission_level.value,
-                )
-            )
-    return rows
+    """The reader's own level on every serving endpoint the operator lists.
 
-
-def read_endpoint_permissions(client: WorkspaceClient) -> list[EndpointPermissionRow]:
-    """The endpoint permissions that reach the principal client signs in as.
-
-    Run it with the reader's client. It lists every serving endpoint the
-    reader can see and keeps the permissions held by the reader, by a group
-    current_user.me lists for it, or by users or account users. A failed or
-    incomplete read raises InfraError, never an empty list.
+    Both clients must report the same workspace id. The reader must list
+    exactly the operator's endpoint names. As the reader, get(name) gives its
+    level on each one; the operator only lists. A failed or incomplete read
+    raises InfraError, never an empty list or "no access".
     """
     try:
-        holders = _reader_holders(client)
+        if reader.get_workspace_id() != operator.get_workspace_id():
+            raise InfraError("the reader and operator are not the same workspace")
+        system = _listed_endpoints(operator, "operator")
+        if not system:
+            raise InfraError("the operator lists no serving endpoints")
+        if set(_listed_endpoints(reader, "reader")) != set(system):
+            raise InfraError(
+                "the reader does not see the same endpoints as the operator"
+            )
         rows: list[EndpointPermissionRow] = []
-        for endpoint in client.serving_endpoints.list():
-            if not endpoint.id or not endpoint.name:
-                raise InfraError("a serving endpoint has no id or name")
-            acl = client.serving_endpoints.get_permissions(endpoint.id)
-            rows.extend(_endpoint_rows(endpoint.name, acl, holders))
-    except DatabricksError as exc:
+        for name, system_endpoint in system.items():
+            level = reader.serving_endpoints.get(name).permission_level
+            if level is None:
+                raise InfraError(
+                    f"the reader has no permission level on endpoint {name}"
+                )
+            rows.append(
+                EndpointPermissionRow(
+                    endpoint=name, level=level.value, system_endpoint=system_endpoint
+                )
+            )
+    except _SDK_READ_ERRORS as exc:
         raise InfraError("could not read serving endpoint permissions") from exc
     return rows
+
+
+SYSTEM_AI_NOT_CHECKED = (
+    "system.ai AI Functions: not checked server-side. system.ai EXECUTE is "
+    "unreadable; AI Functions on system models are covered client-side only"
+)
+
+
+class ReaderScopeRecord(BaseModel):
+    """What the reader-scope checks let through, for the run record."""
+
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    accepted_grants: list[AcceptedGrantRow] | Literal["none"]
+    accepted_endpoints: list[AcceptedEndpointRow] | Literal["none", "not applicable"]
+    not_checked: list[str]
+
+
+def reader_scope_record(
+    platform: Platform,
+    grants: list[AcceptedGrantRow],
+    endpoints: list[AcceptedEndpointRow] | None,
+) -> ReaderScopeRecord:
+    """The record of every named exception matched, or "none".
+
+    Pass endpoints on Databricks only: Snowflake has no endpoint check.
+    """
+    if (endpoints is None) != (platform is Platform.SNOWFLAKE):
+        raise ConfigError(f"endpoint rows do not fit a {platform.value} run")
+    if endpoints is None:
+        return ReaderScopeRecord(
+            accepted_grants=grants or "none",
+            accepted_endpoints="not applicable",
+            not_checked=[],
+        )
+    return ReaderScopeRecord(
+        accepted_grants=grants or "none",
+        accepted_endpoints=endpoints or "none",
+        not_checked=[SYSTEM_AI_NOT_CHECKED],
+    )
