@@ -6,7 +6,7 @@ import os
 import stat
 import subprocess  # noqa: TID251 - fakes the git output code_revision reads
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -32,14 +32,7 @@ from pharma_eval import candidate, live_q1
 from pharma_eval.gateway import GatewayRoute
 from pharma_eval.q1_slice import SliceManifest
 from pharma_eval.warehouse.config import ConfigError
-from pharma_eval.warehouse.demo import (
-    SHARED_WAREHOUSE,
-    EndpointScopeError,
-    GrantScopeError,
-    ReaderScopeRecord,
-    WarehouseScopeError,
-)
-from pharma_eval.warehouse.errors import InfraError
+from pharma_eval.warehouse.demo import SHARED_WAREHOUSE
 from pharma_eval.warehouse.principals import SnowflakeEndpoint
 from pharma_semantic.shared.tool_contract import Platform
 from pharma_settings import REPO_DIR
@@ -77,7 +70,6 @@ def write_config(tmp_path: Path, **changes: object) -> Path:
             "warehouse_id": WAREHOUSE,
             "catalog": "demo_q1",
             "reader_application_id": READER_APP,
-            "operator_profile": "operator",
         },
         "snowflake": {
             "account": "acct",
@@ -101,7 +93,6 @@ class Fakes:
     calls: list[tuple[object, ...]] = field(default_factory=list)
     env: list[dict[str, str]] = field(default_factory=list)
     code: live_q1.CodeRevision = CODE
-    scope_error: Exception | None = None
     gateway: FakeGateway = field(init=False)
 
     def __post_init__(self) -> None:
@@ -145,16 +136,8 @@ class Fakes:
         self.calls.append((root.name, contract.name, snowflake.name))
         return SLICE, LATEST_WEEK
 
-    def reader_scope(
-        self, config: candidate.LiveConfig, platform: Platform
-    ) -> ReaderScopeRecord:
-        self.calls.append(("reader_scope", config.comparison_id, platform))
-        if self.scope_error is not None:
-            raise self.scope_error
-        return SCOPES[platform]
-
-    def services(self, *, default_scope: bool = False) -> candidate.LiveServices:
-        services = candidate.LiveServices(
+    def services(self) -> candidate.LiveServices:
+        return candidate.LiveServices(
             databricks=self.databricks,
             snowflake=self.snowflake,
             gateway_auth=self.gateway_auth,
@@ -162,9 +145,6 @@ class Fakes:
             code=lambda: self.code,
             load_slice=self.load_slice,
         )
-        if default_scope:
-            return services
-        return replace(services, reader_scope=self.reader_scope)
 
 
 def answered() -> Fakes:
@@ -244,7 +224,7 @@ def test_live_cli_runs_one_leg_on_the_chosen_warehouse(
         (2000 * 4.0 + 200 * 20.0) / 1_000_000
     )
     assert record.extraction_requests == 0
-    assert record.reader_scope == SCOPES[platform]
+    assert record.tool_scope == tuple(sorted(SCOPES[platform].tables))
     out = json.loads(capsys.readouterr().out)
     assert out == {
         "platform": platform.value,
@@ -270,7 +250,6 @@ def test_live_cli_runs_one_leg_on_the_chosen_warehouse(
     }
     assert fakes.calls == [
         ("slice", "tables.json", "tables.snowflake.json"),
-        ("reader_scope", "cmp-1", platform),
         ("workspace.invalid", "synthetic"),
         (120.0,),
         expected[platform],
@@ -369,7 +348,6 @@ def test_the_shared_warehouse_is_refused(
             "warehouse_id": SHARED_WAREHOUSE,
             "catalog": "demo_q1",
             "reader_application_id": READER_APP,
-            "operator_profile": "operator",
         },
     )
     with pytest.raises(ConfigError, match="shared warehouse"):
@@ -400,7 +378,6 @@ def test_the_shared_warehouse_is_refused_for_snowflake_runs_too(
             "warehouse_id": SHARED_WAREHOUSE,
             "catalog": "demo_q1",
             "reader_application_id": READER_APP,
-            "operator_profile": "operator",
         },
     )
     refused(
@@ -700,45 +677,19 @@ def test_unpriced_work_is_refused(
     assert fakes.calls == []
 
 
-def test_the_default_reader_scope_refuses_snowflake_before_any_sign_in(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+def test_a_config_that_still_names_an_operator_profile_is_refused(
+    tmp_path: Path,
 ) -> None:
-    """The default reader_scope fails closed before any backend or sign-in.
-
-    The committed principals file signs MARKET_ACCESS in as MARKET_ACCESS,
-    not the run role, so the reader check refuses before it connects.
-    """
-    fakes = answered()
-    config = write_config(tmp_path)
-    with pytest.raises(SystemExit) as exit_info:
-        candidate.main(
-            live_argv(tmp_path, config, "snowflake"),
-            live_services=fakes.services(default_scope=True),
-        )
-    assert exit_info.value.code == 2
-    assert "signs in as MARKET_ACCESS, not the run role" in capsys.readouterr().err
-    assert fakes.log == []
-    assert fakes.calls == [("slice", "tables.json", "tables.snowflake.json")]
-    assert not (tmp_path / "store").exists()
-
-
-def test_the_default_reader_scope_is_the_reader_checks() -> None:
-    assert candidate.LiveServices().reader_scope is candidate.reader_scope_checks
-
-
-@pytest.mark.parametrize(
-    "error",
-    [
-        GrantScopeError("the reader may only read the four tables, but x holds y"),
-        EndpointScopeError("the reader may not query endpoints, but it holds z"),
-        WarehouseScopeError("the reader may only use the bench warehouse, but w"),
-    ],
-    ids=lambda error: type(error).__name__,
-)
-def test_a_reader_scope_stop_ends_the_leg_before_sign_in(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], error: InfraError
-) -> None:
-    fakes = replace(answered(), scope_error=error)
-    err = refused(tmp_path, capsys, live_argv(tmp_path, write_config(tmp_path)), fakes)
-    assert f"Live leg stopped ({type(error).__name__}): {error}" in err
-    assert fakes.calls[-1] == ("reader_scope", "cmp-1", Platform.DATABRICKS)
+    """The reader checks that needed the operator's profile are gone."""
+    config = write_config(
+        tmp_path,
+        databricks={
+            "host": "adb-1.azuredatabricks.invalid",
+            "warehouse_id": WAREHOUSE,
+            "catalog": "demo_q1",
+            "reader_application_id": READER_APP,
+            "operator_profile": "operator",
+        },
+    )
+    with pytest.raises(ConfigError, match="operator_profile"):
+        candidate.load_live_config(config)

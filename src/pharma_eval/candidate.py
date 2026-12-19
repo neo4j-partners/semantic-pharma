@@ -9,7 +9,6 @@ import json
 import os
 import subprocess  # noqa: TID251 - the code revision reads git's own output
 import sys
-import uuid
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import redirect_stdout
 from dataclasses import dataclass, field
@@ -29,7 +28,6 @@ from pydantic import (
     ValidationError,
     field_validator,
 )
-from snowflake.connector import errors as snowflake_errors
 
 from pharma_eval.arms import ArmInputs, compose_arm
 from pharma_eval.gateway import (
@@ -45,60 +43,30 @@ from pharma_eval.tools.preflight import check_databricks_governance
 from pharma_eval.tools.warehouse import TableCatalog
 from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse.demo import (
-    ACCEPTED_GRANTS,
-    ACCEPTED_ROLES,
-    METADATA_TIMEOUT_S,
     SHARED_WAREHOUSE,
     WAREHOUSE_PATH,
-    EndpointPermissionRow,
-    HierarchyGrants,
-    OneAttemptClock,
     OneSubmission,
-    ReaderGrants,
-    ReaderIdentities,
-    ReaderScope,
     SessionBackend,
     TableScope,
-    WarehousePermissionRow,
-    check_endpoint_permissions,
-    check_hierarchy_grants,
-    check_reader_grants,
-    check_reader_warehouses,
-    check_warehouse_permissions,
     databricks_demo_backend,
-    pin_session_role,
-    read_bench_warehouse_permissions,
-    read_endpoint_permissions,
-    read_hierarchy_grants,
-    read_reader_grants,
-    read_reader_identities,
-    read_reader_warehouses,
-    reader_scope_record,
     snowflake_demo_backend,
 )
 from pharma_eval.warehouse.errors import InfraError
 from pharma_eval.warehouse.principals import (
     Principal,
-    SnowflakeCredentials,
     SnowflakeEndpoint,
     load_principals,
 )
 from pharma_eval.warehouse.sql import (
-    DbApiConnection,
     QueryResult,
-    SessionRenewalStop,
     SqlBackend,
-    snowflake_connect,
 )
-from pharma_eval.warehouse_names import SnowflakeNames
 from pharma_semantic.shared.tool_contract import BASE_TOOLS, Platform
 from pharma_settings import REPO_DIR
 from pharma_settings.databricks_profiles import ProfileError, config_file, read_profile
-from pharma_settings.resources import DEFAULT_NAMES
-from pharma_settings.roles import Role, expected_run_roles
+from pharma_settings.roles import Role
 
 if TYPE_CHECKING:
-    from databricks.sdk import WorkspaceClient
     from databricks.sdk.config import Config
     from databricks.sdk.service.dashboards import GenieAPI
 
@@ -113,7 +81,6 @@ if TYPE_CHECKING:
     )
     from pharma_eval.q1_slice import SliceManifest
     from pharma_eval.tool_context import AttemptResult
-    from pharma_eval.warehouse.demo import ReaderScopeRecord
     from pharma_semantic.neo4j.graph import Graph
 
 QUESTION = "How many units are in the example batch?"
@@ -210,17 +177,12 @@ class _LiveModel(BaseModel):
 
 
 class DatabricksTarget(_LiveModel):
-    """The demo warehouse and the four-table reader on Databricks.
-
-    operator_profile names the Databricks CLI profile that reads the
-    workspace-wide lists the reader checks need. Its host must be this host.
-    """
+    """The demo warehouse and the four-table reader on Databricks."""
 
     host: str
     warehouse_id: str
     catalog: str
     reader_application_id: str
-    operator_profile: str
 
     @field_validator("warehouse_id")
     @classmethod
@@ -345,260 +307,6 @@ def verified_slice(
     return verified.manifest, verified.latest_week()
 
 
-@dataclass(frozen=True)
-class DatabricksClients:
-    """The reader's own client and the operator's, both with no retries."""
-
-    reader: WorkspaceClient
-    operator: WorkspaceClient
-
-
-def databricks_clients(
-    config: LiveConfig, *, path: Path | None = None
-) -> DatabricksClients:
-    """Sign in as the MARKET_ACCESS reader and as the operator's CLI profile.
-
-    The operator profile is read first, so a missing profile or one for
-    another workspace fails before any SDK call. Each client tries a call
-    once.
-    """
-    from databricks.sdk import WorkspaceClient  # noqa: PLC0415
-    from databricks.sdk.config import Config  # noqa: PLC0415
-
-    from pharma_eval.live_q1 import ROLE  # noqa: PLC0415
-
-    if (dbx := config.databricks) is None:
-        raise ConfigError("The live config has no databricks block")
-    url = f"https://{dbx.host}"
-    profiles = path or config_file()
-    try:
-        found = read_profile(profiles, dbx.operator_profile)
-    except ProfileError as exc:
-        raise ConfigError(f"Databricks profile {dbx.operator_profile}: {exc}") from exc
-    if (found.host or "").rstrip("/") != url:
-        raise ConfigError(
-            f"Databricks profile {dbx.operator_profile} is for another workspace "
-            "than the demo warehouse"
-        )
-    principal = load_principals(config.path(config.principals))[ROLE]
-    if (credentials := principal.databricks) is None:
-        raise ConfigError(f"principal {principal.name} has no Databricks credentials")
-    reader = credentials.sdk_config(url, clock=OneAttemptClock())
-    operator = Config(
-        host=url,
-        profile=dbx.operator_profile,
-        config_file=str(profiles),
-        auth_type="databricks-cli",
-        clock=OneAttemptClock(),
-    )
-    return DatabricksClients(
-        reader=WorkspaceClient(config=reader), operator=WorkspaceClient(config=operator)
-    )
-
-
-@dataclass(frozen=True, kw_only=True)
-class DatabricksReads:
-    """The SLICE.4 reads on Databricks. Tests replace each with a fake."""
-
-    clients: Callable[[LiveConfig], DatabricksClients] = databricks_clients
-    identities: Callable[[WorkspaceClient, uuid.UUID], ReaderIdentities] = (
-        read_reader_identities
-    )
-    grants: Callable[
-        [WorkspaceClient, WorkspaceClient, ReaderScope, ReaderIdentities],
-        ReaderGrants,
-    ] = read_reader_grants
-    endpoints: Callable[
-        [WorkspaceClient, WorkspaceClient], list[EndpointPermissionRow]
-    ] = read_endpoint_permissions
-    warehouses: Callable[[WorkspaceClient, WorkspaceClient], list[str]] = (
-        read_reader_warehouses
-    )
-    warehouse_acl: Callable[[WorkspaceClient, str], list[WarehousePermissionRow]] = (
-        read_bench_warehouse_permissions
-    )
-
-
-READER_LOGIN_TIMEOUT_S = 30
-"""The sign-in limit on the SLICE.4 Snowflake reader connection."""
-
-
-def snowflake_reader_connect(
-    credentials: SnowflakeCredentials, endpoint: SnowflakeEndpoint
-) -> DbApiConnection:
-    """The reader's own key-pair sign-in for the SLICE.4 read.
-
-    A 390112 renewal request stops the session rather than resend a statement.
-    """
-    return snowflake_connect(
-        credentials,
-        endpoint,
-        METADATA_TIMEOUT_S,
-        stop_on_renewal=True,
-        login_timeout=READER_LOGIN_TIMEOUT_S,
-    )
-
-
-class HierarchyRead(Protocol):
-    """read_hierarchy_grants's shape."""
-
-    def __call__(
-        self, conn: DbApiConnection, *, scope: ReaderScope, reader: str
-    ) -> HierarchyGrants: ...
-
-
-@dataclass(frozen=True, kw_only=True)
-class SnowflakeReads:
-    """The SLICE.4 read on Snowflake. Tests replace each with a fake."""
-
-    connect: Callable[[SnowflakeCredentials, SnowflakeEndpoint], DbApiConnection] = (
-        snowflake_reader_connect
-    )
-    pin: Callable[[DbApiConnection, str], None] = pin_session_role
-    hierarchy: HierarchyRead = read_hierarchy_grants
-
-
-def reader_scope_checks(
-    config: LiveConfig,
-    platform: Platform,
-    *,
-    reads: DatabricksReads | None = None,
-    snowflake_reads: SnowflakeReads | None = None,
-) -> ReaderScopeRecord:
-    """Run the SLICE.4 reader checks and give their record, or stop the leg.
-
-    On Databricks: the reader's identities, its Unity Catalog grants, its
-    serving endpoint levels, the warehouses it lists and the bench warehouse's
-    access list, in that order. Each check raises before the next read. A
-    read throttled with HTTP 429 stops as throttling, since no read is retried.
-    On Snowflake: every grant that reaches the run role, read on the reader's
-    own connection and checked with the shipped accepted rows.
-    """
-    if platform is Platform.SNOWFLAKE:
-        return _snowflake_reader_scope(config, snowflake_reads or SnowflakeReads())
-    if (dbx := config.databricks) is None:
-        raise ConfigError("The live config has no databricks block")
-    try:
-        app_id = uuid.UUID(dbx.reader_application_id)
-    except ValueError as exc:
-        raise ConfigError(
-            f"the reader application id {dbx.reader_application_id!r} is not a UUID"
-        ) from exc
-    try:
-        return _databricks_reader_scope(config, app_id, reads or DatabricksReads())
-    except Exception as exc:
-        if _throttled(exc):
-            raise InfraError(
-                "a SLICE.4 Databricks read was throttled (HTTP 429) and is not "
-                "retried; this is throttling, not a reader scope failure"
-            ) from exc
-        raise
-
-
-def _throttled(exc: BaseException) -> bool:
-    """A Databricks HTTP 429 anywhere in the exception's cause chain."""
-    from databricks.sdk.errors import TooManyRequests  # noqa: PLC0415
-
-    seen: set[int] = set()
-    current: BaseException | None = exc
-    while current is not None and id(current) not in seen:
-        if isinstance(current, TooManyRequests):
-            return True
-        seen.add(id(current))
-        current = current.__cause__ or current.__context__
-    return False
-
-
-def _databricks_reader_scope(
-    config: LiveConfig, app_id: uuid.UUID, reads: DatabricksReads
-) -> ReaderScopeRecord:
-    if (dbx := config.databricks) is None:
-        raise ConfigError("The live config has no databricks block")
-    clients = reads.clients(config)
-    identities = reads.identities(clients.reader, app_id)
-    scope = ReaderScope.databricks(dbx.catalog)
-    grants = reads.grants(clients.reader, clients.operator, scope, identities)
-    accepted = check_reader_grants(scope, list(grants.rows))
-    endpoints = check_endpoint_permissions(
-        reads.endpoints(clients.reader, clients.operator)
-    )
-    warehouses = check_reader_warehouses(
-        reads.warehouses(clients.reader, clients.operator), dbx.warehouse_id
-    )
-    check_warehouse_permissions(
-        reads.warehouse_acl(clients.operator, dbx.warehouse_id),
-        identities,
-        dbx.warehouse_id,
-    )
-    return reader_scope_record(
-        Platform.DATABRICKS,
-        accepted,
-        endpoints,
-        warehouses=warehouses,
-        unity_catalog=grants.read,
-    )
-
-
-def _snowflake_reader_scope(
-    config: LiveConfig, reads: SnowflakeReads
-) -> ReaderScopeRecord:
-    """Ruling (a): connect as the run reader, pin, read, close, then check.
-
-    The connection is the check's own, opened before the run signs in, and it
-    is closed before the check runs, whatever the pin or the read raise.
-    """
-    if (target := config.snowflake) is None:
-        raise ConfigError("The live config has no snowflake block")
-    persona = Role.MARKET_ACCESS
-    if target.run_role not in expected_run_roles(persona):
-        allowed = ", ".join(sorted(expected_run_roles(persona)))
-        raise ConfigError(
-            f"the run role {target.run_role!r} is not one of {persona.value}'s: "
-            f"{allowed}"
-        )
-    principal = load_principals(config.path(config.principals))[persona]
-    if (credentials := principal.snowflake) is None:
-        raise ConfigError(f"principal {principal.name} has no Snowflake credentials")
-    if credentials.role != target.run_role:
-        raise ConfigError(
-            f"the {persona.value} principal signs in as {credentials.role}, "
-            f"not the run role {target.run_role}"
-        )
-    endpoint = SnowflakeEndpoint(target.account, target.warehouse, target.database)
-    try:
-        names = SnowflakeNames(DEFAULT_NAMES, target.database.upper())
-    except ValueError as exc:
-        raise ConfigError(str(exc)) from exc
-    scope = ReaderScope.snowflake(endpoint, names)
-    # Built here, raised after the except block, so the driver's error, whose
-    # text can name the account, is in neither the cause nor the context.
-    failed: InfraError | None = None
-    try:
-        conn = reads.connect(credentials, endpoint)
-    except (snowflake_errors.Error, SessionRenewalStop) as exc:
-        errno = getattr(exc, "errno", None)
-        failed = InfraError(
-            "the SLICE.4 Snowflake reader sign-in failed: "
-            f"{type(exc).__name__} errno {errno}"
-        )
-    if failed is not None:
-        raise failed
-    try:
-        reads.pin(conn, target.run_role)
-        read = reads.hierarchy(conn, scope=scope, reader=target.run_role)
-    finally:
-        conn.close()
-    record = check_hierarchy_grants(scope, read, ACCEPTED_GRANTS, ACCEPTED_ROLES)
-    return reader_scope_record(
-        Platform.SNOWFLAKE,
-        record.accepted_grants,
-        None,
-        warehouses=None,
-        unity_catalog=None,
-        hierarchy=record,
-    )
-
-
 @dataclass(frozen=True, kw_only=True)
 class LiveServices:
     """The live services --live opens. Tests replace each with a fake."""
@@ -611,10 +319,6 @@ class LiveServices:
     load_slice: Callable[[Path, Path, Path], tuple[SliceManifest, date]] = (
         verified_slice
     )
-    reader_scope: Callable[[LiveConfig, Platform], ReaderScopeRecord] = (
-        reader_scope_checks
-    )
-    """Runs the SLICE.4 reader checks before sign-in and gives their record."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1023,7 +727,7 @@ def _isolate(root: Path, prefixes: tuple[str, ...]) -> None:
 
 def _live_leg(
     config: LiveConfig, platform: Platform, services: LiveServices
-) -> Callable[[LiveModel, CodeRevision, ReaderScopeRecord], LiveLeg]:
+) -> Callable[[LiveModel, CodeRevision], LiveLeg]:
     """Read and check every local input of one leg, before any sign-in.
 
     Gives a binder that completes the leg once the model is bound. Only the
@@ -1050,6 +754,7 @@ def _live_leg(
         if (dbx := config.databricks) is None:
             raise ConfigError("The live config has no databricks block")
         database = dbx.catalog
+        scope = TableScope.databricks(dbx.catalog)
         opener = databricks_opener(
             host=dbx.host,
             http_path=WAREHOUSE_PATH.format(dbx.warehouse_id),
@@ -1062,15 +767,14 @@ def _live_leg(
         if (sf := config.snowflake) is None:
             raise ConfigError("The live config has no snowflake block")
         database = sf.database
+        scope = TableScope.snowflake(sf.database)
         opener = snowflake_opener(
             SnowflakeEndpoint(sf.account, sf.warehouse, sf.database),
             run_role=sf.run_role,
             factory=services.snowflake,
         )
 
-    def bind(
-        model: LiveModel, code: CodeRevision, reader_scope: ReaderScopeRecord
-    ) -> LiveLeg:
+    def bind(model: LiveModel, code: CodeRevision) -> LiveLeg:
         return live_q1.LiveLeg(
             platform=platform,
             database=database,
@@ -1083,7 +787,7 @@ def _live_leg(
             model=model,
             code=code,
             comparison_id=config.comparison_id,
-            reader_scope=reader_scope,
+            tool_scope=scope,
         )
 
     return bind
@@ -1108,7 +812,6 @@ def _run_live(
     attempt_id = f"{config.comparison_id}-{platform.value}"
     if live_q1.record_path(root, platform, attempt_id).exists():
         raise FileExistsError(f"The {platform.value} leg already has a record")
-    reader_scope = services.reader_scope(config, platform)
     root.mkdir(mode=0o700, exist_ok=True)
     with (root / "candidate.lock").open("a") as owner:
         fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -1126,7 +829,7 @@ def _run_live(
                 ),
             )
             return live_q1.run_leg(
-                bind(model, code, reader_scope),
+                bind(model, code),
                 store=root,
                 run_id=attempt_id,
                 attempt_id=attempt_id,

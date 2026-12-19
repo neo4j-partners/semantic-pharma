@@ -1,4 +1,4 @@
-"""Stage B on Azure Databricks: reuse check, Q1 reader setup and access checks.
+"""Stage B on Azure Databricks: reuse check, Q1 reader setup and reader counts.
 
 Three steps, each released on its own:
 
@@ -12,8 +12,10 @@ b. ``reader``: the operator creates the reader service principal, writes its
    one bench warehouse CAN_USE row, and reads them back. The warehouse ACL is
    read before and after; the only difference allowed is that one row. No
    warehouse statement runs. $0.
-c. ``access``: the reader runs four allowed reads, whose counts must match the
-   slice, and two reads that must be refused. Bound $0.94.
+c. ``access``: the reader signs in and counts the four granted tables, whose
+   counts must match the slice. Bound $0.94. Nothing here checks what else
+   the reader can read: the agent's SQL tool, TableScope, is the scope
+   boundary.
 
 Steps a and c reserve their full bound on the round ledger first, try each
 statement once and settle at the bound, which counts the $0.47 auto-stop tail.
@@ -80,7 +82,7 @@ ACCESS_WINDOW_S = 600
 REUSE_STATEMENT_TIMEOUT_S = 90
 """Four reads at 90 s plus the stop wait fit the 15-minute window."""
 ACCESS_STATEMENT_TIMEOUT_S = 45
-"""Six reads at 45 s plus the stop wait fit the 10-minute window."""
+"""Four reads at 45 s plus the stop wait fit the 10-minute window."""
 
 READER_NAME = "pharma-sp-q1-market-access"
 SECRET_LIFETIME_S = 1_209_600
@@ -92,11 +94,6 @@ CLIENT_ID_KEY = "PHARMA_DBX_Q1_READER_CLIENT_ID"
 # Env key names, not secrets.
 CLIENT_SECRET_KEY = "PHARMA_DBX_Q1_READER_CLIENT_SECRET"  # noqa: S105
 SECRET_EXPIRES_KEY = "PHARMA_DBX_Q1_READER_SECRET_EXPIRES"  # noqa: S105
-
-REFUSED_TABLES = ("pharma_demo.core.account", "pharma_demo.mart.pyr_shr_wk")
-"""One table in a granted schema and one in a schema the reader cannot use."""
-REFUSAL_CLASSES = frozenset({"INSUFFICIENT_PERMISSIONS", "PERMISSION_DENIED"})
-"""The Databricks error classes that count as a refused read."""
 
 FETCH_ROWS = 50_000
 STOP_TIMEOUT = timedelta(minutes=3)
@@ -157,8 +154,6 @@ class Operator(Protocol):
     def confirm_not_reader(self, reader: uuid.UUID | None) -> None:
         """Raise unless SCIM Me is a signed-in identity other than the reader."""
         ...
-
-    def table_exists(self, full_name: str) -> bool: ...
 
 
 @dataclass(frozen=True)
@@ -377,14 +372,8 @@ class ReaderResult:
 @dataclass(frozen=True)
 class AccessCheck:
     fq_name: str
-    expected: Literal["allowed", "refused"]
-    outcome: Literal["allowed", "refused"]
-    count_match: bool | None
-    """For an allowed read: whether count(*) equals the slice's count."""
-
-    @property
-    def ok(self) -> bool:
-        return self.outcome == self.expected and self.count_match is not False
+    count_match: bool
+    """Whether count(*) as the reader equals the slice's count."""
 
 
 @dataclass(frozen=True)
@@ -393,8 +382,9 @@ class AccessResult:
     spend: Spend
 
     @property
-    def isolated(self) -> bool:
-        return len(self.checks) == 6 and all(c.ok for c in self.checks)
+    def counted(self) -> bool:
+        """The reader counted all four tables and every count matched."""
+        return len(self.checks) == 4 and all(c.count_match for c in self.checks)
 
 
 # Statements.
@@ -427,11 +417,6 @@ def reuse_statement(table: SliceTable) -> str:
 
 def count_statement(fq_name: str) -> str:
     return f"SELECT count(*) FROM {_table(fq_name)}"  # noqa: S608 - names pass _quoted.
-
-
-def probe_statement(fq_name: str) -> str:
-    """A read that returns at most one constant, so no table value comes back."""
-    return f"SELECT 1 FROM {_table(fq_name)} LIMIT 1"  # noqa: S608 - names pass _quoted.
 
 
 def _rows(cursor: Cursor) -> Iterator[Sequence[object]]:
@@ -762,10 +747,10 @@ def run_reader(  # noqa: PLR0913
     return result
 
 
-# Step c: allowed and refused reads as the reader.
+# Step c: the reader counts the four tables.
 
 
-def refusal_class(exc: Exception) -> str | None:
+def error_class(exc: Exception) -> str | None:
     """The bracketed Databricks error class that starts the message, if any."""
     message = str(getattr(exc, "message", None) or exc).lstrip()
     if not message.startswith("["):
@@ -775,81 +760,37 @@ def refusal_class(exc: Exception) -> str | None:
 
 
 def check_access(
-    cursor: Cursor,
-    slice_: VerifiedSlice,
-    *,
-    refused_errors: tuple[type[Exception], ...],
-    log: Log,
+    cursor: Cursor, slice_: VerifiedSlice, *, log: Log
 ) -> tuple[AccessCheck, ...]:
-    """Two reads that must fail, then four counts that must match the slice.
-
-    The refusals come first, so the same session then shows the reader can
-    read: a refusal cannot come from a session that reads nothing. A refused
-    read must fail with a permission error class. Any other error stops the
-    step, because the check would not show what it claims.
-    """
+    """Four counts as the reader that must match the slice."""
     checks: list[AccessCheck] = []
-    for fq_name in REFUSED_TABLES:
-        try:
-            cursor.execute(probe_statement(fq_name))
-            cursor.fetchmany(1)
-        except refused_errors as exc:
-            if (name := refusal_class(exc)) not in REFUSAL_CLASSES:
-                raise StageBError(
-                    f"the read of {fq_name} failed with {name or 'no error class'}, "
-                    "not a permission error"
-                ) from exc
-            outcome: Literal["allowed", "refused"] = "refused"
-        else:
-            outcome = "allowed"
-        log(f"access {fq_name} {outcome} (expected refused)")
-        checks.append(AccessCheck(fq_name, "refused", outcome, None))
     for table, _ in slice_.files():
         cursor.execute(count_statement(table.fq_name))
         rows = cursor.fetchmany(2)
         count = rows[0][0] if len(rows) == 1 and len(rows[0]) == 1 else None
         if type(count) is not int:
             raise InfraError(f"count(*) on {table.fq_name} returned no single number")
-        check = AccessCheck(
-            table.fq_name, "allowed", "allowed", count == table.row_count
-        )
-        verdict = "match" if check.ok else "mismatch"
-        log(f"access {table.fq_name} allowed count {verdict}")
+        check = AccessCheck(table.fq_name, count == table.row_count)
+        verdict = "match" if check.count_match else "mismatch"
+        log(f"access {table.fq_name} count {verdict}")
         checks.append(check)
     return tuple(checks)
 
 
 def run_access(
-    ports: WindowPorts,
-    slice_: VerifiedSlice,
-    refused_errors: tuple[type[Exception], ...],
-    reader: uuid.UUID,
+    ports: WindowPorts, slice_: VerifiedSlice, reader: uuid.UUID
 ) -> AccessResult:
-    """Step c. ``connect`` must sign in as the reader and confirm it first.
-
-    Before the reservation the operator proves both refused tables exist, so
-    a refused read cannot mean a missing table.
-    """
+    """Step c. ``connect`` must sign in as the reader and confirm it first."""
     for table, _ in slice_.files():
         count_statement(table.fq_name)
-    for fq_name in REFUSED_TABLES:
-        probe_statement(fq_name)
     ports.operator.confirm_not_reader(reader)
     ports.log(f"access {OPERATOR_CONFIRMED}")
-    for fq_name in REFUSED_TABLES:
-        if not ports.operator.table_exists(fq_name):
-            raise StageBError(
-                f"{fq_name} does not exist; its refusal would prove nothing"
-            )
-        ports.log(f"access {fq_name} exists, as read by the operator")
     checks, spend = _windowed(
         ports,
         "access",
         ACCESS_BOUND_MICROS,
         ACCESS_WINDOW_S,
-        lambda cursor: check_access(
-            cursor, slice_, refused_errors=refused_errors, log=ports.log
-        ),
+        lambda cursor: check_access(cursor, slice_, log=ports.log),
     )
     return AccessResult(checks, spend)
 
@@ -868,7 +809,7 @@ _OPEN_STATUSES = [
 
 
 class SdkOperator:
-    """The operator's SCIM Me and table existence reads. $0, no statement."""
+    """The operator's SCIM Me read. $0, no statement."""
 
     def __init__(self, client: WorkspaceClient) -> None:
         self._client = client
@@ -880,12 +821,6 @@ class SdkOperator:
         names = {me.user_name, me.display_name or ""}
         if READER_NAME in names or (reader is not None and str(reader) in names):
             raise StageBError("SCIM Me names the reader, not the operator")
-
-    def table_exists(self, full_name: str) -> bool:
-        found = self._client.tables.exists(full_name).table_exists
-        if found is None:
-            raise InfraError(f"the existence read of {full_name} returned no answer")
-        return found
 
 
 class SdkWarehouses:
@@ -1115,7 +1050,3 @@ def reader_connect(
         )
 
     return connect
-
-
-REFUSED_ERRORS: tuple[type[Exception], ...] = (dbsql.exc.ServerOperationError,)
-"""The connector error a refused read raises."""

@@ -1,11 +1,11 @@
-"""Stage B on Snowflake: the reuse check (a), the reader (b), the reader's checks (c).
+"""Stage B on Snowflake: the reuse check (a), the reader (b), the reader's counts (c).
 
 Step a reads the four PHARMA_BENCH tables as PHARMA_DEPLOYER and compares each
 one's row count and sorted-row hash with the frozen SLICE.1 parquet file. Step b
 creates the four-table reader role and its service user, with no warehouse.
-Step c signs in as the reader, reads the four tables and checks two refusals.
-Step h, the Q10 (c) recording read, signs in as the reader and records SHOW
-GRANTS TO ROLE <reader> INCLUDE HIERARCHY, with no warehouse and no reserve.
+Step c signs in as the reader and counts the four tables. Nothing here checks
+what else the reader can read: the agent's SQL tool, TableScope, is the scope
+boundary.
 
 Steps a and c run on PHARMA_BENCH_WH. Each reserves its full bound on the round
 ledger before it opens a session, runs one attempt with no retries, suspends the
@@ -33,10 +33,9 @@ import base64
 import binascii
 import contextlib
 import hashlib
-import json
 import stat
 from collections.abc import Callable, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Literal, Protocol, cast
@@ -57,25 +56,7 @@ from pharma_eval.budget import (
 )
 from pharma_eval.q1_slice import SLICE_TABLES, VerifiedSlice
 from pharma_eval.warehouse.config import ConfigError
-from pharma_eval.warehouse.demo import (
-    ACCEPTED_GRANTS,
-    ACCEPTED_ROLES,
-    ACCEPTED_SHARE_GRANTS,
-    ACCOUNT_SQL,
-    DATABASES_SQL,
-    METADATA_TIMEOUT_S,
-    GrantScopeError,
-    HierarchyFixture,
-    HierarchyRecording,
-    ReaderScope,
-    SessionAccount,
-    check_hierarchy_grants,
-    hierarchy_sql,
-    link_hierarchy_grants,
-    pin_session_role,
-    read_session_account,
-    record_hierarchy_read,
-)
+from pharma_eval.warehouse.demo import pin_session_role
 from pharma_eval.warehouse.errors import InfraError
 from pharma_eval.warehouse.principals import (
     SnowflakeCredentials,
@@ -109,10 +90,6 @@ GRANT_ROLES = ("SECURITYADMIN", "PHARMA_DEPLOYER")
 """The only roles that may run step b's object grants, in the order tried."""
 CLEANUP_ANSWER = 44
 """The more-questions.md answer that rules how a partial step b is cleaned up."""
-REFUSED_ROLE = "PHARMA_DATA_READER"
-OUTSIDE_SCHEMA = "CORE"
-OUTSIDE_TABLE = "PRESCRIBER"
-"""A table in PHARMA_BENCH outside the four, in a schema the reader can use."""
 WAREHOUSE_SIZE = "X-Small"
 AUTO_SUSPEND_S = 60
 
@@ -126,6 +103,8 @@ column as NUMBER(10,0), RAW_3P.RXT_WKLY's TRX_QTY and NRX_QTY among them, and
 every STRING column as VARCHAR, which DESCRIBE shows at its 16777216 maximum."""
 _PYTHON_TYPES: dict[str, type] = {"STRING": str, "INT": int, "DATE": date}
 
+METADATA_TIMEOUT_S = 20
+"""The limit on each $0 metadata statement, such as SHOW or DESCRIBE."""
 STATEMENT_TIMEOUT_S = 60
 """The limit on each priced statement, and the session's own
 STATEMENT_TIMEOUT_IN_SECONDS, which also bounds the two role-pin statements."""
@@ -139,21 +118,11 @@ MICROS_PER_SECOND = 750
 MICROS_PER_STATEMENT = 135_000
 """Each priced statement is priced at 180 s: the 60 s timeout plus 120 s."""
 STEP_A_STATEMENTS = 8
-STEP_C_STATEMENTS = 6
-HIERARCHY_SQL = hierarchy_sql(READER_ROLE)
-STEP_H_PLAN = (
-    f"SHOW WAREHOUSES LIKE '{WAREHOUSE}'",
-    ACCOUNT_SQL,
-    HIERARCHY_SQL,
-    DATABASES_SQL,
-    f"SHOW WAREHOUSES LIKE '{WAREHOUSE}'",
-)
-"""What step h sends after the reader's sign-in, its identity read included
-in neither. The account read is counted here (R6). The databases read links
-each share holder to its imported database (rvq Q10 (c) (1))."""
-STEP_H_STATEMENTS = PIN_STATEMENTS + 1 + len(STEP_H_PLAN)
+STEP_C_STATEMENTS = 4
 STEP_A_MICROS = STEP_A_STATEMENTS * MICROS_PER_STATEMENT
-STEP_C_MICROS = STEP_C_STATEMENTS * MICROS_PER_STATEMENT
+STEP_C_MICROS = 810_000
+"""A 1080 s window. Four statements' price, 720 s, is shorter than the two
+sessions' worst case, so the bound is set by the window instead."""
 SNOWFLAKE_ROUND_CAP_MICROS = 10_000_000
 DATABRICKS_ROUND_CAP_MICROS = 25_000_000
 OPERATION_A = "demo-round:stage-b:snowflake:a"
@@ -168,10 +137,6 @@ SUSPEND_WAIT_S = (
 """The ALTER, the poll deadline, the sleep that can carry past it, and the poll
 after that sleep."""
 
-ERRNO_NOT_AUTHORIZED = 2003
-"""Object does not exist or not authorized."""
-ERRNO_ROLE_NOT_GRANTED = 3013
-"""Requested role is not assigned to the executing user (SQLSTATE 42501)."""
 TIMEOUT_ERRNOS = frozenset({604, 630})
 """Canceled by the client's timeout, or by the statement timeout. The spend of a
 canceled statement is not known, so either one is a fault, not a refusal."""
@@ -212,12 +177,12 @@ class WindowPlan:
         return self.priced_window_s - SUSPEND_WAIT_S - RESUME_ALLOWANCE_S
 
 
-PLAN_A = WindowPlan(1, 7, STEP_A_STATEMENTS, STEP_A_MICROS)
-"""One operator session. Metadata: identity, SHOW WAREHOUSES, 4 DESCRIBE TABLE
-and SHOW TABLES. Priced: 4 COUNT(*) and 4 contract-column SELECTs."""
+PLAN_A = WindowPlan(1, 6, STEP_A_STATEMENTS, STEP_A_MICROS)
+"""One operator session. Metadata: identity, SHOW WAREHOUSES and 4 DESCRIBE
+TABLE. Priced: 4 COUNT(*) and 4 contract-column SELECTs."""
 PLAN_C = WindowPlan(2, 3, STEP_C_STATEMENTS, STEP_C_MICROS)
 """Operator and reader sessions. Metadata: two identities and SHOW WAREHOUSES.
-Priced: the outside SELECT, 4 COUNT(*) and USE ROLE."""
+Priced: 4 COUNT(*)."""
 
 if STEP_A_MICROS + STEP_C_MICROS > SNOWFLAKE_ROUND_CAP_MICROS:
     raise AssertionError("the planned Snowflake bounds exceed the round cap")
@@ -264,7 +229,7 @@ class Statement:
     role: str
     sql: str
     query_id: str | None
-    outcome: Literal["ok", "refused", "error"]
+    outcome: Literal["ok", "error"]
     errno: int | None = None
 
 
@@ -304,7 +269,7 @@ Verdict = Literal["pass", "fail", "stop", "fault"]
 
 @dataclass
 class StepReport:
-    step: Literal["a", "b", "c", "h"]
+    step: Literal["a", "b", "c"]
     verdict: Verdict = "stop"
     reason: str | None = None
     reserved_micros: int = 0
@@ -612,7 +577,7 @@ class Session:
         self,
         sql: str,
         query_id: str | None,
-        outcome: Literal["ok", "refused", "error"],
+        outcome: Literal["ok", "error"],
         errno: int | None = None,
     ) -> Statement:
         entry = Statement(self.user, self.role, sql, query_id, outcome, errno)
@@ -651,31 +616,6 @@ class Session:
             ) from error
         self._log(text, query_id, "ok")
         return [dict(zip(names, row, strict=True)) for row in values]
-
-    def refused(self, sql: str, errno: int) -> Statement:
-        """Send sql and require the refusal errno. Success is a failed check."""
-        _check_deadline(self._clock, self._deadline, STATEMENT_TIMEOUT_S, repr(sql))
-        try:
-            _, _, query_id = self._send(sql, STATEMENT_TIMEOUT_S)
-        except sf.ProgrammingError as error:
-            got: int | None = error.errno
-            if got == errno:
-                return self._log(sql, _qid(error), "refused", got)
-            self._log(sql, _qid(error), "error", got)
-            if got in TIMEOUT_ERRNOS:
-                raise StageBFault(
-                    f"{self.role}: {sql!r} timed out: {_driver_error(error)}"
-                ) from error
-            raise StageBStop(
-                f"{self.role}: {sql!r} was refused with errno {got}, not {errno}"
-            ) from error
-        except (sf.Error, SessionRenewalStop) as error:
-            self._log(sql, _qid(error), "error", getattr(error, "errno", None))
-            raise StageBFault(
-                f"{self.role}: {sql!r} failed: {_driver_error(error)}"
-            ) from error
-        self._log(sql, query_id, "ok")
-        raise StageBStop(f"{self.role}: {sql!r} succeeded; it must be refused")
 
 
 def _check_deadline(
@@ -960,7 +900,6 @@ def run_step_a(  # noqa: C901 - one branch per ruled outcome
         )
         check_warehouse_idle(session, allow_started=True)
         problems = _describe_problems(session, targets)
-        report.notes.append(f"outside table for the deny check: {_outside(session)}")
         if problems:
             report.notes.append("a table's columns differ, so no table was read")
         for target in [] if problems else targets:
@@ -1050,19 +989,6 @@ def _describe_problems(
                 f"{target.describe()}"
             )
     return problems
-
-
-def _outside(session: Session) -> str:
-    """The deny check's table exists, seen with no warehouse as PHARMA_DEPLOYER."""
-    schema = f"{DATABASE}.{OUTSIDE_SCHEMA}"
-    rows = _models(
-        NamedRow,
-        session.rows(f"SHOW TABLES LIKE '{OUTSIDE_TABLE}' IN SCHEMA {schema}"),
-        "SHOW TABLES",
-    )
-    if len(_exact(rows, OUTSIDE_TABLE)) != 1:
-        raise StageBStop(f"{schema}.{OUTSIDE_TABLE} was not found exactly once")
-    return f"{schema}.{OUTSIDE_TABLE}"
 
 
 SESSION_PARAMETERS = {"STATEMENT_TIMEOUT_IN_SECONDS": STATEMENT_TIMEOUT_S}
@@ -1172,20 +1098,33 @@ def check_private_key(path: Path, repo: Path) -> None:
         raise StageBStop(f"the reader's private key has mode {mode:o}, not 600")
 
 
-def reader_scope() -> ReaderScope:
-    """The ten grants of the reader role. The account part is not used."""
-    endpoint = SnowflakeEndpoint("<account_locator>", WAREHOUSE, DATABASE)
-    return ReaderScope.snowflake(endpoint, SnowflakeNames(DEFAULT_NAMES, DATABASE))
-
-
 GrantKey = tuple[str, str, str]
 """(privilege, granted_on, name), as SHOW GRANTS TO ROLE lists a grant."""
+
+
+def reader_grants() -> frozenset[GrantKey]:
+    """The ten grants of the reader role, named from the committed contract.
+
+    USAGE on the warehouse, the database and the four tables' schemas, and
+    SELECT on the four tables, in Snowflake's upper case.
+    """
+    names = SnowflakeNames(DEFAULT_NAMES, DATABASE)
+    tables = [names.snowflake_name(fq) for fq in SLICE_TABLES]
+    schemas = {table.rsplit(".", 1)[0] for table in tables}
+    return frozenset(
+        {
+            ("USAGE", "WAREHOUSE", WAREHOUSE),
+            ("USAGE", "DATABASE", DATABASE),
+            *(("USAGE", "SCHEMA", schema) for schema in schemas),
+            *(("SELECT", "TABLE", table) for table in tables),
+        }
+    )
 
 
 def planned_grants() -> list[tuple[GrantKey, str]]:
     """The ten reader grants: warehouse, database, schemas, then tables."""
     order = {"WAREHOUSE": 0, "DATABASE": 1, "SCHEMA": 2, "TABLE": 3}
-    allowed = sorted(reader_scope().allowed, key=lambda g: (order[g[1]], g[2]))
+    allowed = sorted(reader_grants(), key=lambda g: (order[g[1]], g[2]))
     return [
         (key, f"GRANT {key[0]} ON {key[1]} {key[2]} TO ROLE {READER_ROLE}")
         for key in allowed
@@ -1394,7 +1333,7 @@ def _grant_problem(session: Session, role: str) -> str | None:
             (g.privilege, g.granted_on) for g in own
         }:
             return f"{role} does not hold MANAGE GRANTS on the account"
-    objects = sorted({(on_type, name) for _, on_type, name in reader_scope().allowed})
+    objects = sorted({(on_type, name) for _, on_type, name in reader_grants()})
     not_owned = []
     for on_type, name in objects:
         grants = _models(
@@ -1479,38 +1418,32 @@ def _role_grants(session: Session) -> list[RoleGrantRow]:
     )
 
 
-_NOTHING_DONE = {"b": "Nothing was created", "h": "Nothing was read"}
-
-
 def _check_no_compute(
-    observer: Session,
-    report: StepReport,
-    when: Literal["before", "after"],
-    step: Literal["b", "h"] = "b",
+    observer: Session, report: StepReport, when: Literal["before", "after"]
 ) -> bool:
-    """Before and after steps b and h: the warehouse is suspended.
+    """Before and after step b: the warehouse is suspended.
 
-    Neither step reserves, so a warehouse that is not suspended, or a state
+    Step b reserves nothing, so a warehouse that is not suspended, or a state
     that cannot be read, is compute no bound priced. That is a fault. Returns
     whether the warehouse was suspended.
     """
     try:
         row = warehouse_state(observer)
     except (StageBStop, StageBFault) as error:
-        problem = f"the {WAREHOUSE} state {when} step {step} could not be read: {error}"
+        problem = f"the {WAREHOUSE} state {when} step b could not be read: {error}"
     else:
         if row.state == "SUSPENDED" and not (row.running or row.queued):
             return True
         problem = (
             f"{WAREHOUSE} is {row.state} with {row.running} running and "
-            f"{row.queued} queued {when} step {step}"
+            f"{row.queued} queued {when} step b"
         )
     text = (
-        f"{problem}: unpriced compute, needs reconciliation. Step {step} holds "
+        f"{problem}: unpriced compute, needs reconciliation. Step b holds "
         "no reservation, so the ledger has no charge open for it"
     )
     if when == "before":
-        text += f". {_NOTHING_DONE[step]}"
+        text += ". Nothing was created"
     report.reason = text if report.reason is None else f"{report.reason}. {text}"
     report.verdict = "fault"
     return False
@@ -1523,11 +1456,11 @@ def _check_role_grants(grants: list[RoleGrantRow], report: StepReport) -> None:
     grantor, as after a grant role switch, is allowed and noted.
     """
     found = {g.key for g in grants}
-    if found != reader_scope().allowed:
+    planned = reader_grants()
+    if found != planned:
         raise StageBStop(
             f"{READER_ROLE} grants are not the ten: extra "
-            f"{sorted(found - reader_scope().allowed)}, missing "
-            f"{sorted(reader_scope().allowed - found)}"
+            f"{sorted(found - planned)}, missing {sorted(planned - found)}"
         )
     if any(g.grant_option or g.grantee_name != READER_ROLE for g in grants):
         raise StageBStop(
@@ -1638,12 +1571,10 @@ def run_step_c(
     connect_reader: Callable[[], SfConnection],
     clock: Clock,
 ) -> StepReport:
-    """As the reader: the outside-table refusal, the four counts, the role refusal.
+    """As the reader: count each of the four tables in one session.
 
-    The deny check runs in the ruled order. Step a confirmed the outside table
-    exists. Here the reader's SELECT on it must fail with errno 2003, and then
-    a SELECT on each of the four tables in the same session must succeed.
-    USE ROLE PHARMA_DATA_READER must fail with errno 3013.
+    Each count must match the frozen slice. Nothing here checks what else the
+    reader can read.
     """
     report = StepReport("c")
     try:
@@ -1678,9 +1609,6 @@ def run_step_c(
             deadline=deadline,
             user=READER_USER,
         )
-        outside = f"{DATABASE}.{OUTSIDE_SCHEMA}.{OUTSIDE_TABLE}"
-        deny = f"SELECT COUNT(*) FROM {outside}"  # noqa: S608
-        reader.refused(deny, ERRNO_NOT_AUTHORIZED)
         for target in targets:
             count = _single_count(
                 reader.rows(
@@ -1690,7 +1618,6 @@ def run_step_c(
                 target.snowflake_name,
             )
             report.tables.append(_count_check(target, count))
-        reader.refused(f"USE ROLE {REFUSED_ROLE}", ERRNO_ROLE_NOT_GRANTED)
     except StageBFault as error:
         fault = str(error)
     except StageBStop as error:
@@ -1721,129 +1648,3 @@ def _count_check(target: SliceTarget, count: int) -> TableCheck:
     return TableCheck(
         target.snowflake_name, target.expected_rows, count, None, None, problem
     )
-
-
-# --- step h: the Q10 (c) hierarchy recording read ------------------------------
-
-
-@dataclass(frozen=True)
-class StepH:
-    """Step h's report and, when the record half passed, the fixture to write."""
-
-    report: StepReport
-    fixture: HierarchyFixture | None
-
-
-_HIDDEN = (
-    "the step's record would name the session's account, so it holds no text "
-    "from the read and no fixture is written"
-)
-
-
-def session_account(session: Session) -> SessionAccount:
-    """CURRENT_ACCOUNT() and CURRENT_ACCOUNT_NAME(), never shown.
-
-    demo.read_session_account through the logged session. A read of any other
-    shape stops, and the error gives the shape only.
-    """
-    try:
-        return read_session_account(session.rows)
-    except GrantScopeError as error:
-        raise StageBStop(str(error)) from None
-
-
-def _hierarchy_verdict(
-    recording: HierarchyRecording, report: StepReport
-) -> tuple[Literal["pass", "stop"], str | None]:
-    """The check half, after the rows are safe to write. Notes the roles the
-    read reaches but lists no grants for (R4), whenever the links hold."""
-    scope = reader_scope()
-    try:
-        read = link_hierarchy_grants(recording, scope=scope, reader=READER_ROLE)
-    except GrantScopeError as error:
-        return "stop", str(error)
-    report.notes.append(f"held, no grants listed: {', '.join(read.held_no_grants)}")
-    report.notes.append(f"linked shares: {', '.join(read.shares)}")
-    try:
-        check_hierarchy_grants(
-            scope, read, ACCEPTED_GRANTS, ACCEPTED_ROLES, ACCEPTED_SHARE_GRANTS
-        )
-    except GrantScopeError as error:
-        return "stop", str(error)
-    return "pass", None
-
-
-def _record_hierarchy(
-    reader: Session, report: StepReport, account: SessionAccount
-) -> HierarchyFixture | None:
-    try:
-        recording = record_hierarchy_read(
-            reader.rows, account=account, reader=READER_ROLE
-        )
-    except GrantScopeError as error:
-        report.verdict, report.reason = "stop", str(error)
-        return None
-    report.notes.append(
-        f"recorded {len(recording.rows)} rows and {len(recording.databases)} databases"
-    )
-    verdict, reason = _hierarchy_verdict(recording, report)
-    report.verdict, report.reason = verdict, reason
-    fixture = HierarchyFixture(
-        source=f"{HIERARCHY_SQL} and {DATABASES_SQL}, Stage B step h, as {READER_USER}",
-        rows=list(recording.rows),
-        databases=list(recording.databases),
-        verdict=verdict,
-        reason=reason,
-    )
-    return fixture
-
-
-def _hidden(step: StepH, account: SessionAccount | None) -> StepH:
-    """rvq B: nothing that names either account value leaves the step."""
-    if account is None:
-        return step
-    texts = [json.dumps(asdict(step.report), default=str)]
-    if step.fixture is not None:
-        texts.append(step.fixture.model_dump_json())
-    if not any(account.named_in(text) for text in texts):
-        return step
-    verdict: Verdict = "fault" if step.report.verdict == "fault" else "stop"
-    return StepH(StepReport("h", verdict=verdict, reason=_HIDDEN), None)
-
-
-def run_step_h(*, connect_reader: Callable[[], SfConnection]) -> StepH:
-    """As the reader: record the hierarchy grants, then check them.
-
-    Reserves nothing and needs no warehouse: the warehouse must be suspended
-    before and after. The rows are recorded, the account placed and scanned,
-    before the type, completeness, link and acceptance checks run, so a check
-    that stops still leaves its rows. A refusal stops at exit 3. The account
-    is read first, so even a failed hierarchy read is scanned for it.
-    """
-    report = StepReport("h")
-    try:
-        reader = Session.open(
-            connect_reader, READER_ROLE, "reader", report, user=READER_USER
-        )
-    except StageBStop as error:
-        report.reason = f"nothing read: {error}"
-        return StepH(report, None)
-    except StageBFault as error:
-        report.verdict, report.reason = "fault", f"nothing read: {error}"
-        return StepH(report, None)
-    account: SessionAccount | None = None
-    fixture: HierarchyFixture | None = None
-    try:
-        if not _check_no_compute(reader, report, "before", "h"):
-            return StepH(report, None)
-        try:
-            account = session_account(reader)
-            fixture = _record_hierarchy(reader, report, account)
-        except StageBStop as error:
-            report.verdict, report.reason = "stop", str(error)
-        except StageBFault as error:
-            report.verdict, report.reason = "fault", str(error)
-        _check_no_compute(reader, report, "after", "h")
-    finally:
-        reader.close()
-    return _hidden(StepH(report, fixture), account)

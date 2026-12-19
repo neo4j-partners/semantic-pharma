@@ -125,8 +125,8 @@ RUNTIME_INPUTS = {
 # B3 is cancelled. SF-004 moved the pin for the Snowflake sign-in names in
 # principals.yaml, and SF-018 moved it for the deployer entry there. The billed
 # multiplier in eval/config/harness.yaml moved it again. SLICE.4 (7781bbd3)
-# moved it for the new eval/config/principals-demo.yaml, which a SLICE.4 test
-# pins to a fresh build from principals.yaml.
+# moved it for the new eval/config/principals-demo.yaml, which a test in
+# demo/test_snowflake_session.py pins to a fresh build from principals.yaml.
 RUNTIME_LAYER = "3b9d3d9e25ace8d11199b77e1433a6d1ebc7f044be132dcadc88c0b39436c838"
 
 

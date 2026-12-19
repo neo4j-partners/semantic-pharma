@@ -1,4 +1,4 @@
-"""Stage B on Snowflake against a fake account: steps a, b, c and h, offline.
+"""Stage B on Snowflake against a fake account: steps a, b and c, offline.
 
 The fake account answers each statement the way the connector would, with the
 connector's Python types: NUMBER(38,0) and NUMBER(10,0) as int, NUMBER(18,6) as
@@ -34,19 +34,8 @@ from pharma_eval.q1_slice import (
     VerifiedSlice,
     load_catalog,
 )
-from pharma_eval.warehouse import accepted_rows
 from pharma_eval.warehouse import stage_b_snowflake as stage_b
-from pharma_eval.warehouse.demo import (
-    ACCOUNT_PLACEHOLDER,
-    ACCOUNT_SQL,
-    CHECK_SESSION_ROLES,
-    DATABASES_SQL,
-    DROP_SECONDARY_ROLES,
-    HIERARCHY_COLUMNS,
-    METADATA_TIMEOUT_S,
-    AcceptedRole,
-    AcceptedShareGrant,
-)
+from pharma_eval.warehouse.demo import CHECK_SESSION_ROLES, DROP_SECONDARY_ROLES
 from pharma_eval.warehouse.principals import SnowflakeCredentials, SnowflakeEndpoint
 from pharma_eval.warehouse.stage_b_snowflake import (
     DATABRICKS_ROUND_CAP_MICROS,
@@ -61,8 +50,6 @@ from pharma_eval.warehouse.stage_b_snowflake import (
     STEP_A_MICROS,
     STEP_A_ROLE,
     STEP_C_MICROS,
-    STEP_H_PLAN,
-    STEP_H_STATEMENTS,
     Clock,
     PublicKey,
     StageBStop,
@@ -73,7 +60,6 @@ from pharma_eval.warehouse.stage_b_snowflake import (
     run_step_a,
     run_step_b,
     run_step_c,
-    run_step_h,
     slice_targets,
 )
 from pharma_eval.warehouse_names import TABLES_CONTRACT, SnowflakeNames
@@ -84,7 +70,7 @@ URL = "https://acct.snowflakecomputing.com"
 OPS_USER = "OPS_USER"
 NO_SECONDARY = '{"roles":"","value":""}'
 SMALL_ROWS = (3, 2, 2, 1)
-OUTSIDE = "PHARMA_BENCH.CORE.PRESCRIBER"
+
 OTHER_LEG = "another leg holds an open charge on the round ledger"
 OWN_LEG = "a Snowflake step is unsettled on the round ledger"
 INSUFFICIENT_PRIVILEGES = 3001
@@ -115,61 +101,6 @@ _ROWS: dict[str, list[tuple[object, ...]]] = {
     "pharma_demo.ref.chnl": [("R", "Retail")],
 }
 _ARROW = {"STRING": pa.string(), "DATE": pa.date32(), "INT": pa.int64()}
-LOCATOR = "XY12345"
-ACCOUNT_NAME = "PHARMA_TEST_ACCOUNT"
-PUBLIC_FIXTURE = Path(__file__).parent / "fixtures" / "snowflake_public_grants.json"
-DATABASES_FIXTURE = (
-    Path(__file__).parent / "fixtures" / "snowflake_reader_databases.json"
-)
-DATABASE_COLUMNS = ("created_on", "name", "origin", "owner", "kind")
-SAMPLE_SHARE = "SAMPLE_DATA"
-
-
-def _grant(holder: str, privilege: str, on_type: str, name: str) -> dict[str, object]:
-    """One SHOW GRANTS row as the connector returns it, all eight columns."""
-    return {
-        "created_on": datetime(2026, 12, 19, tzinfo=UTC),
-        "privilege": privilege,
-        "granted_on": on_type,
-        "name": name,
-        "granted_to": "ROLE",
-        "grantee_name": holder,
-        "grant_option": "false",
-        "granted_by": "ACCOUNTADMIN",
-    }
-
-
-def _databases() -> list[dict[str, object]]:
-    """SHOW DATABASES as the reader, with raw provider parts in each origin."""
-    rows = json.loads(DATABASES_FIXTURE.read_text())["rows"]
-    return [
-        {
-            "created_on": datetime(2026, 12, 19, tzinfo=UTC),
-            "name": r["name"],
-            "origin": r["origin"].replace("<other>", "PROVIDER"),
-            "owner": "",
-            "kind": r["kind"],
-        }
-        for r in rows
-    ]
-
-
-def _hierarchy_rows() -> list[dict[str, object]]:
-    """The reader's ten step b grants and the 262 Stage A PUBLIC rows, the
-    ACCOUNT rows naming the session's locator."""
-    public = json.loads(PUBLIC_FIXTURE.read_text())["rows"]
-    return [
-        *(_grant(READER_ROLE, *key) for key in sorted(stage_b.reader_scope().allowed)),
-        *(
-            _grant(
-                r["grantee"],
-                r["privilege"],
-                r["on_type"],
-                LOCATOR if r["on_type"] == "ACCOUNT" else r["on_name"],
-            )
-            for r in public
-        ),
-    ]
 
 
 # --- fakes -----------------------------------------------------------------
@@ -233,7 +164,6 @@ class FakeAccount:
             for name, columns in _contract_columns().items()
         }
         self.counts: dict[str, int] = {}
-        self.outside_readable = False
         self.roles: set[str] = set()
         self.users: dict[str, dict[str, str]] = {}
         self.user_role_grants: list[tuple[str, str]] = []
@@ -246,12 +176,6 @@ class FakeAccount:
         self.object_owner = "PHARMA_DEPLOYER"
         self.grant_limit: dict[str, int] = {}
         """A role here may make this many object grants, then each is refused."""
-        self.account_values: tuple[Any, ...] = (LOCATOR, ACCOUNT_NAME)
-        """CURRENT_ACCOUNT() and CURRENT_ACCOUNT_NAME() of every session."""
-        self.hierarchy: list[dict[str, object]] = _hierarchy_rows()
-        """What SHOW GRANTS TO ROLE <reader> INCLUDE HIERARCHY lists."""
-        self.databases: list[dict[str, object]] = _databases()
-        """What SHOW DATABASES lists for the reader."""
         self.sees_reader_grants = set(GRANT_ROLES)
         """Roles SHOW GRANTS TO ROLE <reader> lists the object grants for.
 
@@ -286,11 +210,11 @@ class FakeAccount:
                 return reply
         return self._answer(conn, sql)
 
-    def _session_read(  # noqa: PLR0911 - one branch per session statement
+    def _session_read(
         self, conn: FakeConnection, sql: str
     ) -> tuple[list[str], list[tuple[Any, ...]]] | None:
-        """The exact session statements: the pins, who and where, and step h's
-        hierarchy read. None for any other statement."""
+        """The exact session statements: the pins and who. None for any other
+        statement."""
         if sql == DROP_SECONDARY_ROLES:
             return ["status"], [("ok",)]
         if sql == CHECK_SESSION_ROLES:
@@ -301,19 +225,9 @@ class FakeAccount:
             user = self.reported_user.get(conn.role, conn.user)
             role = self.reported_role.get(conn.role, conn.role)
             return ["CURRENT_USER()", "CURRENT_ROLE()"], [(user, role)]
-        if sql == ACCOUNT_SQL:
-            names = [f"CURRENT_ACCOUNT_{i}()" for i in range(len(self.account_values))]
-            return names, [self.account_values]
-        if sql == stage_b.HIERARCHY_SQL:
-            shown = ["created_on", *GRANT_COLUMNS]
-            return shown, [tuple(r.get(c) for c in shown) for r in self.hierarchy]
-        if sql == DATABASES_SQL:
-            return list(DATABASE_COLUMNS), [
-                tuple(r.get(c) for c in DATABASE_COLUMNS) for r in self.databases
-            ]
         return None
 
-    def _answer(  # noqa: C901, PLR0911 - one branch per statement kind
+    def _answer(  # noqa: PLR0911 - one branch per statement kind
         self, conn: FakeConnection, sql: str
     ) -> tuple[list[str], list[tuple[Any, ...]]]:
         if (read := self._session_read(conn, sql)) is not None:
@@ -329,17 +243,13 @@ class FakeAccount:
             return ["name", "type", "kind", "null?"], [
                 (name, sql_type, "COLUMN", "Y") for name, sql_type in columns
             ]
-        if sql.startswith("SHOW TABLES LIKE 'PRESCRIBER' IN SCHEMA PHARMA_BENCH.CORE"):
-            return ["created_on", "name", "kind"], [("t", "PRESCRIBER", "TABLE")]
         if sql.startswith("SELECT COUNT(*) FROM "):
-            return self._count(conn, sql.removeprefix("SELECT COUNT(*) FROM "))
+            return self._count(sql.removeprefix("SELECT COUNT(*) FROM "))
         if sql.startswith('SELECT "'):
             self.state = "STARTED"
             return _selected_names(sql), list(
                 reversed(self.tables[sql.rsplit(" FROM ", 1)[1]])
             )
-        if sql.startswith("USE ROLE "):
-            raise _refusal(stage_b.ERRNO_ROLE_NOT_GRANTED)
         if sql.startswith("GRANT ") and not sql.startswith("GRANT ROLE "):
             return self._grant(conn, sql)
         if (
@@ -384,11 +294,7 @@ class FakeAccount:
         row = (stage_b.WAREHOUSE, self.state, "STANDARD", "X-Small", 0, 0, 60, "true")
         return names, [row]
 
-    def _count(
-        self, conn: FakeConnection, table: str
-    ) -> tuple[list[str], list[tuple[Any, ...]]]:
-        if table == OUTSIDE and conn.role == READER_ROLE and not self.outside_readable:
-            raise _refusal(stage_b.ERRNO_NOT_AUTHORIZED)
+    def _count(self, table: str) -> tuple[list[str], list[tuple[Any, ...]]]:
         self.state = "STARTED"
         count = self.counts.get(table, len(self.tables.get(table, [])))
         return ["COUNT(*)"], [(count,)]
@@ -659,8 +565,8 @@ def _priced(account: FakeAccount, role: str) -> list[str]:
 
 
 def test_each_step_worst_case_fits_its_priced_window() -> None:
-    assert (PLAN_A.worst_case_s, PLAN_A.priced_window_s) == (1120, 1440)
-    assert (PLAN_C.worst_case_s, PLAN_C.priced_window_s) == (1070, 1080)
+    assert (PLAN_A.worst_case_s, PLAN_A.priced_window_s) == (1100, 1440)
+    assert (PLAN_C.worst_case_s, PLAN_C.priced_window_s) == (950, 1080)
     assert STEP_A_MICROS + STEP_C_MICROS <= SNOWFLAKE_ROUND_CAP_MICROS
     assert (STEP_A_MICROS, STEP_C_MICROS) == (1_080_000, 810_000)
     assert DATABRICKS_ROUND_CAP_MICROS == 25_000_000
@@ -704,7 +610,7 @@ def test_step_a_passes_and_settles_at_the_bound(
     identity, *checks = report.statements
     assert identity.sql == "SELECT CURRENT_USER(), CURRENT_ROLE()"
     assert all(s.user == OPS_USER and s.role == STEP_A_ROLE for s in checks)
-    assert f"outside table for the deny check: {OUTSIDE}" in report.notes
+
     assert len(_priced(account, STEP_A_ROLE)) == stage_b.STEP_A_STATEMENTS
     assert not any("*" in s for s in _priced(account, STEP_A_ROLE) if "COUNT" not in s)
 
@@ -848,19 +754,6 @@ def test_step_a_stops_when_the_operator_cannot_read_a_table(
     _settled_at_bound(ledger, report, STEP_A_MICROS)
     assert URL not in _record(report)
     assert _priced(account, STEP_A_ROLE) == []
-
-
-def test_step_a_stops_when_the_outside_table_is_missing(
-    ledger: Ledger, frozen: VerifiedSlice, account: FakeAccount
-) -> None:
-    account.replies["SHOW TABLES LIKE"] = (["name"], [("PRESCRIBERS",)])
-
-    report = _step_a(ledger, frozen, account)
-
-    assert report.verdict == "fail"
-    assert "PHARMA_BENCH.CORE.PRESCRIBER was not found exactly once" in str(
-        report.reason
-    )
 
 
 @pytest.mark.parametrize("state", ["RESUMING", "SUSPENDING"])
@@ -1088,7 +981,6 @@ def test_step_a_driver_faults_exit_2_and_leave_the_reservation_open(
     [
         pytest.param("reader", _driver_down(), id="reader-sign-in"),
         pytest.param("SELECT COUNT(*) FROM PHARMA_BENCH.CORE.PRODUCT", _refusal(604)),
-        pytest.param("USE ROLE", _driver_down(), id="use-role"),
     ],
 )
 def test_step_c_driver_faults_exit_2_and_leave_the_reservation_open(
@@ -1210,7 +1102,7 @@ def test_step_b_precheck_covers_all_ten_objects_before_any_create(
         for q in sql[:first_create]
         if q.startswith("SHOW GRANTS ON ")
     }
-    assert shown_on == {(on, name) for _, on, name in stage_b.reader_scope().allowed}
+    assert shown_on == {(on, name) for _, on, name in stage_b.reader_grants()}
     assert sql.index(f'SHOW GRANTS TO USER "{OPS_USER}"') < first_create
     assert sql.index("SHOW GRANTS TO ROLE SECURITYADMIN") < first_create
 
@@ -1294,7 +1186,7 @@ def test_step_b_precheck_quotes_what_each_object_owner_check_saw(
 
     report = _step_b(account, public_key)
 
-    objects = {(on, name) for _, on, name in stage_b.reader_scope().allowed}
+    objects = {(on, name) for _, on, name in stage_b.reader_grants()}
     said = f"PHARMA_DEPLOYER does not own {len(objects)} objects"
     assert said in str(report.reason)
     assert "owned by ['SYSADMIN']" in str(report.reason)
@@ -1893,7 +1785,7 @@ def test_step_b_a_running_warehouse_after_is_unpriced_compute(
 # --- step c ------------------------------------------------------------------
 
 
-def test_step_c_runs_the_deny_check_in_the_ruled_order_and_passes(
+def test_step_c_counts_the_four_tables_as_the_reader_and_passes(
     ledger: Ledger, frozen: VerifiedSlice, account: FakeAccount
 ) -> None:
     report = _step_c(ledger, frozen, account)
@@ -1903,12 +1795,10 @@ def test_step_c_runs_the_deny_check_in_the_ruled_order_and_passes(
     reader = [s for s in report.statements if s.role == READER_ROLE]
     assert [(s.sql, s.outcome, s.errno) for s in reader] == [
         ("SELECT CURRENT_USER(), CURRENT_ROLE()", "ok", None),
-        (f"SELECT COUNT(*) FROM {OUTSIDE}", "refused", 2003),  # noqa: S608
         ("SELECT COUNT(*) FROM PHARMA_BENCH.RAW_3P.RXT_WKLY", "ok", None),
         ("SELECT COUNT(*) FROM PHARMA_BENCH.BIZ.MKT_DEF_DRIVER", "ok", None),
         ("SELECT COUNT(*) FROM PHARMA_BENCH.CORE.PRODUCT", "ok", None),
         ("SELECT COUNT(*) FROM PHARMA_BENCH.REF.CHNL", "ok", None),
-        ("USE ROLE PHARMA_DATA_READER", "refused", 3013),
     ]
     assert {s.user for s in reader[1:]} == {READER_USER}
     assert len(_priced(account, READER_ROLE)) == stage_b.STEP_C_STATEMENTS
@@ -1927,52 +1817,6 @@ def test_steps_a_and_c_commit_their_two_bounds(
 
     committed = budget.committed_micros(ledger, Service.SNOWFLAKE_SQL)
     assert committed == STEP_A_MICROS + STEP_C_MICROS
-
-
-def test_step_c_fails_when_the_reader_can_read_the_outside_table(
-    ledger: Ledger, frozen: VerifiedSlice, account: FakeAccount
-) -> None:
-    account.outside_readable = True
-
-    report = _step_c(ledger, frozen, account)
-
-    assert (report.verdict, report.exit_code) == ("fail", 1)
-    assert "succeeded; it must be refused" in str(report.reason)
-    _settled_at_bound(ledger, report, STEP_C_MICROS)
-
-
-@pytest.mark.parametrize(
-    ("where", "errno"),
-    [
-        pytest.param(f"SELECT COUNT(*) FROM {OUTSIDE}", 2043, id="deny"),  # noqa: S608
-        pytest.param("USE ROLE", 2003, id="use-role"),
-    ],
-)
-def test_step_c_fails_on_a_refusal_with_another_errno(
-    ledger: Ledger,
-    frozen: VerifiedSlice,
-    account: FakeAccount,
-    where: str,
-    errno: int,
-) -> None:
-    account.errors[where] = _refusal(errno)
-
-    report = _step_c(ledger, frozen, account)
-
-    assert (report.verdict, report.exit_code) == ("fail", 1)
-    assert f"errno {errno}, not" in str(report.reason)
-    assert URL not in _record(report)
-
-
-def test_step_c_fails_when_the_use_role_succeeds(
-    ledger: Ledger, frozen: VerifiedSlice, account: FakeAccount
-) -> None:
-    account.replies["USE ROLE"] = (["status"], [("ok",)])
-
-    report = _step_c(ledger, frozen, account)
-
-    assert report.verdict == "fail"
-    assert "USE ROLE PHARMA_DATA_READER" in str(report.reason)
 
 
 def test_step_c_fails_when_the_reader_cannot_read_one_of_the_four(
@@ -2157,363 +2001,4 @@ def test_check_endpoint_stops_unless_both_name_the_plan(
 
 def test_the_suspend_wait_counts_the_last_poll_and_step_c_fits_its_window() -> None:
     assert stage_b.SUSPEND_WAIT_S == 20 + 240 + 10 + 20 == 290
-    assert (PLAN_C.worst_case_s, PLAN_C.priced_window_s) == (1070, 1080)
-
-
-# --- step h: the Q10 (c) hierarchy recording read ------------------------------
-
-
-def _no_account_values(text: str) -> None:
-    for hidden in (LOCATOR, ACCOUNT_NAME, "snowflakecomputing"):
-        assert hidden.casefold() not in text.casefold()
-
-
-def _step_h(account: FakeAccount) -> stage_b.StepH:
-    step = run_step_h(connect_reader=account.connect_reader)
-    _no_account_values(_record(step.report))
-    if step.fixture is not None:
-        _no_account_values(step.fixture.model_dump_json())
-    return step
-
-
-def _accept_all_roles(monkeypatch: pytest.MonkeyPatch) -> None:
-    roles = tuple(
-        AcceptedRole("Q10 (c)", "PUBLIC", on_type, on_name)
-        for _, on_type, on_name in accepted_rows.Q10_PUBLIC_ROLE_ROWS
-    )
-    monkeypatch.setattr(stage_b, "ACCEPTED_ROLES", roles)
-
-
-def test_step_h_runs_its_plan_as_the_reader_only_and_reserves_nothing(
-    account: FakeAccount,
-) -> None:
-    step = _step_h(account)
-
-    assert [(s.role, s.user, s.warehouse) for s in account.sent] == [
-        (READER_ROLE, READER_USER, stage_b.WAREHOUSE)
-    ] * STEP_H_STATEMENTS
-    assert [s.sql for s in account.sent] == [
-        DROP_SECONDARY_ROLES,
-        CHECK_SESSION_ROLES,
-        "SELECT CURRENT_USER(), CURRENT_ROLE()",
-        *STEP_H_PLAN,
-    ]
-    assert (
-        f"SHOW WAREHOUSES LIKE '{stage_b.WAREHOUSE}'",
-        "SELECT CURRENT_ACCOUNT(), CURRENT_ACCOUNT_NAME()",
-        f"SHOW GRANTS TO ROLE {READER_ROLE} INCLUDE HIERARCHY",
-        "SHOW DATABASES",
-        f"SHOW WAREHOUSES LIKE '{stage_b.WAREHOUSE}'",
-    ) == STEP_H_PLAN
-
-    assert STEP_H_STATEMENTS == stage_b.PIN_STATEMENTS + 1 + len(STEP_H_PLAN) == 8
-    assert [s.sql for s in step.report.statements] == [
-        "SELECT CURRENT_USER(), CURRENT_ROLE()",
-        *STEP_H_PLAN,
-    ]
-    assert all(s.kwargs["_no_retry"] for s in account.sent[2:])
-    assert account.sent[5].kwargs["timeout"] == METADATA_TIMEOUT_S
-    assert account.sent[6].kwargs["timeout"] == METADATA_TIMEOUT_S
-    assert account.connects == [(READER_ROLE, stage_b.WAREHOUSE)]
-    report = step.report
-    assert (report.reserved_micros, report.settled_micros, report.operation) == (
-        0,
-        None,
-        None,
-    )
-    assert [(i.user, i.role) for i in report.identities] == [(READER_USER, READER_ROLE)]
-
-
-def test_step_h_records_the_rows_even_when_the_role_rows_stop(
-    account: FakeAccount,
-) -> None:
-    """ACCEPTED_ROLES ships empty, so the first read stops on the 16 role
-    rows. The fixture still holds every row, placeholdered, and the verdict."""
-    step = _step_h(account)
-
-    assert (step.report.verdict, step.report.exit_code) == ("stop", 3)
-    fixture = step.fixture
-    assert fixture is not None
-    assert len(fixture.rows) == 272
-    assert fixture.verdict == "stop"
-    assert fixture.reason == step.report.reason
-    assert "PUBLIC holds USAGE on DATABASE_ROLE" in str(fixture.reason)
-    assert {r.name for r in fixture.rows if r.granted_on == "ACCOUNT"} == {
-        ACCOUNT_PLACEHOLDER
-    }
-    dumped = json.loads(fixture.model_dump_json())
-    assert set(dumped) == {"source", "rows", "databases", "verdict", "reason"}
-    assert {tuple(row) for row in dumped["rows"]} == {HIERARCHY_COLUMNS}
-    assert [tuple(db) for db in dumped["databases"]] == [("name", "kind", "origin")] * 8
-    assert {db["origin"] for db in dumped["databases"]} == {
-        "",
-        "<other>.<other>.SAMPLE_DATA",
-        "<other>.<other>.SAMPLE_DATA_SNOWFLAKE_SECURE_SHARE_1741023697192",
-    }
-    assert "SHOW DATABASES" in fixture.source
-    assert "recorded 272 rows and 8 databases" in step.report.notes
-    assert any(n.startswith("held, no grants listed:") for n in step.report.notes)
-
-
-def test_step_h_passes_once_the_role_rows_are_accepted(
-    account: FakeAccount, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _accept_all_roles(monkeypatch)
-
-    step = _step_h(account)
-
-    assert (step.report.verdict, step.report.exit_code) == ("pass", 0), (
-        step.report.reason
-    )
-    assert step.fixture is not None
-    assert (step.fixture.verdict, step.fixture.reason) == ("pass", None)
-
-
-def _share_row(privilege: str, on_type: str, name: str) -> dict[str, object]:
-    return {**_grant(SAMPLE_SHARE, privilege, on_type, name), "granted_to": "SHARE"}
-
-
-def test_step_h_stops_on_a_linked_share_row_until_it_is_accepted(
-    account: FakeAccount, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """rvq Q10 (c) (1): PUBLIC uses SNOWFLAKE_SAMPLE_DATA, which SHOW
-    DATABASES shows imported from SAMPLE_DATA, so the share links. Its row
-    still stops until Ryan accepts it row for row."""
-    _accept_all_roles(monkeypatch)
-    account.hierarchy.append(
-        _share_row("USAGE", "DATABASE", "SAMPLE_PUBLIC"),
-    )
-
-    stopped = _step_h(account)
-
-    assert stopped.report.verdict == "stop"
-    assert (
-        f"SAMPLE_DATA holds USAGE on DATABASE SAMPLE_PUBLIC via {READER_ROLE} -> "
-        "PUBLIC -> SNOWFLAKE_SAMPLE_DATA (imported from share SAMPLE_DATA)"
-    ) in str(stopped.report.reason)
-    assert "linked shares: SAMPLE_DATA" in stopped.report.notes
-
-    accepted = (
-        AcceptedShareGrant(
-            "Q10 (c)", SAMPLE_SHARE, "USAGE", "DATABASE", "SAMPLE_PUBLIC"
-        ),
-    )
-    monkeypatch.setattr(stage_b, "ACCEPTED_SHARE_GRANTS", accepted)
-    account.sent.clear()
-
-    step = _step_h(account)
-
-    assert (step.report.verdict, step.report.exit_code) == ("pass", 0), (
-        step.report.reason
-    )
-
-
-def test_step_h_stops_on_a_share_no_database_links(
-    account: FakeAccount, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _accept_all_roles(monkeypatch)
-    account.hierarchy.append(_share_row("USAGE", "DATABASE", "SAMPLE_PUBLIC"))
-    account.databases = [
-        d for d in account.databases if d["name"] != "SNOWFLAKE_SAMPLE_DATA"
-    ]
-
-    step = _step_h(account)
-
-    assert step.report.verdict == "stop"
-    assert str(step.report.reason).startswith("share holders not linked")
-    assert step.fixture is not None
-    assert len(step.fixture.databases or []) == 7
-
-
-def test_step_h_records_a_name_form_stop_for_an_offline_fix(
-    account: FakeAccount, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """rvq A: a holder written without its database stops in the check half,
-    and the rows are still recorded."""
-    _accept_all_roles(monkeypatch)
-    account.hierarchy.append(
-        _grant("CORTEX_USER", "USAGE", "FUNCTION", "SNOWFLAKE.CORTEX.COMPLETE")
-    )
-
-    step = _step_h(account)
-
-    assert step.report.verdict == "stop"
-    assert "not reached" in str(step.report.reason)
-    assert step.fixture is not None
-    assert step.fixture.verdict == "stop"
-    assert len(step.fixture.rows) == 273
-    assert "CORTEX_USER" in {r.grantee_name for r in step.fixture.rows}
-
-
-def test_step_h_records_an_org_qualified_account_by_shape_then_stops(
-    account: FakeAccount, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _accept_all_roles(monkeypatch)
-    row = next(r for r in account.hierarchy if r["granted_on"] == "ACCOUNT")
-    row["name"] = f"MYORG.{ACCOUNT_NAME}"
-
-    step = _step_h(account)
-
-    assert step.report.verdict == "stop"
-    assert "another account" in str(step.report.reason)
-    assert step.fixture is not None
-    assert "<other>.<account_locator>" in {r.name for r in step.fixture.rows}
-    assert "MYORG" not in step.fixture.model_dump_json()
-
-
-def test_step_h_writes_no_fixture_when_a_field_names_the_account(
-    account: FakeAccount,
-) -> None:
-    account.hierarchy.append(
-        _grant("PUBLIC", "IMPORTED PRIVILEGES", "DATABASE", f"share_{LOCATOR.lower()}")
-    )
-
-    step = _step_h(account)
-
-    assert (step.report.verdict, step.report.exit_code) == ("stop", 3)
-    assert step.fixture is None
-    assert "names the session's account" in str(step.report.reason)
-
-
-def test_step_h_writes_nothing_when_a_refusal_text_would_name_the_account(
-    account: FakeAccount,
-) -> None:
-    """rvq B at the refusal text: an account name that only the joined text
-    of the check's refusal holds still stops, with no fixture and no text."""
-    account.account_values = (LOCATOR, "ONLY READ")
-
-    step = run_step_h(connect_reader=account.connect_reader)
-
-    assert (step.report.verdict, step.report.exit_code) == ("stop", 3)
-    assert step.fixture is None
-    record = _record(step.report)
-    assert "only read" not in record.casefold()
-    assert "would name the session's account" in str(step.report.reason)
-
-
-@pytest.mark.parametrize(
-    "values",
-    [
-        (LOCATOR,),
-        (LOCATOR, ACCOUNT_NAME, "x"),
-        (LOCATOR, 7),
-        (LOCATOR, ""),
-        (f"  {ACCOUNT_NAME}", None),
-    ],
-)
-def test_step_h_a_bad_account_read_stops_without_echoing_it(
-    account: FakeAccount, values: tuple[Any, ...]
-) -> None:
-    account.account_values = values
-
-    step = _step_h(account)
-
-    assert (step.report.verdict, step.report.exit_code) == ("stop", 3)
-    assert step.fixture is None
-    assert "account read" in str(step.report.reason)
-    assert not any("SHOW GRANTS" in s.sql for s in account.sent)
-    assert account.sent[-1].sql.startswith("SHOW WAREHOUSES")
-
-
-def test_step_h_a_bad_hierarchy_row_stops_without_echoing_it(
-    account: FakeAccount,
-) -> None:
-    account.hierarchy[0]["grant_option"] = f"maybe {LOCATOR}"
-    account.hierarchy[1]["privilege"] = None
-
-    step = _step_h(account)
-
-    assert (step.report.verdict, step.report.exit_code) == ("stop", 3)
-    assert step.fixture is None
-    assert "grant_option" in str(step.report.reason)
-
-
-def test_step_h_a_refused_hierarchy_read_stops_at_3_and_still_checks_after(
-    account: FakeAccount,
-) -> None:
-    account.errors[stage_b.HIERARCHY_SQL] = _refusal(INSUFFICIENT_PRIVILEGES)
-
-    step = _step_h(account)
-
-    assert (step.report.verdict, step.report.exit_code) == ("stop", 3)
-    assert step.fixture is None
-    assert "was refused" in str(step.report.reason)
-    assert account.sent[-1].sql == STEP_H_PLAN[-1]
-    assert URL not in _record(step.report)
-
-
-def test_step_h_scans_a_failed_hierarchy_read_with_the_account_already_read(
-    account: FakeAccount,
-) -> None:
-    """rvq nit 1: the account is read before the hierarchy read, so a refusal
-    of that read is still scanned. An account name that only the refusal
-    text holds replaces the record."""
-    account.account_values = (LOCATOR, "WAS REFUSED")
-    account.errors[stage_b.HIERARCHY_SQL] = _refusal(INSUFFICIENT_PRIVILEGES)
-
-    step = run_step_h(connect_reader=account.connect_reader)
-
-    assert (step.report.verdict, step.report.exit_code) == ("stop", 3)
-    assert step.fixture is None
-    assert "was refused" not in _record(step.report).casefold()
-    assert "would name the session's account" in str(step.report.reason)
-    assert account.sent[-1].sql == STEP_H_PLAN[-1]
-
-
-def test_step_h_a_reader_that_cannot_sign_in_is_a_fault_with_nothing_sent(
-    account: FakeAccount,
-) -> None:
-    account.connect_errors[READER_ROLE] = _driver_down()
-
-    step = _step_h(account)
-
-    assert (step.report.verdict, step.report.exit_code) == ("fault", 2)
-    assert account.sent == []
-    assert step.fixture is None
-
-
-def test_step_h_a_running_warehouse_before_is_a_fault_and_reads_nothing(
-    account: FakeAccount,
-) -> None:
-    account.state = "STARTED"
-
-    step = _step_h(account)
-
-    assert (step.report.verdict, step.report.exit_code) == ("fault", 2)
-    reason = str(step.report.reason)
-    assert "before step h: unpriced compute, needs reconciliation" in reason
-    assert "Step h holds no reservation" in reason
-    assert "Nothing was read" in reason
-    assert step.fixture is None
-    assert [s.sql for s in account.sent][3:] == [STEP_H_PLAN[0]]
-
-
-def test_step_h_a_running_warehouse_after_is_a_fault_and_keeps_the_rows(
-    account: FakeAccount,
-) -> None:
-    calls: list[str] = []
-    real = account._warehouses
-
-    def started_after() -> tuple[list[str], list[tuple[Any, ...]]]:
-        calls.append("show")
-        if len(calls) > 1:
-            account.state = "STARTED"
-        return real()
-
-    account._warehouses = started_after  # type: ignore[method-assign]
-
-    step = _step_h(account)
-
-    assert (step.report.verdict, step.report.exit_code) == ("fault", 2)
-    assert "after step h: unpriced compute" in str(step.report.reason)
-    assert step.fixture is not None
-    assert len(step.fixture.rows) == 272
-
-
-def test_step_h_a_driver_error_on_the_read_is_a_fault(account: FakeAccount) -> None:
-    account.errors[stage_b.HIERARCHY_SQL] = _driver_down()
-
-    step = _step_h(account)
-
-    assert (step.report.verdict, step.report.exit_code) == ("fault", 2)
-    assert step.fixture is None
+    assert (PLAN_C.worst_case_s, PLAN_C.priced_window_s) == (950, 1080)

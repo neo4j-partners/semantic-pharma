@@ -25,6 +25,9 @@ Simulated connections only. Acceptance rules:
   still ends the session.
 - Wrapped in OneSubmission, a statement outside the four tables opens no
   session, and after the one submission a second statement reaches no session.
+- eval/config/principals-demo.yaml is the committed principals.yaml with only
+  MARKET_ACCESS's Snowflake role set to the run role, so the live Snowflake run
+  can sign in as its run role.
 """
 
 from __future__ import annotations
@@ -450,3 +453,21 @@ def test_after_one_submission_no_statement_reaches_the_session(
     assert _sql(session).count(TASK) == 1
     attempt.close()
     assert session.closed
+
+
+REPO_DIR = Path(__file__).resolve().parents[4]
+PRINCIPALS = REPO_DIR / "eval" / "config" / "principals.yaml"
+DEMO_PRINCIPALS = REPO_DIR / "eval" / "config" / "principals-demo.yaml"
+RUN_ROLE = "PHARMA_Q1_MARKET_ACCESS"
+
+
+def test_the_demo_principals_file_is_the_committed_one_with_the_run_role() -> None:
+    line = (
+        "snowflake: {user: PHARMA_SF_MARKET_ACCESS_USER, "
+        "private_key_path: PHARMA_SF_MARKET_ACCESS_PRIVATE_KEY_PATH, "
+        "role: MARKET_ACCESS}"
+    )
+    committed = PRINCIPALS.read_text()
+    assert committed.count(line) == 1
+    expected = committed.replace(line, line.replace("MARKET_ACCESS}", f"{RUN_ROLE}}}"))
+    assert DEMO_PRINCIPALS.read_text() == expected

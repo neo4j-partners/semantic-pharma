@@ -1,4 +1,4 @@
-"""Stage B Azure: reuse check, reader setup and access checks, against fakes."""
+"""Stage B Azure: reuse check, reader setup and reader counts, against fakes."""
 
 from __future__ import annotations
 
@@ -179,19 +179,13 @@ class FakeWarehouses:
 
 @dataclass
 class FakeOperator:
-    missing: frozenset[str] = frozenset()
     is_reader: bool = False
     confirmed: list[uuid.UUID | None] = field(default_factory=list)
-    looked_up: list[str] = field(default_factory=list)
 
     def confirm_not_reader(self, reader: uuid.UUID | None) -> None:
         self.confirmed.append(reader)
         if self.is_reader:
             raise sb.StageBError("SCIM Me names the reader, not the operator")
-
-    def table_exists(self, full_name: str) -> bool:
-        self.looked_up.append(full_name)
-        return full_name not in self.missing
 
 
 class Clock:
@@ -397,7 +391,7 @@ def test_a_window_of_exactly_the_priced_length_settles(
 def test_the_worst_case_statement_times_fit_the_priced_windows() -> None:
     stop_s = sb.STOP_TIMEOUT.total_seconds()
     assert 4 * sb.REUSE_STATEMENT_TIMEOUT_S + stop_s < sb.REUSE_WINDOW_S
-    assert 6 * sb.ACCESS_STATEMENT_TIMEOUT_S + stop_s < sb.ACCESS_WINDOW_S
+    assert 4 * sb.ACCESS_STATEMENT_TIMEOUT_S + stop_s < sb.ACCESS_WINDOW_S
 
 
 def test_reuse_log_holds_no_row_values(slice_: VerifiedSlice, ledger: Ledger) -> None:
@@ -930,88 +924,44 @@ def test_an_extra_privilege_on_read_back_is_not_exact(
 # Step c.
 
 
-class RefusedError(Exception):
+class ServiceError(Exception):
     def __init__(self, message: str) -> None:
         super().__init__(message)
         self.message = message
 
 
 def _access_results(
-    *,
-    counts: Sequence[int] | None = None,
-    refused: Sequence[Result | Exception] | None = None,
+    *, counts: Sequence[int] | None = None
 ) -> dict[str, Result | Exception]:
     counts = counts or [len(ROWS[t]) for t in SLICE_TABLES]
-    out: dict[str, Result | Exception] = {
+    return {
         sb.count_statement(t): Result(("count(1)",), [(n,)])
         for t, n in zip(SLICE_TABLES, counts, strict=True)
     }
-    refused = refused or [
-        RefusedError("[INSUFFICIENT_PERMISSIONS] Insufficient privileges: SELECT"),
-        RefusedError("[INSUFFICIENT_PERMISSIONS] Insufficient privileges: USE SCHEMA"),
-    ]
-    for fq_name, outcome in zip(sb.REFUSED_TABLES, refused, strict=True):
-        out[sb.probe_statement(fq_name)] = outcome
-    return out
 
 
-def test_access_passes_four_reads_and_two_refusals(
+def test_access_counts_the_four_tables_in_one_session(
     slice_: VerifiedSlice, ledger: Ledger
 ) -> None:
     rig = _rig(ledger, _access_results())
-    result = sb.run_access(rig.ports, slice_, (RefusedError,), READER)
-    assert result.isolated
-    assert [(c.fq_name, c.expected, c.outcome) for c in result.checks] == [
-        ("pharma_demo.core.account", "refused", "refused"),
-        ("pharma_demo.mart.pyr_shr_wk", "refused", "refused"),
-        *((t, "allowed", "allowed") for t in SLICE_TABLES),
+    result = sb.run_access(rig.ports, slice_, READER)
+    assert result.counted
+    assert [(c.fq_name, c.count_match) for c in result.checks] == [
+        (t, True) for t in SLICE_TABLES
     ]
-    assert rig.cursor.executed[0] == (
-        "SELECT 1 FROM `pharma_demo`.`core`.`account` LIMIT 1"
-    )
+    assert rig.cursor.executed == [sb.count_statement(t) for t in SLICE_TABLES]
+    assert len(rig.connects) == 1
     assert result.spend.settled_micros == sb.ACCESS_BOUND_MICROS
     assert rig.warehouses.stopped == [BENCH]
     assert not _open_reservations(ledger)
     assert rig.operator.confirmed == [READER]
-    assert rig.operator.looked_up == list(sb.REFUSED_TABLES)
-    assert rig.lines[:4] == [
+    assert rig.lines[:2] == [
         "access operator confirmed by SCIM Me (not the reader)",
-        "access pharma_demo.core.account exists, as read by the operator",
-        "access pharma_demo.mart.pyr_shr_wk exists, as read by the operator",
         f"access reserved micros={sb.ACCESS_BOUND_MICROS}",
     ]
-
-
-def test_access_runs_the_two_refusals_before_the_four_counts_in_one_session(
-    slice_: VerifiedSlice, ledger: Ledger
-) -> None:
-    rig = _rig(ledger, _access_results())
-    sb.run_access(rig.ports, slice_, (RefusedError,), READER)
-    assert rig.cursor.executed == [
-        *(sb.probe_statement(t) for t in sb.REFUSED_TABLES),
-        *(sb.count_statement(t) for t in SLICE_TABLES),
+    assert [line for line in rig.lines if " count " in line] == [
+        f"access {t} count match" for t in SLICE_TABLES
     ]
-    assert len(rig.connects) == 1
-    reads = [
-        line
-        for line in rig.lines
-        if line.endswith("(expected refused)") or " allowed count " in line
-    ]
-    assert reads == [
-        *(f"access {t} refused (expected refused)" for t in sb.REFUSED_TABLES),
-        *(f"access {t} allowed count match" for t in SLICE_TABLES),
-    ]
-
-
-def test_a_missing_refused_table_stops_access_before_the_reservation(
-    slice_: VerifiedSlice, ledger: Ledger
-) -> None:
-    operator = FakeOperator(missing=frozenset({sb.REFUSED_TABLES[1]}))
-    rig = _rig(ledger, _access_results(), operator=operator)
-    with pytest.raises(sb.StageBError, match="does not exist"):
-        sb.run_access(rig.ports, slice_, (RefusedError,), READER)
-    assert rig.connects == []
-    assert not _open_reservations(ledger)
 
 
 def test_access_past_its_priced_window_is_not_settled(
@@ -1019,48 +969,15 @@ def test_access_past_its_priced_window_is_not_settled(
 ) -> None:
     rig = _rig(ledger, _access_results(), clock_step_s=sb.ACCESS_WINDOW_S + 1)
     with pytest.raises(sb.StageBError, match="priced length of 600 s"):
-        sb.run_access(rig.ports, slice_, (RefusedError,), READER)
+        sb.run_access(rig.ports, slice_, READER)
     assert _open_reservations(ledger)
 
 
-def test_a_read_that_should_be_refused_but_runs_fails_isolation(
-    slice_: VerifiedSlice, ledger: Ledger
-) -> None:
-    rig = _rig(
-        ledger,
-        _access_results(
-            refused=[Result(("1",), [(1,)]), RefusedError("[PERMISSION_DENIED] no")]
-        ),
-    )
-    result = sb.run_access(rig.ports, slice_, (RefusedError,), READER)
-    assert not result.isolated
-    assert result.checks[0].outcome == "allowed"
-    assert result.checks[1].outcome == "refused"
-
-
-def test_a_count_mismatch_fails_isolation(
-    slice_: VerifiedSlice, ledger: Ledger
-) -> None:
+def test_a_count_mismatch_fails_the_step(slice_: VerifiedSlice, ledger: Ledger) -> None:
     rig = _rig(ledger, _access_results(counts=[3, 2, 2, 4]))
-    result = sb.run_access(rig.ports, slice_, (RefusedError,), READER)
-    assert not result.isolated
-    assert result.checks[5].count_match is False
-
-
-@pytest.mark.parametrize(
-    "message",
-    ["[TABLE_OR_VIEW_NOT_FOUND] gone", "[PARSE_SYNTAX_ERROR] x", "no class here"],
-)
-def test_a_refusal_that_is_not_a_permission_error_stops_the_step(
-    slice_: VerifiedSlice, ledger: Ledger, message: str
-) -> None:
-    rig = _rig(
-        ledger, _access_results(refused=[RefusedError(message), RefusedError(message)])
-    )
-    with pytest.raises(sb.StageBError, match="not a permission error"):
-        sb.run_access(rig.ports, slice_, (RefusedError,), READER)
-    assert rig.warehouses.stopped == [BENCH]
-    assert _open_reservations(ledger)
+    result = sb.run_access(rig.ports, slice_, READER)
+    assert not result.counted
+    assert result.checks[3].count_match is False
 
 
 def test_a_count_that_is_not_one_number_stops_the_step(
@@ -1070,7 +987,7 @@ def test_a_count_that_is_not_one_number_stops_the_step(
     results[sb.count_statement(SLICE_TABLES[0])] = Result(("c",), [("3",)])
     rig = _rig(ledger, results)
     with pytest.raises(InfraError, match="no single number"):
-        sb.run_access(rig.ports, slice_, (RefusedError,), READER)
+        sb.run_access(rig.ports, slice_, READER)
     assert _open_reservations(ledger)
 
 
@@ -1080,7 +997,7 @@ def test_access_refuses_past_the_round_cap(
     _spent(ledger, Service.DATABRICKS_SQL, sb.ROUND_CAP_MICROS)
     rig = _rig(ledger, _access_results())
     with pytest.raises(BudgetStopError):
-        sb.run_access(rig.ports, slice_, (RefusedError,), READER)
+        sb.run_access(rig.ports, slice_, READER)
     assert rig.connects == []
 
 
@@ -1093,10 +1010,10 @@ def test_access_refuses_past_the_round_cap(
         ("plain", None),
     ],
 )
-def test_refusal_class_reads_only_the_leading_bracket(
+def test_error_class_reads_only_the_leading_bracket(
     message: str, name: str | None
 ) -> None:
-    assert sb.refusal_class(RefusedError(message)) == name
+    assert sb.error_class(ServiceError(message)) == name
 
 
 # Live adapters, against fake SDK objects.
@@ -1211,27 +1128,6 @@ def test_sdk_operator_confirms_an_identity_that_is_not_the_reader() -> None:
         sb.SdkOperator(client("y", sb.READER_NAME)).confirm_not_reader(None)  # type: ignore[arg-type]
     with pytest.raises(InfraError, match="no user name"):
         sb.SdkOperator(client(None, "Op")).confirm_not_reader(None)  # type: ignore[arg-type]
-
-
-@pytest.mark.parametrize(("answer", "expected"), [(True, True), (False, False)])
-def test_sdk_operator_reads_table_existence(answer: bool, expected: bool) -> None:
-    seen: list[str] = []
-
-    def exists(full_name: str) -> SimpleNamespace:
-        seen.append(full_name)
-        return SimpleNamespace(table_exists=answer)
-
-    client = SimpleNamespace(tables=SimpleNamespace(exists=exists))
-    assert sb.SdkOperator(client).table_exists(sb.REFUSED_TABLES[0]) is expected  # type: ignore[arg-type]
-    assert seen == [sb.REFUSED_TABLES[0]]
-
-
-def test_sdk_operator_raises_on_no_existence_answer() -> None:
-    client = SimpleNamespace(
-        tables=SimpleNamespace(exists=lambda _: SimpleNamespace(table_exists=None))
-    )
-    with pytest.raises(InfraError, match="no answer"):
-        sb.SdkOperator(client).table_exists("pharma_demo.core.account")  # type: ignore[arg-type]
 
 
 def test_sdk_adapters_never_touch_the_shared_warehouse() -> None:

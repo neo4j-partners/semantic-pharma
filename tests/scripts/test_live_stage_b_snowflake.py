@@ -1,6 +1,5 @@
 """scripts/live/stage_b_snowflake.py on fakes: flags, env, refusals, sign-in
-options, the report, the log line and the exit codes, and step h's fixture
-file. No live call."""
+options, the report, the log line and the exit codes. No live call."""
 
 from __future__ import annotations
 
@@ -13,11 +12,9 @@ from types import ModuleType
 from typing import Any
 
 import pytest
-from tests.pharma_eval.replacement.demo import test_stage_b_snowflake as sbs
 
 from pharma_eval.q1_slice import SliceError
 from pharma_eval.warehouse import stage_b_snowflake as stage_b
-from pharma_eval.warehouse.demo import ACCOUNT_PLACEHOLDER, HIERARCHY_COLUMNS
 
 REPO = Path(__file__).resolve().parents[2]
 LEDGER_ID = "33f5524d-2e11-4c7e-af27-5a176a8c73ec"
@@ -365,7 +362,7 @@ def test_step_b_refuses_a_file_that_is_not_a_public_key(
     )
 
 
-@pytest.mark.parametrize("flag", ["--grant-role", "--reader-key"])
+@pytest.mark.parametrize("flag", ["--grant-role", "--reader-key", "--fixture"])
 def test_the_removed_flags_are_usage_errors(
     script: ModuleType, tmp_path: Path, flag: str
 ) -> None:
@@ -424,51 +421,22 @@ def test_a_record_that_cannot_be_written_after_the_step_is_a_fault(
     assert "reconcile from the ledger" in said
 
 
-# --- step h: the Q10 (c) hierarchy recording read ------------------------------
-
-
-def _h_args(tmp_path: Path, *extra: str) -> list[str]:
-    return [
-        "--step",
-        "h",
-        "--out",
-        str(tmp_path / "h.json"),
-        "--log",
-        str(tmp_path / "h.log"),
-        *extra,
-    ]
-
-
-def _fixture(tmp_path: Path) -> Path:
-    return tmp_path / "hierarchy.json"
-
-
 @pytest.mark.parametrize(
-    ("step", "extra", "missing"),
+    ("step", "extra"),
     [
-        ("h", (), "--fixture"),
-        (
-            "a",
-            ("--ledger", "l", "--ledger-id", LEDGER_ID, "--slice", "s"),
-            "--connection",
-        ),
-        ("b", ("--public-key", "x.pub"), "--connection"),
-        (
-            "c",
-            ("--ledger", "l", "--ledger-id", LEDGER_ID, "--slice", "s"),
-            "--connection",
-        ),
+        ("a", ("--ledger", "l", "--ledger-id", LEDGER_ID, "--slice", "s")),
+        ("b", ("--public-key", "x.pub")),
+        ("c", ("--ledger", "l", "--ledger-id", LEDGER_ID, "--slice", "s")),
     ],
 )
-def test_step_h_needs_a_fixture_and_the_operator_steps_a_connection(  # noqa: PLR0913, PLR0917 - three fixtures, three cases
+def test_every_step_needs_the_operators_connection(
     script: ModuleType,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     step: str,
     extra: tuple[str, ...],
-    missing: str,
 ) -> None:
-    for name in ("run_step_a", "run_step_b", "run_step_c", "run_step_h"):
+    for name in ("run_step_a", "run_step_b", "run_step_c"):
         monkeypatch.setattr(stage_b, name, pytest.fail)
     argv = [
         "--step",
@@ -482,121 +450,5 @@ def test_step_h_needs_a_fixture_and_the_operator_steps_a_connection(  # noqa: PL
     opener = Opener()
     assert _run(script, argv, opener) == 3
     report = json.loads((tmp_path / f"{step}.json").read_text(encoding="utf-8"))
-    assert report["reason"] == f"nothing sent: step {step} needs {missing}"
+    assert report["reason"] == f"nothing sent: step {step} needs --connection"
     assert opener.calls == []
-
-
-def test_an_existing_fixture_is_never_overwritten(
-    script: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _fixture(tmp_path).write_text("first read\n", encoding="utf-8")
-    monkeypatch.setattr(stage_b, "run_step_h", pytest.fail)
-    argv = _h_args(tmp_path, "--fixture", str(_fixture(tmp_path)))
-    assert _run(script, argv) == 3
-    assert _fixture(tmp_path).read_text(encoding="utf-8") == "first read\n"
-    assert not (tmp_path / "h.json").exists()
-    assert "stop:" in _log(tmp_path, "h")
-
-
-def test_a_missing_fixture_folder_stops_before_anything(
-    script: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(stage_b, "run_step_h", pytest.fail)
-    argv = _h_args(tmp_path, "--fixture", str(tmp_path / "missing" / "h.json"))
-    assert _run(script, argv) == 3
-    assert not (tmp_path / "h.log").exists()
-
-
-@pytest.fixture
-def reader_account(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> sbs.FakeAccount:
-    """A fake account the reader signs in to through the shared path."""
-    account = sbs.FakeAccount(sbs.FakeClock(), {})
-    _reader_env(monkeypatch, _reader_key(tmp_path, 0o600))
-    monkeypatch.setattr(
-        stage_b,
-        "reader_connect",
-        lambda credentials, endpoint: account.connect_reader(),
-    )
-    return account
-
-
-def _no_account_values(*paths: Path) -> None:
-    for path in paths:
-        text = path.read_text(encoding="utf-8").casefold()
-        for hidden in (sbs.LOCATOR, sbs.ACCOUNT_NAME, "snowflakecomputing"):
-            assert hidden.casefold() not in text, path.name
-
-
-def test_step_h_writes_the_six_column_fixture_and_its_verdict_with_no_account(
-    script: ModuleType, tmp_path: Path, reader_account: sbs.FakeAccount
-) -> None:
-    """ACCEPTED_ROLES ships empty, so the first read exits 3 on the role rows
-    and still writes every row, placeholdered, with the verdict beside them."""
-    fixture = _fixture(tmp_path)
-    opener = Opener()
-    assert _run(script, _h_args(tmp_path, "--fixture", str(fixture)), opener) == 3
-    assert opener.calls == []
-    written = json.loads(fixture.read_text(encoding="utf-8"))
-    assert set(written) == {"source", "rows", "databases", "verdict", "reason"}
-    assert len(written["rows"]) == 272
-    assert len(written["databases"]) == 8
-    assert {tuple(row) for row in written["rows"]} == {HIERARCHY_COLUMNS}
-    assert {r["name"] for r in written["rows"] if r["granted_on"] == "ACCOUNT"} == {
-        ACCOUNT_PLACEHOLDER
-    }
-    report = json.loads((tmp_path / "h.json").read_text(encoding="utf-8"))
-    assert (written["verdict"], written["reason"]) == ("stop", report["reason"])
-    assert (report["reserved_micros"], report["settled_micros"]) == (0, None)
-    line = _log(tmp_path, "h")
-    assert "step=h verdict=stop exit=3 reserved=0 settled=None" in line
-    assert f"fixture={fixture}" in line
-    _no_account_values(fixture, tmp_path / "h.json", tmp_path / "h.log")
-
-
-def test_step_h_passes_once_the_role_rows_are_accepted(
-    script: ModuleType,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    reader_account: sbs.FakeAccount,
-) -> None:
-    sbs._accept_all_roles(monkeypatch)
-    fixture = _fixture(tmp_path)
-    assert _run(script, _h_args(tmp_path, "--fixture", str(fixture))) == 0
-    written = json.loads(fixture.read_text(encoding="utf-8"))
-    assert (written["verdict"], written["reason"]) == ("pass", None)
-    _no_account_values(fixture, tmp_path / "h.json", tmp_path / "h.log")
-
-
-def test_step_h_writes_no_fixture_when_a_field_names_the_account(
-    script: ModuleType, tmp_path: Path, reader_account: sbs.FakeAccount
-) -> None:
-    reader_account.hierarchy.append(
-        sbs._grant("PUBLIC", "IMPORTED PRIVILEGES", "DATABASE", f"share_{sbs.LOCATOR}")
-    )
-    fixture = _fixture(tmp_path)
-    assert _run(script, _h_args(tmp_path, "--fixture", str(fixture))) == 3
-    assert not fixture.exists()
-    assert "fixture=none" in _log(tmp_path, "h")
-    _no_account_values(tmp_path / "h.json", tmp_path / "h.log")
-
-
-def test_a_fixture_that_cannot_be_written_after_the_read_is_a_fault(
-    script: ModuleType,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    reader_account: sbs.FakeAccount,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    fixture = _fixture(tmp_path)
-    real = stage_b.run_step_h
-
-    def run_step_h(**kwargs: Any) -> stage_b.StepH:  # noqa: ANN401
-        step = real(**kwargs)
-        fixture.mkdir()
-        return step
-
-    monkeypatch.setattr(stage_b, "run_step_h", run_step_h)
-    assert _run(script, _h_args(tmp_path, "--fixture", str(fixture))) == 2
-    said = capsys.readouterr().err
-    assert "fault: the step ended stop (exit 3) but its record could not be" in said
-    assert not (tmp_path / "h.json").exists()

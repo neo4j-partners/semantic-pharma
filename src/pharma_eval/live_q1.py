@@ -72,7 +72,7 @@ from pharma_eval.q1_slice import SliceManifest
 from pharma_eval.snowflake_catalog import Catalog, snowflake_type
 from pharma_eval.tool_context import AttemptContext, AttemptResult, AttemptStatus
 from pharma_eval.tools.warehouse import TableCatalog, warehouse_tools
-from pharma_eval.warehouse.demo import DATABRICKS_NOT_CHECKED, ReaderScopeRecord
+from pharma_eval.warehouse.demo import TableScope
 from pharma_eval.warehouse.errors import InfraError
 from pharma_eval.warehouse.principals import Principal
 from pharma_eval.warehouse.sql import QueryResult
@@ -232,8 +232,11 @@ class LiveRecord(_Record):
     statements: tuple[StatementRecord, ...]
     trace_id: str | None
     mlflow_experiment_id: str
-    reader_scope: ReaderScopeRecord
-    """Every named exception the SLICE.4 reader checks matched, or "none"."""
+    tool_scope: tuple[str, ...]
+    """The tables the agent's SQL tool, TableScope, let the statement read.
+
+    The tool is the scope boundary. Nothing checks what else the reader's
+    grants allow."""
 
 
 @dataclass(frozen=True)
@@ -288,8 +291,8 @@ class LiveLeg:
     model: LiveModel
     code: CodeRevision
     comparison_id: str
-    reader_scope: ReaderScopeRecord
-    """What the SLICE.4 reader checks, run before the leg, let through."""
+    tool_scope: TableScope
+    """The tables the agent's SQL tool lets open_backend's sessions read."""
 
 
 def slice_catalog(
@@ -386,28 +389,8 @@ def _check_leg(leg: LiveLeg) -> None:
         raise ValueError("The bound model differs from the recorded model settings")
     if settings.reasoning_effort is not None or settings.native_structured_output:
         raise ValueError("The Q1 leg leaves reasoning effort and structured output off")
-    _check_scope(leg.platform, leg.reader_scope)
-
-
-def _check_scope(platform: Platform, scope: ReaderScopeRecord) -> None:
-    """Refuse a reader scope record that another platform's checks wrote.
-
-    Snowflake has no endpoint, warehouse or Unity Catalog check and leaves
-    nothing unchecked. Databricks has all three and names what they leave out.
-    Only Snowflake has the hierarchy check's record.
-    """
-    snowflake = platform is Platform.SNOWFLAKE
-    snowflake_shape = (
-        scope.accepted_endpoints == "not applicable",
-        scope.accepted_warehouses == "not applicable",
-        scope.unity_catalog_read == "not applicable",
-        scope.hierarchy != "not applicable",
-    )
-    fits = all(part is snowflake for part in snowflake_shape) and (
-        scope.not_checked == ([] if snowflake else list(DATABRICKS_NOT_CHECKED))
-    )
-    if not fits:
-        raise ValueError(f"The reader scope record does not fit a {platform.value} leg")
+    if leg.tool_scope.platform is not leg.platform:
+        raise ValueError(f"The tool scope is not for a {leg.platform.value} leg")
 
 
 def record_path(store: Path, platform: Platform, attempt_id: str) -> Path:
@@ -612,7 +595,7 @@ def run_leg(leg: LiveLeg, *, store: Path, run_id: str, attempt_id: str) -> LiveR
         statements=_statements(attempt),
         trace_id=None if attempt is None else attempt.trace_id,
         mlflow_experiment_id=experiment.experiment_id,
-        reader_scope=leg.reader_scope,
+        tool_scope=tuple(sorted(leg.tool_scope.tables)),
     )
     # The record, with its charge, is saved before the trace tags, so a failed
     # tag write cannot lose it.

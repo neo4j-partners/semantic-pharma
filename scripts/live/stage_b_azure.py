@@ -1,4 +1,4 @@
-"""Stage B on Azure Databricks: reuse check, reader setup, access checks.
+"""Stage B on Azure Databricks: reuse check, reader setup, reader counts.
 
 Three subcommands, one per released step. Each runs once, never retries and
 never prompts. The logic lives in pharma_eval.warehouse.stage_b_azure.
@@ -10,8 +10,8 @@ never prompts. The logic lives in pharma_eval.warehouse.stage_b_azure.
           secret to a new file outside any git work tree, checks its groups,
           adds the exact grants and the one bench warehouse CAN_USE row, and
           reads them back. No warehouse statement and no ledger charge.
-  access  Step c. Signs in as the reader, counts the four granted tables and
-          probes two tables it must not read. Reserves its bound first.
+  access  Step c. Signs in as the reader and counts the four granted tables.
+          Reserves its bound first.
 
 Every step prints one line per action, ``<UTC time> stageB-azure <line>``, then
 one JSON summary with no row values, secrets or client ids. Exit 0 means the
@@ -133,10 +133,9 @@ def _run(args: argparse.Namespace) -> dict[str, object]:
     access = sb.run_access(
         sb.WindowPorts(target, funds, connect, warehouses, operator, _log),
         slice_,
-        sb.REFUSED_ERRORS,
         reader_id,
     )
-    return _summary(args.step, access.isolated, access)
+    return _summary(args.step, access.counted, access)
 
 
 STOPS: tuple[type[Exception], ...] = (
@@ -156,7 +155,7 @@ SQL error message can quote the statement or its data."""
 def _error_class(exc: Exception) -> str:
     if isinstance(exc, DatabricksError) and exc.error_code:
         return exc.error_code
-    return sb.refusal_class(exc) or "no error class"
+    return sb.error_class(exc) or "no error class"
 
 
 def main(argv: list[str] | None = None) -> int:

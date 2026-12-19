@@ -1,4 +1,4 @@
-"""Stage B on Snowflake: run one step, a, b, c or h, once, with no retries.
+"""Stage B on Snowflake: run one step, a, b or c, once, with no retries.
 
 Ryan runs each step only after arq releases it. Each run writes one JSON
 report and appends one line to the log. Neither holds a credential, a key body,
@@ -17,20 +17,6 @@ PHARMA_SF_MARKET_ACCESS_PRIVATE_KEY_PATH, with SNOWFLAKE_ACCOUNT. Every step
 needs SNOWFLAKE_WAREHOUSE=PHARMA_BENCH_WH and SNOWFLAKE_DATABASE=PHARMA_BENCH.
 Step b picks its grant role itself, by a $0 precheck before any CREATE.
 
-Step h is the Q10 (c) recording read. It signs in as the reader only, so it
-takes no --connection, reserves nothing and needs the warehouse suspended
-before and after:
-
-    timeout 600 uv run python scripts/live/stage_b_snowflake.py --step h \
-        --fixture HIERARCHY.json --out REPORT.json --log STEP.log < /dev/null
-
---fixture must not exist. It gets the six-column rows, the account written as
-<account_locator>, the SHOW DATABASES rows (name, kind and origin, each
-provider part written by shape) that link share holders, and the check
-verdict beside them, even when the check stops. It is not written when any
-field names the session's account. A rerun writes new paths, such as
-hierarchy-q10c-2.json and step-h-2.json, and keeps the first pair.
-
 Exit codes:
     0  pass: every check held, settled at the bound.
     1  fail: the step ran and a check failed, settled at the bound.
@@ -39,7 +25,6 @@ Exit codes:
        CREATEs or a report that could not be written. A reservation is left
        open on purpose for reconciliation.
     3  stop: refused before any reserve or CREATE, a bad flag included.
-       For step h, also a refused read or a check that stops on the rows.
 """
 
 from __future__ import annotations
@@ -87,14 +72,13 @@ class _Parser(argparse.ArgumentParser):
 
 def parse(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = _Parser(description=__doc__.splitlines()[0])
-    parser.add_argument("--step", choices=("a", "b", "c", "h"), required=True)
+    parser.add_argument("--step", choices=("a", "b", "c"), required=True)
     parser.add_argument("--connection")
     parser.add_argument("--ledger", type=Path)
     parser.add_argument("--ledger-id", type=UUID)
     parser.add_argument("--slice", type=Path)
     parser.add_argument("--public-key", type=Path)
     parser.add_argument("--principals", type=Path, default=PRINCIPALS)
-    parser.add_argument("--fixture", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--log", type=Path, required=True)
     return parser.parse_args(argv)
@@ -105,7 +89,6 @@ def _needs(args: argparse.Namespace) -> list[str]:
         "a": ("connection", "ledger", "ledger_id", "slice"),
         "b": ("connection", "public_key"),
         "c": ("connection", "ledger", "ledger_id", "slice"),
-        "h": ("fixture",),
     }[args.step]
     return [f"--{name.replace('_', '-')}" for name in wanted if not getattr(args, name)]
 
@@ -138,7 +121,7 @@ def real_clock() -> stage_b.Clock:
 
 def run(
     args: argparse.Namespace, open_: Opener, clock: stage_b.Clock
-) -> stage_b.StepReport | stage_b.StepH:
+) -> stage_b.StepReport:
     """One step. Anything refused before a reserve is a stop report."""
     report = stage_b.StepReport(args.step)
     found = (
@@ -154,9 +137,6 @@ def run(
         return stage_b.operator_connect(args.connection, role, warehouse, open_=open_)
 
     try:
-        if args.step == "h":
-            reader = reader_opener(args.principals)
-            return stage_b.run_step_h(connect_reader=reader)
         if args.step == "b":
             key = stage_b.PublicKey.read(args.public_key)
             return stage_b.run_step_b(connect=connect, public_key=key)
@@ -179,9 +159,8 @@ def run(
         return report
 
 
-def log_line(report: stage_b.StepReport, out: Path, fixture: Path | None = None) -> str:
-    """One line per step: verdict, money, window and who ran each session.
-    Step h's line also says where its fixture went, or none."""
+def log_line(report: stage_b.StepReport, out: Path) -> str:
+    """One line per step: verdict, money, window and who ran each session."""
     window = report.window
     measured = (
         "none"
@@ -197,7 +176,6 @@ def log_line(report: stage_b.StepReport, out: Path, fixture: Path | None = None)
         f"label={report.settle_label} window={measured} "
         f"identities={identities or 'none'} statements={len(report.statements)} "
         f"notes={json.dumps(report.notes)} report={out}"
-        + ("" if report.step != "h" else f" fixture={fixture or 'none'}")
     )
 
 
@@ -206,15 +184,11 @@ def _append(log: Path, line: str) -> None:
         handle.write(line + "\n")
 
 
-def unwritable(out: Path, log: Path, fixture: Path | None = None) -> list[str]:
-    """Where the report, the log line or step h's fixture could not be
-    written, checked before any statement so a step never ends without its
-    record."""
+def unwritable(out: Path, log: Path) -> list[str]:
+    """Where the report or the log line could not be written, checked before
+    any statement so a step never ends without its record."""
     problems = []
-    paths = [("--out", out), ("--log", log)]
-    if fixture is not None:
-        paths.append(("--fixture", fixture))
-    for what, path in paths:
+    for what, path in (("--out", out), ("--log", log)):
         folder = path.parent
         if not folder.is_dir() or not os.access(folder, os.W_OK):
             problems.append(f"{what} folder {folder} is missing or not writable")
@@ -230,17 +204,14 @@ def main(
     clock: stage_b.Clock | None = None,
 ) -> int:
     args = parse(argv)
-    if problems := unwritable(args.out, args.log, args.fixture):
+    if problems := unwritable(args.out, args.log):
         print(f"stop, nothing sent: {'; '.join(problems)}", file=sys.stderr)
         return EXIT_STOP
-    for existing in (args.out, args.fixture):
-        if existing is not None and existing.exists():
-            _append(
-                args.log, f"stage-b snowflake step={args.step} stop: {existing} exists"
-            )
-            return EXIT_STOP
+    if args.out.exists():
+        _append(args.log, f"stage-b snowflake step={args.step} stop: {args.out} exists")
+        return EXIT_STOP
     try:
-        result = run(args, open_, clock or real_clock())
+        report = run(args, open_, clock or real_clock())
     except Exception as error:  # noqa: BLE001 - any surprise is a fault, exit 2
         _append(
             args.log,
@@ -250,16 +221,8 @@ def main(
             "reconciliation.",
         )
         return EXIT_FAULT
-    report, fixture = (
-        (result.report, result.fixture)
-        if isinstance(result, stage_b.StepH)
-        else (result, None)
-    )
-    line = log_line(report, args.out, args.fixture if fixture else None)
+    line = log_line(report, args.out)
     try:
-        if fixture is not None:
-            with args.fixture.open("x", encoding="utf-8") as handle:
-                handle.write(fixture.model_dump_json(indent=2) + "\n")
         args.out.write_text(
             json.dumps(dataclasses.asdict(report), indent=2, default=str) + "\n",
             encoding="utf-8",

@@ -22,16 +22,7 @@ from pharma_eval.prompts import user_message
 from pharma_eval.q1_slice import SLICE_TABLES, SliceColumn, SliceManifest, SliceTable
 from pharma_eval.snowflake_catalog import Catalog
 from pharma_eval.tools.warehouse import warehouse_tools
-from pharma_eval.warehouse.demo import (
-    DATABRICKS_NOT_CHECKED,
-    AcceptedEndpointRow,
-    AcceptedGrantRow,
-    HierarchyRecord,
-    ReaderGroup,
-    ReaderScopeRecord,
-    UnityCatalogRead,
-    reader_scope_record,
-)
+from pharma_eval.warehouse.demo import TableScope
 from pharma_eval.warehouse.errors import InfraError
 from pharma_eval.warehouse.principals import Principal, SnowflakeEndpoint
 from pharma_eval.warehouse.sql import QueryResult, SqlExecutionError
@@ -97,32 +88,10 @@ def _slice() -> SliceManifest:
 
 SLICE = _slice()
 
-# How a Databricks grant read ran, for the record.
-UC_READ = UnityCatalogRead(
-    listed_as="00000000-0000-4000-8000-000000000001",
-    grants_read_as="7001",
-    groups=[ReaderGroup(name="pharma-readers", membership="direct")],
-    principals=["00000000-0000-4000-8000-000000000001", "pharma-readers"],
-    securables=11,
-    calls=52,
-)
-
-# The Snowflake hierarchy check's record when no named exception matched.
-HIERARCHY = HierarchyRecord(accepted_roles=[], accepted_grants=[], held_no_grants=[])
-
-# What the SLICE.4 reader checks hand the leg when no named exception matched.
+# The tables the agent's SQL tool lets each leg read.
 SCOPES = {
-    Platform.DATABRICKS: reader_scope_record(
-        Platform.DATABRICKS, [], [], warehouses=[], unity_catalog=UC_READ
-    ),
-    Platform.SNOWFLAKE: reader_scope_record(
-        Platform.SNOWFLAKE,
-        [],
-        None,
-        warehouses=None,
-        unity_catalog=None,
-        hierarchy=HIERARCHY,
-    ),
+    Platform.DATABRICKS: TableScope.databricks(DATABASES[Platform.DATABRICKS]),
+    Platform.SNOWFLAKE: TableScope.snowflake(DATABASES[Platform.SNOWFLAKE]),
 }
 
 
@@ -281,7 +250,7 @@ class Leg:
                 ),
                 code=CODE,
                 comparison_id="cmp-1",
-                reader_scope=SCOPES[self.backend.platform],
+                tool_scope=SCOPES[self.backend.platform],
             )
             if edit is not None:
                 leg = edit(leg)
@@ -745,152 +714,26 @@ def saved_json(store: Path, record: live_q1.LiveRecord) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("platform", list(DATABASES))
-def test_matched_exception_rows_appear_in_the_saved_record(
-    store: Path, platform: Platform
-) -> None:
-    """Every row a named exception passed is in the record, with its answer."""
-    grant = AcceptedGrantRow(
-        grantee="account users",
-        privilege="USE_CATALOG",
-        on_type="CATALOG",
-        on_name="partner_demo_workspace_v2",
-        answer="Q12 (a)",
-    )
-    endpoint = AcceptedEndpointRow(
-        endpoint="databricks-claude-opus-5-5", level="CAN_QUERY", answer="Q13 (a2)"
-    )
-    databricks = platform is Platform.DATABRICKS
-    scope = reader_scope_record(
-        platform,
-        [grant],
-        [endpoint] if databricks else None,
-        warehouses=[] if databricks else None,
-        unity_catalog=UC_READ if databricks else None,
-        hierarchy=None if databricks else HIERARCHY,
-    )
-    record = make_leg(platform, [tool_call("run_sql"), text(ANSWER)]).run(
-        store, edit=partial(replace, reader_scope=scope)
-    )
-    assert record.status == "answered"
-    assert saved(store, record).reader_scope == scope
-    written = saved_json(store, record)["reader_scope"]
-    assert written["accepted_grants"] == [
-        {
-            "grantee": "account users",
-            "privilege": "USE_CATALOG",
-            "on_type": "CATALOG",
-            "on_name": "partner_demo_workspace_v2",
-            "answer": "Q12 (a)",
-            "inherited_from": None,
-        }
-    ]
-    if platform is Platform.DATABRICKS:
-        assert written["accepted_endpoints"] == [
-            {
-                "endpoint": "databricks-claude-opus-5-5",
-                "level": "CAN_QUERY",
-                "answer": "Q13 (a2)",
-            }
-        ]
-        assert written["not_checked"] == list(DATABRICKS_NOT_CHECKED)
-    else:
-        assert written["accepted_endpoints"] == "not applicable"
-        assert written["not_checked"] == []
-
-
-@pytest.mark.parametrize("platform", list(DATABASES))
-def test_no_matched_exception_reads_none_in_the_saved_record(
+def test_the_saved_record_names_the_four_tables_the_tool_allows(
     store: Path, platform: Platform
 ) -> None:
     record = make_leg(platform, [tool_call("run_sql"), text(ANSWER)]).run(store)
-    assert saved(store, record).reader_scope == SCOPES[platform]
-    written = saved_json(store, record)["reader_scope"]
-    assert written["accepted_grants"] == "none"
-    if platform is Platform.DATABRICKS:
-        assert written["accepted_endpoints"] == "none"
-        assert written["not_checked"] == list(DATABRICKS_NOT_CHECKED)
-    else:
-        assert written["accepted_endpoints"] == "not applicable"
-        assert written["not_checked"] == []
+    expected = sorted(SCOPES[platform].tables)
+    assert len(expected) == 4
+    assert saved(store, record).tool_scope == tuple(expected)
+    assert saved_json(store, record)["tool_scope"] == expected
 
 
-@pytest.mark.parametrize(
-    ("platform", "scope"),
-    [
-        (Platform.DATABRICKS, SCOPES[Platform.SNOWFLAKE]),
-        (Platform.SNOWFLAKE, SCOPES[Platform.DATABRICKS]),
-        (
-            Platform.DATABRICKS,
-            SCOPES[Platform.DATABRICKS].model_copy(update={"not_checked": []}),
-        ),
-        (
-            Platform.SNOWFLAKE,
-            SCOPES[Platform.SNOWFLAKE].model_copy(
-                update={"not_checked": list(DATABRICKS_NOT_CHECKED)}
-            ),
-        ),
-        (
-            Platform.DATABRICKS,
-            SCOPES[Platform.DATABRICKS].model_copy(
-                update={"accepted_warehouses": "not applicable"}
-            ),
-        ),
-        (
-            Platform.DATABRICKS,
-            SCOPES[Platform.DATABRICKS].model_copy(
-                update={"unity_catalog_read": "not applicable"}
-            ),
-        ),
-        (
-            Platform.SNOWFLAKE,
-            SCOPES[Platform.SNOWFLAKE].model_copy(
-                update={"accepted_warehouses": "none"}
-            ),
-        ),
-        (
-            Platform.SNOWFLAKE,
-            SCOPES[Platform.SNOWFLAKE].model_copy(
-                update={"unity_catalog_read": UC_READ}
-            ),
-        ),
-        (
-            Platform.DATABRICKS,
-            SCOPES[Platform.DATABRICKS].model_copy(update={"hierarchy": HIERARCHY}),
-        ),
-        (
-            Platform.SNOWFLAKE,
-            SCOPES[Platform.SNOWFLAKE].model_copy(
-                update={"hierarchy": "not applicable"}
-            ),
-        ),
-    ],
-)
-def test_a_scope_record_that_does_not_fit_the_platform_is_refused(
-    store: Path, platform: Platform, scope: ReaderScopeRecord
+@pytest.mark.parametrize("platform", list(DATABASES))
+def test_a_tool_scope_for_the_other_platform_is_refused(
+    store: Path, platform: Platform
 ) -> None:
+    other = next(p for p in DATABASES if p is not platform)
     leg = make_leg(platform, [tool_call("run_sql"), text(ANSWER)])
-    with pytest.raises(ValueError, match="reader scope"):
-        leg.run(store, edit=partial(replace, reader_scope=scope))
+    with pytest.raises(ValueError, match="tool scope"):
+        leg.run(store, edit=partial(replace, tool_scope=SCOPES[other]))
     assert leg.log == []
     assert not (store / "records").exists()
-
-
-def test_every_reader_scope_field_has_a_platform_rule() -> None:
-    """A new ReaderScopeRecord field fails here until _check_scope covers it.
-
-    accepted_grants fits both platforms. accepted_endpoints,
-    accepted_warehouses, unity_catalog_read, not_checked and hierarchy have
-    the platform rules in _check_scope, tested by the refusal cases above. Add the new
-    field's rule and a refusal case, then its name here.
-    """
-    assert set(ReaderScopeRecord.model_fields) == {
-        "accepted_grants",
-        "accepted_endpoints",
-        "accepted_warehouses",
-        "unity_catalog_read",
-        "not_checked",
-        "hierarchy",
-    }
 
 
 def test_unknown_prices_give_no_estimate(store: Path) -> None:
