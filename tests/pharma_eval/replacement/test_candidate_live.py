@@ -325,6 +325,21 @@ def test_a_second_run_on_one_warehouse_is_refused(
     assert "already has a record" in capsys.readouterr().err
 
 
+def test_a_rerun_is_refused_before_the_reader_checks(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The cheap local refusal comes first: no reader reads for a rerun."""
+    config = write_config(tmp_path)
+    assert run(tmp_path, config, "databricks", answered()) == 0
+    capsys.readouterr()
+    again = answered()
+    with pytest.raises(SystemExit) as exit_info:
+        run(tmp_path, config, "databricks", again)
+    assert exit_info.value.code == 2
+    assert "already has a record" in capsys.readouterr().err
+    assert again.calls == [("slice", "tables.json", "tables.snowflake.json")]
+
+
 def test_a_failed_leg_exits_one_and_keeps_its_record(tmp_path: Path) -> None:
     fakes = Fakes([tool_call("run_sql"), httpx.ConnectError("lost")])
     assert run(tmp_path, write_config(tmp_path), "databricks", fakes) == 1

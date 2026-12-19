@@ -818,10 +818,10 @@ def _run_live(
         raise ConfigError(
             "The working tree has changes. A live run needs a clean revision."
         )
-    reader_scope = services.reader_scope(config, platform)
     attempt_id = f"{config.comparison_id}-{platform.value}"
     if live_q1.record_path(root, platform, attempt_id).exists():
         raise FileExistsError(f"The {platform.value} leg already has a record")
+    reader_scope = services.reader_scope(config, platform)
     root.mkdir(mode=0o700, exist_ok=True)
     with (root / "candidate.lock").open("a") as owner:
         fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)

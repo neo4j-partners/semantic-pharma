@@ -813,6 +813,20 @@ def test_a_scope_record_that_does_not_fit_the_platform_is_refused(
     assert not (store / "records").exists()
 
 
+def test_every_reader_scope_field_has_a_platform_rule() -> None:
+    """A new ReaderScopeRecord field fails here until _check_scope covers it.
+
+    accepted_grants fits both platforms. accepted_endpoints and not_checked
+    have the platform rules in _check_scope, tested by the refusal cases
+    above. Add the new field's rule and a refusal case, then its name here.
+    """
+    assert set(ReaderScopeRecord.model_fields) == {
+        "accepted_grants",
+        "accepted_endpoints",
+        "not_checked",
+    }
+
+
 def test_unknown_prices_give_no_estimate(store: Path) -> None:
     leg = make_leg(Platform.DATABRICKS, [tool_call("run_sql"), text(ANSWER)])
     record = leg.run(store, prices=None)
