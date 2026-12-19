@@ -49,8 +49,8 @@ Sizes: XS is under 30 minutes, S is 30 minutes to 2 hours, and M is 2 to 4 hours
 | R3 | Fix round for the verify | Snowflake | buq, rvq | S | 30–60 min | $0 | Only if R2 fails | R2 |
 | R4 | Stage B step c | Snowflake | snow, rvq | XS | 15–30 min | Bound $0.81 | Gate set | R2 with 14 PASS |
 | R5 | Step h fixes | Snowflake | buq, rvq | M | 3–4 h | $0 | Done. Accepted by rvq, integrated as 3ce989d8. | Nothing |
-| R6 | Step h rerun | Snowflake | snow, rvq | XS | 15 min | $0 | Ready to release | R5 |
-| R7 | exception-rows-q10c.md | Snowflake | buq, Ryan approves | S | 1 h, plus 15–30 min of Ryan's time | $0 | Waiting | R6 |
+| R6 | Step h rerun | Snowflake | snow, rvq | XS | 15 min | $0 | Done. Exit 3, a correct stop, accepted by rvq. | R5 |
+| R7 | exception-rows-q10c.md | Snowflake | buq, Ryan approves | S | 1 h, plus 15–30 min of Ryan's time | $0 | Assigned to buq. 303 rows to approve. | R6 |
 | R8 | Stage B steps a–c | Azure Databricks | dbx, rvq | S | 1–2 h | Bound set at release | Script accepted, integrated through 1904c949 | R4 settled with no open charge, and rvq's separate "leg log read" message |
 | R9 | SLICE.4 parity | Snowflake | snow, rvq | S–M | 1–2 h | Under $0.50 | Reader check integrated | R4 and R7 |
 | R10 | SLICE.4 parity | Azure Databricks | dbx, rvq | S–M | 1–2 h | Bound set at release | Waiting | R8 |
@@ -112,10 +112,11 @@ buq fixes three stops offline against the recorded fixture `runs-local/demo-roun
 
 ### R6 · Step h rerun
 
-- [ ] arq releases step h once, at $0. snow runs it as PHARMA_Q1_SVC with its key. Step h now runs 8 statements. The new one is SHOW DATABASES as the reader. It needs no warehouse and reserves nothing. A stop exits 3.
-- [ ] The run writes new files, `step-h-2.json` and `hierarchy-q10c-2.json`. Earlier step files stay unchanged, including `step-b-2.json`.
-- [ ] rvq reads the log. The run must reach the designed stop on the 16 PUBLIC role rows or pass with every exception row listed.
-- [ ] rvq checks the SHOW DATABASES column names, name, kind and origin, which no live run has read yet.
+- [x] arq releases step h once, at $0. snow runs it as PHARMA_Q1_SVC with its key. Step h now runs 8 statements. The new one is SHOW DATABASES as the reader. It needs no warehouse and reserves nothing. A stop exits 3.
+- [x] The run writes new files, `step-h-2.json` and `hierarchy-q10c-2.json`. Earlier step files stay unchanged, including `step-b-2.json`.
+- [x] rvq reads the log. The run must reach the designed stop on the 16 PUBLIC role rows or pass with every exception row listed.
+- [x] rvq checks the SHOW DATABASES column names, name, kind and origin, which no live run has read yet.
+- Result on 2026-12-19 07:25Z: exit 3, $0, nothing reserved. The 559 rows match the first run. Both sample shares link to their imported databases. The stop names 303 rows reached through PUBLIC: 113 share rows, 1 instance-role row, 16 PUBLIC role rows, 7 other-role memberships and 166 other-role grants.
 
 ### R7 · exception-rows-q10c.md
 
@@ -176,6 +177,7 @@ Azure runs first, then Snowflake. See [DEMO.4](DEMO-internal-comparison.md#demo4
 - [ ] Optional: revoke OPERATE on PHARMA_BENCH_WH and delete the old Snowflake config backup.
 - [ ] Retire PHARMA_DEPLOYER_SVC, which was never tested.
 - [ ] Known limit: a malformed origin on any database stops the step h recording, so that run writes no fixture. It fails closed, but the rows needed for a fix are lost. buq proposes keeping the origin as is when it does not split. Not assigned.
+- [ ] Fix the step h statement count. The log lists 6 statements but 8 are sent, because the report leaves out the two pin statements.
 - [ ] Known limit: two providers can share a share name. The share link does not tell them apart.
 
 ### Other platforms
