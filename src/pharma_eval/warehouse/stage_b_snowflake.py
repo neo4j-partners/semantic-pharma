@@ -357,6 +357,71 @@ class RoleGrantRow(_Row):
 
 
 class UserGrantRow(_Row):
+    """One row of SHOW GRANTS TO USER, in the layout with privilege columns.
+
+    A role grant reads USAGE on ROLE <role> with role set. A privilege granted
+    straight to the user has role NULL. A user's own USER$<user> database and
+    the objects in it show up this way.
+    """
+
+    privilege: str
+    granted_on: str
+    name: str
+    role: str | None
+    granted_to: str
+    grantee_name: str
+    granted_by: str | None
+
+
+@dataclass(frozen=True)
+class UserGrants:
+    """SHOW GRANTS TO USER for one user, each row in exactly one class.
+
+    A role grant is USAGE-style on ROLE: granted_on ROLE, role set, name equal
+    to role, granted to USER and to this user. A skipped row has role NULL,
+    is not on ROLE, is granted to USER and to this user, and names the user's
+    own USER$<user> database or an object in it. Every other row is unknown.
+    The user is the canonical name the caller passes, never a row value.
+    """
+
+    roles: tuple[str, ...]
+    skipped: int
+    unknown: tuple[tuple[str, str], ...]
+    """(privilege, granted_on) of each row in neither class."""
+
+    @classmethod
+    def of(cls, rows: list[UserGrantRow], user: str) -> UserGrants:
+        own = f"USER${user}"
+        roles: list[str] = []
+        skipped = 0
+        unknown: list[tuple[str, str]] = []
+        for r in rows:
+            mine = r.granted_to == "USER" and r.grantee_name == user
+            if mine and r.granted_on == "ROLE" and r.role is not None:
+                if r.name == r.role:
+                    roles.append(r.role)
+                    continue
+            elif (
+                mine
+                and r.role is None
+                and r.granted_on != "ROLE"
+                and (r.name == own or r.name.startswith(f"{own}."))
+            ):
+                skipped += 1
+                continue
+            unknown.append((r.privilege, r.granted_on))
+        return cls(tuple(roles), skipped, tuple(unknown))
+
+    def note(self, who: str) -> str:
+        return (
+            f"{who}: {len(self.roles)} role grants, {self.skipped} grant rows on "
+            f"its own USER$ objects skipped, {len(self.unknown)} of no known shape"
+        )
+
+
+class RoleHolderRow(_Row):
+    """One row of SHOW GRANTS OF ROLE."""
+
     role: str
     granted_to: str
     grantee_name: str
@@ -621,10 +686,20 @@ def _check_deadline(
 
 
 def _models[M: _Row](model: type[M], rows: list[dict[str, Any]], what: str) -> list[M]:
+    """Validate rows. A bad row names the model, each field and error type only.
+
+    Row values never reach the message: SHOW USERS and DESC USER rows carry
+    login names, emails and comments. The stop is raised outside the except
+    block, so the validation error is neither its cause nor its context.
+    """
     try:
         return [model.model_validate(row) for row in rows]
     except ValidationError as error:
-        raise StageBStop(f"{what}: unexpected row shape: {error}") from error
+        errors = error.errors(include_input=False, include_url=False)
+    problems = "; ".join(
+        f"{'.'.join(str(part) for part in e['loc'])} {e['type']}" for e in errors
+    )
+    raise StageBStop(f"{what}: unexpected row shape: {model.__name__} {problems}")
 
 
 def _exact[M: NamedRow | WarehouseRow | UserRow](rows: list[M], name: str) -> list[M]:
@@ -1215,7 +1290,10 @@ def _run_step_b(
             granters[role] = opened(role, "granter")
         return granters[role]
 
-    held, checks = precheck_grant_roles(observer, granter)
+    grants, checks = precheck_grant_roles(observer, granter)
+    held = frozenset(() if grants is None else grants.roles)
+    if grants is not None:
+        report.notes.append(grants.note("grant role precheck: the operator user"))
     report.notes.extend(
         f"grant role precheck: {c.role} {'passed' if c.problem is None else c.problem}"
         for c in checks
@@ -1261,13 +1339,15 @@ def _quoted(identifier: str) -> str:
 
 def precheck_grant_roles(
     observer: Session, granter: Callable[[str], Session]
-) -> tuple[frozenset[str], list[GrantPrecheck]]:
+) -> tuple[UserGrants | None, list[GrantPrecheck]]:
     """The $0 metadata precheck, in GRANT_ROLES order, up to the first pass.
 
     A role passes when the operator user holds it, per SHOW GRANTS TO USER, and
     it can grant on all ten objects: SECURITYADMIN through MANAGE GRANTS on the
     account and a SHOW GRANTS ON that succeeds for each object, PHARMA_DEPLOYER
-    through OWNERSHIP of each object. Returns the held roles and each result.
+    through OWNERSHIP of each object. Only role grants count as held: a row of
+    no known shape is ignored, which can only fail the precheck. Returns the
+    classified grants, None when they could not be read, and each result.
     """
     user = observer.user
     if user is None:
@@ -1279,8 +1359,9 @@ def precheck_grant_roles(
             "GRANTS TO USER",
         )
     except StageBStop as error:
-        return frozenset(), [GrantPrecheck(r, str(error)) for r in GRANT_ROLES]
-    held = frozenset(r.role for r in rows if r.grantee_name == user)
+        return None, [GrantPrecheck(r, str(error)) for r in GRANT_ROLES]
+    grants = UserGrants.of(rows, user)
+    held = frozenset(grants.roles)
     checks: list[GrantPrecheck] = []
     for role in GRANT_ROLES:
         if role not in held:
@@ -1295,7 +1376,7 @@ def precheck_grant_roles(
         checks.append(GrantPrecheck(role, problem))
         if problem is None:
             break
-    return held, checks
+    return grants, checks
 
 
 def _grant_problem(session: Session, role: str) -> str | None:
@@ -1465,15 +1546,22 @@ def _refuse_existing(identity: Session) -> None:
 
 def _check_reader(session: Session, key: PublicKey, report: StepReport) -> None:
     """The reader holds exactly its one role, ten grants and a key, no password."""
-    roles = _models(
+    rows = _models(
         UserGrantRow,
         session.rows(f"SHOW GRANTS TO USER {READER_USER}"),
         "GRANTS TO USER",
     )
-    if [(r.role, r.grantee_name) for r in roles] != [(READER_ROLE, READER_USER)]:
-        raise StageBStop(f"{READER_USER} holds roles {[r.role for r in roles]}")
+    grants = UserGrants.of(rows, READER_USER)
+    if grants.unknown:
+        raise StageBStop(
+            f"{READER_USER} has {len(grants.unknown)} grant rows of no known "
+            f"shape: {list(grants.unknown)}"
+        )
+    if grants.roles != (READER_ROLE,):
+        raise StageBStop(f"{READER_USER} holds roles {list(grants.roles)}")
+    report.notes.append(grants.note(READER_USER))
     holders = _models(
-        UserGrantRow,
+        RoleHolderRow,
         session.rows(f"SHOW GRANTS OF ROLE {READER_ROLE}"),
         "GRANTS OF ROLE",
     )

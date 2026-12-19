@@ -388,12 +388,12 @@ class FakeAccount:
     ) -> tuple[list[str], list[tuple[Any, ...]]]:
         named = sql.rsplit(maxsplit=1)[-1]
         if sql == f'SHOW GRANTS TO USER "{OPS_USER}"':
-            return ["role", "granted_to", "grantee_name"], [
-                (role, "USER", OPS_USER) for role in sorted(self.operator_roles)
-            ]
+            return USER_GRANT_COLUMNS, _export_rows(
+                OPS_USER, sorted(self.operator_roles)
+            )
         if sql.startswith("SHOW GRANTS TO USER "):
-            return ["role", "granted_to", "grantee_name"], [
-                (role, "USER", user)
+            return USER_GRANT_COLUMNS, [
+                _role_grant(user, role)
                 for role, user in self.user_role_grants
                 if user == named
             ]
@@ -1259,6 +1259,269 @@ def test_step_b_precheck_quotes_what_each_object_owner_check_saw(
     said = f"PHARMA_DEPLOYER does not own {len(objects)} objects"
     assert said in str(report.reason)
     assert "owned by ['SYSADMIN']" in str(report.reason)
+
+
+USER_GRANT_COLUMNS = [
+    "created_on",
+    "privilege",
+    "granted_on",
+    "name",
+    "role",
+    "granted_to",
+    "grantee_name",
+    "grant_option",
+    "granted_by",
+    "expires_on",
+]
+"""SHOW GRANTS TO USER columns, as the live layout lists them."""
+
+
+def _grant_row(  # noqa: PLR0913 - one argument per column that varies
+    user: str,
+    privilege: str,
+    on: str,
+    name: str,
+    role: str | None,
+    *,
+    option: str = "false",
+    by: str | None = "ROLE_ADMIN",
+    to: str = "USER",
+) -> tuple[Any, ...]:
+    return ("2026-01-01", privilege, on, name, role, to, user, option, by, None)
+
+
+def _role_grant(user: str, role: str, by: str | None = "ROLE_ADMIN") -> tuple[Any, ...]:
+    return _grant_row(user, "USAGE", "ROLE", role, role, by=by)
+
+
+def _export_rows(user: str, roles: list[str]) -> list[tuple[Any, ...]]:
+    """SHOW GRANTS TO USER in the shape of the operator's 11-row export.
+
+    Real names are replaced. The first role grant has no grantor, as one did
+    in the export. The five NULL-role rows are on the user's own database.
+    """
+    own = f"USER${user}"
+    return [
+        *(
+            _role_grant(user, r, None if i == 0 else "ROLE_ADMIN")
+            for i, r in enumerate(roles)
+        ),
+        _grant_row(user, "CREATE SCHEMA", "DATABASE", own, None, by=None),
+        _grant_row(user, "USAGE", "DATABASE", own, None, option="true", by=None),
+        _grant_row(user, "OWNERSHIP", "SCHEMA", f"{own}.LOCAL", None, by=user),
+        _grant_row(user, "OWNERSHIP", "SCHEMA", f"{own}.PUBLIC", None, by=user),
+        _grant_row(
+            user, "OWNERSHIP", "WORKSPACE", f"{own}.PUBLIC.DEFAULT$", None, by=user
+        ),
+    ]
+
+
+EXPORT_ROLES = ["ROLE_A", "ROLE_B", "ROLE_C", "ROLE_D", "ROLE_E", "ROLE_F"]
+
+
+def _user_grants(rows: list[tuple[Any, ...]], user: str) -> stage_b.UserGrants:
+    return stage_b.UserGrants.of(
+        [
+            stage_b.UserGrantRow.model_validate(
+                dict(zip(USER_GRANT_COLUMNS, row, strict=True))
+            )
+            for row in rows
+        ],
+        user,
+    )
+
+
+def test_the_export_shape_is_six_role_grants_and_five_skipped_rows() -> None:
+    grants = _user_grants(_export_rows("TESTUSER", EXPORT_ROLES), "TESTUSER")
+
+    assert grants == stage_b.UserGrants(tuple(EXPORT_ROLES), 5, ())
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        _grant_row("TESTUSER", "OWNERSHIP", "SCHEMA", "USER$TESTUSER2.PUBLIC", None),
+        _grant_row("TESTUSER", "USAGE", "DATABASE", "USER$TESTUSER2", None),
+        _grant_row("TESTUSER", "USAGE", "DATABASE", "OTHER_DB", None),
+        _grant_row("OTHER", "USAGE", "DATABASE", "USER$OTHER", None),
+        _grant_row("TESTUSER", "USAGE", "DATABASE", "USER$TESTUSER", None, to="ROLE"),
+        _grant_row("TESTUSER", "USAGE", "DATABASE", "USER$TESTUSER", "ROLE_A"),
+        _grant_row("TESTUSER", "USAGE", "ROLE", "ROLE_A", None),
+        _grant_row("TESTUSER", "USAGE", "ROLE", "ROLE_B", "ROLE_A"),
+        _grant_row("TESTUSER", "USAGE", "ROLE", "ROLE_A", "ROLE_A", to="ROLE"),
+        _grant_row("OTHER", "USAGE", "ROLE", "ROLE_A", "ROLE_A"),
+    ],
+    ids=[
+        "null-role-on-a-longer-user-prefix",
+        "null-role-on-a-longer-user-database",
+        "null-role-outside-the-user-database",
+        "null-role-on-another-grantee",
+        "null-role-not-granted-to-user",
+        "role-set-but-not-on-role",
+        "on-role-but-role-null",
+        "on-role-name-not-role",
+        "on-role-granted-to-a-role",
+        "on-role-another-grantee",
+    ],
+)
+def test_a_grant_row_of_no_known_shape_is_unknown_only(row: tuple[Any, ...]) -> None:
+    grants = _user_grants([row], "TESTUSER")
+
+    assert grants == stage_b.UserGrants((), 0, ((row[1], row[2]),))
+
+
+def test_step_b_precheck_records_the_operator_grant_classes(
+    account: FakeAccount, public_key: PublicKey
+) -> None:
+    report = _step_b(account, public_key)
+
+    assert (report.verdict, report.exit_code) == ("pass", 0), report.reason
+    roles = len(account.operator_roles)
+    assert (
+        f"grant role precheck: the operator user: {roles} role grants, 5 grant rows "
+        "on its own USER$ objects skipped, 0 of no known shape"
+    ) in report.notes
+    assert "grant role precheck: SECURITYADMIN passed" in report.notes
+
+
+def test_step_b_precheck_does_not_count_a_null_role_row_as_holding_a_role(
+    account: FakeAccount, public_key: PublicKey
+) -> None:
+    account.replies[f'SHOW GRANTS TO USER "{OPS_USER}"'] = (
+        USER_GRANT_COLUMNS,
+        [
+            _role_grant(OPS_USER, IDENTITY_ROLE),
+            *(_grant_row(OPS_USER, "USAGE", "ROLE", r, None) for r in GRANT_ROLES),
+        ],
+    )
+
+    report = _step_b(account, public_key)
+
+    assert (report.verdict, report.exit_code) == ("stop", 3)
+    assert _creates(account) == []
+    reason = str(report.reason)
+    assert f"SECURITYADMIN: not held by OPS_USER (holds ['{IDENTITY_ROLE}'])" in reason
+    assert f"PHARMA_DEPLOYER: not held by OPS_USER (holds ['{IDENTITY_ROLE}'])" in (
+        reason
+    )
+    assert "1 role grants, 0 grant rows on its own USER$ objects skipped, 2 of" in (
+        " ".join(report.notes)
+    )
+
+
+def test_step_b_reader_check_skips_rows_on_the_reader_own_database(
+    account: FakeAccount, public_key: PublicKey
+) -> None:
+    own = f"USER${READER_USER}"
+    account.replies[f"SHOW GRANTS TO USER {READER_USER}"] = (
+        USER_GRANT_COLUMNS,
+        [
+            _grant_row(READER_USER, "USAGE", "DATABASE", own, None, by=None),
+            _role_grant(READER_USER, READER_ROLE),
+            _grant_row(READER_USER, "OWNERSHIP", "SCHEMA", f"{own}.PUBLIC", None),
+        ],
+    )
+
+    report = _step_b(account, public_key)
+
+    assert report.verdict == "pass", report.reason
+    assert (
+        f"{READER_USER}: 1 role grants, 2 grant rows on its own USER$ objects "
+        "skipped, 0 of no known shape"
+    ) in report.notes
+
+
+def test_step_b_reader_check_records_no_skipped_rows_for_a_new_user(
+    account: FakeAccount, public_key: PublicKey
+) -> None:
+    report = _step_b(account, public_key)
+
+    assert report.verdict == "pass", report.reason
+    assert (
+        f"{READER_USER}: 1 role grants, 0 grant rows on its own USER$ objects "
+        "skipped, 0 of no known shape"
+    ) in report.notes
+
+
+@pytest.mark.parametrize(
+    ("extra", "said"),
+    [
+        (
+            _grant_row(READER_USER, "USAGE", "WAREHOUSE", "SOME_WH", None),
+            f"{READER_USER} has 1 grant rows of no known shape: "
+            "[('USAGE', 'WAREHOUSE')]",
+        ),
+        (
+            _grant_row(
+                READER_USER, "OWNERSHIP", "SCHEMA", f"USER${READER_USER}2.PUBLIC", None
+            ),
+            f"{READER_USER} has 1 grant rows of no known shape: "
+            "[('OWNERSHIP', 'SCHEMA')]",
+        ),
+        (
+            _grant_row(READER_USER, "USAGE", "ROLE", "SYSADMIN", None),
+            f"{READER_USER} has 1 grant rows of no known shape: [('USAGE', 'ROLE')]",
+        ),
+        (
+            _role_grant(READER_USER, "SYSADMIN"),
+            f"{READER_USER} holds roles ['{READER_ROLE}', 'SYSADMIN']",
+        ),
+    ],
+    ids=["unknown-null-shape", "longer-user-prefix", "on-role-null", "extra-real-role"],
+)
+def test_step_b_reader_check_stops_on_a_row_beyond_its_one_role(
+    account: FakeAccount, public_key: PublicKey, extra: tuple[Any, ...], said: str
+) -> None:
+    account.replies[f"SHOW GRANTS TO USER {READER_USER}"] = (
+        USER_GRANT_COLUMNS,
+        [_role_grant(READER_USER, READER_ROLE), extra],
+    )
+
+    report = _step_b(account, public_key)
+
+    assert report.verdict == "fail"
+    assert str(report.reason).startswith(said)
+
+
+ROW_VALUE = "leaky-value@example.com"
+
+
+@pytest.mark.parametrize(
+    ("row", "said"),
+    [
+        (
+            {"name": "U", "email": ROW_VALUE, "comment": ROW_VALUE},
+            "UserRow type missing",
+        ),
+        (
+            {
+                "name": "U",
+                "type": "SERVICE",
+                "disabled": "false",
+                "has_password": ROW_VALUE,
+                "has_rsa_public_key": "true",
+                "default_role": "R",
+                "default_secondary_roles": "[]",
+                "login_name": ROW_VALUE,
+            },
+            "UserRow has_password bool_parsing",
+        ),
+    ],
+    ids=["missing-field", "bad-value"],
+)
+def test_a_row_shape_error_names_model_field_and_type_only(
+    row: dict[str, Any], said: str
+) -> None:
+    with pytest.raises(StageBStop) as caught:
+        stage_b._models(stage_b.UserRow, [row], "USERS")
+
+    text = str(caught.value)
+    assert text.startswith(f"USERS: unexpected row shape: {said}")
+    assert ROW_VALUE not in text
+    assert "input" not in text
+    assert "http" not in text
+    assert caught.value.__cause__ is None
+    assert caught.value.__context__ is None
 
 
 def test_step_b_takes_pharma_deployer_when_securityadmin_cannot_grant(
