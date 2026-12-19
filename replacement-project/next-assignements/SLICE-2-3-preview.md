@@ -127,7 +127,7 @@ Under the round-4 limits each platform gets two answering requests, one SQL subm
 | Databricks identity read (`current_user.me()`) tried once, with no SDK retry and an HTTP timeout equal to the statement timeout. Any failure of it ends the run before a SQL session opens. | `confirm_reader`, `OneAttemptClock` in demo.py |
 | One session per attempt on both platforms: the session opened and checked ahead of the run is the one that sends the task statement, even from the tool's worker thread. | `per_thread=False` on `DbApiBackend` in sql.py, set by both demo factories |
 | Statement timeout and row limit | existing `STATEMENT_TIMEOUT` and `STATEMENT_TIMEOUT_IN_SECONDS`, `ROW_LIMIT` |
-| Gateway: one route for both legs from a file, `max_completion_tokens`, request timeout, `max_retries=0`, no redirects, no proxy from the environment, refusal of another workspace host before any send. | `GatewayRoute`, `gateway_http_client`, `bind_gateway_model` in [gateway.py](../../src/pharma_eval/gateway.py) |
+| Gateway: one route for both legs from a file, `max_completion_tokens`, request timeout, `max_retries=0`, no redirects, no proxy from the environment, refusal of another workspace host before any send. A redirect, an error reply, a rate limit that invites a retry, a lost connection or a read timeout each end the call after one request. A failed token read, a client that follows redirects, a credential that is not a named CLI profile, a tool schema the Gateway cannot take or an invalid correlation sends nothing. | `GatewayRoute`, `gateway_http_client`, `bind_gateway_model`, `gateway_correlation` in [gateway.py](../../src/pharma_eval/gateway.py), tested in `test_gateway_sends.py` |
 | Two answering requests and one tool | `thread_limit=2`, `single_tool=True` in [graph.py](../../src/pharma_eval/graph.py), wired by bldz |
 
 ## Bounds nothing enforces yet
@@ -141,6 +141,37 @@ Under the round-4 limits each platform gets two answering requests, one SQL subm
 7. **Databricks resend pin.** `pin_no_resend` sets fields on driver internals of `databricks-sql-connector` 4.9.0. A driver upgrade needs the same tests to pass again.
 
 Model ID, served revision, Gateway host and request limits stay in the route file and the run configuration. None is fixed in code.
+
+## Usage and compute bounds per platform
+
+This is the DEMO.2 and DEMO.3 statement of what limits one DEMO.4 attempt. The prices are the readiness rates above. "Enforced" means offline tests show the code stops there. "Unknown" means no code or published limit caps it.
+
+**Azure Databricks leg**
+
+- **Answering, enforced:** At most two Gateway requests, `thread_limit=2` in graph.py, wired by bldz. Each request is one HTTP send with no retry, no redirect and an output cap of `max_output_tokens`. The request timeout is the route's `timeout_s`.
+- **Answering, unknown:** Input tokens per request are not counted. The $1.27 bound per request assumes at most 32,000 input tokens. Gateway rate limits, budgets, logging and add-ons are unverified and unpriced.
+- **SQL, enforced:** One physical statement on the four tables, with no driver resend. It runs on the configured warehouse only, never `1ad956697a680c71`, under `STATEMENT_TIMEOUT` and the row limit.
+- **Compute, unknown:** Warehouse size, cluster count and auto-stop are read before the run, not enforced by the code. The estimate is one 15-minute window plus the ten-minute tail, **$1.17**.
+- **Maximum per attempt:** $2.54 answering plus $1.17 compute, **$3.71**, if the input-token assumption holds. Gateway logging and add-ons come on top.
+
+**Snowflake leg**
+
+- **Answering:** The same Gateway route and the same two-request bound. The charge lands on the Databricks ledger, so this leg adds another **$2.54** there.
+- **SQL, enforced:** One physical statement on the four tables, sent with `_no_retry`. A lost reply ends the run. The session runs as the one run role with no secondary roles, checked again on every new session. `STATEMENT_TIMEOUT_IN_SECONDS` and the row limit apply.
+- **Compute:** One statement at the readiness assumption of 180 seconds on X-Small, **$0.135**, with a 60-second minimum per resume.
+- **Unknown:** Cloud services for sign-in and compilation are unpriced, and a resource monitor cannot stop them. Suspension has no deadline. Server deduplication of a resent request is unverified, and `_no_retry` is a private connector option.
+- **Maximum per attempt:** $2.54 answering on the Databricks ledger plus **$0.135** warehouse compute, with cloud services unknown.
+
+### Left for a live step
+
+The offline DEMO.2 and DEMO.3 checks are done. These items need a live step and stay open until opopo releases it:
+
+1. Azure workspace host, calling identity, model support and generation settings for the answering route, under answer 40.
+2. Governance, masking, row filters and read-only access on the isolated SLICE.2 target, checked as the reader identity, pending Q45.
+3. Four-table visibility for the new reader identity on both platforms, pending Q45.
+4. The Snowflake data snapshot and the eight Q1 reference facts on the isolated SLICE.3 target, in SLICE.4.
+5. The Q39 target checks on both platforms.
+6. The Gateway server-side limits and the logging and add-on meters on the route.
 
 ## Cleanup and retention (answer 44)
 
