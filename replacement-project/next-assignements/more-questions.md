@@ -120,3 +120,11 @@ Under DEMO.2 the reader should hold no model access at all. The Gateway caller i
 **Recommendation:** (a), for the same reason as Q10: (b) changes shared access that other work may use.
 
 **Answer:** Ryan, in a dialog with arq on 2026-12-19: (a1). Accept CAN_QUERY on exactly today's 25 endpoint names. A new endpoint stops the run until Ryan approves it.
+
+## Q14. Snowflake Stage B needs a sign-in entry with a neutral name. Will you add one?
+
+Step a is released. The Q1 slice is frozen and verified, with sha256 fbbfff62…bea1b. snow found no `connections.toml` on the laptop. The only sign-in is one `[connections.*]` entry in the Snowflake CLI `config.toml`. Its name contains the account locator. The name would appear in the run command and in agent messages, which breaks the no-locator rule. No agent can tell whether that user holds PHARMA_DEPLOYER (needed for steps a and c) or USERADMIN (needed for step b) without a live login. Agents must not create or rename credential entries. Nothing has run, and $0 is spent.
+
+**Recommendation:** Add an entry named `pharma_stage_b` to `~/.snowflake/connections.toml`, with file mode 600. Copy its account, user and authentication settings from the existing entry. Leave out role and warehouse: the script sets the role at login for each step and names the warehouse itself. Then confirm here that the user holds PHARMA_DEPLOYER and USERADMIN. To check, run `SHOW GRANTS TO USER <user>` in Snowsight as ACCOUNTADMIN, at no cost. If the user lacks a role, say which one. arq will then plan a grant step or another sign-in.
+
+**Answer:**
