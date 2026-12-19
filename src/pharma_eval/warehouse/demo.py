@@ -92,6 +92,19 @@ def _namespace(name: str) -> str:
     return name
 
 
+def is_ai_function(func: type[exp.Func]) -> bool:
+    """Whether a function the parser knows is an AI function, a paid model call.
+
+    Its billing may not show in any grant or endpoint check, so TableScope
+    refuses it. It matches by class name, such as AIForecast, whose SQL name
+    is A_I_FORECAST, and by every SQL name starting with AI_ in any ASCII case,
+    which also catches one the parser adds later under another class name.
+    """
+    return func.__name__.startswith("AI") or any(
+        name.isascii() and name.upper().startswith("AI_") for name in func.sql_names()
+    )
+
+
 @dataclass(frozen=True)
 class TableScope:
     """The fully qualified tables one platform may read, in its own case.
@@ -139,6 +152,7 @@ class TableScope:
         parser knows, and the few in _UNPARSED_BUILT_INS, are allowed. Another
         built-in it does not know is refused too. A quoted name is refused,
         because in Snowflake a quoted name can be a different function.
+        An AI function is refused even when the parser knows it.
         """
         for dot in tree.find_all(exp.Dot):
             if isinstance(dot.expression, exp.Func):
@@ -152,6 +166,11 @@ class TableScope:
             if isinstance(call.this, str) and name.isascii() and name.upper() in known:
                 continue
             raise ScopeError(f"the demo calls only built-in functions, not {call.name}")
+        for func in tree.find_all(exp.Func):
+            # Unknown names were checked above; only _UNPARSED_BUILT_INS remain.
+            if not isinstance(func, exp.Anonymous) and is_ai_function(type(func)):
+                name = type(func).sql_names()[0]
+                raise ScopeError(f"the demo calls no AI function, not {name}")
 
     def _check_words(self, sql: str) -> None:
         """Refuse an unquoted word that is not ASCII.
