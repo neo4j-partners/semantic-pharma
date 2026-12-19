@@ -1,6 +1,6 @@
 # PHARMA_OPS_SVC: one-time setup
 
-PHARMA_OPS_SVC is a Snowflake service user that signs in with a key pair. It holds PHARMA_DEPLOYER and no other role. Once it exists, agents can run operator steps such as Stage B step c without a browser sign-in.
+PHARMA_OPS_SVC is a Snowflake service user that signs in with a key pair. It holds PHARMA_DEPLOYER and no other role. Once it exists, agents can run operator steps without a browser sign-in.
 
 Ryan runs steps 1 to 3 once, from the main checkout. Step 2 is the only browser sign-in. Step 4 needs no browser, so Ryan or snow can run it. No step uses a warehouse, so the setup costs $0.
 

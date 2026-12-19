@@ -10,7 +10,7 @@
 
 ## Scope and dependencies
 
-Follow the [active direction](../README.md). After [SLICE.1](SLICE-four-tables.md) freezes the four complete inputs, develop DEMO.1–3 alongside the two warehouse setups. Support empty targets and verified reuse as described in [SLICE](SLICE-four-tables.md). DEMO.4 requires successful SLICE.4 validation on both platforms. Use these times as initial work estimates. Re-estimate unresolved implementation work before dispatch. The previous 90-minute walkthrough estimate is obsolete. No formal auditor or release review is required.
+Follow the [active direction](../README.md). After [SLICE.1](SLICE-four-tables.md) freezes the four complete inputs, develop DEMO.1–3 alongside the two warehouse setups. Support empty targets and verified reuse as described in [SLICE](SLICE-four-tables.md). Each platform's DEMO.4 leg requires that platform's SLICE.4 validation. Each platform runs on its own, and neither leg waits for the other leg's results or log. The agent's tool is the only scope boundary. `TableScope`, `sql_guard` and `SemanticFence` limit the agent to SELECT on the four Q1 tables. No step audits the reader's grants, and no exception rows exist. See [Q16](../questions/more-questions.md#q16-the-step-h-audit-refused-303-extra-rows-the-snowflake-reader-can-reach-through-public-approve-them). Snowflake is paused after its code cleanup until Ryan sets new priorities. Use these times as initial work estimates. Re-estimate unresolved implementation work before dispatch. The previous 90-minute walkthrough estimate is obsolete. No formal auditor or release review is required.
 
 ## DEMO.1 Build the shared live path
 
@@ -21,19 +21,19 @@ Follow the [active direction](../README.md). After [SLICE.1](SLICE-four-tables.m
 
 ## DEMO.2 Connect Azure Databricks
 
-- [ ] dbx owns the Azure W path and [Gateway configuration](../../../src/pharma_eval/gateway.py) shared by both runs. Verify the Azure workspace, calling identity, model support and generation settings. Qualify the answering route in [answer 40](../questions/FUP-QUESTIONS.md#targets-and-models) before using it on both platforms. Use the isolated SLICE.2 target. Verify applicable governance, masking, row filters and read-only SQL. Test that the agent cannot read outside the four-table scope.
+- [ ] dbx owns the Azure W path and [Gateway configuration](../../../src/pharma_eval/gateway.py) shared by both runs. Verify the Azure workspace, calling identity, model support and generation settings. Qualify the answering route in [answer 40](../questions/FUP-QUESTIONS.md#targets-and-models) before using it on both platforms. Use the isolated SLICE.2 target. Verify applicable governance, masking, row filters and read-only SQL. Test that the agent's tool refuses any read outside the four tables.
 - [ ] Test that an invalid target, failed preflight, redirect or retry cannot silently issue another paid request. Report enforceable usage and compute bounds or identify the missing bound. No independent SQL history collector is needed.
 
 ## DEMO.3 Connect Snowflake
 
-- [ ] snow owns the [Snowflake path](../../../src/pharma_eval/warehouse/sql.py). Use the isolated SLICE.3 target. Confirm the [public Q1](../../../eval/questions/questions.yaml#L16-L23) mappings, data snapshot and eight reference facts. Test the [Q1-only MARKET_ACCESS mapping](../questions/FUP-QUESTIONS.md#reader-identity) at composition and on reconnect, no active secondary roles, read-only W access and session cleanup. Exclude the S layer and auditor account.
+- [ ] snow owns the [Snowflake path](../../../src/pharma_eval/warehouse/sql.py). Use the isolated SLICE.3 target. Confirm the [public Q1](../../../eval/questions/questions.yaml#L16-L23) mappings, data snapshot and eight reference facts. Test the [Q1-only MARKET_ACCESS mapping](../questions/FUP-QUESTIONS.md#reader-identity) at composition and on reconnect, no active secondary roles, read-only W access through the tool and session cleanup. Exclude the S layer and auditor account.
 - [ ] Test wrong-role refusal, statement limits and cleanup with simulated connections. Identify the maximum setup, compute, cloud services and shutdown costs or flag the unknowns. No EC2 archive search or S tool rerun is needed.
 
 ## DEMO.4 Check limits and run both platforms
 
-- [ ] Check the [warehouse validation results](SLICE-four-tables.md#slice4-validate-both-warehouses). Both targets must match the same snapshot, counts and reference results before any agent call. Record the initial setup and validation spend separately.
+- [ ] Check the [warehouse validation results](SLICE-four-tables.md#slice4-validate-both-warehouses). Each target must match the snapshot, counts and reference results before its own agent call. Record the initial setup and validation spend separately.
 - [ ] opopo uses a clean integration revision and the same committed lock for both targets. Check the [spending and call limits](../../12-pilot-decision.md) against prior spend, remaining headroom and the maximum new charge. Keep automatic retries and redirects off. Test the stop conditions before paid work. Follow [answers 41–42](../questions/FUP-QUESTIONS.md#money-and-approvals) for prior spend, reservations and authority.
-- [ ] When eligible, run the same public Q1 with MARKET_ACCESS and W, Azure first and then Snowflake. Use one worker, one attempt per platform, at most one physical task SQL submission, two answering requests and zero extraction requests per platform. Verify actual access controls before inference. Preserve charges for failures and stop on ambiguous spend.
+- [ ] When a platform is eligible, run the public Q1 on it with MARKET_ACCESS and W. Each platform runs on its own, in either order. Use one worker, one attempt per platform, at most one physical task SQL submission, two answering requests and zero extraction requests per platform. Preserve charges for failures and stop on ambiguous spend.
 - [ ] If either leg is blocked, record which check failed, who owns it and the next action. Keep the comparison incomplete. Preserve any completed attempt and avoid duplicate charges.
 
 ## DEMO.5 Compare the live results

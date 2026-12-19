@@ -28,7 +28,7 @@ Step a reads the four `PHARMA_BENCH` tables and compares each one with its froze
 | `PHARMA_BENCH.CORE.PRODUCT` | 12 | 12 | `51ac368baf7aa56397139f1718ad947d49a06099f3ff134bab77d4f6c476773c` |
 | `PHARMA_BENCH.REF.CHNL` | 6 | 6 | `f87838464f6e7adb61641e5bc7d32168ee90526028f9139b4b4909072fce1b5a` |
 
-Step a also chose the outside table for step c's deny check: `PHARMA_BENCH.CORE.PRESCRIBER`. Step c reads it as the reader and expects Snowflake to refuse.
+Step a also chose an outside table for step c's deny check. That check is dropped under the 2026-12-19 ruling that the agent's tool is the only scope boundary.
 
 ### The bound
 
@@ -118,4 +118,6 @@ An earlier worksheet read does not count toward the closure. It ran as `SECURITY
 
 92599fcb reads the reader role's grants as a grant role. The final check reads them as the grant role that sent the last grant. If the first grant role is refused partway, the second grant role reads what is already granted, so present grants are not sent again. The `SHOW GRANTS TO USER`, `OF ROLE` and `ON ROLE` reads stay on the identity session. The test fake now returns 0 rows to the identity session for this read, which reproduces the live failure. a2d86a10 moves a test docstring back under its attribute.
 
-Steps h and c do not call this check, so the fix does not gate them.
+## Step h and the deny checks are dropped
+
+On 2026-12-19 Ryan ruled that the agent's tool is the only scope boundary. Step h, the grant audit, and the deny checks in step c no longer run. The step h records are in [archive/exception-rows-q10c.md](../archive/exception-rows-q10c.md). Snowflake is paused after the code cleanup, so no further Stage B step is planned.

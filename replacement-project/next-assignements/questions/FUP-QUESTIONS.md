@@ -1,5 +1,8 @@
 # Follow-up questions on the handoff README
 
+> [!NOTE]
+> **Superseded on 2026-12-19: the agent's tool is the only scope boundary.** Ryan's ruling is recorded with [Q16 in more-questions.md](more-questions.md#q16-the-step-h-audit-refused-303-extra-rows-the-snowflake-reader-can-reach-through-public-approve-them). It supersedes [Q10](more-questions.md#q10-public-holds-snowflake-cortex_user-revoke-it-or-accept-it-as-a-known-limit), [Q12](more-questions.md#q12-the-azure-reader-would-inherit-create-rights-in-the-workspace-default-catalog-how-should-we-handle-it) and [Q13](more-questions.md#q13-the-azure-reader-can-probably-call-every-pay-per-token-model-accept-client-side-blocking-or-restrict-access-yourself). It also supersedes the parts of answers 38 and 45 below that ask for grant audits, effective-access checks or proofs that the reader can reach nothing else. No run reads or checks the reader's grants any more. The old answers stay below unchanged as a record.
+
 > [!WARNING]
 > **Current direction. Start with empty targets and the [four whole Q1 tables](../both-todo/SLICE-four-tables.md). Validate both loads against DuckDB, then run the replacement live on Azure Databricks and Snowflake.** Simplify scoring and review, keep the live agent, real warehouse calls and MLflow traces. Synthetic and legacy results do not meet the goal. [Round 3 answers](#follow-up-questions-round-3) and the [active handoff](../README.md) supersede conflicting earlier instructions.
 
