@@ -48,8 +48,8 @@ Sizes: XS is under 30 minutes, S is 30 minutes to 2 hours, and M is 2 to 4 hours
 | R2 | PHARMA_OPS_SVC runbook | Snowflake | Ryan | XS | 10 min | $0 | Ready. Accepted by rvq. | Nothing |
 | R3 | Fix round for the verify | Snowflake | buq, rvq | S | 30–60 min | $0 | Only if R2 fails | R2 |
 | R4 | Stage B step c | Snowflake | snow, rvq | XS | 15–30 min | Bound $0.81 | Gate set | R2 with 14 PASS |
-| R5 | Step h fixes | Snowflake | buq, rvq | M | 3–4 h | $0 | In progress | Nothing |
-| R6 | Step h rerun | Snowflake | snow, rvq | XS | 15 min | $0 | Waiting | R5 |
+| R5 | Step h fixes | Snowflake | buq, rvq | M | 3–4 h | $0 | Done. Accepted by rvq, integrated as 3ce989d8. | Nothing |
+| R6 | Step h rerun | Snowflake | snow, rvq | XS | 15 min | $0 | Ready to release | R5 |
 | R7 | exception-rows-q10c.md | Snowflake | buq, Ryan approves | S | 1 h, plus 15–30 min of Ryan's time | $0 | Waiting | R6 |
 | R8 | Stage B steps a–c | Azure Databricks | dbx, rvq | S | 1–2 h | Bound set at release | Script accepted, integrated through 1904c949 | R4 settled with no open charge, and rvq's separate "leg log read" message |
 | R9 | SLICE.4 parity | Snowflake | snow, rvq | S–M | 1–2 h | Under $0.50 | Reader check integrated | R4 and R7 |
@@ -106,14 +106,16 @@ buq fixes three stops offline against the recorded fixture `runs-local/demo-roun
 - [ ] SHARE holders, 113 rows: a holder passes only when one extra $0 read as the reader links it to an imported database. Otherwise the row stops. Linked rows form their own exception class, which Ryan approves row by row.
 - [ ] INSTANCE_ROLE, 1 row: either widen the accepted role types and cite the Snowflake doc that supports it, or stop on the row by name. It never passes silently.
 - [ ] Identifiers: compare names in Snowflake's quoted form. Add a unit test for the exact pair `SNOWFLAKE."CORTEX-MODEL-ROLE-ALL"`.
-- [ ] changed_checks passes.
-- [ ] rvq reviews and arq integrates.
+- [x] changed_checks passes.
+- [x] rvq reviews and arq integrates. Done as 3ce989d8: 359 tests pass and all 6 mutants are caught.
+- [x] Replay of the recorded fixture: the share link passes. The check now stops on 303 rows: 113 share, 1 instance role, 16 PUBLIC role, 7 other-role memberships and 166 other-role grants, 133 of them on models.
 
 ### R6 · Step h rerun
 
-- [ ] arq releases step h once, at $0. snow runs it as PHARMA_Q1_SVC with its key.
+- [ ] arq releases step h once, at $0. snow runs it as PHARMA_Q1_SVC with its key. Step h now runs 8 statements. The new one is SHOW DATABASES as the reader. It needs no warehouse and reserves nothing. A stop exits 3.
 - [ ] The run writes new files, `step-h-2.json` and `hierarchy-q10c-2.json`. Earlier step files stay unchanged, including `step-b-2.json`.
 - [ ] rvq reads the log. The run must reach the designed stop on the 16 PUBLIC role rows or pass with every exception row listed.
+- [ ] rvq checks the SHOW DATABASES column names, name, kind and origin, which no live run has read yet.
 
 ### R7 · exception-rows-q10c.md
 
@@ -173,6 +175,8 @@ Azure runs first, then Snowflake. See [DEMO.4](DEMO-internal-comparison.md#demo4
 - [ ] Fix the "1 role grants" wording.
 - [ ] Optional: revoke OPERATE on PHARMA_BENCH_WH and delete the old Snowflake config backup.
 - [ ] Retire PHARMA_DEPLOYER_SVC, which was never tested.
+- [ ] Known limit: a malformed origin on any database stops the step h recording, so that run writes no fixture. It fails closed, but the rows needed for a fix are lost. buq proposes keeping the origin as is when it does not split. Not assigned.
+- [ ] Known limit: two providers can share a share name. The share link does not tell them apart.
 
 ### Other platforms
 
