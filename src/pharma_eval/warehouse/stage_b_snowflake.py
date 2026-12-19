@@ -977,12 +977,18 @@ def operator_connect(
     exact role, so the entry's default role is never relied on. No statement is
     sent here: Session.open drops the secondary roles, checks that CURRENT_ROLE
     is this role and logs CURRENT_USER before any step statement.
+
+    external_browser_timeout is passed because the connector's default, 120 s,
+    is not below the outer timeouts. In connector 4.8.1 it bounds only an OAuth
+    authorization-code sign-in. A SAML externalbrowser sign-in waits for the
+    browser callback with no limit, so only the outer timeout ends that wait.
     """
     return open_(
         connection_name=connection,
         role=role,
         warehouse=warehouse,
         login_timeout=LOGIN_TIMEOUT_S,
+        external_browser_timeout=LOGIN_TIMEOUT_S,
         session_parameters=dict(SESSION_PARAMETERS),
         client_session_keep_alive=False,
     )

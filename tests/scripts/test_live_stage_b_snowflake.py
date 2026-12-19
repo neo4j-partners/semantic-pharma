@@ -180,6 +180,7 @@ def test_step_a_signs_in_as_the_named_role_with_bounded_timeouts(
             "role": "PHARMA_DEPLOYER",
             "warehouse": "PHARMA_BENCH_WH",
             "login_timeout": 30,
+            "external_browser_timeout": 30,
             "session_parameters": {"STATEMENT_TIMEOUT_IN_SECONDS": 60},
             "client_session_keep_alive": False,
         }

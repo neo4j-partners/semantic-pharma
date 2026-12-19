@@ -1660,10 +1660,33 @@ def test_operator_connect_signs_in_with_the_exact_role_and_sends_no_statement(
             "role": "USERADMIN",
             "warehouse": warehouse,
             "login_timeout": 30,
+            "external_browser_timeout": 30,
             "session_parameters": {"STATEMENT_TIMEOUT_IN_SECONDS": 60},
             "client_session_keep_alive": False,
         }
     ]
+
+
+def test_operator_connect_bounds_a_browser_sign_in_below_the_outer_limits() -> None:
+    """An unanswered browser sign-in ends as a sign-in error, not an outer kill.
+
+    The connector's own default for external_browser_timeout is 120 s, the same
+    as the sign-in script's outer timeout, so the kwarg must always be passed.
+    """
+    calls: list[dict[str, Any]] = []
+
+    def open_(**kwargs: Any) -> Any:  # noqa: ANN401 - the connector's keywords
+        calls.append(kwargs)
+        return object()
+
+    stage_b.operator_connect("ops", "USERADMIN", None, open_=open_)
+
+    [kwargs] = calls
+    browser = kwargs["external_browser_timeout"]
+    assert browser == kwargs["login_timeout"] == stage_b.LOGIN_TIMEOUT_S
+    assert browser < 120
+    assert browser < stage_b.PLAN_A.statement_deadline_s
+    assert browser < stage_b.PLAN_C.statement_deadline_s
 
 
 def test_reader_credentials_are_the_market_access_env_keys_as_the_reader_role() -> None:
