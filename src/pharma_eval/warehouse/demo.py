@@ -27,7 +27,11 @@ from databricks.sdk import WorkspaceClient
 from databricks.sdk.clock import Clock
 from databricks.sdk.core import Config, oauth_service_principal
 from databricks.sdk.errors import DatabricksError
-from databricks.sdk.service.catalog import EffectivePrivilege, SecurableType
+from databricks.sdk.service.catalog import (
+    CredentialPurpose,
+    EffectivePrivilege,
+    SecurableType,
+)
 from databricks.sql.auth.retry import DatabricksRetryPolicy
 from databricks.sql.backend.thrift_backend import ThriftDatabricksClient
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -1098,6 +1102,8 @@ def _reader_securables(
 
     BROWSE-only securables are listed too. A view or materialized view is a
     table to the grants API. A registered model's grants type is function.
+    Service credentials are listed by purpose SERVICE, since storage
+    credentials have their own list.
     """
     budget.spend()
     metastore = reader.metastores.current().metastore_id
@@ -1167,6 +1173,12 @@ def _reader_securables(
     found += [
         ("storage_credential", n)
         for n in _listed_names(credentials, "name", "storage credential", budget)
+    ]
+    budget.spend()
+    services = reader.credentials.list_credentials(purpose=CredentialPurpose.SERVICE)
+    found += [
+        ("credential", n)
+        for n in _listed_names(services, "name", "service credential", budget)
     ]
     budget.spend()
     connections = reader.connections.list()
@@ -1519,6 +1531,7 @@ GRANT_READ_TYPES = frozenset(
         SecurableType.MODEL,
         SecurableType.EXTERNAL_LOCATION,
         SecurableType.STORAGE_CREDENTIAL,
+        SecurableType.CREDENTIAL,
         SecurableType.CONNECTION,
     }
 )
@@ -1527,7 +1540,6 @@ GRANT_TYPES_NOT_READ = frozenset(
     {
         SecurableType.AGENT_SERVICE,
         SecurableType.CLEAN_ROOM,
-        SecurableType.CREDENTIAL,
         SecurableType.EXTERNAL_METADATA,
         SecurableType.FEATURE,
         SecurableType.MCP_SERVICE,
@@ -1546,8 +1558,17 @@ UNITY_CATALOG_NOT_READ = (
     + ", ".join(sorted(t.value for t in GRANT_TYPES_NOT_READ))
     + ", and online tables. The grant read covers the metastore, catalogs, "
     "schemas, tables and views, functions, volumes, registered models, external "
-    "locations, storage credentials and connections the reader lists. Registered "
-    "models are read with the function type; unverified"
+    "locations, storage credentials, service credentials and connections the "
+    "reader lists. Registered models are read with the function type; unverified"
+)
+# A grant on one of the four AI service types may reach paid model calls, and
+# SDK 0.170 has no list call for them. arq's F1 (a) ruling keeps them a named
+# known limit.
+AI_SERVICES_NOT_READ = (
+    "Unity Catalog AI service securables not read: AGENT_SERVICE, "
+    "MCP_SERVICE, MODEL_PROVIDER_SERVICE and MODEL_SERVICE. The SDK has no "
+    "list call for them, and a grant on one may reach paid model calls. A "
+    "known limit: the client-side AI checks are the only block"
 )
 NESTED_GROUP_NOT_READ = (
     "a grant through a nested account group that SCIM Me does not list is not "
@@ -1562,6 +1583,7 @@ WAREHOUSE_GROUP_ASSUMPTION = (
 DATABRICKS_NOT_CHECKED = (
     SYSTEM_AI_NOT_CHECKED,
     UNITY_CATALOG_NOT_READ,
+    AI_SERVICES_NOT_READ,
     NESTED_GROUP_NOT_READ,
     WAREHOUSE_GROUP_ASSUMPTION,
 )

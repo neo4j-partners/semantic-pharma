@@ -9,7 +9,9 @@ SLICE.4 acceptance rules for the Unity Catalog grant read, stub clients only:
 - Both clients report the same workspace id, or the read raises.
 - The reader lists the securables it can see, BROWSE included: the metastore,
   catalogs, schemas, tables and views, functions, volumes, registered models,
-  external locations, storage credentials and connections. The operator reads
+  external locations, storage credentials, service credentials and
+  connections. Service credentials are listed with purpose SERVICE only, since
+  storage credentials have their own list. The operator reads
   grants.get_effective on each one, once per identity, paginated to the end.
   The reader never reads grants and the operator never lists.
 - A privilege the API marks as inherited becomes a row on its source
@@ -42,6 +44,8 @@ from databricks.sdk.errors import NotFound, PermissionDenied
 from databricks.sdk.service.catalog import (
     CatalogInfo,
     ConnectionInfo,
+    CredentialInfo,
+    CredentialPurpose,
     EffectivePermissionsList,
     EffectivePrivilege,
     EffectivePrivilegeAssignment,
@@ -131,6 +135,7 @@ class World:
     models: dict[str, list[str]] = field(default_factory=dict)
     external_locations: list[str] = field(default_factory=list)
     storage_credentials: list[str] = field(default_factory=list)
+    service_credentials: list[str] = field(default_factory=list)
     connections: list[str] = field(default_factory=list)
     # (type, full name, principal) -> privileges the API returns.
     effective: dict[Key, list[EffectivePrivilege]] = field(default_factory=dict)
@@ -294,6 +299,19 @@ def reader_client(
                 lambda **_: listing(
                     world,
                     [StorageCredentialInfo(name=n) for n in world.storage_credentials],
+                ),
+            )
+        ),
+        credentials=SimpleNamespace(
+            list_credentials=recorder(
+                log,
+                "credentials.list_credentials",
+                lambda **_: listing(
+                    world,
+                    [
+                        CredentialInfo(name=n, purpose=CredentialPurpose.SERVICE)
+                        for n in world.service_credentials
+                    ],
                 ),
             )
         ),
@@ -521,6 +539,7 @@ def test_every_securable_kind_is_read_with_its_grants_type() -> None:
     world.models[f"{CATALOG}.core"] = ["mdl"]
     world.external_locations = ["landing"]
     world.storage_credentials = ["cred"]
+    world.service_credentials = ["svc"]
     world.connections = ["pg"]
     read(world)
     kinds = {(kind, name) for kind, name, who in effective_calls(world) if who == SP}
@@ -530,8 +549,20 @@ def test_every_securable_kind_is_read_with_its_grants_type() -> None:
         ("function", f"{CATALOG}.core.mdl"),
         ("external_location", "landing"),
         ("storage_credential", "cred"),
+        ("credential", "svc"),
         ("connection", "pg"),
     } <= kinds
+
+
+def test_service_credentials_are_listed_by_purpose_service_only() -> None:
+    world = with_contract()
+    read(world)
+    asked = [
+        kwargs
+        for name, _, kwargs in world.reader_calls
+        if name == "credentials.list_credentials"
+    ]
+    assert asked == [{"purpose": CredentialPurpose.SERVICE}]
 
 
 def test_the_contract_grants_read_through_inheritance_pass() -> None:
@@ -763,10 +794,14 @@ def test_a_malformed_privilege_raises(
         read(world)
 
 
-def test_a_securable_with_no_name_raises() -> None:
+@pytest.mark.parametrize(
+    ("kind", "what"),
+    [("connections", "connection"), ("service_credentials", "service credential")],
+)
+def test_a_securable_with_no_name_raises(kind: str, what: str) -> None:
     world = with_contract()
-    world.connections = [""]
-    with pytest.raises(InfraError, match="a connection the reader lists has no name"):
+    setattr(world, kind, [""])
+    with pytest.raises(InfraError, match=f"a {what} the reader lists has no name"):
         read(world)
 
 

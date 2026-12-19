@@ -10,8 +10,11 @@ SLICE.4 acceptance rules for the scope record:
   who listed, who read the grants, the groups, the call count.
 - On Databricks the record says what the server-side checks leave out:
   system.ai EXECUTE is unreadable, so AI Functions on system models are
-  covered client-side only. Shares, clean rooms and online tables are not
-  read. A warehouse usable through a group is assumed to be listed.
+  covered client-side only. Every securable type the read skips is named,
+  and online tables. The four AI service types, AGENT_SERVICE, MCP_SERVICE,
+  MODEL_PROVIDER_SERVICE and MODEL_SERVICE, are also named on their own line
+  as a known limit, since a grant on one may reach paid model calls. A
+  warehouse usable through a group is assumed to be listed.
 - On Snowflake there is no endpoint, warehouse or Unity Catalog check, so
   each reads "not applicable". Passing any of those on Snowflake, or
   leaving one out on Databricks, is a programming error.
@@ -26,6 +29,7 @@ from databricks.sdk.service.catalog import SecurableType
 
 from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse.demo import (
+    AI_SERVICES_NOT_READ,
     DATABRICKS_NOT_CHECKED,
     GRANT_READ_TYPES,
     GRANT_TYPES_NOT_READ,
@@ -151,18 +155,19 @@ def test_the_databricks_record_names_every_unchecked_part() -> None:
     assert DATABRICKS_NOT_CHECKED == (
         SYSTEM_AI_NOT_CHECKED,
         UNITY_CATALOG_NOT_READ,
+        AI_SERVICES_NOT_READ,
         NESTED_GROUP_NOT_READ,
         WAREHOUSE_GROUP_ASSUMPTION,
     )
     assert UNITY_CATALOG_NOT_READ == (
         "Unity Catalog securable types not read: AGENT_SERVICE, CLEAN_ROOM, "
-        "CREDENTIAL, EXTERNAL_METADATA, FEATURE, MCP_SERVICE, "
-        "MODEL_PROVIDER_SERVICE, MODEL_SERVICE, PIPELINE, PROVIDER, RECIPIENT, "
-        "SHARE, SKILL, STAGING_TABLE, and online tables. The grant read covers the "
+        "EXTERNAL_METADATA, FEATURE, MCP_SERVICE, MODEL_PROVIDER_SERVICE, "
+        "MODEL_SERVICE, PIPELINE, PROVIDER, RECIPIENT, SHARE, SKILL, "
+        "STAGING_TABLE, and online tables. The grant read covers the "
         "metastore, catalogs, schemas, tables and views, functions, volumes, "
-        "registered models, external locations, storage credentials and "
-        "connections the reader lists. Registered models are read with the "
-        "function type; unverified"
+        "registered models, external locations, storage credentials, service "
+        "credentials and connections the reader lists. Registered models are "
+        "read with the function type; unverified"
     )
     assert NESTED_GROUP_NOT_READ == (
         "a grant through a nested account group that SCIM Me does not list is not "
@@ -239,3 +244,23 @@ def test_every_sdk_securable_type_is_read_or_named_as_not_read() -> None:
 def test_the_record_names_every_type_the_read_skips() -> None:
     for securable in GRANT_TYPES_NOT_READ:
         assert securable.value in UNITY_CATALOG_NOT_READ
+
+
+def test_service_credentials_are_read() -> None:
+    assert SecurableType.CREDENTIAL in GRANT_READ_TYPES
+
+
+def test_the_four_ai_service_types_are_a_named_known_limit() -> None:
+    services = {
+        SecurableType.AGENT_SERVICE,
+        SecurableType.MCP_SERVICE,
+        SecurableType.MODEL_PROVIDER_SERVICE,
+        SecurableType.MODEL_SERVICE,
+    }
+    assert services <= GRANT_TYPES_NOT_READ
+    assert AI_SERVICES_NOT_READ == (
+        "Unity Catalog AI service securables not read: AGENT_SERVICE, "
+        "MCP_SERVICE, MODEL_PROVIDER_SERVICE and MODEL_SERVICE. The SDK has no "
+        "list call for them, and a grant on one may reach paid model calls. A "
+        "known limit: the client-side AI checks are the only block"
+    )
