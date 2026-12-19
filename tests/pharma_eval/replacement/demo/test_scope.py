@@ -4,12 +4,16 @@ DEMO.2 and DEMO.3 acceptance rules, both dialects, fake backends only:
 
 - A statement that names any table outside the four, or that cannot be read
   as one statement, is refused before the warehouse sees it.
+- A qualified function call, or a call to a function the parser does not
+  know as built in, is refused before the warehouse sees it. The refusal names
+  the function. Built-ins such as SUM, DATE_TRUNC and COALESCE pass.
 - One attempt gets one physical submission. Invalid SQL, an extra tool request
   or a lost reply cannot cause a second one. A second request ends the run.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
@@ -116,6 +120,71 @@ def test_a_statement_outside_the_four_tables_is_refused(
 ) -> None:
     with pytest.raises(ScopeError):
         scope.check(sql)
+
+
+T = "FROM pharma_demo.core.product"
+S = "FROM PHARMA_BENCH.CORE.PRODUCT"
+
+
+@pytest.mark.parametrize(
+    ("scope", "sql", "name"),
+    [
+        pytest.param(
+            DBX,
+            f"SELECT http_request(conn => 'c') {T}",
+            "http_request",
+            id="dbx-http-request-named-argument",
+        ),
+        pytest.param(DBX, f"SELECT ai_gen('p') {T}", "ai_gen", id="dbx-ai-gen"),
+        pytest.param(
+            DBX,
+            f"SELECT pharma_demo.core.fn(1) {T}",
+            "pharma_demo.core.fn",
+            id="dbx-qualified",
+        ),
+        pytest.param(
+            SNOW,
+            f"SELECT http_request('x') {S}",
+            "http_request",
+            id="snow-http-request",
+        ),
+        pytest.param(
+            SNOW,
+            "SELECT SNOWFLAKE.CORTEX.COMPLETE('m', 'p')",
+            "SNOWFLAKE.CORTEX.COMPLETE",
+            id="snow-cortex",
+        ),
+        pytest.param(
+            SNOW, f"SELECT MYDB.MYSCH.fn(1) {S}", "MYDB.MYSCH.fn", id="snow-qualified"
+        ),
+    ],
+)
+def test_a_call_that_is_not_a_known_built_in_is_refused_by_name(
+    scope: TableScope, sql: str, name: str
+) -> None:
+    with pytest.raises(ScopeError, match=rf"not {re.escape(name)}$"):
+        scope.check(sql)
+
+
+@pytest.mark.parametrize(
+    ("scope", "sql"),
+    [
+        pytest.param(
+            DBX,
+            f"SELECT SUM(trx_qty), date_trunc('WEEK', wk_end_dt), "
+            f"COALESCE(x, 0), try_divide(a, b), current_user() {T}",
+            id="databricks",
+        ),
+        pytest.param(
+            SNOW,
+            f"SELECT SUM(TRX_QTY), DATE_TRUNC('week', WK_END_DT), COALESCE(X, 0), "
+            f"IFF(A > 1, 1, 0), DIV0(A, B), CURRENT_ROLE() {S}",
+            id="snowflake",
+        ),
+    ],
+)
+def test_known_built_ins_pass(scope: TableScope, sql: str) -> None:
+    scope.check(sql)
 
 
 def test_identifier_case_follows_each_platform() -> None:
