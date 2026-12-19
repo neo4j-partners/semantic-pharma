@@ -72,6 +72,7 @@ from pharma_eval.q1_slice import SliceManifest
 from pharma_eval.snowflake_catalog import Catalog, snowflake_type
 from pharma_eval.tool_context import AttemptContext, AttemptResult, AttemptStatus
 from pharma_eval.tools.warehouse import TableCatalog, warehouse_tools
+from pharma_eval.warehouse.demo import SYSTEM_AI_NOT_CHECKED, ReaderScopeRecord
 from pharma_eval.warehouse.errors import InfraError
 from pharma_eval.warehouse.principals import Principal
 from pharma_eval.warehouse.sql import QueryResult
@@ -231,6 +232,8 @@ class LiveRecord(_Record):
     statements: tuple[StatementRecord, ...]
     trace_id: str | None
     mlflow_experiment_id: str
+    reader_scope: ReaderScopeRecord
+    """Every named exception the SLICE.4 reader checks matched, or "none"."""
 
 
 @dataclass(frozen=True)
@@ -285,6 +288,8 @@ class LiveLeg:
     model: LiveModel
     code: CodeRevision
     comparison_id: str
+    reader_scope: ReaderScopeRecord
+    """What the SLICE.4 reader checks, run before the leg, let through."""
 
 
 def slice_catalog(
@@ -381,6 +386,21 @@ def _check_leg(leg: LiveLeg) -> None:
         raise ValueError("The bound model differs from the recorded model settings")
     if settings.reasoning_effort is not None or settings.native_structured_output:
         raise ValueError("The Q1 leg leaves reasoning effort and structured output off")
+    _check_scope(leg.platform, leg.reader_scope)
+
+
+def _check_scope(platform: Platform, scope: ReaderScopeRecord) -> None:
+    """Refuse a reader scope record that another platform's checks wrote.
+
+    Snowflake has no endpoint check and leaves nothing unchecked. Databricks
+    checks endpoints and names the system.ai AI Functions it cannot check.
+    """
+    snowflake = platform is Platform.SNOWFLAKE
+    fits = (scope.accepted_endpoints == "not applicable") is snowflake and (
+        scope.not_checked == ([] if snowflake else [SYSTEM_AI_NOT_CHECKED])
+    )
+    if not fits:
+        raise ValueError(f"The reader scope record does not fit a {platform.value} leg")
 
 
 def record_path(store: Path, platform: Platform, attempt_id: str) -> Path:
@@ -585,6 +605,7 @@ def run_leg(leg: LiveLeg, *, store: Path, run_id: str, attempt_id: str) -> LiveR
         statements=_statements(attempt),
         trace_id=None if attempt is None else attempt.trace_id,
         mlflow_experiment_id=experiment.experiment_id,
+        reader_scope=leg.reader_scope,
     )
     # The record, with its charge, is saved before the trace tags, so a failed
     # tag write cannot lose it.

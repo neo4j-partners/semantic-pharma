@@ -77,6 +77,7 @@ if TYPE_CHECKING:
     )
     from pharma_eval.q1_slice import SliceManifest
     from pharma_eval.tool_context import AttemptResult
+    from pharma_eval.warehouse.demo import ReaderScopeRecord
     from pharma_semantic.neo4j.graph import Graph
 
 QUESTION = "How many units are in the example batch?"
@@ -303,6 +304,14 @@ def verified_slice(
     return verified.manifest, verified.latest_week()
 
 
+def reader_scope_not_wired(config: LiveConfig, platform: Platform) -> ReaderScopeRecord:
+    """Refuse --live until the SLICE.4 reader checks feed the run record."""
+    raise ConfigError(
+        f"the SLICE.4 reader checks are not wired into --live yet, so the "
+        f"{platform.value} leg of {config.comparison_id} cannot run"
+    )
+
+
 @dataclass(frozen=True, kw_only=True)
 class LiveServices:
     """The live services --live opens. Tests replace each with a fake."""
@@ -315,6 +324,10 @@ class LiveServices:
     load_slice: Callable[[Path, Path, Path], tuple[SliceManifest, date]] = (
         verified_slice
     )
+    reader_scope: Callable[[LiveConfig, Platform], ReaderScopeRecord] = (
+        reader_scope_not_wired
+    )
+    """Runs the SLICE.4 reader checks before sign-in and gives their record."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -723,7 +736,7 @@ def _isolate(root: Path, prefixes: tuple[str, ...]) -> None:
 
 def _live_leg(
     config: LiveConfig, platform: Platform, services: LiveServices
-) -> Callable[[LiveModel, CodeRevision], LiveLeg]:
+) -> Callable[[LiveModel, CodeRevision, ReaderScopeRecord], LiveLeg]:
     """Read and check every local input of one leg, before any sign-in.
 
     Gives a binder that completes the leg once the model is bound. Only the
@@ -768,7 +781,9 @@ def _live_leg(
             factory=services.snowflake,
         )
 
-    def bind(model: LiveModel, code: CodeRevision) -> LiveLeg:
+    def bind(
+        model: LiveModel, code: CodeRevision, reader_scope: ReaderScopeRecord
+    ) -> LiveLeg:
         return live_q1.LiveLeg(
             platform=platform,
             database=database,
@@ -781,6 +796,7 @@ def _live_leg(
             model=model,
             code=code,
             comparison_id=config.comparison_id,
+            reader_scope=reader_scope,
         )
 
     return bind
@@ -802,6 +818,7 @@ def _run_live(
         raise ConfigError(
             "The working tree has changes. A live run needs a clean revision."
         )
+    reader_scope = services.reader_scope(config, platform)
     attempt_id = f"{config.comparison_id}-{platform.value}"
     if live_q1.record_path(root, platform, attempt_id).exists():
         raise FileExistsError(f"The {platform.value} leg already has a record")
@@ -822,7 +839,10 @@ def _run_live(
                 ),
             )
             return live_q1.run_leg(
-                bind(model, code), store=root, run_id=attempt_id, attempt_id=attempt_id
+                bind(model, code, reader_scope),
+                store=root,
+                run_id=attempt_id,
+                attempt_id=attempt_id,
             )
 
 

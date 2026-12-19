@@ -6,7 +6,7 @@ import os
 import stat
 import subprocess  # noqa: TID251 - fakes the git output code_revision reads
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -19,6 +19,7 @@ from tests.pharma_eval.replacement.gateway.test_gateway import auth
 from tests.pharma_eval.replacement.test_live_q1 import (
     ANSWER,
     LATEST_WEEK,
+    SCOPES,
     SETTINGS,
     SLICE,
     FakeBackend,
@@ -31,7 +32,7 @@ from pharma_eval import candidate, live_q1
 from pharma_eval.gateway import GatewayRoute
 from pharma_eval.q1_slice import SliceManifest
 from pharma_eval.warehouse.config import ConfigError
-from pharma_eval.warehouse.demo import SHARED_WAREHOUSE
+from pharma_eval.warehouse.demo import SHARED_WAREHOUSE, ReaderScopeRecord
 from pharma_eval.warehouse.principals import SnowflakeEndpoint
 from pharma_semantic.shared.tool_contract import Platform
 from pharma_settings import REPO_DIR
@@ -135,8 +136,14 @@ class Fakes:
         self.calls.append((root.name, contract.name, snowflake.name))
         return SLICE, LATEST_WEEK
 
-    def services(self) -> candidate.LiveServices:
-        return candidate.LiveServices(
+    def reader_scope(
+        self, config: candidate.LiveConfig, platform: Platform
+    ) -> ReaderScopeRecord:
+        self.calls.append(("reader_scope", config.comparison_id, platform))
+        return SCOPES[platform]
+
+    def services(self, *, default_scope: bool = False) -> candidate.LiveServices:
+        services = candidate.LiveServices(
             databricks=self.databricks,
             snowflake=self.snowflake,
             gateway_auth=self.gateway_auth,
@@ -144,6 +151,9 @@ class Fakes:
             code=lambda: self.code,
             load_slice=self.load_slice,
         )
+        if default_scope:
+            return services
+        return replace(services, reader_scope=self.reader_scope)
 
 
 def answered() -> Fakes:
@@ -223,6 +233,7 @@ def test_live_cli_runs_one_leg_on_the_chosen_warehouse(
         (2000 * 4.0 + 200 * 20.0) / 1_000_000
     )
     assert record.extraction_requests == 0
+    assert record.reader_scope == SCOPES[platform]
     out = json.loads(capsys.readouterr().out)
     assert out == {
         "platform": platform.value,
@@ -248,6 +259,7 @@ def test_live_cli_runs_one_leg_on_the_chosen_warehouse(
     }
     assert fakes.calls == [
         ("slice", "tables.json", "tables.snowflake.json"),
+        ("reader_scope", "cmp-1", platform),
         ("workspace.invalid", "synthetic"),
         (120.0,),
         expected[platform],
@@ -658,3 +670,22 @@ def test_unpriced_work_is_refused(
     err = refused(tmp_path, capsys, live_argv(tmp_path, config, platform), fakes)
     assert "no prices" in err
     assert fakes.calls == []
+
+
+@pytest.mark.parametrize("platform", ["databricks", "snowflake"])
+def test_live_refuses_until_the_reader_checks_are_wired(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], platform: str
+) -> None:
+    """The default reader_scope fails closed before any backend or sign-in."""
+    fakes = answered()
+    config = write_config(tmp_path)
+    with pytest.raises(SystemExit) as exit_info:
+        candidate.main(
+            live_argv(tmp_path, config, platform),
+            live_services=fakes.services(default_scope=True),
+        )
+    assert exit_info.value.code == 2
+    assert "SLICE.4 reader checks are not wired" in capsys.readouterr().err
+    assert fakes.log == []
+    assert fakes.calls == [("slice", "tables.json", "tables.snowflake.json")]
+    assert not (tmp_path / "store").exists()

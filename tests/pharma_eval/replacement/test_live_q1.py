@@ -22,6 +22,13 @@ from pharma_eval.prompts import user_message
 from pharma_eval.q1_slice import SLICE_TABLES, SliceColumn, SliceManifest, SliceTable
 from pharma_eval.snowflake_catalog import Catalog
 from pharma_eval.tools.warehouse import warehouse_tools
+from pharma_eval.warehouse.demo import (
+    SYSTEM_AI_NOT_CHECKED,
+    AcceptedEndpointRow,
+    AcceptedGrantRow,
+    ReaderScopeRecord,
+    reader_scope_record,
+)
 from pharma_eval.warehouse.errors import InfraError
 from pharma_eval.warehouse.principals import Principal, SnowflakeEndpoint
 from pharma_eval.warehouse.sql import QueryResult, SqlExecutionError
@@ -86,6 +93,12 @@ def _slice() -> SliceManifest:
 
 
 SLICE = _slice()
+
+# What the SLICE.4 reader checks hand the leg when no named exception matched.
+SCOPES = {
+    Platform.DATABRICKS: reader_scope_record(Platform.DATABRICKS, [], []),
+    Platform.SNOWFLAKE: reader_scope_record(Platform.SNOWFLAKE, [], None),
+}
 
 
 @dataclass
@@ -243,6 +256,7 @@ class Leg:
                 ),
                 code=CODE,
                 comparison_id="cmp-1",
+                reader_scope=SCOPES[self.backend.platform],
             )
             if edit is not None:
                 leg = edit(leg)
@@ -697,6 +711,106 @@ def test_another_open_failure_writes_a_record_then_raises(
     assert record.model_requests == 0
     assert record.statements == ()
     assert record.trace_id is None
+
+
+def saved_json(store: Path, record: live_q1.LiveRecord) -> dict[str, Any]:
+    path = store / "records" / f"{record.platform}-{record.attempt_id}.json"
+    data: dict[str, Any] = json.loads(path.read_bytes())
+    return data
+
+
+@pytest.mark.parametrize("platform", list(DATABASES))
+def test_matched_exception_rows_appear_in_the_saved_record(
+    store: Path, platform: Platform
+) -> None:
+    """Every row a named exception passed is in the record, with its answer."""
+    grant = AcceptedGrantRow(
+        grantee="account users",
+        privilege="USE_CATALOG",
+        on_type="CATALOG",
+        on_name="partner_demo_workspace_v2",
+        answer="Q12 (a)",
+    )
+    endpoint = AcceptedEndpointRow(
+        endpoint="databricks-claude-opus-5-5", level="CAN_QUERY", answer="Q13 (a2)"
+    )
+    endpoints = [endpoint] if platform is Platform.DATABRICKS else None
+    scope = reader_scope_record(platform, [grant], endpoints)
+    record = make_leg(platform, [tool_call("run_sql"), text(ANSWER)]).run(
+        store, edit=partial(replace, reader_scope=scope)
+    )
+    assert record.status == "answered"
+    assert saved(store, record).reader_scope == scope
+    written = saved_json(store, record)["reader_scope"]
+    assert written["accepted_grants"] == [
+        {
+            "grantee": "account users",
+            "privilege": "USE_CATALOG",
+            "on_type": "CATALOG",
+            "on_name": "partner_demo_workspace_v2",
+            "answer": "Q12 (a)",
+            "inherited_from": None,
+        }
+    ]
+    if platform is Platform.DATABRICKS:
+        assert written["accepted_endpoints"] == [
+            {
+                "endpoint": "databricks-claude-opus-5-5",
+                "level": "CAN_QUERY",
+                "answer": "Q13 (a2)",
+            }
+        ]
+        assert written["not_checked"] == [SYSTEM_AI_NOT_CHECKED]
+    else:
+        assert written["accepted_endpoints"] == "not applicable"
+        assert written["not_checked"] == []
+
+
+@pytest.mark.parametrize("platform", list(DATABASES))
+def test_no_matched_exception_reads_none_in_the_saved_record(
+    store: Path, platform: Platform
+) -> None:
+    record = make_leg(platform, [tool_call("run_sql"), text(ANSWER)]).run(store)
+    assert saved(store, record).reader_scope == SCOPES[platform]
+    written = saved_json(store, record)["reader_scope"]
+    assert written["accepted_grants"] == "none"
+    if platform is Platform.DATABRICKS:
+        assert written["accepted_endpoints"] == "none"
+        assert written["not_checked"] == [SYSTEM_AI_NOT_CHECKED]
+    else:
+        assert written["accepted_endpoints"] == "not applicable"
+        assert written["not_checked"] == []
+
+
+@pytest.mark.parametrize(
+    ("platform", "scope"),
+    [
+        (Platform.DATABRICKS, SCOPES[Platform.SNOWFLAKE]),
+        (Platform.SNOWFLAKE, SCOPES[Platform.DATABRICKS]),
+        (
+            Platform.DATABRICKS,
+            ReaderScopeRecord(
+                accepted_grants="none", accepted_endpoints="none", not_checked=[]
+            ),
+        ),
+        (
+            Platform.SNOWFLAKE,
+            ReaderScopeRecord(
+                accepted_grants="none",
+                accepted_endpoints="not applicable",
+                not_checked=[SYSTEM_AI_NOT_CHECKED],
+            ),
+        ),
+    ],
+)
+def test_a_scope_record_that_does_not_fit_the_platform_is_refused(
+    store: Path, platform: Platform, scope: ReaderScopeRecord
+) -> None:
+    leg = make_leg(platform, [tool_call("run_sql"), text(ANSWER)])
+    with pytest.raises(ValueError, match="reader scope"):
+        leg.run(store, edit=partial(replace, reader_scope=scope))
+    assert leg.log == []
+    assert not (store / "records").exists()
 
 
 def test_unknown_prices_give_no_estimate(store: Path) -> None:
