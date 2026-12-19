@@ -7,7 +7,9 @@ name: CI
 
 on:
   push:
-    branches: [main, next]
+    branches: [main, next, replacement/langgraph-mlflow]
+    # A push that changes only Markdown files runs no checks.
+    paths-ignore: ["**/*.md"]
   pull_request:
   workflow_dispatch:
 
@@ -16,7 +18,9 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # On the replacement branch, a newer push cancels the older run, so commits
+  # pushed close together share one run.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/replacement/langgraph-mlflow' }}
 
 jobs:
   checks:

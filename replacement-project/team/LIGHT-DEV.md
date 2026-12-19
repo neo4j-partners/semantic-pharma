@@ -72,3 +72,12 @@ Build a small git repository under `tmp_path` with two source modules and three 
 - At most two builders and one reviewer run at a time. The Codex team stays idle while Claude agents build.
 - The milestone table in `next-assignements/README.md` is the only tracker for this milestone.
 - A handoff has four lines: files changed, the `changed_checks.py` result line, risks, open questions.
+
+## Decisions (Ryan, 2026-12-19)
+
+- Builders rebase their branch on the current tip of `replacement/langgraph-mlflow` before a handoff. After rvq accepts, arq fast-forwards the branch to that exact commit with `git merge --ff-only`. Nobody cherry-picks.
+- If the tip moved after the review, the builder rebases again. rvq then checks only `git range-diff` between the reviewed and the rebased commits.
+- arq pushes after rvq accepts and `changed_checks.py` passes. No push needs a separate ask. Ryan still approves live runs, spending, tags and pushes to `main`.
+- CI runs on every push to `replacement/langgraph-mlflow`. A push that changes only Markdown files runs no checks. A newer push cancels the older run. Nobody starts CI by hand.
+- arq commits tracker status updates directly. rvq reviews only changes to rules, gates, costs or owners.
+- The [Remaining work](../next-assignements/README.md#remaining-work) table is the only tracker. The old step 2 log is in `next-assignements/tracker-history.md`.
