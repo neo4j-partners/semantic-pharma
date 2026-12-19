@@ -32,7 +32,14 @@ from pharma_eval import candidate, live_q1
 from pharma_eval.gateway import GatewayRoute
 from pharma_eval.q1_slice import SliceManifest
 from pharma_eval.warehouse.config import ConfigError
-from pharma_eval.warehouse.demo import SHARED_WAREHOUSE, ReaderScopeRecord
+from pharma_eval.warehouse.demo import (
+    SHARED_WAREHOUSE,
+    EndpointScopeError,
+    GrantScopeError,
+    ReaderScopeRecord,
+    WarehouseScopeError,
+)
+from pharma_eval.warehouse.errors import InfraError
 from pharma_eval.warehouse.principals import SnowflakeEndpoint
 from pharma_semantic.shared.tool_contract import Platform
 from pharma_settings import REPO_DIR
@@ -70,6 +77,7 @@ def write_config(tmp_path: Path, **changes: object) -> Path:
             "warehouse_id": WAREHOUSE,
             "catalog": "demo_q1",
             "reader_application_id": READER_APP,
+            "operator_profile": "operator",
         },
         "snowflake": {
             "account": "acct",
@@ -93,6 +101,7 @@ class Fakes:
     calls: list[tuple[object, ...]] = field(default_factory=list)
     env: list[dict[str, str]] = field(default_factory=list)
     code: live_q1.CodeRevision = CODE
+    scope_error: Exception | None = None
     gateway: FakeGateway = field(init=False)
 
     def __post_init__(self) -> None:
@@ -140,6 +149,8 @@ class Fakes:
         self, config: candidate.LiveConfig, platform: Platform
     ) -> ReaderScopeRecord:
         self.calls.append(("reader_scope", config.comparison_id, platform))
+        if self.scope_error is not None:
+            raise self.scope_error
         return SCOPES[platform]
 
     def services(self, *, default_scope: bool = False) -> candidate.LiveServices:
@@ -358,6 +369,7 @@ def test_the_shared_warehouse_is_refused(
             "warehouse_id": SHARED_WAREHOUSE,
             "catalog": "demo_q1",
             "reader_application_id": READER_APP,
+            "operator_profile": "operator",
         },
     )
     with pytest.raises(ConfigError, match="shared warehouse"):
@@ -388,6 +400,7 @@ def test_the_shared_warehouse_is_refused_for_snowflake_runs_too(
             "warehouse_id": SHARED_WAREHOUSE,
             "catalog": "demo_q1",
             "reader_application_id": READER_APP,
+            "operator_profile": "operator",
         },
     )
     refused(
@@ -687,20 +700,41 @@ def test_unpriced_work_is_refused(
     assert fakes.calls == []
 
 
-@pytest.mark.parametrize("platform", ["databricks", "snowflake"])
-def test_live_refuses_until_the_reader_checks_are_wired(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], platform: str
+def test_the_default_reader_scope_refuses_snowflake_before_any_sign_in(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The default reader_scope fails closed before any backend or sign-in."""
     fakes = answered()
     config = write_config(tmp_path)
     with pytest.raises(SystemExit) as exit_info:
         candidate.main(
-            live_argv(tmp_path, config, platform),
+            live_argv(tmp_path, config, "snowflake"),
             live_services=fakes.services(default_scope=True),
         )
     assert exit_info.value.code == 2
-    assert "SLICE.4 reader checks are not wired" in capsys.readouterr().err
+    assert "Snowflake reader grant read is not built" in capsys.readouterr().err
     assert fakes.log == []
     assert fakes.calls == [("slice", "tables.json", "tables.snowflake.json")]
     assert not (tmp_path / "store").exists()
+
+
+def test_the_default_reader_scope_is_the_reader_checks() -> None:
+    assert candidate.LiveServices().reader_scope is candidate.reader_scope_checks
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        GrantScopeError("the reader may only read the four tables, but x holds y"),
+        EndpointScopeError("the reader may not query endpoints, but it holds z"),
+        WarehouseScopeError("the reader may only use the bench warehouse, but w"),
+    ],
+    ids=lambda error: type(error).__name__,
+)
+def test_a_reader_scope_stop_ends_the_leg_before_sign_in(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], error: InfraError
+) -> None:
+    fakes = replace(answered(), scope_error=error)
+    err = refused(tmp_path, capsys, live_argv(tmp_path, write_config(tmp_path)), fakes)
+    assert f"Live leg stopped ({type(error).__name__}): {error}" in err
+    assert fakes.calls[-1] == ("reader_scope", "cmp-1", Platform.DATABRICKS)

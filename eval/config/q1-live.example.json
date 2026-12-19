@@ -12,7 +12,8 @@
     "host": "adb-0000000000000000.0.azuredatabricks.net",
     "warehouse_id": "0000000000000000",
     "catalog": "demo_q1",
-    "reader_application_id": "00000000-0000-0000-0000-000000000000"
+    "reader_application_id": "00000000-0000-0000-0000-000000000000",
+    "operator_profile": "example-operator-profile"
   },
   "snowflake": {
     "account": "EXAMPLE-ACCOUNT",

@@ -9,6 +9,7 @@ import json
 import os
 import subprocess  # noqa: TID251 - the code revision reads git's own output
 import sys
+import uuid
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import redirect_stdout
 from dataclasses import dataclass, field
@@ -45,12 +46,29 @@ from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse.demo import (
     SHARED_WAREHOUSE,
     WAREHOUSE_PATH,
+    EndpointPermissionRow,
+    OneAttemptClock,
     OneSubmission,
+    ReaderGrants,
+    ReaderIdentities,
+    ReaderScope,
     SessionBackend,
     TableScope,
+    WarehousePermissionRow,
+    check_endpoint_permissions,
+    check_reader_grants,
+    check_reader_warehouses,
+    check_warehouse_permissions,
     databricks_demo_backend,
+    read_bench_warehouse_permissions,
+    read_endpoint_permissions,
+    read_reader_grants,
+    read_reader_identities,
+    read_reader_warehouses,
+    reader_scope_record,
     snowflake_demo_backend,
 )
+from pharma_eval.warehouse.errors import InfraError
 from pharma_eval.warehouse.principals import (
     Principal,
     SnowflakeEndpoint,
@@ -63,6 +81,7 @@ from pharma_settings.databricks_profiles import ProfileError, config_file, read_
 from pharma_settings.roles import Role
 
 if TYPE_CHECKING:
+    from databricks.sdk import WorkspaceClient
     from databricks.sdk.config import Config
     from databricks.sdk.service.dashboards import GenieAPI
 
@@ -174,12 +193,17 @@ class _LiveModel(BaseModel):
 
 
 class DatabricksTarget(_LiveModel):
-    """The demo warehouse and the four-table reader on Databricks."""
+    """The demo warehouse and the four-table reader on Databricks.
+
+    operator_profile names the Databricks CLI profile that reads the
+    workspace-wide lists the reader checks need. Its host must be this host.
+    """
 
     host: str
     warehouse_id: str
     catalog: str
     reader_application_id: str
+    operator_profile: str
 
     @field_validator("warehouse_id")
     @classmethod
@@ -304,11 +328,124 @@ def verified_slice(
     return verified.manifest, verified.latest_week()
 
 
-def reader_scope_not_wired(config: LiveConfig, platform: Platform) -> ReaderScopeRecord:
-    """Refuse --live until the SLICE.4 reader checks feed the run record."""
-    raise ConfigError(
-        f"the SLICE.4 reader checks are not wired into --live yet, so the "
-        f"{platform.value} leg of {config.comparison_id} cannot run"
+@dataclass(frozen=True)
+class DatabricksClients:
+    """The reader's own client and the operator's, both with no retries."""
+
+    reader: WorkspaceClient
+    operator: WorkspaceClient
+
+
+def databricks_clients(
+    config: LiveConfig, *, path: Path | None = None
+) -> DatabricksClients:
+    """Sign in as the MARKET_ACCESS reader and as the operator's CLI profile.
+
+    The operator profile is read first, so a missing profile or one for
+    another workspace fails before any SDK call. Each client tries a call
+    once.
+    """
+    from databricks.sdk import WorkspaceClient  # noqa: PLC0415
+    from databricks.sdk.config import Config  # noqa: PLC0415
+
+    from pharma_eval.live_q1 import ROLE  # noqa: PLC0415
+
+    if (dbx := config.databricks) is None:
+        raise ConfigError("The live config has no databricks block")
+    url = f"https://{dbx.host}"
+    try:
+        found = read_profile(path or config_file(), dbx.operator_profile)
+    except ProfileError as exc:
+        raise ConfigError(f"Databricks profile {dbx.operator_profile}: {exc}") from exc
+    if (found.host or "").rstrip("/") != url:
+        raise ConfigError(
+            f"Databricks profile {dbx.operator_profile} is for another workspace "
+            "than the demo warehouse"
+        )
+    principal = load_principals(config.path(config.principals))[ROLE]
+    if (credentials := principal.databricks) is None:
+        raise ConfigError(f"principal {principal.name} has no Databricks credentials")
+    reader = credentials.sdk_config(url, clock=OneAttemptClock())
+    operator = Config(
+        host=url,
+        profile=dbx.operator_profile,
+        auth_type="databricks-cli",
+        clock=OneAttemptClock(),
+    )
+    return DatabricksClients(
+        reader=WorkspaceClient(config=reader), operator=WorkspaceClient(config=operator)
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class DatabricksReads:
+    """The SLICE.4 reads on Databricks. Tests replace each with a fake."""
+
+    clients: Callable[[LiveConfig], DatabricksClients] = databricks_clients
+    identities: Callable[[WorkspaceClient, uuid.UUID], ReaderIdentities] = (
+        read_reader_identities
+    )
+    grants: Callable[
+        [WorkspaceClient, WorkspaceClient, ReaderScope, ReaderIdentities],
+        ReaderGrants,
+    ] = read_reader_grants
+    endpoints: Callable[
+        [WorkspaceClient, WorkspaceClient], list[EndpointPermissionRow]
+    ] = read_endpoint_permissions
+    warehouses: Callable[[WorkspaceClient, WorkspaceClient], list[str]] = (
+        read_reader_warehouses
+    )
+    warehouse_acl: Callable[[WorkspaceClient, str], list[WarehousePermissionRow]] = (
+        read_bench_warehouse_permissions
+    )
+
+
+def reader_scope_checks(
+    config: LiveConfig, platform: Platform, *, reads: DatabricksReads | None = None
+) -> ReaderScopeRecord:
+    """Run the SLICE.4 reader checks and give their record, or stop the leg.
+
+    On Databricks: the reader's identities, its Unity Catalog grants, its
+    serving endpoint levels, the warehouses it lists and the bench warehouse's
+    access list, in that order. Each check raises before the next read. The
+    Snowflake grant read is not built yet, so a Snowflake leg is refused.
+    """
+    if platform is Platform.SNOWFLAKE:
+        raise ConfigError(
+            "the Snowflake reader grant read is not built yet, so the snowflake "
+            f"leg of {config.comparison_id} cannot run"
+        )
+    if (dbx := config.databricks) is None:
+        raise ConfigError("The live config has no databricks block")
+    try:
+        app_id = uuid.UUID(dbx.reader_application_id)
+    except ValueError as exc:
+        raise ConfigError(
+            f"the reader application id {dbx.reader_application_id!r} is not a UUID"
+        ) from exc
+    reads = reads or DatabricksReads()
+    clients = reads.clients(config)
+    identities = reads.identities(clients.reader, app_id)
+    scope = ReaderScope.databricks(dbx.catalog)
+    grants = reads.grants(clients.reader, clients.operator, scope, identities)
+    accepted = check_reader_grants(scope, list(grants.rows))
+    endpoints = check_endpoint_permissions(
+        reads.endpoints(clients.reader, clients.operator)
+    )
+    warehouses = check_reader_warehouses(
+        reads.warehouses(clients.reader, clients.operator), dbx.warehouse_id
+    )
+    check_warehouse_permissions(
+        reads.warehouse_acl(clients.operator, dbx.warehouse_id),
+        identities,
+        dbx.warehouse_id,
+    )
+    return reader_scope_record(
+        Platform.DATABRICKS,
+        accepted,
+        endpoints,
+        warehouses=warehouses,
+        unity_catalog=grants.read,
     )
 
 
@@ -325,7 +462,7 @@ class LiveServices:
         verified_slice
     )
     reader_scope: Callable[[LiveConfig, Platform], ReaderScopeRecord] = (
-        reader_scope_not_wired
+        reader_scope_checks
     )
     """Runs the SLICE.4 reader checks before sign-in and gives their record."""
 
@@ -868,6 +1005,8 @@ def _live_main(
             parser.error("The store is busy. Wait for the other leg to finish.")
         except (OSError, ValueError, KeyError) as exc:
             parser.error(f"Live leg refused ({type(exc).__name__}): {exc}")
+        except InfraError as exc:
+            parser.error(f"Live leg stopped ({type(exc).__name__}): {exc}")
     from pharma_eval.live_q1 import record_path  # noqa: PLC0415
 
     result = {
