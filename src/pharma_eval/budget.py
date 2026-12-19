@@ -154,32 +154,51 @@ def reserve(
         )
 
 
-def committed_micros(ledger: Ledger, service: Service) -> int:
-    """Settled actuals plus open ceilings in the platform group of service.
+@contextmanager
+def _read(ledger: Ledger, label: str) -> Iterator[sqlite3.Connection]:
+    """A verified read that never writes.
 
-    Read only: the writer lock orders this read after any witness publish, and
-    the transaction rolls back without touching the database or the witness.
+    The writer lock orders the read after any witness publish, and the
+    transaction rolls back without touching the database or the witness.
     """
-    if not isinstance(service, Service):
-        raise BudgetStopError("unknown service")
     uri = ledger.path.absolute().as_uri() + "?mode=rw"
     try:
         with closing(sqlite3.connect(uri, uri=True)) as db:
             db.execute("BEGIN IMMEDIATE")
             try:
-                _verify(db, ledger, "committed_micros")
-                (committed,) = db.execute(
-                    """SELECT COALESCE(SUM(COALESCE(actual, ceiling)), 0)
-                       FROM charges WHERE (service = ?) = ?""",
-                    (Service.SNOWFLAKE_SQL, service is Service.SNOWFLAKE_SQL),
-                ).fetchone()
+                _verify(db, ledger, label)
+                yield db
             finally:
                 db.rollback()
     except OSError as error:
         raise BudgetStopError("cannot verify the ledger witness") from error
     except sqlite3.Error as error:
         raise BudgetStopError("cannot verify the project ledger") from error
+
+
+def committed_micros(ledger: Ledger, service: Service) -> int:
+    """Settled actuals plus open ceilings in the platform group of service."""
+    if not isinstance(service, Service):
+        raise BudgetStopError("unknown service")
+    with _read(ledger, "committed_micros") as db:
+        (committed,) = db.execute(
+            """SELECT COALESCE(SUM(COALESCE(actual, ceiling)), 0)
+               FROM charges WHERE (service = ?) = ?""",
+            (Service.SNOWFLAKE_SQL, service is Service.SNOWFLAKE_SQL),
+        ).fetchone()
     return int(committed)
+
+
+def open_services(ledger: Ledger) -> frozenset[Service]:
+    """The services that hold an open charge, one whose actual is still NULL."""
+    with _read(ledger, "open_services") as db:
+        found = db.execute(
+            "SELECT DISTINCT service FROM charges WHERE actual IS NULL"
+        ).fetchall()
+    try:
+        return frozenset(Service(value) for (value,) in found)
+    except ValueError as error:
+        raise BudgetStopError("the ledger names an unknown service") from error
 
 
 def settle(ledger: Ledger, operation: str, actual_micros: int) -> None:

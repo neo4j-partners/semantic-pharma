@@ -11,12 +11,14 @@ from uuid import uuid4
 
 import pytest
 
+from pharma_eval import budget
 from pharma_eval.budget import (
     BudgetStopError,
     Ledger,
     Service,
     committed_micros,
     initialize,
+    open_services,
     reserve,
     settle,
 )
@@ -290,3 +292,78 @@ def test_committed_refuses_a_missing_ledger_or_foreign_identity(
         committed_micros(Ledger(ledger.path, uuid4()), Service.SNOWFLAKE_SQL)
     with pytest.raises(BudgetStopError, match="unknown"):
         committed_micros(ledger, cast(Service, "snowflake_sql"))
+
+
+def test_open_services_on_an_empty_ledger_is_empty(
+    ledger: Ledger, witness: Path
+) -> None:
+    before = (ledger.path.read_bytes(), witness.read_bytes())
+    assert open_services(ledger) == frozenset()
+    assert (ledger.path.read_bytes(), witness.read_bytes()) == before
+
+
+def test_open_services_names_the_one_open_charge(ledger: Ledger, witness: Path) -> None:
+    reserve(ledger, "gateway", Service.GATEWAY, 700)
+    settle(ledger, "gateway", 300)
+    reserve(ledger, "dbx", Service.DATABRICKS_SQL, 9_000)
+    before = (ledger.path.read_bytes(), witness.read_bytes())
+    restarted = Ledger(ledger.path, ledger.ledger_id)
+    assert open_services(restarted) == frozenset({Service.DATABRICKS_SQL})
+    assert (ledger.path.read_bytes(), witness.read_bytes()) == before
+
+
+def test_open_services_names_open_charges_on_two_services(ledger: Ledger) -> None:
+    # reserve refuses a second open charge, so write both through the
+    # ledger's own transaction, which republishes the witness.
+    with budget._transaction(ledger) as db:
+        db.executemany(
+            "INSERT INTO charges (operation, service, ceiling) VALUES (?, ?, ?)",
+            [
+                ("snow", Service.SNOWFLAKE_SQL, 1_080_000),
+                ("gateway", Service.GATEWAY, 500),
+                ("gateway-2", Service.GATEWAY, 600),
+            ],
+        )
+    assert open_services(ledger) == frozenset({Service.SNOWFLAKE_SQL, Service.GATEWAY})
+
+
+def test_open_services_is_empty_when_everything_is_settled(ledger: Ledger) -> None:
+    for operation, service in [
+        ("gateway", Service.GATEWAY),
+        ("dbx", Service.DATABRICKS_SQL),
+        ("snow", Service.SNOWFLAKE_SQL),
+    ]:
+        reserve(ledger, operation, service, 100)
+        settle(ledger, operation, 100)
+    assert open_services(ledger) == frozenset()
+
+
+@pytest.mark.parametrize("kind", ["missing", "old", "corrupt"])
+def test_open_services_refuses_a_witness_mismatch_and_repairs_nothing(
+    ledger: Ledger, witness: Path, kind: str
+) -> None:
+    original = witness.read_bytes()
+    reserve(ledger, "snow", Service.SNOWFLAKE_SQL, 100)
+    if kind == "missing":
+        witness.unlink()
+    else:
+        witness.write_bytes(original if kind == "old" else b"corrupt")
+    before = ledger.path.read_bytes()
+    with pytest.raises(BudgetStopError, match="witness"):
+        open_services(ledger)
+    assert ledger.path.read_bytes() == before
+    if kind == "missing":
+        assert not witness.exists()
+    else:
+        assert witness.read_bytes() == (original if kind == "old" else b"corrupt")
+
+
+def test_open_services_refuses_a_missing_ledger_or_foreign_identity(
+    ledger: Ledger, tmp_path: Path
+) -> None:
+    missing = tmp_path / "absent.sqlite"
+    with pytest.raises(BudgetStopError):
+        open_services(Ledger(missing, uuid4()))
+    assert not missing.exists()
+    with pytest.raises(BudgetStopError, match="identity"):
+        open_services(Ledger(ledger.path, uuid4()))
