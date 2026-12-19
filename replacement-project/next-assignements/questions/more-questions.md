@@ -142,3 +142,9 @@ Update after the warehouse read. PHARMA_BENCH_WH is owned by ACCOUNTADMIN, so PH
 Update, roles check passed. All three roles are now granted directly, and the $0 roles check shows outcome=ok. The free read SHOW GRANTS TO ROLE PHARMA_DEPLOYER (105 direct rows, read by rvq) shows that step a has everything it needs except OPERATE on PHARMA_BENCH_WH, which ALTER WAREHOUSE SUSPEND requires. Stage B change: Ryan grants OPERATE ON WAREHOUSE PHARMA_BENCH_WH TO ROLE PHARMA_DEPLOYER as ACCOUNTADMIN ($0). He can revoke it after Stage B. rvq checks every row of SHOW GRANTS ON WAREHOUSE PHARMA_BENCH_WH before step a is released.
 
 **Answer:**
+
+## Q16. The step h audit refused 303 extra rows the Snowflake reader can reach through PUBLIC. Approve them?
+
+The rows are in [exception-rows-q10c.md](../snow-todo/exception-rows-q10c.md), in nine classes: sample data shares, built-in feature roles, Cortex model usage, the learning warehouse and database, the default email integration, other SNOWFLAKE.* objects, and one instance role that no accepted form could pass.
+
+**Answer:** Ryan, to arq on 2026-12-19: all exceptions approved, all 303 rows including the instance role. Keep it simple and solve this in the tools given to the agent. If the agent's tool cannot reach these objects, there is no risk. The agent's tool, `TableScope` and `sql_guard`, becomes the boundary. The reader's grant check becomes a record, not a stop. Snowflake work is paused until Ryan sets priorities, so the code change waits too.
