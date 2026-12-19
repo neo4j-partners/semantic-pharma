@@ -53,7 +53,7 @@ unread | CATALOG | wc_2026 | account users | unread, SLICE.4 probes as the reade
 
 Today the workspace lists 25 serving endpoints. All of them are `databricks-*` pay-per-token system endpoints with no endpoint id, so their access lists cannot be read. The reader does not exist yet, so its `permission_level` on each one is unread. As a reference point, the operator sees `CAN_MANAGE` on `databricks-claude-opus-5-5`.
 
-Ryan chooses one of these:
+Option (a) approves CAN_QUERY on these endpoints only, never CAN_MANAGE. Ryan chooses one of these:
 
 - **(a1) Exact names.** Approve exactly the 25 names below. A new endpoint stops the check.
 - **(a2) A rule.** Approve any endpoint whose name starts with `databricks-` and that has no endpoint id. This also covers endpoints Databricks adds later.
@@ -86,7 +86,7 @@ permission_level: unread | SERVING_ENDPOINT | databricks-qwen3-next-80b-a3b-inst
 permission_level: unread | SERVING_ENDPOINT | databricks-qwen35-122b-a10b | reader | unread
 ```
 
-The `system.ai` row could not be read. The operator lacks READ METADATA on that schema:
+The `system.ai` row could not be read. The operator lacks READ METADATA on that schema. It is a documented limit, not a code row: nothing reads it, so the exception constant must not carry it as a matchable row. Not checked, client-side only:
 
 ```text
 EXECUTE | SCHEMA | system.ai | account users | unread
