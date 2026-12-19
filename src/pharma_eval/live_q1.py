@@ -198,6 +198,8 @@ class LiveRecord(_Record):
     model: ModelRecord
     limits: Limits
     scoring: Literal["manual"]
+    extraction_requests: Literal[0]
+    """The leg has no extractor: manually scored, zero extraction calls."""
     manual_check: Literal["manual Q1 check, x/8"]
     status: AttemptStatus
     error: str | None
@@ -552,6 +554,7 @@ def run_leg(leg: LiveLeg, *, store: Path, run_id: str, attempt_id: str) -> LiveR
         ),
         limits=Limits(),
         scoring="manual",
+        extraction_requests=0,
         manual_check=MANUAL_CHECK,
         status=status,
         error=error,
@@ -578,6 +581,7 @@ def run_leg(leg: LiveLeg, *, store: Path, run_id: str, attempt_id: str) -> LiveR
             "platform": leg.platform.value,
             "label": LABEL,
             "scoring": "manual",
+            "extraction_requests": "0",
             "prompt_revision": PROMPT_REVISION,
         }.items():
             client.set_trace_tag(attempt.trace_id, key, value)

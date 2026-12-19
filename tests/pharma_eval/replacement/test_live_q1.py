@@ -426,6 +426,7 @@ def test_answered_leg_saves_every_field(store: Path, platform: Platform) -> None
     assert record.limits.task_sql == 1
     assert record.limits.extraction_requests == 0
     assert record.limits.sample_rows == 0
+    assert record.extraction_requests == 0
     assert record.model_requests == 2
     assert (record.input_tokens, record.output_tokens) == (2000, 200)
     assert record.estimated_model_usd == pytest.approx(2000 * 4e-6 + 200 * 20e-6)
@@ -445,6 +446,7 @@ def test_answered_leg_tags_its_trace(store: Path, platform: Platform) -> None:
     assert trace.info.tags["comparison_id"] == "cmp-1"
     assert trace.info.tags["platform"] == platform.value
     assert trace.info.tags["scoring"] == "manual"
+    assert trace.info.tags["extraction_requests"] == "0"
     assert trace.info.tags["label"] == "W with schema supplied"
     assert trace.info.experiment_id == record.mlflow_experiment_id
     experiment = mlflow.get_experiment(record.mlflow_experiment_id)
@@ -593,6 +595,27 @@ def test_an_answer_after_a_failed_query_is_kept(store: Path) -> None:
     assert record.status == "answered"
     assert record.answer == "The query failed."
     assert [s.status for s in record.statements] == ["failed"]
+
+
+@pytest.mark.parametrize(
+    "invalid", ["DELETE FROM demo_q1.cmrcl.chnl", "SELECT 1; SELECT 2"]
+)
+def test_invalid_sql_then_a_second_request_sends_nothing(
+    store: Path, invalid: str
+) -> None:
+    """The guard's refusal uses the one call: the follow-up run_sql never runs."""
+    leg = make_leg(
+        Platform.DATABRICKS, [tool_call("run_sql", sql=invalid), tool_call("run_sql")]
+    )
+    record = leg.run(store)
+    assert leg.backend.executed == []
+    assert leg.log == ["open", "model", "model", "close"]
+    assert record.model_requests == 2
+    assert record.status == "failed"
+    assert record.answer is None
+    (statement,) = record.statements
+    assert (statement.sql, statement.status) == (invalid, "blocked")
+    assert statement.statement_id is None
 
 
 def test_two_tool_calls_in_one_turn_send_nothing(store: Path) -> None:
