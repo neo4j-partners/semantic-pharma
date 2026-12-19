@@ -484,6 +484,8 @@ def test_a_renewal_request_while_pinning_the_role_closes_and_ends_the_run(
     snowflake_connect(CREDENTIALS, ENDPOINT, 45, stop_on_renewal=True)
     with pytest.raises(InfraError, match="Snowflake role check") as raised:
         pin_session_role(conn, "FIELD_SALES")
-    assert isinstance(raised.value.__cause__, SessionRenewalStop)
+    assert "SessionRenewalStop errno None" in str(raised.value)
+    assert raised.value.__cause__ is None
+    assert raised.value.__context__ is None
     assert conn.closed
     assert sent == ["post"]

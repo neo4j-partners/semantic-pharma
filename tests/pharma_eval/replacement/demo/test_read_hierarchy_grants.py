@@ -19,6 +19,9 @@ Acceptance rules, from arq's SLICE.4 task:
   an empty account value, an over-limit read, a field naming the account and
   a grant out of scope. No error names either account value.
 - A reader that is not a plain identifier is refused before any statement.
+- pin_session_role runs first on the SLICE.4 path. A driver error there,
+  the session renewal stop included, raises InfraError with the class and
+  errno only, with no cause and no context, and closes the connection.
 - Step h sends the same statements: stage_b_snowflake takes ACCOUNT_SQL,
   the hierarchy statement and METADATA_TIMEOUT_S from demo.py. Its own tests
   check the timeout on each step h statement.
@@ -37,10 +40,13 @@ from pharma_eval.warehouse import stage_b_snowflake as stage_b
 from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse.demo import (
     ACCOUNT_SQL,
+    CHECK_SESSION_ROLES,
+    DROP_SECONDARY_ROLES,
     HIERARCHY_ROW_LIMIT,
     METADATA_TIMEOUT_S,
     GrantScopeError,
     hierarchy_sql,
+    pin_session_role,
     read_hierarchy_grants,
 )
 from pharma_eval.warehouse.errors import InfraError
@@ -201,6 +207,43 @@ def test_a_driver_error_is_infra_error_with_class_and_errno_only(
     assert f"errno {getattr(failure, 'errno', None)}" in str(error)
     assert error.__cause__ is None
     assert error.__context__ is None
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        sf.ProgrammingError(msg=f"refused for {LEAKY_TEXT}", errno=3001),
+        sf.OperationalError(msg=f"lost {LEAKY_TEXT}", errno=250003),
+        sf.DatabaseError(msg=f"timed out at {LEAKY_TEXT}", errno=604),
+        SessionRenewalStop(f"renewal for {LEAKY_TEXT}"),
+    ],
+    ids=["refused", "operational", "timeout", "renewal"],
+)
+@pytest.mark.parametrize("on", [DROP_SECONDARY_ROLES, CHECK_SESSION_ROLES])
+def test_a_driver_error_in_the_role_pin_is_class_and_errno_only(
+    failure: BaseException, on: str
+) -> None:
+    pinned = [
+        {"current_role()": hg.READER, "current_secondary_roles()": '{"roles":""}'}
+    ]
+    script: dict[str, Sequence[Mapping[str, object]] | BaseException] = {
+        DROP_SECONDARY_ROLES: [],
+        CHECK_SESSION_ROLES: pinned,
+    }
+    conn = FakeConnection({**script, on: failure})
+    with pytest.raises(InfraError) as caught:
+        pin_session_role(conn, hg.READER)
+    error = caught.value
+    hg._no_account_values(hg._all_text(error))
+    assert type(error) is InfraError
+    assert str(error) == (
+        f"Snowflake role check failed: {type(failure).__name__} "
+        f"errno {getattr(failure, 'errno', None)}"
+    )
+    assert error.__cause__ is None
+    assert error.__context__ is None
+    assert conn.closed
+    assert all(cursor.closed for cursor in conn.cursors)
 
 
 @pytest.mark.parametrize("on", ["account", "hierarchy"])

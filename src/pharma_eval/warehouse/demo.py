@@ -44,7 +44,7 @@ from sqlglot.dialects.dialect import Dialect
 from pharma_eval.q1_slice import SLICE_TABLES
 from pharma_eval.warehouse import accepted_rows
 from pharma_eval.warehouse.config import ConfigError
-from pharma_eval.warehouse.errors import InfraError, infra_error
+from pharma_eval.warehouse.errors import InfraError
 from pharma_eval.warehouse.principals import Principal, SnowflakeEndpoint
 from pharma_eval.warehouse.sql import (
     DbApiBackend,
@@ -498,16 +498,24 @@ def _role_problem(rows: list[Any], role: str) -> str | None:
 def pin_session_role(conn: DbApiConnection, role: str) -> None:
     """Drop every secondary role and prove the session runs as role alone.
 
-    Any failure closes the session and ends the run.
+    Any failure closes the session and ends the run. A driver error gives its
+    class and errno only, and is in neither the cause nor the context, since
+    its text can name the account.
     """
+    failed: InfraError | None = None
     try:
         with contextlib.closing(conn.cursor()) as cursor:
             cursor.execute(DROP_SECONDARY_ROLES)
             cursor.execute(CHECK_SESSION_ROLES)
             rows = cursor.fetchmany(2)
     except (sf.Error, SessionRenewalStop) as exc:
+        errno = getattr(exc, "errno", None)
+        failed = InfraError(
+            f"Snowflake role check failed: {type(exc).__name__} errno {errno}"
+        )
+    if failed is not None:
         conn.close()
-        raise infra_error("Snowflake role check", exc) from exc
+        raise failed
     if (problem := _role_problem(rows, role)) is not None:
         conn.close()
         raise InfraError(f"Snowflake role check: {problem}")
