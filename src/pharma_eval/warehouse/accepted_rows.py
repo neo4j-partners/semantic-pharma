@@ -5,9 +5,8 @@ replacement-project/next-assignements, and tests check them against it.
 demo.py turns them into AcceptedGrant and AcceptedEndpoint values.
 
 No account id is written here. Snowflake ACCOUNT rows name the account
-<account_locator>, as the Stage A fixture does. The Snowflake grant read is
-not built yet. It must write the session's own account the same way, or these
-10 rows never match and the run stops.
+<account_locator>, as the Stage A fixture does. The Snowflake hierarchy read
+writes the session's own account the same way, so these 10 rows match.
 """
 
 from __future__ import annotations
@@ -299,6 +298,28 @@ Q10_A_ROWS: tuple[tuple[str, str, str], ...] = (
     ("USAGE", "WAREHOUSE", "MY_WH"),
     ("USAGE", "WAREHOUSE", "SYSTEM$STREAMLIT_NOTEBOOK_WH"),
     ("USAGE", "WAREHOUSE", "WC2026_WH"),
+)
+
+# The 16 role rows PUBLIC holds in the Stage A read, from exception-rows-q10.md.
+# They are not accepted: no AcceptedGrant can name a role. Q10 (c) uses them,
+# with Q10_A_ROWS, as the 262-row baseline every hierarchy read must contain.
+Q10_PUBLIC_ROLE_ROWS: tuple[tuple[str, str, str], ...] = (
+    ("USAGE", "APPLICATION_ROLE", 'SNOWFLAKE."CORTEX-MODEL-ROLE-ALL"'),
+    ("USAGE", "APPLICATION_ROLE", "SNOWFLAKE.PUBLIC"),
+    ("USAGE", "DATABASE_ROLE", "SNOWFLAKE.ALERT_VIEWER"),
+    ("USAGE", "DATABASE_ROLE", "SNOWFLAKE.ANACONDA_REPOSITORY_USER"),
+    ("USAGE", "DATABASE_ROLE", "SNOWFLAKE.CLASSIFICATION_VIEWER"),
+    ("USAGE", "DATABASE_ROLE", "SNOWFLAKE.COPILOT_USER"),
+    ("USAGE", "DATABASE_ROLE", "SNOWFLAKE.CORE_VIEWER"),
+    ("USAGE", "DATABASE_ROLE", "SNOWFLAKE.CORTEX_USER"),
+    ("USAGE", "DATABASE_ROLE", "SNOWFLAKE.DATA_METRIC_USER"),
+    ("USAGE", "DATABASE_ROLE", "SNOWFLAKE.DATA_PRIVACY_VIEWER"),
+    ("USAGE", "DATABASE_ROLE", "SNOWFLAKE.ML_USER"),
+    ("USAGE", "DATABASE_ROLE", "SNOWFLAKE.NOTIFICATION_VIEWER"),
+    ("USAGE", "DATABASE_ROLE", "SNOWFLAKE.PYPI_REPOSITORY_USER"),
+    ("USAGE", "DATABASE_ROLE", "SNOWFLAKE.SPCS_REGISTRY_VIEWER"),
+    ("USAGE", "DATABASE_ROLE", "SNOWFLAKE.SPCS_VIEWER"),
+    ("USAGE", "ROLE", "SNOWFLAKE_LEARNING_ROLE"),
 )
 
 # Q12 (a): account users' Unity Catalog rows from exception-rows-azure.md,
