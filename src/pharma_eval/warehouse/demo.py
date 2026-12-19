@@ -85,6 +85,9 @@ _UNPARSED_BUILT_INS: Mapping[Platform, frozenset[str]] = {
     Platform.DATABRICKS: frozenset({"MAKE_DATE"}),
     Platform.SNOWFLAKE: frozenset({"RATIO_TO_REPORT"}),
 }
+# Search functions that send the query text to a model index. They are refused
+# by name, before parsing, because the parser cannot read every form of them.
+_SEARCH_FUNCTIONS = frozenset({"VECTOR_SEARCH", "CORTEX_SEARCH_DATA_SCAN"})
 # Every counter of the driver's urllib3 retry policy. At zero, any further
 # attempt raises MaxRetryError instead of sending the request again.
 _RETRY_COUNTERS = ("total", "connect", "read", "other", "status", "redirect")
@@ -121,9 +124,11 @@ def is_ai_function(func: type[exp.Func]) -> bool:
 class TableScope:
     """The fully qualified tables one platform may read, in its own case.
 
-    Defense in depth, not the boundary: a statement that names no table, such
-    as SELECT current_metastore(), passes. The reader's grants are the
-    boundary, checked by check_reader_grants.
+    This is the scope boundary. The agent's tool sends a statement only when
+    it is one query that reads the four Q1 tables and calls only plain
+    built-in functions. Nothing checks the reader's grants: the reader may
+    hold more, and the tool never reaches it. A statement that names no table
+    and calls only built-ins, such as SELECT CURRENT_ACCOUNT(), passes.
     """
 
     platform: Platform
@@ -210,6 +215,14 @@ class TableScope:
                 )
             if token.token_type in (TokenType.STRING, TokenType.IDENTIFIER):
                 continue
+            # A search function, named before the parser reads it.
+            if (
+                after is not None
+                and after.token_type is TokenType.L_PAREN
+                and token.text.isascii()
+                and token.text.upper() in _SEARCH_FUNCTIONS
+            ):
+                raise ScopeError(f"the demo calls no AI function, not {token.text}")
             if not token.text.isascii():
                 raise ScopeError(
                     f"the demo reads only ASCII words outside quotes, not {token.text}"
@@ -219,9 +232,9 @@ class TableScope:
         """Every table the one read-only statement names, fully qualified.
 
         A name a CTE defines is not a table. A table function, a lateral
-        source, a name that is not three plain parts, a qualified function
-        call, a function the parser does not know as built in or an unquoted
-        word that is not ASCII is refused.
+        source, IDENTIFIER(...), a search function, a name that is not three
+        plain parts, a qualified function call, a function the parser does not
+        know as built in or an unquoted word that is not ASCII is refused.
         """
         self._check_words(sql)
         try:
@@ -235,6 +248,10 @@ class TableScope:
             raise ScopeError("only a query may be sent")
         if any(tree.find_all(exp.UDTF)):
             raise ScopeError("table functions may not be read")
+        # Snowflake IDENTIFIER(...) names a column, table or function at run
+        # time, as in IDENTIFIER('SYSTEM$SEND_EMAIL')(...), so no check sees it.
+        if any(tree.find_all(exp.DynamicIdentifier)):
+            raise ScopeError("the demo names nothing through IDENTIFIER")
         self._check_calls(tree)
         ctes = {cte.alias_or_name.lower() for cte in tree.find_all(exp.CTE)}
         found: set[str] = set()
