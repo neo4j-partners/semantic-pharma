@@ -20,7 +20,9 @@ SLICE.4 acceptance rules for the endpoint check, fixture objects only:
 - A named exception keyed to Ryan's answer passes CAN_QUERY only: on an exact
   name, or by the "databricks-pay-per-token" rule on a databricks-* endpoint
   that the operator lists with no id. CAN_MANAGE never passes. The check
-  returns each matched row for the run record. The shipped list is empty.
+  returns each matched row for the run record. The shipped list is Ryan's
+  Q13 (a1) answer; test_accepted_rows.py checks it. The tests here pass the
+  exceptions they need, or none.
 """
 
 from __future__ import annotations
@@ -39,7 +41,6 @@ from databricks.sdk.service.serving import (
 from pydantic import ValidationError
 
 from pharma_eval.warehouse.demo import (
-    ACCEPTED_ENDPOINTS,
     AcceptedEndpoint,
     AcceptedEndpointRow,
     EndpointPermissionRow,
@@ -83,13 +84,13 @@ def test_any_level_above_view_is_refused(level: str) -> None:
         match=f"^the reader may not query endpoints, but it holds "
         f"{level} on endpoint {OTHER}$",
     ):
-        check_endpoint_permissions([row(OTHER, level)])
+        check_endpoint_permissions([row(OTHER, level)], ())
 
 
 @pytest.mark.parametrize("level", ["CAN_QUERY", "CAN_MANAGE"])
 def test_the_answering_endpoint_has_no_exception(level: str) -> None:
     with pytest.raises(EndpointScopeError, match=f"endpoint {ANSWERING}$"):
-        check_endpoint_permissions([row(ANSWERING, level)])
+        check_endpoint_permissions([row(ANSWERING, level)], ())
 
 
 def test_the_error_names_every_refused_endpoint() -> None:
@@ -99,7 +100,7 @@ def test_the_error_names_every_refused_endpoint() -> None:
         row(CUSTOM, "CAN_MANAGE", system=False),
     ]
     with pytest.raises(EndpointScopeError) as raised:
-        check_endpoint_permissions(rows)
+        check_endpoint_permissions(rows, ())
     assert str(raised.value) == (
         "the reader may not query endpoints, but it holds "
         f"CAN_QUERY on endpoint {OTHER}; it holds CAN_MANAGE on endpoint {CUSTOM}"
@@ -126,12 +127,6 @@ def test_a_row_that_is_not_typed_is_refused() -> None:
 
 EXACT = AcceptedEndpoint("Q13 (a1)", "exact", frozenset({ANSWERING, CUSTOM}))
 RULE = AcceptedEndpoint("Q13 (a2)", "databricks-pay-per-token")
-
-
-def test_the_shipped_exception_list_is_empty() -> None:
-    assert ACCEPTED_ENDPOINTS == ()
-    with pytest.raises(EndpointScopeError):
-        check_endpoint_permissions([row(ANSWERING, "CAN_QUERY")])
 
 
 def test_an_exact_name_with_can_query_passes_and_is_returned() -> None:
@@ -268,12 +263,22 @@ def test_all_view_only_passes_end_to_end() -> None:
     assert check_endpoint_permissions(rows) == []
 
 
-def test_can_query_on_the_answering_endpoint_stops_end_to_end() -> None:
+def test_can_manage_on_the_answering_endpoint_stops_end_to_end() -> None:
+    rows = read(
+        reader({ANSWERING: M, OTHER: V}), operator(system(ANSWERING), system(OTHER))
+    )
+    expected = f"CAN_MANAGE on endpoint {ANSWERING}$"
+    with pytest.raises(EndpointScopeError, match=expected):
+        check_endpoint_permissions(rows)
+
+
+def test_can_query_on_the_answering_endpoint_passes_under_q13_end_to_end() -> None:
     rows = read(
         reader({ANSWERING: Q, OTHER: V}), operator(system(ANSWERING), system(OTHER))
     )
-    with pytest.raises(EndpointScopeError, match=f"CAN_QUERY on endpoint {ANSWERING}$"):
-        check_endpoint_permissions(rows)
+    assert check_endpoint_permissions(rows) == [
+        AcceptedEndpointRow(endpoint=ANSWERING, level="CAN_QUERY", answer="Q13 (a1)")
+    ]
 
 
 def test_a_workspace_id_mismatch_raises() -> None:

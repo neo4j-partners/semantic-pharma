@@ -19,7 +19,8 @@ SLICE.4 acceptance rules for the grant check, fixture rows only:
 - The error names every refused grant and who holds it.
 - A named exception passes one exact row only, keyed to Ryan's answer. The
   check returns each matched row for the run record. The shipped list is
-  empty.
+  Ryan's Q10 (a) and Q12 (a) answers; test_accepted_rows.py checks it. The
+  tests here pass the exceptions they need, or none.
 - A role, database role or application role can never be an exception. The
   check does not read what a role holds, so accepting one would accept grants
   nobody has seen.
@@ -39,7 +40,6 @@ from pydantic import ValidationError
 
 from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse.demo import (
-    ACCEPTED_GRANTS,
     AcceptedGrant,
     AcceptedGrantRow,
     GrantRow,
@@ -392,7 +392,7 @@ def test_every_recorded_public_row_is_refused() -> None:
     rows = public_rows()
     assert len(rows) == 262
     with pytest.raises(GrantScopeError) as raised:
-        check_reader_grants(SNOWFLAKE, [*SNOWFLAKE_READER, *rows])
+        check_reader_grants(SNOWFLAKE, [*SNOWFLAKE_READER, *rows], ())
     message = str(raised.value)
     assert all(refused_text(row) in message for row in rows)
     for warehouse in ("AURA_DEMO", "COMPUTE_WH", "MY_WH", "WC2026_WH"):
@@ -429,12 +429,6 @@ def test_the_recorded_role_rows_can_never_be_exceptions() -> None:
 
 EXTRA = grant("PUBLIC", "USAGE", "WAREHOUSE", "COMPUTE_WH")
 EXCEPTION = AcceptedGrant("Q10 (a)", "PUBLIC", "USAGE", "WAREHOUSE", "COMPUTE_WH")
-
-
-def test_the_shipped_exception_list_is_empty() -> None:
-    assert ACCEPTED_GRANTS == ()
-    with pytest.raises(GrantScopeError):
-        check_reader_grants(SNOWFLAKE, [*SNOWFLAKE_READER, EXTRA])
 
 
 def test_an_accepted_row_passes_and_is_returned() -> None:

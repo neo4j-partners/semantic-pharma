@@ -40,6 +40,7 @@ from sqlglot import TokenType, exp
 from sqlglot.dialects.dialect import Dialect
 
 from pharma_eval.q1_slice import SLICE_TABLES
+from pharma_eval.warehouse import accepted_rows
 from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse.errors import InfraError, infra_error
 from pharma_eval.warehouse.principals import Principal, SnowflakeEndpoint
@@ -730,9 +731,19 @@ class AcceptedGrantRow(BaseModel):
     inherited_from: str | None = None
 
 
-# The grant rows Ryan's answers accept. Filled only from those answers, row
-# for row with the committed exception-rows files. Empty until then.
-ACCEPTED_GRANTS: tuple[AcceptedGrant, ...] = ()
+# The grant rows Ryan's answers accept, row for row with the committed
+# exception-rows files: Q10 (a) for PUBLIC on Snowflake, without the role rows,
+# and Q12 (a) for account users on Databricks.
+ACCEPTED_GRANTS: tuple[AcceptedGrant, ...] = (
+    *(
+        AcceptedGrant("Q10 (a)", accepted_rows.Q10_A_GRANTEE, *row)
+        for row in accepted_rows.Q10_A_ROWS
+    ),
+    *(
+        AcceptedGrant("Q12 (a)", accepted_rows.Q12_A_GRANTEE, *row)
+        for row in accepted_rows.Q12_A_ROWS
+    ),
+)
 
 
 def check_reader_grants(
@@ -853,9 +864,11 @@ class AcceptedEndpointRow(BaseModel):
     answer: str
 
 
-# The endpoint rules Ryan's answers accept. Filled only from those answers.
-# Empty until then.
-ACCEPTED_ENDPOINTS: tuple[AcceptedEndpoint, ...] = ()
+# The endpoint rules Ryan's answers accept: Q13 (a1), CAN_QUERY on exactly
+# the 25 pay-per-token endpoints in the committed exception-rows file.
+ACCEPTED_ENDPOINTS: tuple[AcceptedEndpoint, ...] = (
+    AcceptedEndpoint("Q13 (a1)", "exact", frozenset(accepted_rows.Q13_A1_ENDPOINTS)),
+)
 
 
 def check_endpoint_permissions(
