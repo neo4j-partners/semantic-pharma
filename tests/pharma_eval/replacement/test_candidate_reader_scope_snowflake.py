@@ -21,6 +21,9 @@ Acceptance rules, from arq's ruling (a) on the SLICE.4 Snowflake wiring:
   before the check runs. A failed sign-in raises InfraError with the class
   and errno only, never the driver's text, which can name the account.
 - The Databricks reads are never used on a Snowflake leg.
+- eval/config/principals-demo.yaml is the committed principals.yaml with only
+  MARKET_ACCESS's Snowflake role set to the run role. The check signs in with
+  it, and still refuses the committed principals.yaml before sign-in.
 """
 
 from __future__ import annotations
@@ -65,6 +68,7 @@ from pharma_settings import REPO_DIR
 from pharma_settings.roles import Role
 
 PRINCIPALS = REPO_DIR / "eval" / "config" / "principals.yaml"
+DEMO_PRINCIPALS = REPO_DIR / "eval" / "config" / "principals-demo.yaml"
 ENDPOINT = SnowflakeEndpoint("acct", "PHARMA_BENCH_WH", "PHARMA_BENCH")
 NO_SECONDARY = '{"roles":"","value":""}'
 
@@ -272,6 +276,30 @@ def test_a_failed_sign_in_gives_class_and_errno_only(
     assert hg.LOCATOR not in text
     assert hg.ACCOUNT_NAME not in text
     assert [entry[0] for entry in fake.log] == ["connect"]
+
+
+def test_the_demo_principals_file_is_the_committed_one_with_the_run_role(
+    tmp_path: Path,
+) -> None:
+    assert DEMO_PRINCIPALS.read_text() == reader_principals(tmp_path).read_text()
+
+
+@pytest.mark.usefixtures("roles_accepted")
+def test_the_demo_principals_sign_in_and_the_committed_ones_are_refused(
+    tmp_path: Path,
+) -> None:
+    demo_fake = FakeSnowflake()
+    checks(snowflake_config(tmp_path, principals=DEMO_PRINCIPALS), demo_fake)
+    credentials = load_principals(DEMO_PRINCIPALS)[Role.MARKET_ACCESS].snowflake
+    assert credentials is not None
+    assert credentials.role == hg.READER
+    assert demo_fake.log[0] == ("connect", credentials, ENDPOINT)
+    assert demo_fake.conn.closes == 1
+    committed_fake = FakeSnowflake()
+    config = snowflake_config(tmp_path, principals=PRINCIPALS)
+    with pytest.raises(ConfigError, match="signs in as MARKET_ACCESS, not the run"):
+        checks(config, committed_fake)
+    assert committed_fake.log == []
 
 
 def test_a_principal_role_that_is_not_the_run_role_is_refused_before_sign_in(
