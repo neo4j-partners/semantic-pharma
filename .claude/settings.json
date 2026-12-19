@@ -8,11 +8,7 @@
       "Bash(uv run ruff format --check .)",
       "Bash(uv run ruff format --check)",
       "Bash(uv run ruff check)",
-      "Bash(uv run mypy)",
       "Bash(uv lock --check)",
-      "Bash(uv run pytest -q -m \"not docker\")",
-      "Bash(uv run pytest -m \"not docker\" -q)",
-      "Bash(uv run pytest -m \"not docker\")",
       "Bash(uv pip show *)",
       "Bash(uv pip list)",
       "Bash(uv tree)",
@@ -26,9 +22,6 @@
       "Bash(shasum -a 256 *)",
       "Bash(npm view *)",
       "mcp__plugin_semgrep_guardian__list_developer_semgrep_rules",
-      "Bash(uv run pytest -q)",
-      "Bash(uv run --frozen pytest -q)",
-      "Bash(uv run --quiet pytest -q)",
       "Bash(uv run --frozen ruff check .)",
       "Bash(uv run --frozen ruff format --check .)",
       "Bash(rtk proxy aws bedrock-agentcore-control list-agent-runtimes *)",
@@ -49,7 +42,10 @@
       "Bash(shellcheck *)",
       "Bash(uv --version)",
       "Bash(brew list *)",
-      "Bash(uv run pytest *)"
+      "Bash(uv run pytest *)",
+      "Bash(timeout 1200 uv run python scripts/dev/changed_checks.py < /dev/null)",
+      "Bash(timeout 1200 uv run python scripts/dev/changed_checks.py * < /dev/null)",
+      "Bash(uv run python scripts/dev/changed_checks.py --list*)"
     ]
   }
 }
