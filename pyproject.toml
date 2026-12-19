@@ -437,9 +437,9 @@ layers = [
     "questions",
     "records",
     "holdout_key",
+    "warehouse",
     "q1_slice",
     "snowflake_catalog",
-    "warehouse",
     "warehouse_names",
     "budget",
 ]
