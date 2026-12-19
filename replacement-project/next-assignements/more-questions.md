@@ -60,7 +60,7 @@ Answer 41 needs the month's settled cost and open exposure before any paid Azure
 
 **Update 2026-12-19:** arq released option (a). It failed before any request, because the account profile's databricks-cli login has no token ("A new account login is needed"). Admin status is still unknown. To retry (a), run `! databricks auth login -p <the DATABRICKS_ACCOUNT_PROFILE profile>` yourself, then say so. Giving the portal figure still works too.
 
-**Answer:**
+**Answer:** Ryan, in a dialog with arq on 2026-12-19: month-to-date spend does not matter. Ryan approved a new budget for this round instead: **$25 on Databricks, Gateway included, and $10 on Snowflake**. The estimate was $9.53 and $2.98 at the per-step maximums with tables reused. No prior-spend read is needed.
 
 ## Q10. PUBLIC holds Snowflake CORTEX_USER. Revoke it, or accept it as a known limit?
 
@@ -90,19 +90,19 @@ These are account-wide grants. Other users and demos may depend on them, so agen
 
 **Recommendation:** (a) plus (c) for this demo, because (b) changes shared grants that other work may use. Stage B can still create the role and the minimal grants, because they add nothing to PUBLIC.
 
-**Answer:**
+**Answer:** Ryan, in a dialog with arq on 2026-12-19: (a) plus (c). Accept the non-role rows in exception-rows-q10.md by exact name as a known limit. Agents build the role-expansion check offline, and Ryan approves the expanded rows later.
 
 ## Q11. What has the Snowflake account cost so far this month?
 
 Answer 41 needs settled cost and open exposure before any paid Snowflake step. From buq, Snowflake Stage A on 2026-12-19: `ACCOUNT_USAGE` metering needs a running warehouse, so it was not read. `PHARMA_BENCH_WH` stayed suspended. The edition could not be read either, so the $2.00 per credit price is still assumed. **Recommendation:** Give the month-to-date figure from Snowsight (Admin, Cost Management), which costs nothing. Otherwise, approve one metering `SELECT` on `PHARMA_BENCH_WH` as the first Stage B step, bounded at $0.135. That read is itself paid work while headroom is unknown, so arq does not release it without your answer.
 
-**Answer:**
+**Answer:** Ryan, in a dialog with arq on 2026-12-19: covered by the round budget in Q9, $10 on Snowflake. No metering read is needed.
 
 ## Q12. The Azure reader would inherit CREATE rights in the workspace default catalog. How should we handle it?
 
 Every account principal, including a new service principal, is in `account users`. On 2026-12-19 a metadata read showed that `account users` holds USE CATALOG on the workspace default catalog `partner_demo_workspace_v2`. On its `default` schema it also holds USE SCHEMA, CREATE TABLE, CREATE VOLUME, CREATE FUNCTION, CREATE MODEL and CREATE MATERIALIZED VIEW. Once the Q1 reader has use of warehouse 581c0f2b3ff0030c, its credential could create objects there. The agent's SQL guard refuses writes, but the reader credential itself is not read-only, and answer 45 asks for read-only access. No agent will revoke these grants. They are shared, and the rule is that only you change them. **Recommendation:** Pick one. (a) Accept it as a known limit, because the agent's SQL path refuses every write and TableScope limits it to the four tables. Answering (a) also approves a named exception in the code. The SLICE.4 checks accept only the exact grant or endpoint rows listed here, keyed to this answer number. The run record lists every exception that matched, and any other row still stops the run. The exact rows are in [exception-rows-azure.md, section Q12](exception-rows-azure.md#q12-account-users-rows-outside-the-bench-objects): the 7 default-catalog rows, plus 4 read-only rows outside the bench objects. Four catalogs (`samples`, `system`, `boeing_test`, `wc_2026`) could not be read by the operator. They are not approved by (a): SLICE.4 checks them as the reader, and anything found there stops the run. Expect that stop: `samples` and `system` are usually readable by every workspace user. It comes back to you as a new question listing the exact rows. (b) Revoke the CREATE rights on `partner_demo_workspace_v2.default` from `account users` yourself, if nothing else depends on them. (c) Run the Azure leg without the reader, which drops the dedicated-reader design.
 
-**Answer:**
+**Answer:** Ryan, in a dialog with arq on 2026-12-19: (a). Accept the exact Q12 rows in exception-rows-azure.md as a known limit. The unread catalogs, samples and system, stay an expected stop.
 
 ## Q13. The Azure reader can probably call every pay-per-token model. Accept client-side blocking, or restrict access yourself?
 
@@ -119,4 +119,4 @@ Under DEMO.2 the reader should hold no model access at all. The Gateway caller i
 
 **Recommendation:** (a), for the same reason as Q10: (b) changes shared access that other work may use.
 
-**Answer:**
+**Answer:** Ryan, in a dialog with arq on 2026-12-19: (a1). Accept CAN_QUERY on exactly today's 25 endpoint names. A new endpoint stops the run until Ryan approves it.
