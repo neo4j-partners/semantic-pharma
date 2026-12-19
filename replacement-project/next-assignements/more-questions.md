@@ -82,7 +82,7 @@ These are account-wide grants. Other users and demos may depend on them, so agen
 
 **Options:**
 
-- (a) Accept client-side blocking as a known limit for the Snowflake leg. Record it in `SLICE-2-3-preview.md`. The reader can still call Cortex if the client checks are bypassed.
+- (a) Accept client-side blocking as a known limit for the Snowflake leg. Record it in `SLICE-2-3-preview.md`. The reader can still call Cortex if the client checks are bypassed. Answering (a) also approves a named exception in the code. The SLICE.4 checks accept only the exact grant or endpoint rows listed here, keyed to this answer number. The run record lists every exception that matched, and any other row still stops the run. The rows are the PUBLIC grants listed above.
 - (b) Ryan revokes `SNOWFLAKE.CORTEX_USER` and the other AI grants from PUBLIC, and grants them back only to roles that need them. This changes shared access for every user in the account.
 
 **Recommendation:** (a) for this demo, because (b) changes shared grants that other work may use. Stage B can still create the role and the minimal grants, because they add nothing to PUBLIC.
@@ -97,7 +97,7 @@ Answer 41 needs settled cost and open exposure before any paid Snowflake step. F
 
 ## Q12. The Azure reader would inherit CREATE rights in the workspace default catalog. How should we handle it?
 
-Every account principal, including a new service principal, is in `account users`. On 2026-12-19 a metadata read showed that `account users` holds USE CATALOG on the workspace default catalog `partner_demo_workspace_v2`. On its `default` schema it also holds USE SCHEMA, CREATE TABLE, CREATE VOLUME, CREATE FUNCTION, CREATE MODEL and CREATE MATERIALIZED VIEW. Once the Q1 reader has use of warehouse 581c0f2b3ff0030c, its credential could create objects there. The agent's SQL guard refuses writes, but the reader credential itself is not read-only, and answer 45 asks for read-only access. No agent will revoke these grants. They are shared, and the rule is that only you change them. **Recommendation:** Pick one. (a) Accept it as a known limit, because the agent's SQL path refuses every write and TableScope limits it to the four tables. (b) Revoke the CREATE rights on `partner_demo_workspace_v2.default` from `account users` yourself, if nothing else depends on them. (c) Run the Azure leg without the reader, which drops the dedicated-reader design.
+Every account principal, including a new service principal, is in `account users`. On 2026-12-19 a metadata read showed that `account users` holds USE CATALOG on the workspace default catalog `partner_demo_workspace_v2`. On its `default` schema it also holds USE SCHEMA, CREATE TABLE, CREATE VOLUME, CREATE FUNCTION, CREATE MODEL and CREATE MATERIALIZED VIEW. Once the Q1 reader has use of warehouse 581c0f2b3ff0030c, its credential could create objects there. The agent's SQL guard refuses writes, but the reader credential itself is not read-only, and answer 45 asks for read-only access. No agent will revoke these grants. They are shared, and the rule is that only you change them. **Recommendation:** Pick one. (a) Accept it as a known limit, because the agent's SQL path refuses every write and TableScope limits it to the four tables. Answering (a) also approves a named exception in the code. The SLICE.4 checks accept only the exact grant or endpoint rows listed here, keyed to this answer number. The run record lists every exception that matched, and any other row still stops the run. The rows are USE CATALOG on `partner_demo_workspace_v2` and the six privileges on its `default` schema, inherited through `account users`. (b) Revoke the CREATE rights on `partner_demo_workspace_v2.default` from `account users` yourself, if nothing else depends on them. (c) Run the Azure leg without the reader, which drops the dedicated-reader design.
 
 **Answer:**
 
@@ -109,8 +109,8 @@ Under DEMO.2 the reader should hold no model access at all. The Gateway caller i
 
 **Options:**
 
-- (a) Accept client-side blocking as a known limit for the Azure leg, the same as Q10 (a) for Snowflake. SLICE.4 still checks, as the reader, each endpoint's `permission_level` and records the result.
-- (b) Restrict pay-per-token access yourself, for example by revoking EXECUTE on `system.ai` from `account users`. The docs say this is enforced only on accounts already enrolled. It changes access for every user in the workspace.
+- (a) Accept client-side blocking as a known limit for the Azure leg, the same as Q10 (a) for Snowflake. SLICE.4 still checks, as the reader, each endpoint's `permission_level` and records the result. Answering (a) also approves a named exception in the code. The SLICE.4 checks accept only the exact grant or endpoint rows listed here, keyed to this answer number. The run record lists every exception that matched, and any other row still stops the run. The rows are CAN_QUERY on the 25 `databricks-*` pay-per-token endpoints and EXECUTE on `system.ai` inherited through `account users`.
+- (b) Restrict pay-per-token access yourself. buq reads the Databricks docs (Foundation model Unity Catalog permissions) as saying the `system.ai` EXECUTE route takes no new enrollments, and that Unity Gateway model APIs are the way to restrict Databricks-hosted models. AI Gateway rate limits on the reader can throttle but are not documented as a block. Any of these changes access for every user in the workspace.
 
 **Recommendation:** (a), for the same reason as Q10: (b) changes shared access that other work may use.
 
