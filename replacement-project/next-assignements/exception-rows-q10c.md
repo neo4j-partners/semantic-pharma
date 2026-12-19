@@ -361,6 +361,10 @@ These 133 rows give USAGE on each Cortex model in `SNOWFLAKE.MODELS`. Each one l
 
 These 5 rows carry spend and write risk. USAGE and OPERATE on SNOWFLAKE_LEARNING_WH let the reader resume that warehouse and run queries on it, which costs money. CREATE SCHEMA on SNOWFLAKE_LEARNING_DB lets it make new objects there.
 
+The Snowflake tool runs only a single read-only SELECT (`src/pharma_eval/tools/snowflake.py`), so the client refuses USE WAREHOUSE and CREATE SCHEMA. The platform grants still allow both, and this file lists them so Ryan sees that.
+
+Approval is not the only option. Ryan can instead remove SNOWFLAKE_LEARNING_ROLE from PUBLIC, the class 4 row `PUBLIC | USAGE | ROLE | SNOWFLAKE_LEARNING_ROLE`. That changes shared account state, so it needs Ryan's word, as the class 3 option does.
+
 | grantee | privilege | on_type | on_name | reaches the reader through |
 |---|---|---|---|---|
 | SNOWFLAKE_LEARNING_ROLE | MONITOR | WAREHOUSE | `SNOWFLAKE_LEARNING_WH` | PHARMA_Q1_MARKET_ACCESS -> PUBLIC -> SNOWFLAKE_LEARNING_ROLE |
@@ -373,6 +377,10 @@ These 5 rows carry spend and write risk. USAGE and OPERATE on SNOWFLAKE_LEARNING
 
 This row lets the reader send email through Snowflake's default email integration. That is an outward action.
 
+The Snowflake tool runs only a single read-only SELECT (`src/pharma_eval/tools/snowflake.py`), so the client refuses the CALL that sends email. The platform grant still allows it.
+
+Approval is not the only option. The row reaches the reader through PUBLIC's USAGE on `SNOWFLAKE.PUBLIC`, a class 4 row that also carries classes 3, 5 and 6d. Removing a link in that chain changes shared account state, so it needs Ryan's word, as the class 3 option does. This file does not check which links Snowflake lets an account remove.
+
 | grantee | privilege | on_type | on_name | reaches the reader through |
 |---|---|---|---|---|
 | SNOWFLAKE.DEFAULT_EMAIL_USAGE | USAGE | INTEGRATION | `SNOWFLAKE$DEFAULT_EMAIL` | PHARMA_Q1_MARKET_ACCESS -> PUBLIC -> SNOWFLAKE.PUBLIC -> SNOWFLAKE.DEFAULT_EMAIL_USAGE |
@@ -380,6 +388,8 @@ This row lets the reader send email through Snowflake's default email integratio
 ## 6d. Other SNOWFLAKE.* objects
 
 These 27 rows reach objects in the SNOWFLAKE database and one account-level privilege. The data quality functions and procedures read and run anomaly checks. APPLY on the tag lets the reader set that tag on objects. EXECUTE DATA METRIC FUNCTION runs data metric functions on the account.
+
+The Snowflake tool runs only a single read-only SELECT (`src/pharma_eval/tools/snowflake.py`), so the client refuses the procedure CALLs and the ALTER that applies the tag. The data quality functions are called from a SELECT, so that guard alone does not refuse them. This file does not claim the client blocks them.
 
 | grantee | privilege | on_type | on_name | reaches the reader through |
 |---|---|---|---|---|
