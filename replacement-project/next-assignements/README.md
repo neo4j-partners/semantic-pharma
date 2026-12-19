@@ -27,8 +27,8 @@ The seed 42 snapshot is dated 2026-09-30. The last complete week ends 2026-09-25
 
 | Step | Assignment | Finish when |
 | --- | --- | --- |
-| 1 | [SLICE.1 · Prepare the data](SLICE-four-tables.md) | bldz freezes one four-file input list and verifies the local answer (built, rvq reviewing). |
-| 2 | [SLICE.2–3 · Prepare both warehouses](SLICE-four-tables.md) and [DEMO.1–3 · Build the live path](DEMO-internal-comparison.md) | SLICE.2–3 wait for paid approval. In parallel, bldz builds the shared LangGraph and MLflow workflow (DEMO.1) and buq builds the offline Azure and Snowflake paths (DEMO.2–3). rvq reviews both. |
+| 1 | [SLICE.1 · Prepare the data](SLICE-four-tables.md) | Done. bldz froze the four-file input list and verified the local answer. Integrated in 63bd8d0a. |
+| 2 | [SLICE.2–3 · Prepare both warehouses](SLICE-four-tables.md) and [DEMO.1–3 · Build the live path](DEMO-internal-comparison.md) | DEMO.1–3 done offline and integrated through 57059cce. Ryan asked arq on 2026-12-18 to fan out the rest. arq releases each paid stage after rvq reviews the previous one. Stage A, read-only checks, is in progress: bldz has Azure (SLICE.2), buq has Snowflake (SLICE.3). |
 | 3 | [SLICE.4 · Validate parity](SLICE-four-tables.md) | Both warehouses match the expected counts and reproduce the Q1 reference results before inference. |
 | 4 | [DEMO.4–5 · Run and compare](DEMO-internal-comparison.md) | Run Azure first, then Snowflake. Report both live answers, facts matched out of eight, latency, tokens, observed SQL calls and approximate cost. |
 
