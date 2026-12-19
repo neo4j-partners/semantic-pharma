@@ -9,7 +9,10 @@ DEMO.2 and DEMO.3 acceptance rules, both dialects, fake backends only:
   the function. Built-ins such as SUM, DATE_TRUNC and COALESCE pass.
 - The few built-ins the parser does not know that the demo allows, Databricks
   make_date and Snowflake RATIO_TO_REPORT, pass unqualified and unquoted in
-  any case, on their own platform only. Qualified or quoted, they are refused.
+  any case, on their own platform only. Qualified, quoted or spelled with a
+  non-ASCII look-alike such as a dotless i, they are refused. So is any
+  unquoted word that is not ASCII, such as \u017fum, which the parser would
+  read as SUM. Strings and quoted names may hold any text.
 - One attempt gets one physical submission. Invalid SQL, an extra tool request
   or a lost reply cannot cause a second one. A second request ends the run.
 """
@@ -251,6 +254,24 @@ def test_an_allowed_built_in_the_parser_does_not_know_passes(
             "ratio_to_report",
             id="snowflake-name-on-dbx",
         ),
+        pytest.param(
+            SNOW,
+            f"SELECT rat\u0131o_to_report(TRX_QTY) OVER () {S}",
+            "rat\u0131o_to_report",
+            id="snow-dotless-i",
+        ),
+        pytest.param(
+            DBX,
+            f"SELECT make_date(2026, 7, 3), \u017fum(1) {T}",
+            "\u017fum",
+            id="dbx-long-s",
+        ),
+        pytest.param(
+            SNOW,
+            f"SELECT \ufb01rst_value(TRX_QTY) OVER () {S}",
+            "\ufb01rst_value",
+            id="snow-fi-ligature",
+        ),
     ],
 )
 def test_an_allowed_built_in_is_refused_qualified_quoted_or_elsewhere(
@@ -258,6 +279,11 @@ def test_an_allowed_built_in_is_refused_qualified_quoted_or_elsewhere(
 ) -> None:
     with pytest.raises(ScopeError, match=rf"not {re.escape(name)}$"):
         scope.check(sql)
+
+
+def test_strings_and_quoted_names_may_hold_any_text() -> None:
+    DBX.check(f"SELECT 'caf\u00e9 \u017f' AS `n\u00e9` {T}")
+    SNOW.check(f"SELECT '\u0131' AS \"N\u00c9\" {S}")
 
 
 def test_identifier_case_follows_each_platform() -> None:

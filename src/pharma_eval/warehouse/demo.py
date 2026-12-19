@@ -29,7 +29,8 @@ from databricks.sql.auth.retry import DatabricksRetryPolicy
 from databricks.sql.backend.thrift_backend import ThriftDatabricksClient
 from pydantic import BaseModel, ConfigDict, ValidationError
 from snowflake.connector import errors as sf
-from sqlglot import exp
+from sqlglot import TokenType, exp
+from sqlglot.dialects.dialect import Dialect
 
 from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse.errors import InfraError, infra_error
@@ -144,17 +145,43 @@ class TableScope:
                 raise ScopeError(f"the demo calls no qualified function, not {name}")
         known = _UNPARSED_BUILT_INS[self.platform]
         for call in tree.find_all(exp.Anonymous):
-            if isinstance(call.this, str) and call.name.upper() in known:
+            # Only ASCII names match: Unicode case mapping turns look-alikes
+            # such as a dotless i or a long s into I or S.
+            name = call.name
+            if isinstance(call.this, str) and name.isascii() and name.upper() in known:
                 continue
             raise ScopeError(f"the demo calls only built-in functions, not {call.name}")
+
+    def _check_words(self, sql: str) -> None:
+        """Refuse an unquoted word that is not ASCII.
+
+        The parser maps names to built-ins through Unicode case mapping, so
+        a look-alike such as \u017fum, with a long s, would read as SUM while
+        the warehouse receives another name. Unquoted names on both platforms
+        are ASCII, so this refuses no real statement. Strings and quoted names
+        may hold any text.
+        """
+        try:
+            tokens = Dialect.get_or_raise(self.dialect).tokenize(sql)
+        except sqlglot.errors.SqlglotError as exc:
+            raise ScopeError("the statement could not be read") from exc
+        for token in tokens:
+            if token.token_type in (TokenType.STRING, TokenType.IDENTIFIER):
+                continue
+            if not token.text.isascii():
+                raise ScopeError(
+                    f"the demo reads only ASCII words outside quotes, not {token.text}"
+                )
 
     def tables_in(self, sql: str) -> frozenset[str]:
         """Every table the one read-only statement names, fully qualified.
 
         A name a CTE defines is not a table. A table function, a lateral
         source, a name that is not three plain parts, a qualified function
-        call or a function the parser does not know as built in is refused.
+        call, a function the parser does not know as built in or an unquoted
+        word that is not ASCII is refused.
         """
+        self._check_words(sql)
         try:
             statements = [s for s in sqlglot.parse(sql, read=self.dialect) if s]
         except sqlglot.errors.SqlglotError as exc:
