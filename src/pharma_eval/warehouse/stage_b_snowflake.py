@@ -4,6 +4,8 @@ Step a reads the four PHARMA_BENCH tables as PHARMA_DEPLOYER and compares each
 one's row count and sorted-row hash with the frozen SLICE.1 parquet file. Step b
 creates the four-table reader role and its service user, with no warehouse.
 Step c signs in as the reader, reads the four tables and checks two refusals.
+Step h, the Q10 (c) recording read, signs in as the reader and records SHOW
+GRANTS TO ROLE <reader> INCLUDE HIERARCHY, with no warehouse and no reserve.
 
 Steps a and c run on PHARMA_BENCH_WH. Each reserves its full bound on the round
 ledger before it opens a session, runs one attempt with no retries, suspends the
@@ -31,9 +33,10 @@ import base64
 import binascii
 import contextlib
 import hashlib
+import json
 import stat
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Literal, Protocol, cast
@@ -54,7 +57,19 @@ from pharma_eval.budget import (
 )
 from pharma_eval.q1_slice import SLICE_TABLES, VerifiedSlice
 from pharma_eval.warehouse.config import ConfigError
-from pharma_eval.warehouse.demo import ReaderScope, pin_session_role
+from pharma_eval.warehouse.demo import (
+    ACCEPTED_GRANTS,
+    ACCEPTED_ROLES,
+    GrantScopeError,
+    HierarchyFixture,
+    HierarchyRecording,
+    ReaderScope,
+    SessionAccount,
+    check_hierarchy_grants,
+    link_hierarchy_grants,
+    pin_session_role,
+    record_hierarchy_grants,
+)
 from pharma_eval.warehouse.errors import InfraError
 from pharma_eval.warehouse.principals import (
     SnowflakeCredentials,
@@ -121,6 +136,17 @@ MICROS_PER_STATEMENT = 135_000
 """Each priced statement is priced at 180 s: the 60 s timeout plus 120 s."""
 STEP_A_STATEMENTS = 8
 STEP_C_STATEMENTS = 6
+ACCOUNT_SQL = "SELECT CURRENT_ACCOUNT(), CURRENT_ACCOUNT_NAME()"
+HIERARCHY_SQL = f"SHOW GRANTS TO ROLE {READER_ROLE} INCLUDE HIERARCHY"
+STEP_H_PLAN = (
+    f"SHOW WAREHOUSES LIKE '{WAREHOUSE}'",
+    ACCOUNT_SQL,
+    HIERARCHY_SQL,
+    f"SHOW WAREHOUSES LIKE '{WAREHOUSE}'",
+)
+"""What step h sends after the reader's sign-in, its identity read included
+in neither. The account read is counted here (R6)."""
+STEP_H_STATEMENTS = PIN_STATEMENTS + 1 + len(STEP_H_PLAN)
 STEP_A_MICROS = STEP_A_STATEMENTS * MICROS_PER_STATEMENT
 STEP_C_MICROS = STEP_C_STATEMENTS * MICROS_PER_STATEMENT
 SNOWFLAKE_ROUND_CAP_MICROS = 10_000_000
@@ -273,7 +299,7 @@ Verdict = Literal["pass", "fail", "stop", "fault"]
 
 @dataclass
 class StepReport:
-    step: Literal["a", "b", "c"]
+    step: Literal["a", "b", "c", "h"]
     verdict: Verdict = "stop"
     reason: str | None = None
     reserved_micros: int = 0
@@ -1357,32 +1383,38 @@ def _role_grants(session: Session) -> list[RoleGrantRow]:
     )
 
 
-def _check_no_compute(
-    observer: Session, report: StepReport, when: Literal["before", "after"]
-) -> bool:
-    """Before and after step b, as the operator: the warehouse is suspended.
+_NOTHING_DONE = {"b": "Nothing was created", "h": "Nothing was read"}
 
-    Step b reserves nothing, so a warehouse that is not suspended, or a state
+
+def _check_no_compute(
+    observer: Session,
+    report: StepReport,
+    when: Literal["before", "after"],
+    step: Literal["b", "h"] = "b",
+) -> bool:
+    """Before and after steps b and h: the warehouse is suspended.
+
+    Neither step reserves, so a warehouse that is not suspended, or a state
     that cannot be read, is compute no bound priced. That is a fault. Returns
     whether the warehouse was suspended.
     """
     try:
         row = warehouse_state(observer)
     except (StageBStop, StageBFault) as error:
-        problem = f"the {WAREHOUSE} state {when} step b could not be read: {error}"
+        problem = f"the {WAREHOUSE} state {when} step {step} could not be read: {error}"
     else:
         if row.state == "SUSPENDED" and not (row.running or row.queued):
             return True
         problem = (
             f"{WAREHOUSE} is {row.state} with {row.running} running and "
-            f"{row.queued} queued {when} step b"
+            f"{row.queued} queued {when} step {step}"
         )
     text = (
-        f"{problem}: unpriced compute, needs reconciliation. Step b holds no "
-        "reservation, so the ledger has no charge open for it"
+        f"{problem}: unpriced compute, needs reconciliation. Step {step} holds "
+        "no reservation, so the ledger has no charge open for it"
     )
     if when == "before":
-        text += ". Nothing was created"
+        text += f". {_NOTHING_DONE[step]}"
     report.reason = text if report.reason is None else f"{report.reason}. {text}"
     report.verdict = "fault"
     return False
@@ -1579,3 +1611,128 @@ def _count_check(target: SliceTarget, count: int) -> TableCheck:
     return TableCheck(
         target.snowflake_name, target.expected_rows, count, None, None, problem
     )
+
+
+# --- step h: the Q10 (c) hierarchy recording read ------------------------------
+
+
+@dataclass(frozen=True)
+class StepH:
+    """Step h's report and, when the record half passed, the fixture to write."""
+
+    report: StepReport
+    fixture: HierarchyFixture | None
+
+
+_HIDDEN = (
+    "the step's record would name the session's account, so it holds no text "
+    "from the read and no fixture is written"
+)
+
+
+def session_account(session: Session) -> SessionAccount:
+    """CURRENT_ACCOUNT() and CURRENT_ACCOUNT_NAME(), never shown.
+
+    A read of any other shape stops, and the error gives the shape only.
+    """
+    found = [tuple(row.values()) for row in session.rows(ACCOUNT_SQL)]
+    if len(found) != 1 or len(found[0]) != 2:
+        raise StageBStop(
+            f"the account read returned {len(found)} rows of "
+            f"{[len(row) for row in found]} values, not one of two"
+        )
+    locator, name = found[0]
+    if not isinstance(locator, str) or not isinstance(name, str):
+        raise StageBStop("the account read returned a value that is not text")
+    try:
+        return SessionAccount(locator=locator, name=name)
+    except GrantScopeError as error:
+        raise StageBStop(str(error)) from None
+
+
+def _hierarchy_verdict(
+    recording: HierarchyRecording, report: StepReport
+) -> tuple[Literal["pass", "stop"], str | None]:
+    """The check half, after the rows are safe to write. Notes the roles the
+    read reaches but lists no grants for (R4), whenever the links hold."""
+    scope = reader_scope()
+    try:
+        read = link_hierarchy_grants(recording, scope=scope, reader=READER_ROLE)
+    except GrantScopeError as error:
+        return "stop", str(error)
+    report.notes.append(f"held, no grants listed: {', '.join(read.held_no_grants)}")
+    try:
+        check_hierarchy_grants(scope, read, ACCEPTED_GRANTS, ACCEPTED_ROLES)
+    except GrantScopeError as error:
+        return "stop", str(error)
+    return "pass", None
+
+
+def _record_hierarchy(
+    reader: Session, report: StepReport
+) -> tuple[SessionAccount, HierarchyFixture | None]:
+    account = session_account(reader)
+    try:
+        recording = record_hierarchy_grants(reader.rows(HIERARCHY_SQL), account=account)
+    except GrantScopeError as error:
+        report.verdict, report.reason = "stop", str(error)
+        return account, None
+    report.notes.append(f"recorded {len(recording.rows)} rows")
+    verdict, reason = _hierarchy_verdict(recording, report)
+    report.verdict, report.reason = verdict, reason
+    fixture = HierarchyFixture(
+        source=f"{HIERARCHY_SQL}, Stage B step h, as {READER_USER}",
+        rows=list(recording.rows),
+        verdict=verdict,
+        reason=reason,
+    )
+    return account, fixture
+
+
+def _hidden(step: StepH, account: SessionAccount | None) -> StepH:
+    """rvq B: nothing that names either account value leaves the step."""
+    if account is None:
+        return step
+    texts = [json.dumps(asdict(step.report), default=str)]
+    if step.fixture is not None:
+        texts.append(step.fixture.model_dump_json())
+    if not any(account.named_in(text) for text in texts):
+        return step
+    verdict: Verdict = "fault" if step.report.verdict == "fault" else "stop"
+    return StepH(StepReport("h", verdict=verdict, reason=_HIDDEN), None)
+
+
+def run_step_h(*, connect_reader: Callable[[], SfConnection]) -> StepH:
+    """As the reader: record the hierarchy grants, then check them.
+
+    Reserves nothing and needs no warehouse: the warehouse must be suspended
+    before and after. The rows are recorded, the account placed and scanned,
+    before the type, completeness, link and acceptance checks run, so a check
+    that stops still leaves its rows. A refusal stops at exit 3.
+    """
+    report = StepReport("h")
+    try:
+        reader = Session.open(
+            connect_reader, READER_ROLE, "reader", report, user=READER_USER
+        )
+    except StageBStop as error:
+        report.reason = f"nothing read: {error}"
+        return StepH(report, None)
+    except StageBFault as error:
+        report.verdict, report.reason = "fault", f"nothing read: {error}"
+        return StepH(report, None)
+    account: SessionAccount | None = None
+    fixture: HierarchyFixture | None = None
+    try:
+        if not _check_no_compute(reader, report, "before", "h"):
+            return StepH(report, None)
+        try:
+            account, fixture = _record_hierarchy(reader, report)
+        except StageBStop as error:
+            report.verdict, report.reason = "stop", str(error)
+        except StageBFault as error:
+            report.verdict, report.reason = "fault", str(error)
+        _check_no_compute(reader, report, "after", "h")
+    finally:
+        reader.close()
+    return _hidden(StepH(report, fixture), account)

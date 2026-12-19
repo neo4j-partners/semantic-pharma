@@ -808,6 +808,10 @@ def _sort_grants(
 ACCOUNT_PLACEHOLDER = "<account_locator>"
 """How every record, fixture and accepted row writes the session's account."""
 
+OTHER_ACCOUNT_PART = "<other>"
+"""How the record writes any part of an ACCOUNT row's name that is not the
+session's account. Only the shape is kept, so the stop can be fixed offline."""
+
 HIERARCHY_ROW_LIMIT = 5_000
 """More rows than this stops the read. Stage A read 262 for PUBLIC alone."""
 
@@ -844,6 +848,18 @@ class HierarchyGrantRow(BaseModel):
 HIERARCHY_COLUMNS: tuple[str, ...] = tuple(HierarchyGrantRow.model_fields)
 
 
+class HierarchyFixture(BaseModel):
+    """The recorded hierarchy read as written to a file: the six-column rows
+    and, next to them, the check's verdict and its reason."""
+
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    source: str
+    rows: list[HierarchyGrantRow]
+    verdict: Literal["pass", "stop"]
+    reason: str | None = None
+
+
 @dataclass(frozen=True)
 class SessionAccount:
     """CURRENT_ACCOUNT() and CURRENT_ACCOUNT_NAME() of the reading session.
@@ -859,21 +875,47 @@ class SessionAccount:
             raise GrantScopeError("the session's account read returned an empty value")
 
     def owns(self, name: str) -> bool:
-        return name in (self.locator, self.name)
+        """Whether name is the locator or the account name, in any case."""
+        return name.casefold() in (self.locator.casefold(), self.name.casefold())
+
+    def named_in(self, text: str) -> bool:
+        """Whether text holds either account value anywhere, in any case."""
+        folded = text.casefold()
+        return self.locator.casefold() in folded or self.name.casefold() in folded
 
 
+_RECORDING_TOKEN = object()
 _HIERARCHY_TOKEN = object()
 
 
 @dataclass(frozen=True)
+class HierarchyRecording:
+    """The six recorded columns of a hierarchy read, safe to write.
+
+    Only record_hierarchy_grants builds one: the account is placed and no
+    field names it. No type, completeness or link check has run yet. The
+    token stops a hand-built one; dataclasses.replace copies it, which is
+    fine inside this package only.
+    """
+
+    rows: tuple[HierarchyGrantRow, ...]
+    _token: object = field(repr=False, compare=False, kw_only=True)
+
+    def __post_init__(self) -> None:
+        if self._token is not _RECORDING_TOKEN:
+            raise TypeError("only record_hierarchy_grants builds a HierarchyRecording")
+
+
+@dataclass(frozen=True)
 class HierarchyGrants:
-    """A complete, linked hierarchy read. Only parse_hierarchy_grants builds one.
+    """A complete, linked hierarchy read. Only link_hierarchy_grants builds one.
 
     rows are the checked form: grantee is the holder, and inherited_from is the
     path from the reader role to it, None for the reader's own rows. recorded
     are the same rows in the six recorded columns. reached maps every role
     reached from the reader to its path. held_no_grants are the reached roles
-    the read lists no row for.
+    the read lists no row for. The token stops a hand-built one;
+    dataclasses.replace copies it, which is fine inside this package only.
     """
 
     reader: str
@@ -885,7 +927,7 @@ class HierarchyGrants:
 
     def __post_init__(self) -> None:
         if self._token is not _HIERARCHY_TOKEN:
-            raise TypeError("only parse_hierarchy_grants builds a HierarchyGrants")
+            raise TypeError("only link_hierarchy_grants builds a HierarchyGrants")
 
 
 def _is_membership(privilege: str, on_type: str) -> bool:
@@ -928,14 +970,54 @@ def _parse_rows(rows: Sequence[Mapping[str, object]]) -> list[HierarchyGrantRow]
 
 
 def _placeholder(row: HierarchyGrantRow, account: SessionAccount) -> HierarchyGrantRow:
+    """An ACCOUNT row's name is written by shape: each dotted part that is the
+    session's account becomes the placeholder, any other part OTHER_ACCOUNT_PART.
+    The session's own account alone is exactly the placeholder."""
     if _grant_key(row.granted_on) != "ACCOUNT":
         return row
-    if not account.owns(row.name):
+    shape = ".".join(
+        ACCOUNT_PLACEHOLDER if account.owns(part) else OTHER_ACCOUNT_PART
+        for part in row.name.split(".")
+    )
+    return row.model_copy(update={"name": shape})
+
+
+def _scan(rows: Sequence[HierarchyGrantRow], account: SessionAccount) -> None:
+    """rvq B: no field of any row names either account value, in any case.
+
+    The placeholder covers only ACCOUNT rows. A share, listing or integration
+    name could still carry the account, so every field is scanned and a hit
+    names the row and column, never the value.
+    """
+    hits = [
+        f"row {index} {column}"
+        for index, row in enumerate(rows)
+        for column, value in row.model_dump().items()
+        if isinstance(value, str) and account.named_in(value)
+    ]
+    if hits:
         raise GrantScopeError(
-            "an ACCOUNT row names another account than the session's; "
-            "the name is not shown"
+            f"the hierarchy read names the session's account in {len(hits)} "
+            f"fields, not shown: {_shown(hits)}"
         )
-    return row.model_copy(update={"name": ACCOUNT_PLACEHOLDER})
+
+
+def _check_accounts(rows: Sequence[HierarchyGrantRow]) -> None:
+    """An ACCOUNT row not exactly the session's account stops, fail-closed.
+    An org-qualified name of the session's account stops too."""
+    forms = sorted(
+        {
+            row.name
+            for row in rows
+            if _grant_key(row.granted_on) == "ACCOUNT"
+            and row.name != ACCOUNT_PLACEHOLDER
+        }
+    )
+    if forms:
+        raise GrantScopeError(
+            "an ACCOUNT row names another account than the session's, "
+            f"recorded as {', '.join(repr(f) for f in forms)}"
+        )
 
 
 def _check_types(rows: Sequence[HierarchyGrantRow]) -> None:
@@ -1022,18 +1104,15 @@ def _reach(rows: Sequence[HierarchyGrantRow], reader: str) -> dict[str, str]:
     return reached
 
 
-def parse_hierarchy_grants(
-    rows: Sequence[Mapping[str, object]],
-    *,
-    account: SessionAccount,
-    scope: ReaderScope,
-    reader: str,
-) -> HierarchyGrants:
-    """Parse, place the account, check the types, the completeness and links.
+def record_hierarchy_grants(
+    rows: Sequence[Mapping[str, object]], *, account: SessionAccount
+) -> HierarchyRecording:
+    """The record half: parse, place the account, then scan every field.
 
     rows are SHOW GRANTS TO ROLE <reader> INCLUDE HIERARCHY as the session
-    returned them. Any problem raises GrantScopeError, and no error names
-    either account value.
+    returned them. The result is safe to write before any check runs, so a
+    check that stops still leaves the rows to fix it with. Any problem raises
+    GrantScopeError, and no error names either account value.
     """
     if len(rows) > HIERARCHY_ROW_LIMIT:
         raise GrantScopeError(
@@ -1041,6 +1120,20 @@ def parse_hierarchy_grants(
             f"{HIERARCHY_ROW_LIMIT} limit"
         )
     recorded = tuple(_placeholder(row, account) for row in _parse_rows(rows))
+    _scan(recorded, account)
+    return HierarchyRecording(rows=recorded, _token=_RECORDING_TOKEN)
+
+
+def link_hierarchy_grants(
+    recording: HierarchyRecording, *, scope: ReaderScope, reader: str
+) -> HierarchyGrants:
+    """The check half: the account form, the types, completeness and links.
+
+    The only way to build a HierarchyGrants. Any problem raises
+    GrantScopeError.
+    """
+    recorded = recording.rows
+    _check_accounts(recorded)
     _check_types(recorded)
     _check_complete(recorded, scope, reader)
     reached = _reach(recorded, reader)
@@ -1064,6 +1157,19 @@ def parse_hierarchy_grants(
         reached=MappingProxyType(reached),
         held_no_grants=tuple(sorted(r for r in reached if r not in holders)),
         _token=_HIERARCHY_TOKEN,
+    )
+
+
+def parse_hierarchy_grants(
+    rows: Sequence[Mapping[str, object]],
+    *,
+    account: SessionAccount,
+    scope: ReaderScope,
+    reader: str,
+) -> HierarchyGrants:
+    """Both halves at once, for a caller that writes nothing in between."""
+    return link_hierarchy_grants(
+        record_hierarchy_grants(rows, account=account), scope=scope, reader=reader
     )
 
 

@@ -12,6 +12,11 @@ Acceptance rules, from rvq's R1-R6 and arq's rulings:
 - R5: the recorded rows keep only the six modeled columns.
 - R6: neither account value appears in an error, a ValidationError's echo
   included, in the record or in the recorded rows.
+- rvq A: the record half (parse, placeholder, leak scan) runs apart from the
+  check half (types, completeness, links), so the rows can be written before
+  a check stops. Only the check half builds a HierarchyGrants.
+- rvq B: any field naming either account value, in any case, stops the
+  record half without quoting it.
 - Linking: every holder is reached from the reader or PUBLIC. A cycle ends.
 - ACCEPTED_ROLES ships empty, so each of the 16 role rows still stops.
 """
@@ -31,16 +36,20 @@ from pharma_eval.warehouse.demo import (
     ACCOUNT_PLACEHOLDER,
     HIERARCHY_COLUMNS,
     HIERARCHY_ROW_LIMIT,
+    OTHER_ACCOUNT_PART,
     PUBLIC_BASELINE,
     AcceptedGrant,
     AcceptedRole,
     GrantScopeError,
     HierarchyGrants,
+    HierarchyRecording,
     ReaderScope,
     SessionAccount,
     check_hierarchy_grants,
     check_reader_grants,
+    link_hierarchy_grants,
     parse_hierarchy_grants,
+    record_hierarchy_grants,
 )
 from pharma_eval.warehouse.principals import SnowflakeEndpoint
 from pharma_eval.warehouse_names import SnowflakeNames
@@ -246,15 +255,99 @@ def test_an_empty_account_value_is_refused(value: str) -> None:
         SessionAccount(locator=LOCATOR, name=value)
 
 
-def test_an_account_row_naming_another_account_stops_without_quoting_it() -> None:
+@pytest.mark.parametrize(
+    ("value", "form"),
+    [
+        (OTHER, OTHER_ACCOUNT_PART),
+        (f"MYORG.{ACCOUNT_NAME}", f"{OTHER_ACCOUNT_PART}.{ACCOUNT_PLACEHOLDER}"),
+        (f"myorg.{LOCATOR.lower()}", f"{OTHER_ACCOUNT_PART}.{ACCOUNT_PLACEHOLDER}"),
+    ],
+)
+def test_an_account_row_naming_another_form_is_recorded_by_shape_then_stops(
+    value: str, form: str
+) -> None:
+    """Another account, or an org-qualified name, is fail-closed. The record
+    keeps only its shape, so a name-form stop can be fixed offline."""
     rows = _read()
-    next(r for r in rows if r["granted_on"] == "ACCOUNT")["name"] = OTHER
+    next(r for r in rows if r["granted_on"] == "ACCOUNT")["name"] = value
 
-    text = _stop(rows)
+    recording = record_hierarchy_grants(rows, account=ACCOUNT)
+    with pytest.raises(GrantScopeError) as caught:
+        link_hierarchy_grants(recording, scope=SCOPE, reader=READER)
 
+    text = _all_text(caught.value)
     assert "another account" in text
-    assert OTHER not in text
+    assert repr(form) in text
+    assert form in {r.name for r in recording.rows}
+    for hidden in (OTHER, "MYORG", "myorg", LOCATOR.lower()):
+        assert hidden not in text
+        assert hidden not in json.dumps([r.model_dump() for r in recording.rows])
     _no_account_values(text)
+
+
+def test_the_session_account_matches_in_any_case() -> None:
+    assert ACCOUNT.named_in(f"share_{LOCATOR.lower()}_x")
+    assert ACCOUNT.named_in(ACCOUNT_NAME.title())
+    assert not ACCOUNT.named_in("PHARMA_BENCH")
+    read = _parse(_read(LOCATOR.lower()))
+    assert {r.on_name for r in read.rows if r.on_type == "ACCOUNT"} == {
+        ACCOUNT_PLACEHOLDER
+    }
+
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [
+        ("name", f"{LOCATOR}.SHARED_DB"),
+        ("name", f"listing_{ACCOUNT_NAME.lower()}"),
+        ("grantee_name", f"ROLE_{LOCATOR}"),
+        ("granted_on", f"INTEGRATION {ACCOUNT_NAME}"),
+        ("privilege", f"use {LOCATOR.lower()}"),
+        ("granted_to", ACCOUNT_NAME),
+    ],
+)
+def test_an_account_value_in_any_field_stops_the_record_without_quoting_it(
+    column: str, value: str
+) -> None:
+    rows = [*_read(), _raw("PUBLIC", "USAGE", "DATABASE", "X")]
+    rows[-1][column] = value
+
+    with pytest.raises(GrantScopeError) as caught:
+        record_hierarchy_grants(rows, account=ACCOUNT)
+
+    text = _all_text(caught.value)
+    assert f"row {len(rows) - 1} {column}" in text
+    assert "session's account" in text
+    _no_account_values(text)
+    assert LOCATOR.lower() not in text
+    assert ACCOUNT_NAME.lower() not in text
+
+
+def test_record_then_link_is_the_parse() -> None:
+    recording = record_hierarchy_grants(_read(), account=ACCOUNT)
+
+    read = link_hierarchy_grants(recording, scope=SCOPE, reader=READER)
+
+    assert read == _parse(_read())
+    assert read.recorded == recording.rows
+    assert len(recording.rows) == 272
+
+
+def test_the_record_half_keeps_rows_the_check_half_stops_on() -> None:
+    rows = [r for r in _read() if r["grantee_name"] != "PUBLIC"]
+
+    recording = record_hierarchy_grants(rows, account=ACCOUNT)
+
+    assert len(recording.rows) == 10
+    with pytest.raises(GrantScopeError, match="262 Stage A PUBLIC rows"):
+        link_hierarchy_grants(recording, scope=SCOPE, reader=READER)
+
+
+def test_a_recording_cannot_be_built_by_hand() -> None:
+    recording = record_hierarchy_grants(_read(), account=ACCOUNT)
+
+    with pytest.raises(TypeError):
+        HierarchyRecording(rows=recording.rows)  # type: ignore[call-arg]
 
 
 # --- R1: a short read stops ----------------------------------------------------
