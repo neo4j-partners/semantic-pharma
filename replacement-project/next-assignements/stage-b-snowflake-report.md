@@ -60,8 +60,62 @@ Every statement ran once with the connector's retries off, and every one returne
 
 ### Gap: the warehouse state before step a was not recorded
 
-rvq found this gap when accepting step a. Statement 2 checked the warehouse before any priced statement. The check passed: the warehouse was X-Small, with the planned auto-suspend, auto-resume on, and nothing running or queued. In step a, though, the check accepts both SUSPENDED and STARTED, because the session's own role check may already have resumed the warehouse. The report keeps only the verdict, not the row. So it does not show whether the warehouse was SUSPENDED or STARTED before step a.
+rvq found this gap when accepting step a. Statement 2 checked the warehouse before any priced statement. The check passed: the warehouse was X-Small, with the planned auto-suspend, auto-resume on, and nothing running or queued. In step a, though, the check accepts both SUSPENDED and STARTED: `allow_started` is there for the case where the session resumed the warehouse. The report keeps only the verdict, not the row. So it does not show whether the warehouse was SUSPENDED or STARTED before step a.
 
 Step b checks the state again. Its precheck accepts SUSPENDED only. If the warehouse is not suspended, step b ends with a fail verdict before any CREATE.
 
 After the live steps, a follow-up will record the precheck row in each step report: state, size, auto_suspend, running and queued. That change waits until every live step is done.
+
+## Step b: the reader role and user
+
+**Verdict:** Step b took two attempts. Attempt 1 stopped with exit 3 and created nothing. Attempt 2 created the role, the user and the ten grants, then failed its final check with exit 1. The cause was in the check, not in what was created. Ryan's $0 closing reads confirmed every object, and rvq accepted that closure under ruling (A): the objects stay, and step b is not rerun. Neither attempt reserved or settled anything on the ledger.
+
+| Field | Attempt 1 | Attempt 2 |
+| --- | --- | --- |
+| Run | 2026-12-19, log line 06:20:45Z | 2026-12-19, log line 06:30:42Z |
+| Command | `scripts/live/stage_b_snowflake.py --step b --connection pharma_stage_b` | The same, after the attempt 1 fix |
+| Sessions | Observer as Ryan's own user with role `PHARMA_DEPLOYER` | Observer with `PHARMA_DEPLOYER`, granter with `SECURITYADMIN`, identity with `USERADMIN`, all as Ryan's own user |
+| Statements | 5, all ok | 36, all ok |
+| Verdict | stop, exit 3 | fail, exit 1 |
+| Ledger | Reserved 0, nothing settled | Reserved 0, nothing settled |
+| Files | `runs-local/demo-round/snow/stage-b-snowflake-b.log` and `step-b.json` | The same log and `step-b-2.json` |
+
+Step b runs only metadata statements, so it has no priced window and no bound.
+
+### Attempt 1: stop before any CREATE
+
+The grant role precheck reads `SHOW GRANTS TO USER` for Ryan's own user. Five of its rows are grants on that user's own `USER$` objects, and Snowflake returns their `role` column as NULL. `UserGrantRow.role` was typed `str`, so both grant roles failed the precheck on the row shape. Step b stopped with "no grant role passed the precheck" before its first CREATE.
+
+The fix is eace721c. `role` is now `str | None`. Each row is sorted into one of three classes: a role grant, a grant on the user's own `USER$` objects, or a row of no known shape. A row of no known shape stops the step. A row shape error now names only the model, the field and the error type, never the value.
+
+### Attempt 2: everything created, the final check misread
+
+Statements 1 to 16 were the observer and granter prechecks. Statements 17 to 22 created the role `PHARMA_Q1_MARKET_ACCESS` and the service user `PHARMA_Q1_SVC` with its public key, and granted the role to the user. Statements 23 to 32 sent the ten object grants as `SECURITYADMIN`. Every one returned ok with no errno. Statement 36 read the warehouse again after the final check.
+
+The final check then read the reader. Statement 33, `SHOW GRANTS TO USER`, and statement 34, `SHOW GRANTS OF ROLE`, both passed. Statement 35 read `SHOW GRANTS TO ROLE PHARMA_Q1_MARKET_ACCESS` in the identity session, as `USERADMIN`. It returned 0 rows, so the check reported all ten grants missing and step b ended with a fail verdict. `step-b-2.json` keeps that verdict as recorded.
+
+The cause is Snowflake's visibility rule. `SHOW GRANTS` lists only objects that the current role holds a privilege on, or every object for a role with MANAGE GRANTS. `USERADMIN` holds neither on the warehouse, the database, the schemas or the tables, so it saw none of the ten grants.
+
+### Closure: Ryan's $0 reads
+
+Ryan ran these reads himself. None used a warehouse, so they cost $0. rvq checked each one. Only the checked field values are recorded here.
+
+| Read | What it showed |
+| --- | --- |
+| (a) `SHOW GRANTS TO ROLE PHARMA_Q1_MARKET_ACCESS` as `SECURITYADMIN` | Exactly the ten planned grants. Each has grant_option false, and none is OWNERSHIP. Each grantor is the object's owner: `ACCOUNTADMIN` for the warehouse, the database and the four schemas, and `PHARMA_DEPLOYER` for the four tables. |
+| `SHOW GRANTS OF ROLE PHARMA_Q1_MARKET_ACCESS` | One holder, the user `PHARMA_Q1_SVC`, granted by `USERADMIN`. |
+| (b) `SHOW GRANTS ON ROLE PHARMA_Q1_MARKET_ACCESS` | One OWNERSHIP row, to `USERADMIN`. |
+| (c) `SHOW USERS LIKE 'PHARMA_Q1_SVC'` | type SERVICE, disabled false, has_password false, has_rsa_public_key true, default_role `PHARMA_Q1_MARKET_ACCESS`, default_secondary_roles `[]`. |
+| (d) `DESC USER PHARMA_Q1_SVC` | RSA_PUBLIC_KEY_FP is `SHA256:zScqtQbBOkmkylbl6SDnYsfbCJoHPpiZuDZTzv8h0Ik=`, which matches the local key. KEY_2 and KEY_2_FP are null. |
+
+Every created_on in these reads falls inside 06:30:37Z to 06:30:40Z, the window of attempt 2.
+
+**The gate:** The gate read ran in one snow CLI session. CURRENT_ROLE was `USERADMIN`, CURRENT_SECONDARY_ROLES was `{"roles":"","value":""}`, and `SHOW GRANTS TO ROLE PHARMA_Q1_MARKET_ACCESS` returned 0 rows. Read (a), the same statement as `SECURITYADMIN`, returned all ten. This confirms the visibility cause and rules out a delay before the grants showed.
+
+An earlier worksheet read does not count toward the closure. It ran as `SECURITYADMIN` with secondary roles ALL, so it could not show what `USERADMIN` alone sees.
+
+### The code fix
+
+92599fcb reads the reader role's grants as a grant role. The final check reads them as the grant role that sent the last grant. If the first grant role is refused partway, the second grant role reads what is already granted, so present grants are not sent again. The `SHOW GRANTS TO USER`, `OF ROLE` and `ON ROLE` reads stay on the identity session. The test fake now returns 0 rows to the identity session for this read, which reproduces the live failure. a2d86a10 moves a test docstring back under its attribute.
+
+Steps h and c do not call this check, so the fix does not gate them.
