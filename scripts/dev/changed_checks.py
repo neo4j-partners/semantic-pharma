@@ -10,7 +10,10 @@ changed or affected module (read with ast), or that sit under a changed or
 affected tests/**/conftest.py.
 
 It runs, in this order, ruff check and ruff format --check on the changed .py
-files, pytest on the selected tests and mypy on the changed .py files. It stops
+files, lint-imports on the whole repository when a .py file under src/ changed
+or was deleted, pytest on the selected tests and mypy on the changed .py files.
+lint-imports checks every import contract in well under a second, so it needs
+no narrower scope. It stops
 at the first failure and exits with that step's code, or 124 on a timeout. A
 step with no files is left out. Only one run at a time runs steps across the
 main checkout and its worktrees: they share one lock beside the main checkout.
@@ -68,6 +71,7 @@ DEFAULT_LOCK_TIMEOUT = 600.0
 RUFF_TIMEOUT = 300.0
 PYTEST_TIMEOUT = 900.0
 MYPY_TIMEOUT = 900.0
+LINT_IMPORTS_TIMEOUT = 120.0
 EXIT_SIGNALS = (signal.SIGTERM, signal.SIGHUP)
 
 
@@ -357,9 +361,18 @@ def select(root: Path, changed: Sequence[str]) -> Selection:
 # Steps and the lock.
 
 
+def _src_python_changed(selection: Selection) -> bool:
+    """A .py file under src/ changed or was deleted, so an import contract may
+    break. The contracts cover src/ packages only."""
+    return any(
+        rel.startswith(f"{SRC}/") and rel.endswith(".py") for rel in selection.changed
+    )
+
+
 def steps(selection: Selection) -> list[dev_steps.Step]:
-    """ruff check, ruff format --check, pytest and mypy, each left out when it
-    has no files. pytest with no file arguments would run the whole suite."""
+    """ruff check, ruff format --check, lint-imports, pytest and mypy, each left
+    out when it has no files. pytest with no file arguments would run the whole
+    suite. lint-imports takes no file arguments: it always reads the whole graph."""
     lint = selection.lint_files
     plan = []
     if lint:
@@ -375,6 +388,12 @@ def steps(selection: Selection) -> list[dev_steps.Step]:
                 "ruff format",
                 ("uv", "run", "ruff", "format", "--check", "--force-exclude", *lint),
                 RUFF_TIMEOUT,
+            )
+        )
+    if _src_python_changed(selection):
+        plan.append(
+            dev_steps.Step(
+                "lint-imports", ("uv", "run", "lint-imports"), LINT_IMPORTS_TIMEOUT
             )
         )
     if selection.tests:

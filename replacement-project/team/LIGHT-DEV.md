@@ -33,7 +33,7 @@ The laptop has 16 GB of memory and 10 cores. Several agents ran the whole pytest
 - every test file that imports a changed or affected module, read with the standard `ast` module;
 - for a changed `conftest.py` or test helper such as `tests/pharma_eval/_gateway_fakes.py`, the test files in that folder and below that import it or sit under that `conftest.py`.
 
-**Steps:** The script runs them in this order and stops at the first failure: `ruff check` and `ruff format --check` on the changed `.py` files, `pytest` on the selected test files, and `mypy` on the changed `.py` files. It uses the step runner in `scripts/dev/dev_steps.py`, so each step has a timeout, closed input and a log file in scratch.
+**Steps:** The script runs them in this order and stops at the first failure: `ruff check` and `ruff format --check` on the changed `.py` files, `lint-imports` on the whole repository when a `.py` file under `src/` changed or was deleted, `pytest` on the selected test files, and `mypy` on the changed `.py` files. `lint-imports` takes well under a second, so it needs no narrower scope. It uses the step runner in `scripts/dev/dev_steps.py`, so each step has a timeout, closed input and a log file in scratch.
 
 **Full-suite triggers:** A change to `pyproject.toml`, `uv.lock`, `tests/conftest.py` or the import-linter settings can affect every test. Then the script prints `full suite needed: run in CI`, names the file, runs nothing and exits 3.
 

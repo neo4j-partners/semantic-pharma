@@ -238,7 +238,13 @@ def test_a_second_run_waits_for_the_lock_then_runs(
         timer.join()
     assert code == 0
     assert waited >= 0.4
-    assert runner.names == ["ruff check", "ruff format", "pytest", "mypy"]
+    assert runner.names == [
+        "ruff check",
+        "ruff format",
+        "lint-imports",
+        "pytest",
+        "mypy",
+    ]
 
 
 def test_a_lock_wait_past_the_timeout_exits_124_and_runs_nothing(
@@ -264,7 +270,13 @@ def test_steps_run_in_order_on_the_changed_files_and_the_selected_tests(
     _write(repo, "src/ccpkg/a.py", "VALUE = 2\n")
     runner = FakeRunner()
     assert _main(cc, repo, runner) == 0
-    assert runner.names == ["ruff check", "ruff format", "pytest", "mypy"]
+    assert runner.names == [
+        "ruff check",
+        "ruff format",
+        "lint-imports",
+        "pytest",
+        "mypy",
+    ]
     assert runner.args("ruff check") == ["src/ccpkg/a.py"]
     assert runner.args("ruff format") == ["src/ccpkg/a.py"]
     assert runner.args("pytest") == [TEST_A, TEST_B]
@@ -286,7 +298,7 @@ def test_pytest_is_skipped_when_no_test_is_selected(cc: ModuleType, repo: Path) 
     _write(repo, "src/ccpkg/c.py", "UNUSED = 1\n")
     runner = FakeRunner()
     assert _main(cc, repo, runner) == 0
-    assert runner.names == ["ruff check", "ruff format", "mypy"]
+    assert runner.names == ["ruff check", "ruff format", "lint-imports", "mypy"]
 
 
 def test_pytest_with_every_selected_test_deselected_counts_as_passed(
@@ -296,7 +308,13 @@ def test_pytest_with_every_selected_test_deselected_counts_as_passed(
     _write(repo, "src/ccpkg/a.py", "VALUE = 2\n")
     runner = FakeRunner({"pytest": 5})
     assert _main(cc, repo, runner) == 0
-    assert runner.names == ["ruff check", "ruff format", "pytest", "mypy"]
+    assert runner.names == [
+        "ruff check",
+        "ruff format",
+        "lint-imports",
+        "pytest",
+        "mypy",
+    ]
 
 
 def test_deleted_files_are_left_out_of_the_step_arguments(
@@ -310,6 +328,32 @@ def test_deleted_files_are_left_out_of_the_step_arguments(
     assert runner.args("ruff check") == ["src/ccpkg/a.py"]
     assert runner.args("mypy") == ["src/ccpkg/a.py"]
     assert runner.args("pytest") == [TEST_A, TEST_B]
+
+
+def test_lint_imports_runs_on_the_whole_repository_after_a_src_change(
+    cc: ModuleType, repo: Path
+) -> None:
+    """The import contracts span every src/ package, so the step gets no file
+    arguments, and a broken contract stops the run before pytest."""
+    _write(repo, "src/ccpkg/a.py", "VALUE = 2\n")
+    runner = FakeRunner({"lint-imports": 1})
+    assert _main(cc, repo, runner) == 1
+    assert runner.names == ["ruff check", "ruff format", "lint-imports"]
+    (step,) = [step for step in runner.ran if step.name == "lint-imports"]
+    assert step.argv == ("uv", "run", "lint-imports")
+
+
+def test_a_deleted_src_module_alone_runs_lint_imports(
+    cc: ModuleType, repo: Path
+) -> None:
+    """With no .py file left to lint, the deletion can still break a contract."""
+    (repo / "src/ccpkg/c.py").write_text("UNUSED = 1\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "add c")
+    (repo / "src/ccpkg/c.py").unlink()
+    runner = FakeRunner()
+    assert _main(cc, repo, runner) == 0
+    assert runner.names == ["lint-imports"]
 
 
 def test_a_deleted_src_module_selects_the_tests_of_its_importers(
