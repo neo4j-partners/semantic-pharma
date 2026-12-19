@@ -76,6 +76,8 @@ PUBLIC holds these AI grants:
 
 PUBLIC also owns about 40 objects in `DEMO_DB.PUBLIC`, including three Cortex search services, and holds `CREATE TABLE` and `CREATE CORTEX SEARCH SERVICE` on that schema. So any role can read and change those objects.
 
+PUBLIC also grants read access beyond the demo. SELECT on 167 tables outside `PHARMA_BENCH`, for example in `SNOWFLAKE_SAMPLE_DATA`, `TPCDS_10TB`, `IDGRAPH_DEMO`, `WC2026` and `EMPLOYEE_*`. USAGE on 7 other databases and 13 other schemas. USAGE on 6 other warehouses: `AURA_DEMO`, `COMPUTE_WH`, `IDGRAPH_DEMO_WH`, `MY_WH`, `SYSTEM$STREAMLIT_NOTEBOOK_WH` and `WC2026_WH`. The warehouse grants are a spend path: the reader's credential could run on a warehouse outside the demo's cost bound. The client sends only a single SELECT on the demo connection, so it does not switch warehouses. Option (a) would accept all of these rows too. The exact list will be in a committed file.
+
 That is also a write path the new role would inherit. On the client side, `sql_guard`'s read-only check allows only a single `SELECT` or `WITH ... SELECT`, so option (a) below would cover the write path in the same way, as a client-only limit.
 
 These are account-wide grants. Other users and demos may depend on them, so agents do not revoke them. The demo code already blocks AI calls on the client side: `sql_guard` refuses `ai_*` functions, `TableScope` refuses unknown calls, and the AI fence refuses AI function calls. The server does not enforce that block.
