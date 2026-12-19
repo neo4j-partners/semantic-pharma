@@ -2,9 +2,10 @@
 
 Acceptance rules, from arq's SLICE.4 task:
 
-- It sends the account read, then the hierarchy read, on the connection it
-  is given. Each statement runs with the metadata timeout and no retry, on
-  its own cursor, and every cursor is closed. It never closes the connection:
+- It sends the account read, then the hierarchy read, then the databases
+  read (rvq Q10 (c) (1)), on the connection it is given. Each statement runs
+  with the metadata timeout and no retry, on its own cursor, and every cursor
+  is closed. It never closes the connection:
   the caller opened it and closes it.
 - Column names are read lower-case, as step h's Session reads them, and at
   most HIERARCHY_ROW_LIMIT + 1 rows are fetched, so an over-limit read stops.
@@ -23,8 +24,8 @@ Acceptance rules, from arq's SLICE.4 task:
   the session renewal stop included, raises InfraError with the class and
   errno only, with no cause and no context, and closes the connection.
 - Step h sends the same statements: stage_b_snowflake takes ACCOUNT_SQL,
-  the hierarchy statement and METADATA_TIMEOUT_S from demo.py. Its own tests
-  check the timeout on each step h statement.
+  the hierarchy statement, DATABASES_SQL and METADATA_TIMEOUT_S from
+  demo.py. Its own tests check the timeout on each step h statement.
 """
 
 from __future__ import annotations
@@ -41,6 +42,7 @@ from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse.demo import (
     ACCOUNT_SQL,
     CHECK_SESSION_ROLES,
+    DATABASES_SQL,
     DROP_SECONDARY_ROLES,
     HIERARCHY_ROW_LIMIT,
     METADATA_TIMEOUT_S,
@@ -116,12 +118,14 @@ def _conn(
     hierarchy: Sequence[Mapping[str, object]] | BaseException | None = None,
     account: Sequence[Mapping[str, object]] | BaseException | None = None,
     *,
+    databases: Sequence[Mapping[str, object]] | None = None,
     upper: bool = False,
 ) -> FakeConnection:
     return FakeConnection(
         {
             ACCOUNT_SQL: _account() if account is None else account,
             HIERARCHY: hg._read() if hierarchy is None else hierarchy,
+            DATABASES_SQL: hg._databases() if databases is None else databases,
         },
         upper=upper,
     )
@@ -145,21 +149,36 @@ def test_a_clean_read_gives_the_linked_grants_of_the_parse() -> None:
     assert read.recorded == expected.recorded
     assert read.rows == expected.rows
     assert dict(read.reached) == dict(expected.reached)
+    assert dict(read.shares) == dict(expected.shares)
     assert read.held_no_grants == expected.held_no_grants
 
 
-def test_it_sends_the_account_read_then_the_hierarchy_read_without_retry() -> None:
+def test_a_share_holder_links_through_the_databases_read() -> None:
+    rows = [*hg._read(), *hg._share_rows()]
+    read = read_hierarchy_grants(
+        _conn(hierarchy=rows), scope=hg.SCOPE, reader=hg.READER
+    )
+    assert dict(read.shares) == dict(hg._parse(rows).shares)
+    assert set(read.shares) == {hg.SAMPLE, hg.SECURE}
+
+
+def test_it_sends_the_account_hierarchy_and_databases_reads_without_retry() -> None:
     conn = _conn()
     _read(conn)
     no_retry = {"_no_retry": True, "timeout": METADATA_TIMEOUT_S}
-    assert conn.sent == [(ACCOUNT_SQL, no_retry), (HIERARCHY, no_retry)]
+    assert conn.sent == [
+        (ACCOUNT_SQL, no_retry),
+        (HIERARCHY, no_retry),
+        (DATABASES_SQL, no_retry),
+    ]
     assert f"SHOW GRANTS TO ROLE {hg.READER} INCLUDE HIERARCHY" == HIERARCHY
+    assert DATABASES_SQL == "SHOW DATABASES"
 
 
 def test_every_cursor_closes_and_the_connection_stays_open() -> None:
     conn = _conn()
     _read(conn)
-    assert len(conn.cursors) == 2
+    assert len(conn.cursors) == 3
     assert all(cursor.closed for cursor in conn.cursors)
     assert not conn.closed
 
@@ -183,7 +202,14 @@ def test_it_fetches_one_row_past_the_limit_and_an_over_limit_read_stops() -> Non
     error = _raised(conn)
     assert type(error) is GrantScopeError
     assert f"the {HIERARCHY_ROW_LIMIT} limit" in str(error)
-    assert conn.fetch_sizes == [HIERARCHY_ROW_LIMIT + 1] * 2
+    assert conn.fetch_sizes == [HIERARCHY_ROW_LIMIT + 1] * 3
+
+
+def test_an_over_limit_databases_read_stops() -> None:
+    over = [hg._databases()[0]] * (HIERARCHY_ROW_LIMIT + 1)
+    error = _raised(_conn(databases=over))
+    assert type(error) is GrantScopeError
+    assert "the databases read returned" in str(error)
 
 
 @pytest.mark.parametrize(
@@ -310,8 +336,9 @@ def test_a_reader_that_is_not_a_plain_identifier_sends_nothing() -> None:
 
 
 def test_step_h_sends_the_statements_demo_defines() -> None:
-    assert stage_b.STEP_H_PLAN[1:3] == (
+    assert stage_b.STEP_H_PLAN[1:4] == (
         ACCOUNT_SQL,
         hierarchy_sql(stage_b.READER_ROLE),
+        DATABASES_SQL,
     )
     assert hierarchy_sql(stage_b.READER_ROLE) == stage_b.HIERARCHY_SQL

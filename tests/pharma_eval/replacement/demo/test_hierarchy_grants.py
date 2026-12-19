@@ -19,6 +19,21 @@ Acceptance rules, from rvq's R1-R6 and arq's rulings:
   record half without quoting it.
 - Linking: every holder is reached from the reader or PUBLIC. A cycle ends.
 - ACCEPTED_ROLES ships empty, so each of the 16 role rows still stops.
+- rvq Q10 (c) (2): names compare in Snowflake's identifier form. A part in
+  quotes may hold dots and keeps them. SNOWFLAKE."CORTEX-MODEL-ROLE-ALL" and
+  SNOWFLAKE.CORTEX-MODEL-ROLE-ALL are one role; CORTEX_USER and
+  SNOWFLAKE.CORTEX_USER are not.
+- rvq Q10 (c) (1): a SHARE holder passes the link only when a reached role
+  holds USAGE on a DATABASE that SHOW DATABASES, read as the reader, lists as
+  an IMPORTED DATABASE from that share. Any other share stops. A linked
+  share's rows pass the check only row for row through AcceptedShareGrant,
+  never through AcceptedGrant, and ACCEPTED_SHARE_GRANTS ships empty.
+- The databases read is recorded with name, kind and origin only. Each
+  provider part of an origin is written by shape, like an ACCOUNT row, and
+  every field is scanned for the account.
+- rvq Q10 (c) (1b): USAGE on an INSTANCE_ROLE passes the link but always
+  stops the check as a named row: the read does not list what an instance
+  role holds, and no accepted row of any class can pass it.
 """
 
 from __future__ import annotations
@@ -33,6 +48,7 @@ from pharma_eval.warehouse import accepted_rows
 from pharma_eval.warehouse.demo import (
     ACCEPTED_GRANTS,
     ACCEPTED_ROLES,
+    ACCEPTED_SHARE_GRANTS,
     ACCOUNT_PLACEHOLDER,
     HIERARCHY_COLUMNS,
     HIERARCHY_ROW_LIMIT,
@@ -40,11 +56,13 @@ from pharma_eval.warehouse.demo import (
     PUBLIC_BASELINE,
     AcceptedGrant,
     AcceptedRole,
+    AcceptedShareGrant,
     GrantScopeError,
     HierarchyGrants,
     HierarchyRecording,
     ReaderScope,
     SessionAccount,
+    canonical_name,
     check_hierarchy_grants,
     check_reader_grants,
     link_hierarchy_grants,
@@ -56,6 +74,7 @@ from pharma_eval.warehouse_names import SnowflakeNames
 from pharma_settings.resources import DEFAULT_NAMES
 
 FIXTURE = Path(__file__).parent / "fixtures" / "snowflake_public_grants.json"
+DATABASES = Path(__file__).parent / "fixtures" / "snowflake_reader_databases.json"
 READER = "PHARMA_Q1_MARKET_ACCESS"
 LOCATOR = "XY12345"
 ACCOUNT_NAME = "PHARMA_TEST_ACCOUNT"
@@ -68,6 +87,11 @@ SCOPE = ReaderScope.snowflake(
 CORTEX = "SNOWFLAKE.CORTEX_USER"
 CORTEX_ROW = ("USAGE", "FUNCTION", "SNOWFLAKE.CORTEX.COMPLETE")
 PUBLIC_PATH = f"{READER} -> PUBLIC"
+SAMPLE = "SAMPLE_DATA"
+SECURE = "SAMPLE_DATA_SNOWFLAKE_SECURE_SHARE_1741023697192"
+PROVIDER = ("PROVIDER_ORG", "PROVIDER_ACCT")
+"""The raw provider parts the test puts where the fixture writes <other>."""
+CORTEX_ALL = 'SNOWFLAKE."CORTEX-MODEL-ROLE-ALL"'
 
 Raw = dict[str, object]
 
@@ -116,8 +140,67 @@ def _read(account_value: str = LOCATOR) -> list[Raw]:
     return [*_reader_rows(), *_public_rows(account_value)]
 
 
-def _parse(rows: list[Raw]) -> HierarchyGrants:
-    return parse_hierarchy_grants(rows, account=ACCOUNT, scope=SCOPE, reader=READER)
+def _parse(rows: list[Raw], databases: list[Raw] | None = None) -> HierarchyGrants:
+    return parse_hierarchy_grants(
+        rows,
+        account=ACCOUNT,
+        scope=SCOPE,
+        reader=READER,
+        databases=_databases() if databases is None else databases,
+    )
+
+
+def _databases() -> list[Raw]:
+    """SHOW DATABASES as the session returns it: every column, raw provider
+    parts in each origin."""
+    rows = json.loads(DATABASES.read_text())["rows"]
+    out: list[Raw] = []
+    for r in rows:
+        parts = r["origin"].split(".")
+        origin = ".".join([*PROVIDER[: len(parts) - 1], parts[-1]])
+        out.append(_database(r["name"], r["kind"], origin if r["origin"] else ""))
+    return out
+
+
+def _database(name: str, kind: str, origin: str | None) -> Raw:
+    return {
+        "created_on": "2026-12-19 02:16:58.123 -0800",
+        "name": name,
+        "is_default": "N",
+        "is_current": "N",
+        "origin": origin,
+        "owner": "",
+        "comment": "",
+        "options": "",
+        "retention_time": "1",
+        "kind": kind,
+    }
+
+
+def _share_rows() -> list[Raw]:
+    """Rows two shares hold, as the hierarchy read lists them: on the
+    provider's database names, held by the share."""
+    return [
+        _raw(SAMPLE, "USAGE", "DATABASE", "SAMPLE_PUBLIC", granted_to="SHARE"),
+        _raw(SAMPLE, "SELECT", "TABLE", "SAMPLE_PUBLIC.PUBLIC.T1", granted_to="SHARE"),
+        _raw(SECURE, "USAGE", "DATABASE", "SAMPLE_DATA", granted_to="SHARE"),
+        _raw(
+            SECURE, "SELECT", "TABLE", "SAMPLE_DATA.TPCDS.WEB_SITE", granted_to="SHARE"
+        ),
+    ]
+
+
+def _accept_shares() -> tuple[AcceptedShareGrant, ...]:
+    return tuple(
+        AcceptedShareGrant(
+            "Q10 (c)",
+            str(r["grantee_name"]),
+            str(r["privilege"]),
+            str(r["granted_on"]),
+            str(r["name"]),
+        )
+        for r in _share_rows()
+    )
 
 
 def _stop(rows: list[Raw]) -> str:
@@ -447,7 +530,6 @@ def test_ownership_of_a_role_never_passes_even_with_an_accepted_role() -> None:
     [
         "SERVICE ROLE",
         "SERVICE_ROLE",
-        "INSTANCE_ROLE",
         "CLASS_ROLE",
         "FUTURE_ROLE",
         "database role",
@@ -462,7 +544,7 @@ def test_any_other_role_type_stops(on_type: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "granted_to", ["INSTANCE_ROLE", "SERVICE ROLE", "USER", "SHARE"]
+    "granted_to", ["INSTANCE_ROLE", "SERVICE ROLE", "USER", "share"]
 )
 def test_a_holder_of_another_type_stops(granted_to: str) -> None:
     rows = _read()
@@ -536,6 +618,7 @@ def test_a_hierarchy_read_cannot_be_built_by_hand() -> None:
             rows=read.rows,
             recorded=read.recorded,
             reached=read.reached,
+            shares=read.shares,
             held_no_grants=read.held_no_grants,
         )
 
@@ -635,3 +718,351 @@ def test_accepted_role_refuses_a_bad_answer_and_an_empty_field() -> None:
 def test_accepted_grant_still_refuses_a_role_type(on_type: str) -> None:
     with pytest.raises(ValueError, match="role"):
         AcceptedGrant("Q10 (c)", "PUBLIC", "USAGE", on_type, "X")
+
+
+# --- rvq Q10 (c) (2): Snowflake's identifier form --------------------------------
+
+
+def test_the_quoted_and_bare_forms_of_cortex_model_role_all_are_one_name() -> None:
+    """The exact pair the step h read held: the edge quotes, the holder not."""
+    assert canonical_name(CORTEX_ALL) == CORTEX_ALL
+    assert canonical_name("SNOWFLAKE.CORTEX-MODEL-ROLE-ALL") == CORTEX_ALL
+
+
+@pytest.mark.parametrize(
+    ("name", "form"),
+    [
+        ("SNOWFLAKE.CORTEX_USER", "SNOWFLAKE.CORTEX_USER"),
+        ('"SNOWFLAKE"."CORTEX_USER"', "SNOWFLAKE.CORTEX_USER"),
+        ('"A.B".C', '"A.B".C'),
+        ("A.B.C", "A.B.C"),
+        ('"a""b".C', '"a""b".C'),
+        ("lower_case", '"lower_case"'),
+        ("PUBLIC", "PUBLIC"),
+        ("SHARE$1", "SHARE$1"),
+        ("<other>.<other>.SAMPLE_DATA", '"<other>"."<other>".SAMPLE_DATA'),
+    ],
+)
+def test_each_name_has_one_identifier_form(name: str, form: str) -> None:
+    assert canonical_name(name) == form
+
+
+def test_a_quoted_dot_is_part_of_the_name_not_a_separator() -> None:
+    assert canonical_name('"A.B".C') != canonical_name("A.B.C")
+    assert canonical_name("CORTEX_USER") != canonical_name(CORTEX)
+
+
+@pytest.mark.parametrize("name", ['A."B', '"A"B', "A..B", "", "A.", ".A", '""'])
+def test_a_name_that_does_not_split_stops_without_quoting_it(name: str) -> None:
+    with pytest.raises(GrantScopeError) as caught:
+        canonical_name(name)
+
+    assert "name" in str(caught.value)
+    if name:
+        assert repr(name) not in str(caught.value)
+
+
+def test_a_holder_written_bare_is_reached_by_its_quoted_edge() -> None:
+    """The live read: PUBLIC holds USAGE on the quoted form, and the role's
+    own rows name it bare. They link, and its path uses the quoted form."""
+    row = ("USAGE", "FUNCTION", "SNOWFLAKE.CORTEX.COMPLETE")
+    rows = [
+        *_read(),
+        _raw("SNOWFLAKE.CORTEX-MODEL-ROLE-ALL", *row, granted_to="APPLICATION_ROLE"),
+    ]
+
+    read = _parse(rows)
+
+    held = next(r for r in read.rows if r.on_name == row[2])
+    assert held.grantee == "SNOWFLAKE.CORTEX-MODEL-ROLE-ALL"
+    assert held.inherited_from == f"{PUBLIC_PATH} -> {CORTEX_ALL}"
+    assert CORTEX_ALL not in read.held_no_grants
+
+
+# --- rvq Q10 (c) (1): share holders --------------------------------------------
+
+
+def test_ACCEPTED_SHARE_GRANTS_ships_empty() -> None:  # noqa: N802
+    assert ACCEPTED_SHARE_GRANTS == ()
+
+
+def test_a_share_linked_through_an_imported_database_passes_the_link() -> None:
+    read = _parse([*_read(), *_share_rows()])
+
+    sample_db = f"{PUBLIC_PATH} -> SNOWFLAKE_SAMPLE_DATA"
+    assert dict(read.shares) == {
+        SAMPLE: f"{sample_db} (imported from share {SAMPLE})",
+        SECURE: f"{PUBLIC_PATH} -> TPCDS_10TB (imported from share {SECURE})",
+    }
+    paths = {r.on_name: r.inherited_from for r in read.rows if r.grantee == SECURE}
+    assert set(paths.values()) == {read.shares[SECURE]}
+    assert SAMPLE not in read.reached
+    assert SECURE not in read.held_no_grants
+
+
+def test_the_databases_read_is_recorded_by_shape_and_never_names_a_provider() -> None:
+    rows = [*_databases(), _database("OWN_SHARED", "IMPORTED DATABASE", f"{LOCATOR}.S")]
+    recording = record_hierarchy_grants(_read(), account=ACCOUNT, databases=rows)
+
+    origins = {d.name: d.origin for d in recording.databases}
+    assert origins["SNOWFLAKE_SAMPLE_DATA"] == "<other>.<other>.SAMPLE_DATA"
+    assert origins["TPCDS_10TB"] == f"<other>.<other>.{SECURE}"
+    assert origins["OWN_SHARED"] == f"{ACCOUNT_PLACEHOLDER}.S"
+    assert origins["DEMO_DB"] == ""
+    dumped = json.dumps([d.model_dump() for d in recording.databases])
+    for hidden in (*PROVIDER, LOCATOR):
+        assert hidden not in dumped
+    assert set(json.loads(dumped)[0]) == {"name", "kind", "origin"}
+
+
+def test_a_null_origin_and_a_single_part_origin_are_kept_as_read() -> None:
+    rows = [
+        _database("NO_ORIGIN", "STANDARD", None),
+        _database("GONE", "IMPORTED DATABASE", "<revoked>"),
+    ]
+    recording = record_hierarchy_grants(_read(), account=ACCOUNT, databases=rows)
+
+    assert [d.origin for d in recording.databases] == [None, "<revoked>"]
+
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [
+        ("name", f"DB_{LOCATOR}"),
+        ("kind", ACCOUNT_NAME),
+        ("origin", f"P.share_{LOCATOR.lower()}"),
+    ],
+)
+def test_an_account_value_in_a_database_field_stops_without_quoting_it(
+    column: str, value: str
+) -> None:
+    rows = _databases()
+    rows[2][column] = value
+
+    with pytest.raises(GrantScopeError) as caught:
+        record_hierarchy_grants(_read(), account=ACCOUNT, databases=rows)
+
+    text = _all_text(caught.value)
+    assert f"database 2 {column}" in text
+    assert "databases read names the session's account" in text
+    _no_account_values(text)
+    assert LOCATOR.lower() not in text
+
+
+def test_a_bad_database_row_stops_without_echoing_it() -> None:
+    rows = _databases()
+    rows[1]["kind"] = None
+    rows[1]["name"] = 7
+
+    with pytest.raises(GrantScopeError) as caught:
+        record_hierarchy_grants(_read(), account=ACCOUNT, databases=rows)
+
+    text = _all_text(caught.value)
+    assert "the databases read has 1 rows that do not fit" in text
+    assert "row 1:" in text
+
+
+def test_a_databases_read_over_the_limit_stops() -> None:
+    rows = [_database(f"D{i}", "STANDARD", "") for i in range(HIERARCHY_ROW_LIMIT + 1)]
+
+    with pytest.raises(GrantScopeError, match="databases read returned"):
+        record_hierarchy_grants(_read(), account=ACCOUNT, databases=rows)
+
+
+def _unlinked(rows: list[Raw], databases: list[Raw]) -> str:
+    with pytest.raises(GrantScopeError) as caught:
+        _parse(rows, databases)
+    _no_account_values(_all_text(caught.value))
+    text = str(caught.value)
+    assert "share holders not linked" in text
+    return text
+
+
+def test_a_share_with_no_databases_read_stops() -> None:
+    text = _unlinked([*_read(), *_share_rows()], [])
+
+    assert text.endswith(f": {SAMPLE}; {SECURE}")
+
+
+def test_a_share_whose_database_is_not_imported_stops() -> None:
+    databases = [
+        _database(str(d["name"]), "STANDARD", str(d["origin"]))
+        if d["name"] == "TPCDS_10TB"
+        else d
+        for d in _databases()
+    ]
+
+    text = _unlinked([*_read(), *_share_rows()], databases)
+
+    assert text.endswith(f": {SECURE}")
+
+
+def test_a_share_imported_from_another_share_name_stops() -> None:
+    databases = [
+        _database("TPCDS_10TB", "IMPORTED DATABASE", "P.A.OTHER_SHARE")
+        if d["name"] == "TPCDS_10TB"
+        else d
+        for d in _databases()
+    ]
+
+    assert _unlinked([*_read(), *_share_rows()], databases).endswith(f": {SECURE}")
+
+
+def test_a_share_no_reached_role_uses_stops() -> None:
+    databases = [
+        _database("UNUSED_IMPORT", "IMPORTED DATABASE", f"P.A.{SECURE}")
+        if d["name"] == "TPCDS_10TB"
+        else d
+        for d in _databases()
+    ]
+
+    text = _unlinked([*_read(), *_share_rows()], databases)
+
+    assert text.endswith(f": {SECURE}")
+
+
+def test_only_usage_on_the_database_links_a_share() -> None:
+    rows = [
+        *_read(),
+        _raw("PUBLIC", "MONITOR", "DATABASE", "SHARED_VIA_MONITOR"),
+        _raw("ONLY_MONITOR", "SELECT", "TABLE", "P.S.T", granted_to="SHARE"),
+    ]
+    databases = [
+        *_databases(),
+        _database("SHARED_VIA_MONITOR", "IMPORTED DATABASE", "P.A.ONLY_MONITOR"),
+    ]
+
+    assert _unlinked(rows, databases).endswith(": ONLY_MONITOR")
+
+
+def test_a_share_named_like_a_reached_role_is_still_unlinked() -> None:
+    """Shares and roles are apart: PUBLIC the role being reached does not
+    link a share also called PUBLIC."""
+    rows = [*_read(), _raw("PUBLIC", "SELECT", "TABLE", "P.S.T", granted_to="SHARE")]
+
+    assert _unlinked(rows, _databases()).endswith(": PUBLIC")
+
+
+def test_a_quoted_share_part_links_its_bare_holder() -> None:
+    rows = [
+        *_read(),
+        _raw("SAMPLE-DATA", "SELECT", "TABLE", "P.S.T", granted_to="SHARE"),
+    ]
+    databases = [
+        _database("SNOWFLAKE_SAMPLE_DATA", "IMPORTED DATABASE", 'P.A."SAMPLE-DATA"')
+        if d["name"] == "SNOWFLAKE_SAMPLE_DATA"
+        else d
+        for d in _databases()
+    ]
+
+    read = _parse(rows, databases)
+
+    assert read.shares['"SAMPLE-DATA"'].endswith('(imported from share "SAMPLE-DATA")')
+
+
+def test_with_the_shares_linked_each_share_row_stops_the_check() -> None:
+    read = _parse([*_read(), *_share_rows()])
+
+    with pytest.raises(GrantScopeError) as caught:
+        check_hierarchy_grants(SCOPE, read, accepted_roles=_accept_all_roles())
+
+    text = str(caught.value)
+    assert text.count(" holds ") == 4
+    held = "SELECT on TABLE SAMPLE_DATA.TPCDS.WEB_SITE"
+    path = f"{PUBLIC_PATH} -> TPCDS_10TB (imported from share {SECURE})"
+    assert f"{SECURE} holds {held} via {path}" in text
+
+
+def test_share_rows_pass_only_row_for_row_and_are_recorded() -> None:
+    read = _parse([*_read(), *_share_rows()])
+
+    record = check_hierarchy_grants(
+        SCOPE,
+        read,
+        accepted_roles=_accept_all_roles(),
+        accepted_shares=_accept_shares(),
+    )
+
+    assert len(record.accepted_share_grants) == 4
+    first = record.accepted_share_grants[0]
+    assert (first.share, first.privilege, first.answer) == (SAMPLE, "USAGE", "Q10 (c)")
+    assert first.inherited_from == read.shares[SAMPLE]
+    with pytest.raises(GrantScopeError) as caught:
+        check_hierarchy_grants(
+            SCOPE,
+            read,
+            accepted_roles=_accept_all_roles(),
+            accepted_shares=_accept_shares()[1:],
+        )
+    assert str(caught.value).count(" holds ") == 1
+
+
+def test_an_accepted_grant_never_passes_a_share_row() -> None:
+    read = _parse([*_read(), *_share_rows()])
+    as_grants = tuple(
+        AcceptedGrant("Q10 (c)", s.share, s.privilege, s.on_type, s.on_name)
+        for s in _accept_shares()
+    )
+
+    with pytest.raises(GrantScopeError) as caught:
+        check_hierarchy_grants(
+            SCOPE,
+            read,
+            accepted=(*ACCEPTED_GRANTS, *as_grants),
+            accepted_roles=_accept_all_roles(),
+        )
+
+    assert str(caught.value).count(" holds ") == 4
+
+
+def test_an_accepted_share_grant_never_passes_a_role_row() -> None:
+    read = _parse([*_read(), _raw(CORTEX, *CORTEX_ROW)])
+    share = AcceptedShareGrant("Q10 (c)", CORTEX, *CORTEX_ROW)
+
+    with pytest.raises(GrantScopeError, match=r"SNOWFLAKE\.CORTEX_USER holds"):
+        check_hierarchy_grants(
+            SCOPE, read, accepted_roles=_accept_all_roles(), accepted_shares=(share,)
+        )
+
+
+@pytest.mark.parametrize(
+    "on_type", ["ROLE", "DATABASE_ROLE", "APPLICATION_ROLE", "INSTANCE_ROLE"]
+)
+def test_an_accepted_share_grant_refuses_a_role_type(on_type: str) -> None:
+    with pytest.raises(ValueError, match="role"):
+        AcceptedShareGrant("Q10 (c)", SAMPLE, "USAGE", on_type, "X")
+
+
+def test_an_accepted_share_grant_refuses_a_bad_answer_and_an_empty_field() -> None:
+    with pytest.raises(ValueError, match="answer"):
+        AcceptedShareGrant("Q10 c", SAMPLE, "USAGE", "DATABASE", "X")
+    with pytest.raises(ValueError, match="empty"):
+        AcceptedShareGrant("Q10 (c)", "", "USAGE", "DATABASE", "X")
+
+
+# --- rvq Q10 (c) (1b): an instance role is a named stop --------------------------
+
+INSTANCE = "SNOWFLAKE.LOCAL.PERFORMANCE_EXPLORER.USER"
+
+
+def test_usage_on_an_instance_role_links_but_always_stops_the_check() -> None:
+    rows = [*_read(), _raw("PUBLIC", "USAGE", "INSTANCE_ROLE", INSTANCE)]
+    read = _parse(rows)
+
+    with pytest.raises(GrantScopeError) as caught:
+        check_hierarchy_grants(SCOPE, read, accepted_roles=_accept_all_roles())
+
+    text = str(caught.value)
+    assert (
+        f"PUBLIC holds USAGE on INSTANCE_ROLE {INSTANCE} via {PUBLIC_PATH}, "
+        "an instance role whose grants the read does not list"
+    ) in text
+    assert text.count(" holds ") == 1
+    assert INSTANCE not in read.reached
+
+
+def test_no_accepted_row_of_any_class_can_name_an_instance_role() -> None:
+    with pytest.raises(ValueError, match="role"):
+        AcceptedGrant("Q10 (c)", "PUBLIC", "USAGE", "INSTANCE_ROLE", INSTANCE)
+    with pytest.raises(ValueError, match="role"):
+        AcceptedRole("Q10 (c)", "PUBLIC", "INSTANCE_ROLE", INSTANCE)

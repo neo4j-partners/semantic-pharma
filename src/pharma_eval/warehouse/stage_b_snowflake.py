@@ -60,7 +60,9 @@ from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse.demo import (
     ACCEPTED_GRANTS,
     ACCEPTED_ROLES,
+    ACCEPTED_SHARE_GRANTS,
     ACCOUNT_SQL,
+    DATABASES_SQL,
     METADATA_TIMEOUT_S,
     GrantScopeError,
     HierarchyFixture,
@@ -143,10 +145,12 @@ STEP_H_PLAN = (
     f"SHOW WAREHOUSES LIKE '{WAREHOUSE}'",
     ACCOUNT_SQL,
     HIERARCHY_SQL,
+    DATABASES_SQL,
     f"SHOW WAREHOUSES LIKE '{WAREHOUSE}'",
 )
 """What step h sends after the reader's sign-in, its identity read included
-in neither. The account read is counted here (R6)."""
+in neither. The account read is counted here (R6). The databases read links
+each share holder to its imported database (rvq Q10 (c) (1))."""
 STEP_H_STATEMENTS = PIN_STATEMENTS + 1 + len(STEP_H_PLAN)
 STEP_A_MICROS = STEP_A_STATEMENTS * MICROS_PER_STATEMENT
 STEP_C_MICROS = STEP_C_STATEMENTS * MICROS_PER_STATEMENT
@@ -1759,8 +1763,11 @@ def _hierarchy_verdict(
     except GrantScopeError as error:
         return "stop", str(error)
     report.notes.append(f"held, no grants listed: {', '.join(read.held_no_grants)}")
+    report.notes.append(f"linked shares: {', '.join(read.shares)}")
     try:
-        check_hierarchy_grants(scope, read, ACCEPTED_GRANTS, ACCEPTED_ROLES)
+        check_hierarchy_grants(
+            scope, read, ACCEPTED_GRANTS, ACCEPTED_ROLES, ACCEPTED_SHARE_GRANTS
+        )
     except GrantScopeError as error:
         return "stop", str(error)
     return "pass", None
@@ -1776,12 +1783,15 @@ def _record_hierarchy(
     except GrantScopeError as error:
         report.verdict, report.reason = "stop", str(error)
         return None
-    report.notes.append(f"recorded {len(recording.rows)} rows")
+    report.notes.append(
+        f"recorded {len(recording.rows)} rows and {len(recording.databases)} databases"
+    )
     verdict, reason = _hierarchy_verdict(recording, report)
     report.verdict, report.reason = verdict, reason
     fixture = HierarchyFixture(
-        source=f"{HIERARCHY_SQL}, Stage B step h, as {READER_USER}",
+        source=f"{HIERARCHY_SQL} and {DATABASES_SQL}, Stage B step h, as {READER_USER}",
         rows=list(recording.rows),
+        databases=list(recording.databases),
         verdict=verdict,
         reason=reason,
     )

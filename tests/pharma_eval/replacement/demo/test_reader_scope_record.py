@@ -226,6 +226,7 @@ def test_a_snowflake_record_carries_the_hierarchy_record() -> None:
         ],
         "accepted_grants": [],
         "held_no_grants": ["SNOWFLAKE.X"],
+        "accepted_share_grants": [],
     }
 
 

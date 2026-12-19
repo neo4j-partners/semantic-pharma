@@ -678,6 +678,12 @@ class ReaderScope:
 # not read.
 _ROLE_TYPES = frozenset({"ROLE", "DATABASE_ROLE", "APPLICATION_ROLE"})
 
+# rvq Q10 (c) (1b): a role type the hierarchy read names but whose grants it
+# does not list. USAGE on one passes the link and always stops the check as a
+# named row, for Ryan's ruling. No accepted row of any class can name one.
+_UNREAD_ROLE_TYPES = frozenset({"INSTANCE_ROLE"})
+_NO_ACCEPTED_ROW_TYPES = _ROLE_TYPES | _UNREAD_ROLE_TYPES
+
 # An answer key such as "Q10 (a)" or "Q13 (a2)": a question number and one
 # option of Ryan's answer, nothing else.
 _ANSWER = re.compile(r"Q[0-9]+ \([a-z][0-9]*\)")
@@ -697,10 +703,10 @@ class AcceptedGrant:
     name are all equal as the platform wrote them. There are no wildcards and
     no case folding.
 
-    A role, database role or application role can never be one. The check
-    does not read what a role holds, so accepting the role would accept
-    grants nobody has seen. Such a row passes only through a check that
-    expands the role's own grants, and there is none yet.
+    A role, database role, application role or instance role can never be
+    one. The check does not read what a role holds, so accepting the role
+    would accept grants nobody has seen. A role membership passes only as an
+    AcceptedRole, through the hierarchy read that lists the role's own grants.
     """
 
     answer: str
@@ -713,7 +719,7 @@ class AcceptedGrant:
         _answer(self.answer)
         if not all((self.grantee, self.privilege, self.on_type, self.on_name)):
             raise ValueError("an accepted grant has an empty field")
-        if _grant_key(self.on_type) in _ROLE_TYPES:
+        if _grant_key(self.on_type) in _NO_ACCEPTED_ROW_TYPES:
             raise ValueError(
                 f"a grant on {self.on_type} {self.on_name} cannot be accepted: "
                 "the check does not read what a role holds"
@@ -838,6 +844,15 @@ def hierarchy_sql(reader: str) -> str:
     return f"SHOW GRANTS TO ROLE {_identifier(reader, 'reader role')} INCLUDE HIERARCHY"
 
 
+DATABASES_SQL = "SHOW DATABASES"
+"""rvq Q10 (c) (1): the databases the reader sees, read as the reader after
+the hierarchy read. It links each share holder to the imported database a
+reached role uses. A $0 metadata read that needs no warehouse."""
+
+IMPORTED_DATABASE = "IMPORTED DATABASE"
+SHARE_HOLDER = "SHARE"
+_HOLDER_TYPES = _ROLE_TYPES | {SHARE_HOLDER}
+
 PUBLIC_ROLE = "PUBLIC"
 _MEMBERSHIP_PRIVILEGE = "USAGE"
 _PATH = " -> "
@@ -848,6 +863,66 @@ PUBLIC_BASELINE: frozenset[tuple[str, str, str]] = frozenset(
 )
 """The 262 rows the Stage A read listed for PUBLIC, the account as the
 placeholder. A hierarchy read must list each one as held by PUBLIC."""
+
+
+_PLAIN_PART = re.compile(r"[A-Z_][A-Z0-9_$]*")
+"""A name part an unquoted Snowflake identifier can write as stored."""
+
+
+def _name_parts(name: str) -> tuple[str, ...]:
+    """The parts of a dotted Snowflake name, each as stored.
+
+    A part in double quotes may hold dots, and two quotes inside it are one.
+    Any other part is taken as written: SHOW output writes stored names. A
+    name that does not split into non-empty parts raises GrantScopeError,
+    which does not quote it.
+    """
+    parts: list[str] = []
+    i = 0
+    while True:
+        if name.startswith('"', i):
+            text: list[str] = []
+            j = i + 1
+            while True:
+                k = name.find('"', j)
+                if k < 0:
+                    raise GrantScopeError("a name in the read has an unclosed quote")
+                text.append(name[j:k])
+                if not name.startswith('"', k + 1):
+                    i = k + 1
+                    break
+                text.append('"')
+                j = k + 2
+            part = "".join(text)
+        else:
+            end = name.find(".", i)
+            end = len(name) if end < 0 else end
+            part, i = name[i:end], end
+        if not part:
+            raise GrantScopeError("a name in the read has an empty part")
+        parts.append(part)
+        if i == len(name):
+            return tuple(parts)
+        if name[i] != ".":
+            raise GrantScopeError("a name in the read has text after a closing quote")
+        i += 1
+
+
+def _quote_part(part: str) -> str:
+    if _PLAIN_PART.fullmatch(part):
+        return part
+    return '"' + part.replace('"', '""') + '"'
+
+
+def canonical_name(name: str) -> str:
+    """rvq Q10 (c) (2): a dotted name in Snowflake's identifier form.
+
+    Each part is kept as stored and quoted exactly when an unquoted
+    identifier could not write it, so SNOWFLAKE."CORTEX-MODEL-ROLE-ALL" and
+    SNOWFLAKE.CORTEX-MODEL-ROLE-ALL are one name. A part in quotes keeps its
+    dots. Two names are the same object only when these forms are equal.
+    """
+    return ".".join(_quote_part(part) for part in _name_parts(name))
 
 
 class HierarchyGrantRow(BaseModel):
@@ -871,6 +946,21 @@ class HierarchyGrantRow(BaseModel):
 HIERARCHY_COLUMNS: tuple[str, ...] = tuple(HierarchyGrantRow.model_fields)
 
 
+class DatabaseRow(BaseModel):
+    """One row of SHOW DATABASES, as recorded: name, kind and origin only.
+
+    origin names the share an imported database comes from. The record
+    writes each provider part by shape, as an ACCOUNT row's name, and keeps
+    the share, the last part. It is empty or null for other databases.
+    """
+
+    model_config = ConfigDict(frozen=True, strict=True, extra="ignore")
+
+    name: str
+    kind: str
+    origin: str | None
+
+
 class HierarchyFixture(BaseModel):
     """The recorded hierarchy read as written to a file: the six-column rows
     and, next to them, the check's verdict and its reason."""
@@ -879,6 +969,9 @@ class HierarchyFixture(BaseModel):
 
     source: str
     rows: list[HierarchyGrantRow]
+    databases: list[DatabaseRow] | None = None
+    """SHOW DATABASES as the reader, recorded. None in a fixture written
+    before Q10 (c) read it."""
     verdict: Literal["pass", "stop"]
     reason: str | None = None
 
@@ -913,7 +1006,8 @@ _HIERARCHY_TOKEN = object()
 
 @dataclass(frozen=True)
 class HierarchyRecording:
-    """The six recorded columns of a hierarchy read, safe to write.
+    """The six recorded columns of a hierarchy read and the recorded
+    databases read, safe to write.
 
     Only record_hierarchy_grants builds one: the account is placed and no
     field names it. No type, completeness or link check has run yet. The
@@ -922,6 +1016,7 @@ class HierarchyRecording:
     """
 
     rows: tuple[HierarchyGrantRow, ...]
+    databases: tuple[DatabaseRow, ...] = ()
     _token: object = field(repr=False, compare=False, kw_only=True)
 
     def __post_init__(self) -> None:
@@ -934,17 +1029,20 @@ class HierarchyGrants:
     """A complete, linked hierarchy read. Only link_hierarchy_grants builds one.
 
     rows are the checked form: grantee is the holder, and inherited_from is the
-    path from the reader role to it, None for the reader's own rows. recorded
-    are the same rows in the six recorded columns. reached maps every role
-    reached from the reader to its path. held_no_grants are the reached roles
-    the read lists no row for. The token stops a hand-built one;
-    dataclasses.replace copies it, which is fine inside this package only.
+    path from the reader role to it, None for the reader's own rows. A share's
+    path ends at the imported database that links it. recorded are the same
+    rows in the six recorded columns. reached maps every role reached from
+    the reader to its path, and shares every linked share to its path, both
+    keyed by canonical_name. held_no_grants are the reached roles the read
+    lists no row for. The token stops a hand-built one; dataclasses.replace
+    copies it, which is fine inside this package only.
     """
 
     reader: str
     rows: tuple[GrantRow, ...]
     recorded: tuple[HierarchyGrantRow, ...]
     reached: Mapping[str, str]
+    shares: Mapping[str, str]
     held_no_grants: tuple[str, ...]
     _token: object = field(repr=False, compare=False, kw_only=True)
 
@@ -964,18 +1062,26 @@ def _shown(problems: list[str]) -> str:
     return text if more <= 0 else f"{text}; and {more} more"
 
 
-def _parse_rows(rows: Sequence[Mapping[str, object]]) -> list[HierarchyGrantRow]:
+def _parse_rows[M: BaseModel](
+    rows: Sequence[Mapping[str, object]], model: type[M], read: str
+) -> list[M]:
     """Each row's problems name the column and the error type, never the input.
 
     A ValidationError's text echoes the input, which can hold the account, so
     the error raised here is built outside the except block and carries
-    neither the ValidationError nor its text.
+    neither the ValidationError nor its text. read names the read, such as
+    "hierarchy read", in the error.
     """
-    parsed: list[HierarchyGrantRow] = []
+    if len(rows) > HIERARCHY_ROW_LIMIT:
+        raise GrantScopeError(
+            f"the {read} returned {len(rows)} rows, over the "
+            f"{HIERARCHY_ROW_LIMIT} limit"
+        )
+    parsed: list[M] = []
     problems: list[str] = []
     for index, raw in enumerate(rows):
         try:
-            parsed.append(HierarchyGrantRow.model_validate(dict(raw)))
+            parsed.append(model.model_validate(dict(raw)))
         except ValidationError as error:
             found = error.errors(
                 include_url=False, include_context=False, include_input=False
@@ -986,8 +1092,7 @@ def _parse_rows(rows: Sequence[Mapping[str, object]]) -> list[HierarchyGrantRow]
             problems.append(f"row {index}: {columns}")
     if problems:
         raise GrantScopeError(
-            f"the hierarchy read has {len(problems)} rows that do not fit: "
-            f"{_shown(problems)}"
+            f"the {read} has {len(problems)} rows that do not fit: {_shown(problems)}"
         )
     return parsed
 
@@ -1005,22 +1110,40 @@ def _placeholder(row: HierarchyGrantRow, account: SessionAccount) -> HierarchyGr
     return row.model_copy(update={"name": shape})
 
 
-def _scan(rows: Sequence[HierarchyGrantRow], account: SessionAccount) -> None:
+def _place_origin(row: DatabaseRow, account: SessionAccount) -> DatabaseRow:
+    """A dotted origin is written by shape, as an ACCOUNT row's name: each
+    provider part becomes the placeholder or OTHER_ACCOUNT_PART. The share,
+    the last part, is kept in its identifier form. Any other origin is kept."""
+    if not row.origin:
+        return row
+    parts = _name_parts(row.origin)
+    if len(parts) < 2:
+        return row
+    shape = [
+        ACCOUNT_PLACEHOLDER if account.owns(part) else OTHER_ACCOUNT_PART
+        for part in parts[:-1]
+    ]
+    return row.model_copy(update={"origin": ".".join([*shape, _quote_part(parts[-1])])})
+
+
+def _scan(
+    rows: Sequence[BaseModel], account: SessionAccount, *, read: str, row: str
+) -> None:
     """rvq B: no field of any row names either account value, in any case.
 
-    The placeholder covers only ACCOUNT rows. A share, listing or integration
-    name could still carry the account, so every field is scanned and a hit
-    names the row and column, never the value.
+    The placeholder covers only ACCOUNT rows and origins. A share, listing or
+    integration name could still carry the account, so every field is
+    scanned and a hit names the row and column, never the value.
     """
     hits = [
-        f"row {index} {column}"
-        for index, row in enumerate(rows)
-        for column, value in row.model_dump().items()
+        f"{row} {index} {column}"
+        for index, model in enumerate(rows)
+        for column, value in model.model_dump().items()
         if isinstance(value, str) and account.named_in(value)
     ]
     if hits:
         raise GrantScopeError(
-            f"the hierarchy read names the session's account in {len(hits)} "
+            f"the {read} names the session's account in {len(hits)} "
             f"fields, not shown: {_shown(hits)}"
         )
 
@@ -1044,14 +1167,18 @@ def _check_accounts(rows: Sequence[HierarchyGrantRow]) -> None:
 
 
 def _check_types(rows: Sequence[HierarchyGrantRow]) -> None:
-    """Every holder is a role type the expansion lists, and every grant on a
-    role type is on one of those three. Instance, service and class roles hold
-    grants the expansion does not list."""
+    """Every holder is a role type the expansion lists or a share, and every
+    grant on a role type is on one of those three or an instance role.
+    Service and class roles hold grants the expansion does not list. A share
+    must still be linked, and an instance role row always stops the check."""
     problems: list[str] = []
     for row in rows:
-        if row.granted_to not in _ROLE_TYPES:
+        if row.granted_to not in _HOLDER_TYPES:
             problems.append(f"the holder {row.grantee_name} is a {row.granted_to!r}")
-        if "ROLE" in row.granted_on.upper() and row.granted_on not in _ROLE_TYPES:
+        if (
+            "ROLE" in row.granted_on.upper()
+            and row.granted_on not in _NO_ACCEPTED_ROW_TYPES
+        ):
             problems.append(
                 f"{row.grantee_name} holds {row.privilege} on "
                 f"{row.granted_on!r} {row.name}"
@@ -1096,29 +1223,40 @@ def _check_complete(
         )
 
 
+def _role_rows(rows: Sequence[HierarchyGrantRow]) -> list[HierarchyGrantRow]:
+    return [row for row in rows if row.granted_to != SHARE_HOLDER]
+
+
 def _reach(rows: Sequence[HierarchyGrantRow], reader: str) -> dict[str, str]:
     """Each role reached from the reader, PUBLIC included, and its path.
 
     Breadth first, children in name order, so each path is a shortest one and
-    the same on every run. The visited set ends a cycle through PUBLIC.
+    the same on every run. The visited set ends a cycle through PUBLIC. Names
+    are keyed and written in canonical_name form. A share holds no role
+    membership here: shares link on their own, in _link_shares.
     """
+    roles = _role_rows(rows)
     edges: dict[str, set[str]] = {}
-    for row in rows:
+    for row in roles:
         if _is_membership(row.privilege, row.granted_on):
-            edges.setdefault(row.grantee_name, set()).add(row.name)
-    reached = {reader: reader}
-    queue = deque([reader])
+            edges.setdefault(canonical_name(row.grantee_name), set()).add(
+                canonical_name(row.name)
+            )
+    start = canonical_name(reader)
+    reached = {start: start}
+    queue = deque([start])
     while queue:
         holder = queue.popleft()
         children = sorted(edges.get(holder, set()))
-        if holder == reader:
+        if holder == start:
             children = [PUBLIC_ROLE, *children]
         for child in children:
             if child in reached:
                 continue
             reached[child] = f"{reached[holder]}{_PATH}{child}"
             queue.append(child)
-    unreached = sorted({row.grantee_name for row in rows} - reached.keys())
+    holders = {canonical_name(row.grantee_name) for row in roles}
+    unreached = sorted(holders - reached.keys())
     if unreached:
         raise GrantScopeError(
             f"holders not reached from {reader} or {PUBLIC_ROLE} by a USAGE "
@@ -1127,24 +1265,79 @@ def _reach(rows: Sequence[HierarchyGrantRow], reader: str) -> dict[str, str]:
     return reached
 
 
+def _link_shares(
+    rows: Sequence[HierarchyGrantRow],
+    databases: Sequence[DatabaseRow],
+    reached: Mapping[str, str],
+) -> dict[str, str]:
+    """rvq Q10 (c) (1): each share holder and the path that links it.
+
+    A share links when a reached role holds USAGE on a DATABASE that the
+    databases read lists as an IMPORTED DATABASE whose origin ends in that
+    share. The first link in reach order, then database name order, is its
+    path. An unlinked share stops. A share name alone does not tell two
+    providers apart: a known limit, since each share row is still approved
+    row for row.
+    """
+    shares = sorted(
+        {canonical_name(r.grantee_name) for r in rows if r.granted_to == SHARE_HOLDER}
+    )
+    if not shares:
+        return {}
+    imported = {
+        canonical_name(db.name): _quote_part(_name_parts(db.origin)[-1])
+        for db in databases
+        if db.kind == IMPORTED_DATABASE and db.origin
+    }
+    order = {role: index for index, role in enumerate(reached)}
+    uses = sorted(
+        {
+            (order[holder], canonical_name(row.name))
+            for row in _role_rows(rows)
+            if (holder := canonical_name(row.grantee_name)) in order
+            and row.privilege == _MEMBERSHIP_PRIVILEGE
+            and _grant_key(row.granted_on) == "DATABASE"
+        }
+    )
+    paths = list(reached.values())
+    linked: dict[str, str] = {}
+    for index, database in uses:
+        share = imported.get(database)
+        if share is not None and share not in linked:
+            linked[share] = (
+                f"{paths[index]}{_PATH}{database} (imported from share {share})"
+            )
+    unlinked = [share for share in shares if share not in linked]
+    if unlinked:
+        raise GrantScopeError(
+            "share holders not linked to a database imported from them that a "
+            f"reached role uses: {_shown(unlinked)}"
+        )
+    return {share: linked[share] for share in shares}
+
+
 def record_hierarchy_grants(
-    rows: Sequence[Mapping[str, object]], *, account: SessionAccount
+    rows: Sequence[Mapping[str, object]],
+    *,
+    account: SessionAccount,
+    databases: Sequence[Mapping[str, object]] = (),
 ) -> HierarchyRecording:
     """The record half: parse, place the account, then scan every field.
 
-    rows are SHOW GRANTS TO ROLE <reader> INCLUDE HIERARCHY as the session
-    returned them. The result is safe to write before any check runs, so a
-    check that stops still leaves the rows to fix it with. Any problem raises
-    GrantScopeError, and no error names either account value.
+    rows are SHOW GRANTS TO ROLE <reader> INCLUDE HIERARCHY and databases
+    SHOW DATABASES, as the session returned them. With no databases read,
+    any share holder stops the link. The result is safe to write before any
+    check runs, so a check that stops still leaves the rows to fix it with.
+    Any problem raises GrantScopeError, and no error names either account
+    value.
     """
-    if len(rows) > HIERARCHY_ROW_LIMIT:
-        raise GrantScopeError(
-            f"the hierarchy read returned {len(rows)} rows, over the "
-            f"{HIERARCHY_ROW_LIMIT} limit"
-        )
-    recorded = tuple(_placeholder(row, account) for row in _parse_rows(rows))
-    _scan(recorded, account)
-    return HierarchyRecording(rows=recorded, _token=_RECORDING_TOKEN)
+    parsed = _parse_rows(rows, HierarchyGrantRow, "hierarchy read")
+    listed = _parse_rows(databases, DatabaseRow, "databases read")
+    recorded = tuple(_placeholder(row, account) for row in parsed)
+    _scan(recorded, account, read="hierarchy read", row="row")
+    placed = tuple(_place_origin(db, account) for db in listed)
+    _scan(placed, account, read="databases read", row="database")
+    return HierarchyRecording(rows=recorded, databases=placed, _token=_RECORDING_TOKEN)
 
 
 def link_hierarchy_grants(
@@ -1160,24 +1353,32 @@ def link_hierarchy_grants(
     _check_types(recorded)
     _check_complete(recorded, scope, reader)
     reached = _reach(recorded, reader)
+    shares = _link_shares(recorded, recording.databases, reached)
+    start = canonical_name(reader)
+
+    def path(row: HierarchyGrantRow) -> str | None:
+        holder = canonical_name(row.grantee_name)
+        if row.granted_to == SHARE_HOLDER:
+            return shares[holder]
+        return None if holder == start else reached[holder]
+
     checked = tuple(
         GrantRow(
             grantee=row.grantee_name,
             privilege=row.privilege,
             on_type=row.granted_on,
             on_name=row.name,
-            inherited_from=None
-            if row.grantee_name == reader
-            else reached[row.grantee_name],
+            inherited_from=path(row),
         )
         for row in recorded
     )
-    holders = {row.grantee_name for row in recorded}
+    holders = {canonical_name(row.grantee_name) for row in _role_rows(recorded)}
     return HierarchyGrants(
         reader=reader,
         rows=checked,
         recorded=recorded,
         reached=MappingProxyType(reached),
+        shares=MappingProxyType(shares),
         held_no_grants=tuple(sorted(r for r in reached if r not in holders)),
         _token=_HIERARCHY_TOKEN,
     )
@@ -1189,10 +1390,13 @@ def parse_hierarchy_grants(
     account: SessionAccount,
     scope: ReaderScope,
     reader: str,
+    databases: Sequence[Mapping[str, object]] = (),
 ) -> HierarchyGrants:
     """Both halves at once, for a caller that writes nothing in between."""
     return link_hierarchy_grants(
-        record_hierarchy_grants(rows, account=account), scope=scope, reader=reader
+        record_hierarchy_grants(rows, account=account, databases=databases),
+        scope=scope,
+        reader=reader,
     )
 
 
@@ -1217,8 +1421,11 @@ def read_session_account(run: StatementRows) -> SessionAccount:
 def record_hierarchy_read(
     run: StatementRows, *, account: SessionAccount, reader: str
 ) -> HierarchyRecording:
-    """Send the hierarchy read for reader and record its rows."""
-    return record_hierarchy_grants(run(hierarchy_sql(reader)), account=account)
+    """Send the hierarchy read for reader, then the databases read, and
+    record both."""
+    rows = run(hierarchy_sql(reader))
+    databases = run(DATABASES_SQL)
+    return record_hierarchy_grants(rows, account=account, databases=databases)
 
 
 def _metadata_rows(conn: DbApiConnection) -> StatementRows:
@@ -1261,9 +1468,9 @@ def read_hierarchy_grants(
 ) -> HierarchyGrants:
     """The SLICE.4 Snowflake grant read, on a connection pin_session_role pinned.
 
-    Reads the session's account, then the reader's hierarchy, records the rows
-    and links them. It does not run check_hierarchy_grants, and it never
-    closes conn: the caller opened it and closes it. A driver error raises
+    Reads the session's account, then the reader's hierarchy and databases,
+    records the rows and links them. It does not run check_hierarchy_grants,
+    and it never closes conn: the caller opened it and closes it. A driver error raises
     InfraError and a failed check GrantScopeError, and neither names the
     account. Step h runs the same reads through its logged Session.
     """
@@ -1318,6 +1525,57 @@ class AcceptedRoleRow(BaseModel):
     inherited_from: str | None = None
 
 
+@dataclass(frozen=True)
+class AcceptedShareGrant:
+    """rvq Q10 (c) (1): one exact row a linked share holds, accepted by
+    Ryan's answer row for row.
+
+    It matches share, privilege, object type and object name exactly as the
+    platform wrote them, and only a row the share holds. A share row passes
+    through nothing else, and only once link_hierarchy_grants has linked the
+    share. There is no form that accepts a whole share or class: approving a
+    class needs Ryan's explicit word and its own change. A role type can
+    never be one.
+    """
+
+    answer: str
+    share: str
+    privilege: str
+    on_type: str
+    on_name: str
+
+    def __post_init__(self) -> None:
+        _answer(self.answer)
+        if not all((self.share, self.privilege, self.on_type, self.on_name)):
+            raise ValueError("an accepted share grant has an empty field")
+        if _grant_key(self.on_type) in _NO_ACCEPTED_ROW_TYPES:
+            raise ValueError(
+                f"a share's grant on {self.on_type} {self.on_name} cannot be "
+                "accepted: the check does not read what a role holds"
+            )
+
+    def matches(self, row: GrantRow) -> bool:
+        return (self.share, self.privilege, self.on_type, self.on_name) == (
+            row.grantee,
+            row.privilege,
+            row.on_type,
+            row.on_name,
+        )
+
+
+class AcceptedShareGrantRow(BaseModel):
+    """A share's row a named exception passed, for the run record."""
+
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    share: str
+    privilege: str
+    on_type: str
+    on_name: str
+    answer: str
+    inherited_from: str | None = None
+
+
 class HierarchyRecord(BaseModel):
     """What a passed hierarchy check puts in the run record."""
 
@@ -1326,11 +1584,25 @@ class HierarchyRecord(BaseModel):
     accepted_roles: list[AcceptedRoleRow]
     accepted_grants: list[AcceptedGrantRow]
     held_no_grants: list[str]
+    accepted_share_grants: list[AcceptedShareGrantRow] = Field(default_factory=list)
 
 
 # Ryan approves the Q10 (c) rows after the live hierarchy read. Until then no
 # role membership passes, and each of the 16 role rows stops the run.
 ACCEPTED_ROLES: tuple[AcceptedRole, ...] = ()
+
+# Ryan approves linked share rows row for row, as their own class in
+# exception-rows-q10c.md. Until then every share row stops the run.
+ACCEPTED_SHARE_GRANTS: tuple[AcceptedShareGrant, ...] = ()
+
+_UNREAD_NOTE = ", an instance role whose grants the read does not list"
+
+
+def _refusal(row: GrantRow, note: str = "") -> str:
+    via = "" if row.inherited_from is None else f" via {row.inherited_from}"
+    return (
+        f"{row.grantee} holds {row.privilege} on {row.on_type} {row.on_name}{via}{note}"
+    )
 
 
 def check_hierarchy_grants(
@@ -1338,26 +1610,48 @@ def check_hierarchy_grants(
     read: HierarchyGrants,
     accepted: tuple[AcceptedGrant, ...] = ACCEPTED_GRANTS,
     accepted_roles: tuple[AcceptedRole, ...] = ACCEPTED_ROLES,
+    accepted_shares: tuple[AcceptedShareGrant, ...] = ACCEPTED_SHARE_GRANTS,
 ) -> HierarchyRecord:
     """Raise GrantScopeError unless every row of the read passes.
 
-    A role membership passes only on an AcceptedRole. Every other row, the
-    rows each role holds included, passes as check_reader_grants passes it:
-    in scope or an exact AcceptedGrant. The error names each refused row, its
-    holder and its path.
+    A role membership passes only on an AcceptedRole, and a row a share holds
+    only on an AcceptedShareGrant. A row on an instance role never passes.
+    Every other row, the rows each role holds included, passes as
+    check_reader_grants passes it: in scope or an exact AcceptedGrant. The
+    error names each refused row, its holder and its path.
     """
     roles: list[AcceptedRoleRow] = []
+    shared: list[AcceptedShareGrantRow] = []
     memberships: list[GrantRow] = []
     others: list[GrantRow] = []
-    for row in read.rows:
-        (memberships if _is_membership(row.privilege, row.on_type) else others).append(
-            row
-        )
-    refused: list[GrantRow] = []
+    refused: list[str] = []
+    unread: list[str] = []
+    for row, recorded in zip(read.rows, read.recorded, strict=True):
+        if recorded.granted_to == SHARE_HOLDER:
+            share = next((a for a in accepted_shares if a.matches(row)), None)
+            if share is None:
+                refused.append(_refusal(row))
+                continue
+            shared.append(
+                AcceptedShareGrantRow(
+                    share=row.grantee,
+                    privilege=row.privilege,
+                    on_type=row.on_type,
+                    on_name=row.on_name,
+                    answer=share.answer,
+                    inherited_from=row.inherited_from,
+                )
+            )
+        elif _grant_key(row.on_type) in _UNREAD_ROLE_TYPES:
+            unread.append(_refusal(row, _UNREAD_NOTE))
+        elif _is_membership(row.privilege, row.on_type):
+            memberships.append(row)
+        else:
+            others.append(row)
     for row in memberships:
         role = next((a for a in accepted_roles if a.matches(row)), None)
         if role is None:
-            refused.append(row)
+            refused.append(_refusal(row))
             continue
         roles.append(
             AcceptedRoleRow(
@@ -1369,18 +1663,16 @@ def check_hierarchy_grants(
             )
         )
     grants, refused_grants = _sort_grants(scope, others, accepted)
-    refused.extend(refused_grants)
+    refused.extend(_refusal(row) for row in refused_grants)
+    refused.extend(unread)
     if refused:
-        names = "; ".join(
-            f"{row.grantee} holds {row.privilege} on {row.on_type} {row.on_name}"
-            + ("" if row.inherited_from is None else f" via {row.inherited_from}")
-            for row in refused
-        )
+        names = "; ".join(refused)
         raise GrantScopeError(f"the reader may only read the four tables, but {names}")
     return HierarchyRecord(
         accepted_roles=roles,
         accepted_grants=grants,
         held_no_grants=list(read.held_no_grants),
+        accepted_share_grants=shared,
     )
 
 

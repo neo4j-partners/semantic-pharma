@@ -25,8 +25,11 @@ before and after:
         --fixture HIERARCHY.json --out REPORT.json --log STEP.log < /dev/null
 
 --fixture must not exist. It gets the six-column rows, the account written as
-<account_locator>, and the check verdict beside them, even when the check
-stops. It is not written when any field names the session's account.
+<account_locator>, the SHOW DATABASES rows (name, kind and origin, each
+provider part written by shape) that link share holders, and the check
+verdict beside them, even when the check stops. It is not written when any
+field names the session's account. A rerun writes new paths, such as
+hierarchy-q10c-2.json and step-h-2.json, and keeps the first pair.
 
 Exit codes:
     0  pass: every check held, settled at the bound.

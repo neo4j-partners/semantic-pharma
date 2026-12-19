@@ -537,8 +537,9 @@ def test_step_h_writes_the_six_column_fixture_and_its_verdict_with_no_account(
     assert _run(script, _h_args(tmp_path, "--fixture", str(fixture)), opener) == 3
     assert opener.calls == []
     written = json.loads(fixture.read_text(encoding="utf-8"))
-    assert set(written) == {"source", "rows", "verdict", "reason"}
+    assert set(written) == {"source", "rows", "databases", "verdict", "reason"}
     assert len(written["rows"]) == 272
+    assert len(written["databases"]) == 8
     assert {tuple(row) for row in written["rows"]} == {HIERARCHY_COLUMNS}
     assert {r["name"] for r in written["rows"] if r["granted_on"] == "ACCOUNT"} == {
         ACCOUNT_PLACEHOLDER

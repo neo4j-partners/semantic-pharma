@@ -40,10 +40,12 @@ from pharma_eval.warehouse.demo import (
     ACCOUNT_PLACEHOLDER,
     ACCOUNT_SQL,
     CHECK_SESSION_ROLES,
+    DATABASES_SQL,
     DROP_SECONDARY_ROLES,
     HIERARCHY_COLUMNS,
     METADATA_TIMEOUT_S,
     AcceptedRole,
+    AcceptedShareGrant,
 )
 from pharma_eval.warehouse.principals import SnowflakeCredentials, SnowflakeEndpoint
 from pharma_eval.warehouse.stage_b_snowflake import (
@@ -116,6 +118,11 @@ _ARROW = {"STRING": pa.string(), "DATE": pa.date32(), "INT": pa.int64()}
 LOCATOR = "XY12345"
 ACCOUNT_NAME = "PHARMA_TEST_ACCOUNT"
 PUBLIC_FIXTURE = Path(__file__).parent / "fixtures" / "snowflake_public_grants.json"
+DATABASES_FIXTURE = (
+    Path(__file__).parent / "fixtures" / "snowflake_reader_databases.json"
+)
+DATABASE_COLUMNS = ("created_on", "name", "origin", "owner", "kind")
+SAMPLE_SHARE = "SAMPLE_DATA"
 
 
 def _grant(holder: str, privilege: str, on_type: str, name: str) -> dict[str, object]:
@@ -130,6 +137,21 @@ def _grant(holder: str, privilege: str, on_type: str, name: str) -> dict[str, ob
         "grant_option": "false",
         "granted_by": "ACCOUNTADMIN",
     }
+
+
+def _databases() -> list[dict[str, object]]:
+    """SHOW DATABASES as the reader, with raw provider parts in each origin."""
+    rows = json.loads(DATABASES_FIXTURE.read_text())["rows"]
+    return [
+        {
+            "created_on": datetime(2026, 12, 19, tzinfo=UTC),
+            "name": r["name"],
+            "origin": r["origin"].replace("<other>", "PROVIDER"),
+            "owner": "",
+            "kind": r["kind"],
+        }
+        for r in rows
+    ]
 
 
 def _hierarchy_rows() -> list[dict[str, object]]:
@@ -228,6 +250,8 @@ class FakeAccount:
         """CURRENT_ACCOUNT() and CURRENT_ACCOUNT_NAME() of every session."""
         self.hierarchy: list[dict[str, object]] = _hierarchy_rows()
         """What SHOW GRANTS TO ROLE <reader> INCLUDE HIERARCHY lists."""
+        self.databases: list[dict[str, object]] = _databases()
+        """What SHOW DATABASES lists for the reader."""
         self.sees_reader_grants = set(GRANT_ROLES)
         """Roles SHOW GRANTS TO ROLE <reader> lists the object grants for.
 
@@ -262,7 +286,7 @@ class FakeAccount:
                 return reply
         return self._answer(conn, sql)
 
-    def _session_read(
+    def _session_read(  # noqa: PLR0911 - one branch per session statement
         self, conn: FakeConnection, sql: str
     ) -> tuple[list[str], list[tuple[Any, ...]]] | None:
         """The exact session statements: the pins, who and where, and step h's
@@ -283,6 +307,10 @@ class FakeAccount:
         if sql == stage_b.HIERARCHY_SQL:
             shown = ["created_on", *GRANT_COLUMNS]
             return shown, [tuple(r.get(c) for c in shown) for r in self.hierarchy]
+        if sql == DATABASES_SQL:
+            return list(DATABASE_COLUMNS), [
+                tuple(r.get(c) for c in DATABASE_COLUMNS) for r in self.databases
+            ]
         return None
 
     def _answer(  # noqa: C901, PLR0911 - one branch per statement kind
@@ -2174,16 +2202,18 @@ def test_step_h_runs_its_plan_as_the_reader_only_and_reserves_nothing(
         f"SHOW WAREHOUSES LIKE '{stage_b.WAREHOUSE}'",
         "SELECT CURRENT_ACCOUNT(), CURRENT_ACCOUNT_NAME()",
         f"SHOW GRANTS TO ROLE {READER_ROLE} INCLUDE HIERARCHY",
+        "SHOW DATABASES",
         f"SHOW WAREHOUSES LIKE '{stage_b.WAREHOUSE}'",
     ) == STEP_H_PLAN
 
-    assert STEP_H_STATEMENTS == stage_b.PIN_STATEMENTS + 1 + len(STEP_H_PLAN) == 7
+    assert STEP_H_STATEMENTS == stage_b.PIN_STATEMENTS + 1 + len(STEP_H_PLAN) == 8
     assert [s.sql for s in step.report.statements] == [
         "SELECT CURRENT_USER(), CURRENT_ROLE()",
         *STEP_H_PLAN,
     ]
     assert all(s.kwargs["_no_retry"] for s in account.sent[2:])
     assert account.sent[5].kwargs["timeout"] == METADATA_TIMEOUT_S
+    assert account.sent[6].kwargs["timeout"] == METADATA_TIMEOUT_S
     assert account.connects == [(READER_ROLE, stage_b.WAREHOUSE)]
     report = step.report
     assert (report.reserved_micros, report.settled_micros, report.operation) == (
@@ -2212,9 +2242,16 @@ def test_step_h_records_the_rows_even_when_the_role_rows_stop(
         ACCOUNT_PLACEHOLDER
     }
     dumped = json.loads(fixture.model_dump_json())
-    assert set(dumped) == {"source", "rows", "verdict", "reason"}
+    assert set(dumped) == {"source", "rows", "databases", "verdict", "reason"}
     assert {tuple(row) for row in dumped["rows"]} == {HIERARCHY_COLUMNS}
-    assert "recorded 272 rows" in step.report.notes
+    assert [tuple(db) for db in dumped["databases"]] == [("name", "kind", "origin")] * 8
+    assert {db["origin"] for db in dumped["databases"]} == {
+        "",
+        "<other>.<other>.SAMPLE_DATA",
+        "<other>.<other>.SAMPLE_DATA_SNOWFLAKE_SECURE_SHARE_1741023697192",
+    }
+    assert "SHOW DATABASES" in fixture.source
+    assert "recorded 272 rows and 8 databases" in step.report.notes
     assert any(n.startswith("held, no grants listed:") for n in step.report.notes)
 
 
@@ -2230,6 +2267,62 @@ def test_step_h_passes_once_the_role_rows_are_accepted(
     )
     assert step.fixture is not None
     assert (step.fixture.verdict, step.fixture.reason) == ("pass", None)
+
+
+def _share_row(privilege: str, on_type: str, name: str) -> dict[str, object]:
+    return {**_grant(SAMPLE_SHARE, privilege, on_type, name), "granted_to": "SHARE"}
+
+
+def test_step_h_stops_on_a_linked_share_row_until_it_is_accepted(
+    account: FakeAccount, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """rvq Q10 (c) (1): PUBLIC uses SNOWFLAKE_SAMPLE_DATA, which SHOW
+    DATABASES shows imported from SAMPLE_DATA, so the share links. Its row
+    still stops until Ryan accepts it row for row."""
+    _accept_all_roles(monkeypatch)
+    account.hierarchy.append(
+        _share_row("USAGE", "DATABASE", "SAMPLE_PUBLIC"),
+    )
+
+    stopped = _step_h(account)
+
+    assert stopped.report.verdict == "stop"
+    assert (
+        f"SAMPLE_DATA holds USAGE on DATABASE SAMPLE_PUBLIC via {READER_ROLE} -> "
+        "PUBLIC -> SNOWFLAKE_SAMPLE_DATA (imported from share SAMPLE_DATA)"
+    ) in str(stopped.report.reason)
+    assert "linked shares: SAMPLE_DATA" in stopped.report.notes
+
+    accepted = (
+        AcceptedShareGrant(
+            "Q10 (c)", SAMPLE_SHARE, "USAGE", "DATABASE", "SAMPLE_PUBLIC"
+        ),
+    )
+    monkeypatch.setattr(stage_b, "ACCEPTED_SHARE_GRANTS", accepted)
+    account.sent.clear()
+
+    step = _step_h(account)
+
+    assert (step.report.verdict, step.report.exit_code) == ("pass", 0), (
+        step.report.reason
+    )
+
+
+def test_step_h_stops_on_a_share_no_database_links(
+    account: FakeAccount, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _accept_all_roles(monkeypatch)
+    account.hierarchy.append(_share_row("USAGE", "DATABASE", "SAMPLE_PUBLIC"))
+    account.databases = [
+        d for d in account.databases if d["name"] != "SNOWFLAKE_SAMPLE_DATA"
+    ]
+
+    step = _step_h(account)
+
+    assert step.report.verdict == "stop"
+    assert str(step.report.reason).startswith("share holders not linked")
+    assert step.fixture is not None
+    assert len(step.fixture.databases or []) == 7
 
 
 def test_step_h_records_a_name_form_stop_for_an_offline_fix(

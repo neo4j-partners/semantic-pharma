@@ -49,6 +49,7 @@ from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse.demo import (
     ACCOUNT_SQL,
     CHECK_SESSION_ROLES,
+    DATABASES_SQL,
     DROP_SECONDARY_ROLES,
     GrantScopeError,
     HierarchyGrants,
@@ -352,6 +353,7 @@ def test_the_real_pin_and_read_run_on_one_reader_connection(tmp_path: Path) -> N
                 }
             ],
             hierarchy_sql(hg.READER): hg._read(),
+            DATABASES_SQL: hg._databases(),
         }
     )
     connected: list[SnowflakeEndpoint] = []
@@ -370,6 +372,7 @@ def test_the_real_pin_and_read_run_on_one_reader_connection(tmp_path: Path) -> N
         CHECK_SESSION_ROLES,
         ACCOUNT_SQL,
         hierarchy_sql(hg.READER),
+        DATABASES_SQL,
     ]
     assert conn.closed
     assert record.hierarchy != "not applicable"
