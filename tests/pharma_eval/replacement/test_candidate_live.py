@@ -703,7 +703,11 @@ def test_unpriced_work_is_refused(
 def test_the_default_reader_scope_refuses_snowflake_before_any_sign_in(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The default reader_scope fails closed before any backend or sign-in."""
+    """The default reader_scope fails closed before any backend or sign-in.
+
+    The committed principals file signs MARKET_ACCESS in as MARKET_ACCESS,
+    not the run role, so the reader check refuses before it connects.
+    """
     fakes = answered()
     config = write_config(tmp_path)
     with pytest.raises(SystemExit) as exit_info:
@@ -712,7 +716,7 @@ def test_the_default_reader_scope_refuses_snowflake_before_any_sign_in(
             live_services=fakes.services(default_scope=True),
         )
     assert exit_info.value.code == 2
-    assert "Snowflake reader grant read is not built" in capsys.readouterr().err
+    assert "signs in as MARKET_ACCESS, not the run role" in capsys.readouterr().err
     assert fakes.log == []
     assert fakes.calls == [("slice", "tables.json", "tables.snowflake.json")]
     assert not (tmp_path / "store").exists()

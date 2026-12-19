@@ -192,13 +192,6 @@ def test_more_than_can_use_on_the_bench_stops(tmp_path: Path) -> None:
         checks(tmp_path, FakeReads(acl=[CAN_USE, manage]))
 
 
-def test_snowflake_is_refused_until_its_grant_read_is_built(tmp_path: Path) -> None:
-    fake = FakeReads()
-    with pytest.raises(ConfigError, match="Snowflake reader grant read is not built"):
-        checks(tmp_path, fake, Platform.SNOWFLAKE)
-    assert fake.log == []
-
-
 def test_a_reader_id_that_is_not_a_uuid_is_refused_before_any_read(
     tmp_path: Path,
 ) -> None:

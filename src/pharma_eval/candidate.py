@@ -29,6 +29,7 @@ from pydantic import (
     ValidationError,
     field_validator,
 )
+from snowflake.connector import errors as snowflake_errors
 
 from pharma_eval.arms import ArmInputs, compose_arm
 from pharma_eval.gateway import (
@@ -44,9 +45,13 @@ from pharma_eval.tools.preflight import check_databricks_governance
 from pharma_eval.tools.warehouse import TableCatalog
 from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse.demo import (
+    ACCEPTED_GRANTS,
+    ACCEPTED_ROLES,
+    METADATA_TIMEOUT_S,
     SHARED_WAREHOUSE,
     WAREHOUSE_PATH,
     EndpointPermissionRow,
+    HierarchyGrants,
     OneAttemptClock,
     OneSubmission,
     ReaderGrants,
@@ -56,12 +61,15 @@ from pharma_eval.warehouse.demo import (
     TableScope,
     WarehousePermissionRow,
     check_endpoint_permissions,
+    check_hierarchy_grants,
     check_reader_grants,
     check_reader_warehouses,
     check_warehouse_permissions,
     databricks_demo_backend,
+    pin_session_role,
     read_bench_warehouse_permissions,
     read_endpoint_permissions,
+    read_hierarchy_grants,
     read_reader_grants,
     read_reader_identities,
     read_reader_warehouses,
@@ -71,14 +79,23 @@ from pharma_eval.warehouse.demo import (
 from pharma_eval.warehouse.errors import InfraError
 from pharma_eval.warehouse.principals import (
     Principal,
+    SnowflakeCredentials,
     SnowflakeEndpoint,
     load_principals,
 )
-from pharma_eval.warehouse.sql import QueryResult, SqlBackend
+from pharma_eval.warehouse.sql import (
+    DbApiConnection,
+    QueryResult,
+    SessionRenewalStop,
+    SqlBackend,
+    snowflake_connect,
+)
+from pharma_eval.warehouse_names import SnowflakeNames
 from pharma_semantic.shared.tool_contract import BASE_TOOLS, Platform
 from pharma_settings import REPO_DIR
 from pharma_settings.databricks_profiles import ProfileError, config_file, read_profile
-from pharma_settings.roles import Role
+from pharma_settings.resources import DEFAULT_NAMES
+from pharma_settings.roles import Role, expected_run_roles
 
 if TYPE_CHECKING:
     from databricks.sdk import WorkspaceClient
@@ -402,8 +419,51 @@ class DatabricksReads:
     )
 
 
+READER_LOGIN_TIMEOUT_S = 30
+"""The sign-in limit on the SLICE.4 Snowflake reader connection."""
+
+
+def snowflake_reader_connect(
+    credentials: SnowflakeCredentials, endpoint: SnowflakeEndpoint
+) -> DbApiConnection:
+    """The reader's own key-pair sign-in for the SLICE.4 read.
+
+    A 390112 renewal request stops the session rather than resend a statement.
+    """
+    return snowflake_connect(
+        credentials,
+        endpoint,
+        METADATA_TIMEOUT_S,
+        stop_on_renewal=True,
+        login_timeout=READER_LOGIN_TIMEOUT_S,
+    )
+
+
+class HierarchyRead(Protocol):
+    """read_hierarchy_grants's shape."""
+
+    def __call__(
+        self, conn: DbApiConnection, *, scope: ReaderScope, reader: str
+    ) -> HierarchyGrants: ...
+
+
+@dataclass(frozen=True, kw_only=True)
+class SnowflakeReads:
+    """The SLICE.4 read on Snowflake. Tests replace each with a fake."""
+
+    connect: Callable[[SnowflakeCredentials, SnowflakeEndpoint], DbApiConnection] = (
+        snowflake_reader_connect
+    )
+    pin: Callable[[DbApiConnection, str], None] = pin_session_role
+    hierarchy: HierarchyRead = read_hierarchy_grants
+
+
 def reader_scope_checks(
-    config: LiveConfig, platform: Platform, *, reads: DatabricksReads | None = None
+    config: LiveConfig,
+    platform: Platform,
+    *,
+    reads: DatabricksReads | None = None,
+    snowflake_reads: SnowflakeReads | None = None,
 ) -> ReaderScopeRecord:
     """Run the SLICE.4 reader checks and give their record, or stop the leg.
 
@@ -411,13 +471,11 @@ def reader_scope_checks(
     serving endpoint levels, the warehouses it lists and the bench warehouse's
     access list, in that order. Each check raises before the next read. A
     read throttled with HTTP 429 stops as throttling, since no read is retried.
-    The Snowflake grant read is not built yet, so a Snowflake leg is refused.
+    On Snowflake: every grant that reaches the run role, read on the reader's
+    own connection and checked with the shipped accepted rows.
     """
     if platform is Platform.SNOWFLAKE:
-        raise ConfigError(
-            "the Snowflake reader grant read is not built yet, so the snowflake "
-            f"leg of {config.comparison_id} cannot run"
-        )
+        return _snowflake_reader_scope(config, snowflake_reads or SnowflakeReads())
     if (dbx := config.databricks) is None:
         raise ConfigError("The live config has no databricks block")
     try:
@@ -478,6 +536,61 @@ def _databricks_reader_scope(
         endpoints,
         warehouses=warehouses,
         unity_catalog=grants.read,
+    )
+
+
+def _snowflake_reader_scope(
+    config: LiveConfig, reads: SnowflakeReads
+) -> ReaderScopeRecord:
+    """Ruling (a): connect as the run reader, pin, read, close, then check.
+
+    The connection is the check's own, opened before the run signs in, and it
+    is closed before the check runs, whatever the pin or the read raise.
+    """
+    if (target := config.snowflake) is None:
+        raise ConfigError("The live config has no snowflake block")
+    persona = Role.MARKET_ACCESS
+    if target.run_role not in expected_run_roles(persona):
+        allowed = ", ".join(sorted(expected_run_roles(persona)))
+        raise ConfigError(
+            f"the run role {target.run_role!r} is not one of {persona.value}'s: "
+            f"{allowed}"
+        )
+    principal = load_principals(config.path(config.principals))[persona]
+    if (credentials := principal.snowflake) is None:
+        raise ConfigError(f"principal {principal.name} has no Snowflake credentials")
+    if credentials.role != target.run_role:
+        raise ConfigError(
+            f"the {persona.value} principal signs in as {credentials.role}, "
+            f"not the run role {target.run_role}"
+        )
+    endpoint = SnowflakeEndpoint(target.account, target.warehouse, target.database)
+    try:
+        names = SnowflakeNames(DEFAULT_NAMES, target.database.upper())
+    except ValueError as exc:
+        raise ConfigError(str(exc)) from exc
+    scope = ReaderScope.snowflake(endpoint, names)
+    try:
+        conn = reads.connect(credentials, endpoint)
+    except (snowflake_errors.Error, SessionRenewalStop) as exc:
+        errno = getattr(exc, "errno", None)
+        raise InfraError(
+            "the SLICE.4 Snowflake reader sign-in failed: "
+            f"{type(exc).__name__} errno {errno}"
+        ) from None
+    try:
+        reads.pin(conn, target.run_role)
+        read = reads.hierarchy(conn, scope=scope, reader=target.run_role)
+    finally:
+        conn.close()
+    record = check_hierarchy_grants(scope, read, ACCEPTED_GRANTS, ACCEPTED_ROLES)
+    return reader_scope_record(
+        Platform.SNOWFLAKE,
+        record.accepted_grants,
+        None,
+        warehouses=None,
+        unity_catalog=None,
+        hierarchy=record,
     )
 
 
