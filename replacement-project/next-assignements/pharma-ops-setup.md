@@ -59,7 +59,15 @@ The file signs in as PHARMA_OPS_SVC through the key, so a result at all proves t
 | current_user | PHARMA_OPS_SVC |
 | current_role | PHARMA_DEPLOYER |
 | current_secondary_roles | none |
+| rsa_public_key_2 | none |
+| has_pat | false |
+| default_warehouse | none |
 
 No row holds the key body, a password or the account locator. Both reads are metadata reads. A user may describe itself, and SHOW GRANTS TO USER lists its own roles.
 
-UNTESTED live: Snowflake has not run either SQL file yet. If the verify chain asks for a warehouse, it fails before any work, at no cost. The fix is then a decision for arq, not a warehouse added here.
+The last three rows prove the local key is the only way in. A user that already exists keeps its settings through CREATE USER IF NOT EXISTS, and ALTER USER SET clears none of them. So the verify checks that no second key, no programmatic access token and no default warehouse is set. A property row that is missing gives unknown, never a pass.
+
+UNTESTED live: Snowflake has not run either SQL file yet. Known risks:
+
+- If the verify chain asks for a warehouse, it fails before any work, at no cost. The fallback is then to fetch the DESC USER and SHOW GRANTS output as JSON and check it offline. No warehouse is added, and the fallback is not built yet.
+- The DESC USER docs name the value column two ways. The Output table says property_value, and the example shows value. The verify reads value, which the existing code read live. If the column is property_value, the verify fails at $0 and is fixed offline.

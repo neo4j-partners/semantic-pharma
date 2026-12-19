@@ -187,8 +187,14 @@ def test_verify_is_one_pipe_chain_with_every_named_check() -> None:
         "current_user",
         "current_role",
         "current_secondary_roles",
+        "rsa_public_key_2",
+        "has_pat",
+        "default_warehouse",
     ]
     places = [parts[2].find(f"'{check}'") for check in checks]
     assert -1 not in places
     assert places == sorted(places)
+    assert parts[2].count("UNION ALL") == len(checks) - 1 == 13
     assert "\"property\" = 'RSA_PUBLIC_KEY'" not in parts[2]
+    assert "\"property\" = 'RSA_PUBLIC_KEY_2'" not in parts[2]
+    assert "\"property\" = 'RSA_PUBLIC_KEY_2_FP'" in parts[2]

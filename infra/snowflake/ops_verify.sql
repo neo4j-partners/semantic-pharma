@@ -13,6 +13,10 @@
 -- roles_held lists the roles granted straight to the user. other_grants counts
 -- the rows that are neither a role grant nor on the own USER$ database of the user,
 -- by the same rule as UserGrants in stage_b_snowflake.py.
+-- rsa_public_key_2, has_pat and default_warehouse prove the local key is the only
+-- way in: CREATE USER IF NOT EXISTS keeps an existing user as it is, and ALTER
+-- USER SET clears none of them. rsa_public_key_2 reads the _FP property only.
+-- A property row that is missing gives unknown, never a pass.
 -- The file holds no ampersand, because snow sql reads one as a legacy variable.
 
 DESC USER PHARMA_OPS_SVC
@@ -66,5 +70,28 @@ DESC USER PHARMA_OPS_SVC
           UNION ALL
           SELECT 11, 'current_secondary_roles', 'none',
                  COALESCE(NULLIF(PARSE_JSON(CURRENT_SECONDARY_ROLES()):roles::VARCHAR, ''), 'none')
+          UNION ALL
+          SELECT 12, 'rsa_public_key_2', 'none',
+                 (SELECT CASE
+                           WHEN COUNT(*) <> 1 THEN 'unknown'
+                           WHEN COALESCE(MAX("value"), 'null') = 'null' THEN 'none'
+                           ELSE 'set'
+                         END
+                    FROM $2 WHERE "property" = 'RSA_PUBLIC_KEY_2_FP')
+          UNION ALL
+          SELECT 13, 'has_pat', 'false',
+                 (SELECT CASE
+                           WHEN COUNT(*) <> 1 THEN 'unknown'
+                           ELSE LOWER(COALESCE(MAX("value"), 'null'))
+                         END
+                    FROM $2 WHERE "property" = 'HAS_PAT')
+          UNION ALL
+          SELECT 14, 'default_warehouse', 'none',
+                 (SELECT CASE
+                           WHEN COUNT(*) <> 1 THEN 'unknown'
+                           WHEN COALESCE(MAX("value"), 'null') = 'null' THEN 'none'
+                           ELSE MAX("value")
+                         END
+                    FROM $2 WHERE "property" = 'DEFAULT_WAREHOUSE')
         )
        ORDER BY "n";
