@@ -23,7 +23,10 @@ the git-ignored ``runs-local/``. Both legs use the same config and store.
 Credentials come from the named Databricks CLI profile, whose host must be
 the route's workspace, and from the env keys in the principals file. The
 attempt ID is ``<comparison_id>-<platform>``, so a second run on one
-warehouse is refused before any sign-in. The CLI prints the platform, status,
+warehouse is refused before any sign-in. So is a run from a tree with
+tracked changes or untracked files that git does not ignore, a config
+whose prices are null (unpriced work is skipped), and a Snowflake run_role
+of PHARMA_DATA_READER; run_role has no default. The CLI prints the platform, status,
 record path and trace ID. It exits 0 for an answered attempt, 1 for any
 other status and 2 for a refusal.
 

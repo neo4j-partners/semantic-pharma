@@ -18,6 +18,6 @@
     "account": "EXAMPLE-ACCOUNT",
     "warehouse": "EXAMPLE_WH",
     "database": "DEMO_Q1",
-    "run_role": null
+    "run_role": "PHARMA_Q1_MARKET_ACCESS"
   }
 }

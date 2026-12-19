@@ -4,7 +4,7 @@ import hashlib
 import json
 import os
 import stat
-import subprocess  # noqa: TID251 - builds a throwaway git repository
+import subprocess  # noqa: TID251 - fakes the git output code_revision reads
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import date
@@ -91,6 +91,7 @@ class Fakes:
     log: list[str] = field(default_factory=list)
     calls: list[tuple[object, ...]] = field(default_factory=list)
     env: list[dict[str, str]] = field(default_factory=list)
+    code: live_q1.CodeRevision = CODE
     gateway: FakeGateway = field(init=False)
 
     def __post_init__(self) -> None:
@@ -140,7 +141,7 @@ class Fakes:
             snowflake=self.snowflake,
             gateway_auth=self.gateway_auth,
             http_client=self.http_client,
-            code=lambda: CODE,
+            code=lambda: self.code,
             load_slice=self.load_slice,
         )
 
@@ -403,7 +404,7 @@ def test_an_unknown_key_in_a_platform_block_is_refused(tmp_path: Path) -> None:
             "account": "acct",
             "warehouse": "wh",
             "database": "DEMO_Q1",
-            "run_role": None,
+            "run_role": "PHARMA_Q1_MARKET_ACCESS",
             "private_key": "synthetic",
         },
     )
@@ -559,29 +560,101 @@ def test_cli_auth_signs_in_through_the_named_cli_profile(tmp_path: Path) -> None
     assert result is sdk_config.return_value
 
 
-def _git(root: Path, *args: str) -> None:
-    subprocess.run(  # noqa: S603
-        ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],  # noqa: S607
-        cwd=root,
-        check=True,
-        capture_output=True,
-    )
+def fake_git(status: str) -> Callable[..., subprocess.CompletedProcess[str]]:
+    """git's output for rev-parse and status, without a repository."""
+    out = {"rev-parse": "a" * 40 + "\n", "status": status}
+
+    def fake(args: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        assert args in (["git", "rev-parse", "HEAD"], ["git", "status", "--porcelain"])
+        return subprocess.CompletedProcess(args, 0, stdout=out[args[1]], stderr="")
+
+    return fake
 
 
-def test_code_revision_reads_commit_tree_and_lock(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("status", "clean"),
+    [("", True), (" M src/pharma_eval/candidate.py\n", False), ("?? new.txt\n", False)],
+)
+def test_code_revision_reads_commit_tree_and_lock(
+    tmp_path: Path, status: str, *, clean: bool
+) -> None:
+    """Tracked changes and untracked files that are not ignored make it dirty.
+
+    status runs without --ignored, so git-ignored paths such as runs-local/
+    never appear in its output.
+    """
     (tmp_path / "uv.lock").write_text("lock\n")
-    _git(tmp_path, "init", "-q")
-    _git(tmp_path, "add", "uv.lock")
-    _git(tmp_path, "commit", "-q", "-m", "init")
-    revision = candidate.code_revision(tmp_path)
-    assert len(revision.commit) == 40
-    assert revision.clean
+    with patch("pharma_eval.candidate.subprocess.run", fake_git(status)):
+        revision = candidate.code_revision(tmp_path)
+    assert revision.commit == "a" * 40
+    assert revision.clean is clean
     assert revision.lock_sha256 == hashlib.sha256(b"lock\n").hexdigest()
-    (tmp_path / "new.txt").write_text("x")
-    assert not candidate.code_revision(tmp_path).clean
 
 
 def test_code_revision_outside_a_repository_raises(tmp_path: Path) -> None:
     (tmp_path / "uv.lock").write_text("lock\n")
     with pytest.raises(ConfigError, match="git"):
         candidate.code_revision(tmp_path)
+
+
+def live_argv(tmp_path: Path, config: Path, platform: str = "databricks") -> list[str]:
+    return [
+        "--live",
+        platform,
+        "--live-config",
+        str(config),
+        "--output-dir",
+        str(tmp_path / "store"),
+    ]
+
+
+@pytest.mark.parametrize("platform", ["databricks", "snowflake"])
+def test_a_dirty_tree_is_refused_before_sign_in(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], platform: str
+) -> None:
+    fakes = answered()
+    fakes.code = live_q1.CodeRevision(
+        commit="0" * 40, clean=False, lock_sha256="1" * 64
+    )
+    config = write_config(tmp_path)
+    err = refused(tmp_path, capsys, live_argv(tmp_path, config, platform), fakes)
+    assert "clean revision" in err
+    assert ("workspace.invalid", "synthetic") not in fakes.calls
+
+
+@pytest.mark.parametrize("role", ["PHARMA_DATA_READER", "pharma_data_reader"])
+def test_the_shared_reader_is_refused_as_run_role(tmp_path: Path, role: str) -> None:
+    config = write_config(
+        tmp_path,
+        snowflake={
+            "account": "acct",
+            "warehouse": "wh",
+            "database": "DEMO_Q1",
+            "run_role": role,
+        },
+    )
+    with pytest.raises(ConfigError, match="PHARMA_DATA_READER"):
+        candidate.load_live_config(config)
+
+
+@pytest.mark.parametrize("missing", [True, False])
+def test_run_role_has_no_default(tmp_path: Path, *, missing: bool) -> None:
+    """A missing or null run_role is refused, never filled in."""
+    block: dict[str, object] = {"account": "acct", "warehouse": "wh"}
+    block["database"] = "DEMO_Q1"
+    if not missing:
+        block["run_role"] = None
+    config = write_config(tmp_path, snowflake=block)
+    with pytest.raises(ConfigError, match="run_role"):
+        candidate.load_live_config(config)
+
+
+@pytest.mark.parametrize("platform", ["databricks", "snowflake"])
+def test_unpriced_work_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], platform: str
+) -> None:
+    fakes = answered()
+    config = write_config(tmp_path, prices=None)
+    err = refused(tmp_path, capsys, live_argv(tmp_path, config, platform), fakes)
+    assert "no prices" in err
+    assert fakes.calls == []

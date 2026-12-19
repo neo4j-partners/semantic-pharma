@@ -164,6 +164,10 @@ def snowflake_opener(
     return open_session
 
 
+# Every Snowflake persona holds this reader. The live leg never runs as it.
+SHARED_READER_ROLE = "PHARMA_DATA_READER"
+
+
 class _LiveModel(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
 
@@ -185,12 +189,23 @@ class DatabricksTarget(_LiveModel):
 
 
 class SnowflakeTarget(_LiveModel):
-    """The Snowflake endpoint. run_role null keeps the principal's own role."""
+    """The Snowflake endpoint. run_role is the physical role the leg runs as.
+
+    It has no default. The shared data reader is refused: the leg runs as its
+    own four-table reader.
+    """
 
     account: str
     warehouse: str
     database: str
-    run_role: str | None
+    run_role: str
+
+    @field_validator("run_role")
+    @classmethod
+    def _not_shared_reader(cls, value: str) -> str:
+        if value.upper() == SHARED_READER_ROLE:
+            raise ValueError(f"the demo never runs as {SHARED_READER_ROLE}")
+        return value
 
 
 class LivePrices(_LiveModel):
@@ -205,8 +220,8 @@ class LiveConfig(_LiveModel):
 
     Credentials come from the Databricks CLI profile and the env keys that the
     principals file names. Relative paths are read from the repository root.
-    Every key is required except the two platform blocks. prices may be null,
-    which records no cost estimate.
+    Every key is required except the two platform blocks. prices may be null
+    in the file, but a live run refuses unpriced work.
     """
 
     comparison_id: str
@@ -777,10 +792,16 @@ def _run_live(
     """Run one leg into the store. One platform, one attempt, no retries."""
     from pharma_eval import live_q1  # noqa: PLC0415
 
+    prices = config.prices
+    if prices is None:
+        raise ConfigError("The live config has no prices. Unpriced work is skipped.")
     route = load_gateway_route(config.path(config.gateway_route))
     bind = _live_leg(config, platform, services)
     code = services.code()
-    prices = config.prices
+    if not code.clean:
+        raise ConfigError(
+            "The working tree has changes. A live run needs a clean revision."
+        )
     attempt_id = f"{config.comparison_id}-{platform.value}"
     if live_q1.record_path(root, platform, attempt_id).exists():
         raise FileExistsError(f"The {platform.value} leg already has a record")
@@ -796,9 +817,7 @@ def _run_live(
                 settings=route.settings(),
                 digest=route.digest(),
                 served_revision=route.served_revision,
-                prices=None
-                if prices is None
-                else live_q1.TokenPrices(
+                prices=live_q1.TokenPrices(
                     prices.input_usd_per_m, prices.output_usd_per_m
                 ),
             )
