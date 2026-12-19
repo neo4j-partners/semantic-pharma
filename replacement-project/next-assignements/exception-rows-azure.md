@@ -6,6 +6,8 @@ These rows come from metadata reads on 2026-12-19, run as the azure-rk-knight op
 
 "Inherited through" was not read directly. The C2 read listed each group's effective privileges per securable but not their source. A row is marked `direct (derived)` when the privilege is missing from the parent's and the metastore's effective rows, so it can only be granted on the securable itself.
 
+The grant read keys an inherited row by its source: the type and name of the securable the grant is on. So each row here matches once, however many children inherit it. A direct row is keyed by the securable it is read on.
+
 ## Q12. `account users` rows outside the bench objects
 
 The check refuses any row outside the bench warehouse, `pharma_demo`, its four schemas and its four tables, even a read-only one. Ryan's option (a) would approve exactly the rows in this section as known limits.
