@@ -18,6 +18,13 @@ Simulated connections only. Acceptance rules:
   names the role it pins, so the tool layer checks credentials against it.
 - The session opened ahead of the run is the one the task statement uses,
   even when the statement runs on another thread.
+- A reply longer than the row limit is cut to the limit and flagged.
+- A session opened again after a lost reply is pinned and checked again
+  before any statement, and a wrong role on it ends the run.
+- After a statement past the time limit, every cursor is closed and close()
+  still ends the session.
+- Wrapped in OneSubmission, a statement outside the four tables opens no
+  session, and after the one submission a second statement reaches no session.
 """
 
 from __future__ import annotations
@@ -37,6 +44,10 @@ from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse.demo import (
     CHECK_SESSION_ROLES,
     DROP_SECONDARY_ROLES,
+    OneSubmission,
+    ScopeError,
+    SubmissionSpentError,
+    TableScope,
     snowflake_demo_backend,
 )
 from pharma_eval.warehouse.errors import InfraError
@@ -73,6 +84,7 @@ class Session:
     secondary: str = NO_SECONDARY
     refuse: BaseException | None = None
     task_error: BaseException | None = None
+    task_rows: int = 1
     executed: list[tuple[str, dict[str, object]]] = field(default_factory=list)
     cursors: list[Cursor] = field(default_factory=list)
     closed: bool = False
@@ -107,7 +119,7 @@ class Cursor:
         if self.session.task_error is not None:
             raise self.session.task_error
         self.description = [("CHNL_NM",)]
-        self.rows = [("Commercial",)]
+        self.rows = [("Commercial",)] * self.session.task_rows
         self.sfqid = "01b2-task"
 
     def fetchmany(self, size: int) -> list[tuple[Any, ...]]:
@@ -130,6 +142,7 @@ class Driver:
             self.template.secondary,
             self.template.refuse,
             self.template.task_error,
+            self.template.task_rows,
         )
         self.sessions.append(session)
         return session
@@ -350,3 +363,80 @@ def test_the_backend_names_the_role_it_pins(
 ) -> None:
     backend = snowflake_demo_backend(ENDPOINT, Role.MARKET_ACCESS, run_role=run_role)
     assert backend.session_role == pinned
+
+
+def test_a_reply_past_the_row_limit_is_cut_and_flagged(driver: Driver) -> None:
+    driver.template = Session(task_rows=25)
+    result = snowflake_demo_backend(ENDPOINT, Role.MARKET_ACCESS).execute(
+        TASK, MARKET, 10, 45
+    )
+    assert len(result.rows) == 10
+    assert result.truncated
+
+
+def test_a_session_opened_again_is_checked_again(driver: Driver) -> None:
+    driver.template = Session(task_error=KeyError("success"))
+    backend = snowflake_demo_backend(ENDPOINT, Role.MARKET_ACCESS)
+    with pytest.raises(InfraError):
+        backend.execute(TASK, MARKET, 10, 45)
+    driver.template = Session()
+    backend.execute(TASK, MARKET, 10, 45)
+    first, second = driver.sessions
+    assert first.closed
+    assert _sql(second) == [DROP_SECONDARY_ROLES, CHECK_SESSION_ROLES, TASK]
+    assert [call["role"] for call in driver.calls] == ["MARKET_ACCESS"] * 2
+
+
+def test_a_wrong_role_on_a_session_opened_again_ends_the_run(driver: Driver) -> None:
+    driver.template = Session(task_error=KeyError("success"))
+    backend = snowflake_demo_backend(ENDPOINT, Role.MARKET_ACCESS)
+    with pytest.raises(InfraError):
+        backend.execute(TASK, MARKET, 10, 45)
+    driver.template = Session(role="PHARMA_DATA_READER")
+    with pytest.raises(InfraError, match="PHARMA_DATA_READER"):
+        backend.execute(TASK, MARKET, 10, 45)
+    second = driver.sessions[1]
+    assert TASK not in _sql(second)
+    assert second.closed
+
+
+def test_a_timed_out_statement_leaves_nothing_open(driver: Driver) -> None:
+    driver.template = Session(task_error=ProgrammingError("timeout", errno=630))
+    backend = snowflake_demo_backend(ENDPOINT, Role.MARKET_ACCESS)
+    with pytest.raises(SqlTimeoutError):
+        backend.execute(TASK, MARKET, 10, 45)
+    [session] = driver.sessions
+    assert all(cursor.closed for cursor in session.cursors)
+    backend.close()
+    assert session.closed
+
+
+def _one_submission(driver: Driver) -> OneSubmission:
+    return OneSubmission(
+        snowflake_demo_backend(ENDPOINT, Role.MARKET_ACCESS),
+        TableScope.snowflake(ENDPOINT.database),
+    )
+
+
+def test_a_statement_outside_the_four_tables_opens_no_session(driver: Driver) -> None:
+    attempt = _one_submission(driver)
+    with pytest.raises(ScopeError):
+        attempt.execute("SELECT * FROM PHARMA_BENCH.CORE.HCP", MARKET, 10, 45)
+    with pytest.raises(SubmissionSpentError):
+        attempt.execute(TASK, MARKET, 10, 45)
+    assert driver.calls == []
+
+
+def test_after_one_submission_no_statement_reaches_the_session(
+    driver: Driver,
+) -> None:
+    driver.template = Session(task_error=ProgrammingError("timeout", errno=630))
+    attempt = _one_submission(driver)
+    with pytest.raises(SqlTimeoutError):
+        attempt.execute(TASK, MARKET, 10, 45)
+    with pytest.raises(SubmissionSpentError):
+        attempt.execute(TASK, MARKET, 10, 45)
+    [session] = driver.sessions
+    assert _sql(session).count(TASK) == 1
+    attempt.close()
+    assert session.closed
