@@ -58,6 +58,8 @@ They are uncommitted in the main checkout. They hold the PyArrow pin and the run
 
 Answer 41 needs the month's settled cost and open exposure before any paid Azure step. Neither could be read without compute. Two Azure Cost Management month-to-date queries, both free REST reads, returned 429 Too Many Requests: one in Stage A at 02:13Z and the one retry arq released at 02:19Z on 2026-12-19. The second response asked for a 28-second wait. The Databricks system billing tables need a running warehouse. The project has an account-level profile (`DATABRICKS_ACCOUNT_PROFILE`), and the account billable-usage API is a free read if that identity is an account admin. Nobody has tried it yet. Gateway and model serving usage sit in the same unread sources. Paid Azure steps stay on hold until the figure is known. **Recommendation:** Give the month-to-date Azure Databricks figure from the portal. Otherwise approve one of these: (a) one account billable-usage read with the account profile, free; (b) up to three Cost Management reads that honor the retry-after header, free; (c) one read of `system.billing.usage` on warehouse 581c0f2b3ff0030c, about $0.50.
 
+**Update 2026-12-19:** arq released option (a). It failed before any request, because the account profile's databricks-cli login has no token ("A new account login is needed"). Admin status is still unknown. To retry (a), run `! databricks auth login -p <the DATABRICKS_ACCOUNT_PROFILE profile>` yourself, then say so. Giving the portal figure still works too.
+
 **Answer:**
 
 ## Q10. PUBLIC holds Snowflake CORTEX_USER. Revoke it, or accept it as a known limit?
@@ -96,5 +98,20 @@ Answer 41 needs settled cost and open exposure before any paid Snowflake step. F
 ## Q12. The Azure reader would inherit CREATE rights in the workspace default catalog. How should we handle it?
 
 Every account principal, including a new service principal, is in `account users`. On 2026-12-19 a metadata read showed that `account users` holds USE CATALOG on the workspace default catalog `partner_demo_workspace_v2`. On its `default` schema it also holds USE SCHEMA, CREATE TABLE, CREATE VOLUME, CREATE FUNCTION, CREATE MODEL and CREATE MATERIALIZED VIEW. Once the Q1 reader has use of warehouse 581c0f2b3ff0030c, its credential could create objects there. The agent's SQL guard refuses writes, but the reader credential itself is not read-only, and answer 45 asks for read-only access. No agent will revoke these grants. They are shared, and the rule is that only you change them. **Recommendation:** Pick one. (a) Accept it as a known limit, because the agent's SQL path refuses every write and TableScope limits it to the four tables. (b) Revoke the CREATE rights on `partner_demo_workspace_v2.default` from `account users` yourself, if nothing else depends on them. (c) Run the Azure leg without the reader, which drops the dedicated-reader design.
+
+**Answer:**
+
+## Q13. The Azure reader can probably call every pay-per-token model. Accept client-side blocking, or restrict access yourself?
+
+From buq's research and bldz's reads on 2026-12-19, with nothing changed. The 25 Azure serving endpoints are all `databricks-*` pay-per-token system endpoints, including `databricks-claude-opus-5-5`, the one the demo answers with. Their permission lists cannot be read: `get_permissions` refuses them because they have no endpoint id. The Databricks docs say every user holds EXECUTE on `system.ai` by default. The operator could not read the effective grants on `system.ai` (PermissionDenied). The new reader service principal joins `account users` automatically. So the reader can very likely call these models from SQL with `ai_query`, a paid call, and no server-side read can prove it cannot.
+
+Under DEMO.2 the reader should hold no model access at all. The Gateway caller is your own profile. On the client side, `sql_guard` refuses `ai_*` and `vector_search` calls, `TableScope` refuses unknown calls, and the AI fence refuses AI functions. The server does not enforce any of that.
+
+**Options:**
+
+- (a) Accept client-side blocking as a known limit for the Azure leg, the same as Q10 (a) for Snowflake. SLICE.4 still checks, as the reader, each endpoint's `permission_level` and records the result.
+- (b) Restrict pay-per-token access yourself, for example by revoking EXECUTE on `system.ai` from `account users`. The docs say this is enforced only on accounts already enrolled. It changes access for every user in the workspace.
+
+**Recommendation:** (a), for the same reason as Q10: (b) changes shared access that other work may use.
 
 **Answer:**
