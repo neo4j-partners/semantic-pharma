@@ -53,3 +53,9 @@ buq left `CLAUDE.md` unchanged, because a change asked for by another agent need
 They are uncommitted in the main checkout. They hold the PyArrow pin and the run-folder docs. A changed `pyproject.toml` or `uv.lock` can affect every test, so `changed_checks.py` stops with exit 3 and "full suite needed: run in CI". Until those changes are committed, the script cannot run checks in this checkout. Agents do not commit your work. **Recommendation:** Commit them, or tell us to run builders in a separate worktree.
 
 **Answer:** An agent commits them. Done in c8b3f63f.
+
+## Q9. What has the Azure Databricks workspace cost so far this month?
+
+Answer 41 needs the month's settled cost and open exposure before any paid Azure step. Stage A could not read it without compute. The one Azure Cost Management query, a free REST read, returned 429 Too Many Requests, and Stage A allows no retry. The Databricks system billing tables need a running warehouse. The account billable-usage API needs an account-level profile, which this project does not have. Gateway and model serving usage sit in the same unread sources. **Recommendation:** Let bldz repeat the free Cost Management read once in Stage B, before any compute. If it fails again, give the month-to-date Azure Databricks figure from the portal, or approve one read of `system.billing.usage` on warehouse 581c0f2b3ff0030c, about $0.50.
+
+**Answer:**
