@@ -781,24 +781,14 @@ def check_access(
     refused_errors: tuple[type[Exception], ...],
     log: Log,
 ) -> tuple[AccessCheck, ...]:
-    """Four counts that must match the slice, then two reads that must fail.
+    """Two reads that must fail, then four counts that must match the slice.
 
-    A refused read must fail with a permission error class. Any other error
-    stops the step, because the check would not show what it claims.
+    The refusals come first, so the same session then shows the reader can
+    read: a refusal cannot come from a session that reads nothing. A refused
+    read must fail with a permission error class. Any other error stops the
+    step, because the check would not show what it claims.
     """
     checks: list[AccessCheck] = []
-    for table, _ in slice_.files():
-        cursor.execute(count_statement(table.fq_name))
-        rows = cursor.fetchmany(2)
-        count = rows[0][0] if len(rows) == 1 and len(rows[0]) == 1 else None
-        if type(count) is not int:
-            raise InfraError(f"count(*) on {table.fq_name} returned no single number")
-        check = AccessCheck(
-            table.fq_name, "allowed", "allowed", count == table.row_count
-        )
-        verdict = "match" if check.ok else "mismatch"
-        log(f"access {table.fq_name} allowed count {verdict}")
-        checks.append(check)
     for fq_name in REFUSED_TABLES:
         try:
             cursor.execute(probe_statement(fq_name))
@@ -814,6 +804,18 @@ def check_access(
             outcome = "allowed"
         log(f"access {fq_name} {outcome} (expected refused)")
         checks.append(AccessCheck(fq_name, "refused", outcome, None))
+    for table, _ in slice_.files():
+        cursor.execute(count_statement(table.fq_name))
+        rows = cursor.fetchmany(2)
+        count = rows[0][0] if len(rows) == 1 and len(rows[0]) == 1 else None
+        if type(count) is not int:
+            raise InfraError(f"count(*) on {table.fq_name} returned no single number")
+        check = AccessCheck(
+            table.fq_name, "allowed", "allowed", count == table.row_count
+        )
+        verdict = "match" if check.ok else "mismatch"
+        log(f"access {table.fq_name} allowed count {verdict}")
+        checks.append(check)
     return tuple(checks)
 
 

@@ -141,6 +141,8 @@ Rates: Azure Premium Serverless SQL at $0.70 per DBU and 4 DBU per hour for 2X-S
 
 The Azure figures assume a demonstrated maximum window per step and add the full ten-minute auto-stop tail ($0.47) unless the step ends with a confirmed `warehouses.stop`. The Snowflake figures use the readiness assumption of 120 extra seconds per statement for start, idle and suspend, as if every statement resumed the warehouse. Each maximum includes a failed step and its shutdown.
 
+**Known limit of the Stage B stop.** A Stage B step stops the bench warehouse `581c0f2b3ff0030c` only when the operator created it and the query history shows no open statement on it. Otherwise it skips the stop and counts the tail. The script reads that history as the operator. It shows other users' statements only if the operator's `CAN_MANAGE` on the bench warehouse gives it every user's query history, which is unverified. If it does not, the stop could end another user's running statement on the bench warehouse.
+
 | Step | Azure maximum additional cost | Snowflake maximum additional cost |
 | --- | --- | --- |
 | Q39 target checks, metadata only | $0 compute | $0 warehouse; cloud services unpriced |

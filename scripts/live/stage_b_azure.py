@@ -16,8 +16,10 @@ never prompts. The logic lives in pharma_eval.warehouse.stage_b_azure.
 Every step prints one line per action, ``<UTC time> stageB-azure <line>``, then
 one JSON summary with no row values, secrets or client ids. Exit 0 means the
 step ran and passed; 1 means it ran and failed a check; 2 means it stopped,
-including on a Databricks SQL or SDK error; 3 means an unexpected error, with
-its traceback. After 2 or 3 a reservation may be open: read the log.
+including on a Databricks SQL or SDK error or an unexpected error. An
+unexpected error prints its class and the traceback frames, never its message,
+which can quote rows or SQL. After 2 a reservation may be open on purpose:
+read the log.
 """
 
 from __future__ import annotations
@@ -168,10 +170,15 @@ def main(argv: list[str] | None = None) -> int:
     except SERVICE_ERRORS as exc:
         _log(f"{args.step} stopped: {type(exc).__name__} [{_error_class(exc)}]")
         return 2
-    except Exception as exc:  # noqa: BLE001 - logged, traceback kept, exit 3.
-        _log(f"{args.step} stopped on an unexpected {type(exc).__name__}")
-        traceback.print_exc()
-        return 3
+    except Exception as exc:  # noqa: BLE001 - class and frames logged, exit 2.
+        name = type(exc).__name__
+        _log(
+            f"{args.step} stopped on an unexpected {name}; a reservation, if made, "
+            "is left open on purpose; read the log"
+        )
+        frames = "".join(traceback.format_tb(exc.__traceback__))
+        print(f"Traceback (most recent call last):\n{frames}{name}", file=sys.stderr)
+        return 2
     print(json.dumps(summary, default=str, indent=2), flush=True)
     passed = bool(summary["passed"])
     _log(f"{args.step} {'passed' if passed else 'FAILED a check'}")

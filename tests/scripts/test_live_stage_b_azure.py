@@ -150,18 +150,26 @@ def test_a_databricks_error_stops_with_only_its_class_logged(  # noqa: PLR0913, 
     assert "row 42" not in out + err
 
 
-def test_an_unexpected_error_exits_3_with_its_traceback(
+def test_an_unexpected_error_exits_2_with_its_class_and_frames_only(
     script: ModuleType,
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(script, "_run", _raising(KeyError("boom")))
+    marker = "MARKER-row-42-select-secret"
+    monkeypatch.setattr(script, "_run", _raising(RuntimeError(marker)))
     code = script.main([str(a) for a in _base("reuse", tmp_path)])
     out, err = capsys.readouterr()
-    assert code == 3
-    assert "stageB-azure reuse stopped on an unexpected KeyError" in out
-    assert "Traceback" in err
+    assert code == 2
+    assert (
+        "stageB-azure reuse stopped on an unexpected RuntimeError; a reservation, "
+        "if made, is left open on purpose; read the log"
+    ) in out
+    assert "Traceback (most recent call last):" in err
+    assert 'File "' in err
+    assert err.rstrip().endswith("RuntimeError")
+    assert marker not in out
+    assert marker not in err
 
 
 def test_access_reads_the_reader_id_before_the_ledger(

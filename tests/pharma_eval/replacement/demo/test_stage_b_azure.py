@@ -962,11 +962,11 @@ def test_access_passes_four_reads_and_two_refusals(
     result = sb.run_access(rig.ports, slice_, (RefusedError,), READER)
     assert result.isolated
     assert [(c.fq_name, c.expected, c.outcome) for c in result.checks] == [
-        *((t, "allowed", "allowed") for t in SLICE_TABLES),
         ("pharma_demo.core.account", "refused", "refused"),
         ("pharma_demo.mart.pyr_shr_wk", "refused", "refused"),
+        *((t, "allowed", "allowed") for t in SLICE_TABLES),
     ]
-    assert rig.cursor.executed[4] == (
+    assert rig.cursor.executed[0] == (
         "SELECT 1 FROM `pharma_demo`.`core`.`account` LIMIT 1"
     )
     assert result.spend.settled_micros == sb.ACCESS_BOUND_MICROS
@@ -979,6 +979,27 @@ def test_access_passes_four_reads_and_two_refusals(
         "access pharma_demo.core.account exists, as read by the operator",
         "access pharma_demo.mart.pyr_shr_wk exists, as read by the operator",
         f"access reserved micros={sb.ACCESS_BOUND_MICROS}",
+    ]
+
+
+def test_access_runs_the_two_refusals_before_the_four_counts_in_one_session(
+    slice_: VerifiedSlice, ledger: Ledger
+) -> None:
+    rig = _rig(ledger, _access_results())
+    sb.run_access(rig.ports, slice_, (RefusedError,), READER)
+    assert rig.cursor.executed == [
+        *(sb.probe_statement(t) for t in sb.REFUSED_TABLES),
+        *(sb.count_statement(t) for t in SLICE_TABLES),
+    ]
+    assert len(rig.connects) == 1
+    reads = [
+        line
+        for line in rig.lines
+        if line.endswith("(expected refused)") or " allowed count " in line
+    ]
+    assert reads == [
+        *(f"access {t} refused (expected refused)" for t in sb.REFUSED_TABLES),
+        *(f"access {t} allowed count match" for t in SLICE_TABLES),
     ]
 
 
@@ -1013,8 +1034,8 @@ def test_a_read_that_should_be_refused_but_runs_fails_isolation(
     )
     result = sb.run_access(rig.ports, slice_, (RefusedError,), READER)
     assert not result.isolated
-    assert result.checks[4].outcome == "allowed"
-    assert result.checks[5].outcome == "refused"
+    assert result.checks[0].outcome == "allowed"
+    assert result.checks[1].outcome == "refused"
 
 
 def test_a_count_mismatch_fails_isolation(
@@ -1023,7 +1044,7 @@ def test_a_count_mismatch_fails_isolation(
     rig = _rig(ledger, _access_results(counts=[3, 2, 2, 4]))
     result = sb.run_access(rig.ports, slice_, (RefusedError,), READER)
     assert not result.isolated
-    assert result.checks[3].count_match is False
+    assert result.checks[5].count_match is False
 
 
 @pytest.mark.parametrize(
