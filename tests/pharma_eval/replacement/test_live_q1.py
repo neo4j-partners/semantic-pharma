@@ -674,6 +674,31 @@ def test_a_failed_preflight_sends_nothing(store: Path) -> None:
     assert record == saved(store, record)
 
 
+@pytest.mark.parametrize("platform", list(DATABASES))
+def test_another_open_failure_writes_a_record_then_raises(
+    store: Path, platform: Platform
+) -> None:
+    """A classified connect failure is kept in the audit trail, not swallowed."""
+    leg = make_leg(
+        platform,
+        [tool_call("run_sql"), text(ANSWER)],
+        fail_open=SqlExecutionError("connect refused"),
+    )
+    with pytest.raises(SqlExecutionError, match="connect refused"):
+        leg.run(store)
+    assert leg.log == ["open", "close"]
+    assert leg.gateway.bodies == []
+    (path,) = (store / "records").iterdir()
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    record = live_q1.LiveRecord.model_validate_json(path.read_bytes())
+    assert record.platform == platform.value
+    assert record.status == "failed"
+    assert record.error == "SqlExecutionError"
+    assert record.model_requests == 0
+    assert record.statements == ()
+    assert record.trace_id is None
+
+
 def test_unknown_prices_give_no_estimate(store: Path) -> None:
     leg = make_leg(Platform.DATABRICKS, [tool_call("run_sql"), text(ANSWER)])
     record = leg.run(store, prices=None)

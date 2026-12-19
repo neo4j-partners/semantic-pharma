@@ -52,6 +52,22 @@ The run signs in as the new service principal through configuration alone, with 
 
 The run passes `run_role="PHARMA_Q1_MARKET_ACCESS"`, and the MARKET_ACCESS principal's Snowflake credentials name that role and the new user's keys. `SHOW GRANTS TO ROLE PHARMA_Q1_MARKET_ACCESS` must list only the grants above. The reader user keeps `DEFAULT_SECONDARY_ROLES = ()`. The demo backend still runs `USE SECONDARY ROLES NONE` and checks `CURRENT_ROLE()` and `CURRENT_SECONDARY_ROLES()` before the task statement.
 
+## Function and integration grants, checked in SLICE.4
+
+**The grants are the control that stops a call out of the warehouse, not a list of function names.** A user-defined function such as Snowflake `http_request`, backed by an external access integration, can reach the network from a plain `SELECT`. Its name can be anything, so neither `sql_guard.check_read_only` nor TableScope can list every such name. The reader identity must hold no grant that lets it call code.
+
+- **Snowflake.** The reader role `PHARMA_Q1_MARKET_ACCESS`, and `PUBLIC` as it reaches that role, hold no `USAGE` on any function, procedure or external access integration. They also hold no role or database role, because a role carries its own grants.
+- **Azure Databricks.** The reader service principal, and every group it belongs to with `account users` included, hold no `EXECUTE` on the Q1 catalog, its four schemas or any function in them. They also hold no `USE_CONNECTION` and no other grant on an external connection.
+
+**SLICE.4 checks this as the reader before any inference.** The check reads grants as rows and passes them to `check_reader_grants` in [demo.py](../../src/pharma_eval/warehouse/demo.py) as typed `GrantRow` values. The check uses an allow list by object type: on Snowflake `USAGE` on a database, schema or warehouse and `SELECT` on a table, and on Databricks `USE_CATALOG`, `USE_SCHEMA` and `SELECT` on a table. Any other grant raises `GrantScopeError`, which names each grant and who holds it, and the run ends.
+
+- **Snowflake rows** come from `SHOW GRANTS TO ROLE PHARMA_Q1_MARKET_ACCESS` and `SHOW GRANTS TO ROLE PUBLIC`, read as rows, never as text: `privilege`, `granted_on`, `name` and `grantee_name`. These are cloud-services metadata reads with no warehouse compute.
+- **Databricks rows** come from the Unity Catalog grants API (`grants.get_effective`) for the catalog, the four schemas and the four tables. The API is read for the reader and for each of its groups, `account users` included. `functions.list` on the four schemas and `connections.list` must also return nothing visible to the reader. These are REST reads with no warehouse compute.
+
+**Stop condition: a refused grant on a shared identity.** If the check refuses a grant held by `PUBLIC` or `account users`, SLICE.4 stops before inference and records the grant `GrantScopeError` names. Ryan decides what happens next. Answer 45 says pre-existing grants stay intact, so the run never revokes them. One known case is the Snowflake default `USAGE` on `DATABASE_ROLE SNOWFLAKE.CORTEX_USER` held by `PUBLIC`, which lets any role call paid Cortex functions. If SLICE.4 finds it, the step stops and names that grant.
+
+**TableScope backs this up in the client.** It refuses a qualified function call, such as `SNOWFLAKE.CORTEX.COMPLETE(...)` or `MYDB.MYSCH.fn(...)`, and any call the parser does not know as built in, such as `http_request(...)` or `ai_gen(...)`. The refusal names the function. Two built-ins the parser does not know are allowed, unqualified and unquoted only: Snowflake `RATIO_TO_REPORT`, a natural way to compute a share, and Databricks `make_date`. Any other built-in the parser does not know is refused too, which costs that attempt but sends no statement. The list grows only when a probe shows a real built-in being refused. An unquoted word that is not ASCII is refused as well, because the parser would read a look-alike such as `ſum`, with a long s, as `SUM` while the warehouse receives another name. A quoted name used as a call, such as `"sum"(a)` or `` `sum`(a) ``, is refused even with a comment or line break before the bracket. In Snowflake a quoted name is exact and can name a UDF, while the parser may read it as the built-in.
+
 ## Q39 checks before any write
 
 The Azure checks are metadata reads through the Databricks SDK. Snowflake check 2 is a `SHOW` command sent through the connector, read as rows. It needs no running warehouse and bills only cloud services, expected near $0 but unpriced (see Unpriced items). No text output is parsed.
@@ -119,7 +135,8 @@ Under the round-4 limits each platform gets two answering requests, one SQL subm
 | Bound | Where |
 | --- | --- |
 | One physical task SQL submission per platform. A second call raises `SubmissionSpentError` before any SQL is sent, whether caused by invalid SQL, a second tool call or a lost reply. | `OneSubmission` in demo.py |
-| Reads limited to the four tables. Table functions, `RESULT_SCAN`, lateral views, non-query statements and more than one statement are refused before send. | `TableScope` in demo.py |
+| Reads limited to the four tables. Table functions, `RESULT_SCAN`, lateral views, non-query statements and more than one statement are refused before send. So are qualified function calls and calls to any function the parser does not know as built in, such as `http_request`, and the refusal names the function. | `TableScope` in demo.py |
+| The reader holds only table-reading grants. Any function, procedure, integration, connection, role, database role or `EXECUTE` grant to the reader, `PUBLIC` or a reader group ends the run when SLICE.4 checks the grants. | `check_reader_grants`, `GrantRow` in demo.py, tested with fixture rows in `test_reader_grants.py` |
 | Databricks driver resends off: urllib3 `total`, `connect`, `read`, `status`, `other` and `redirect` all 0, and any client other than Thrift refused. | `pin_no_resend` in demo.py |
 | Snowflake connector resends off with `_no_retry`. A lost reply closes the session and ends the run. | `SnowflakeBackend` in [sql.py](../../src/pharma_eval/warehouse/sql.py) |
 | Snowflake session runs as the one run role with no secondary roles, checked before the task statement. The run role defaults to the persona's role and can be set only to that persona's own four-table reader role, `PHARMA_Q1_<persona>`; any other role, such as `ACCOUNTADMIN`, is refused when the backend is built. A wrong persona, or credentials that name another Snowflake role, are refused before sign-in. The backend exposes the pinned role as `session_role`, which the tool layer checks again before send. | `pin_session_role`, `snowflake_demo_backend(run_role=...)`, `expected_run_roles` in [roles.py](../../src/pharma_settings/roles.py) |
@@ -173,6 +190,7 @@ The offline DEMO.2 and DEMO.3 checks are done. These items need a live step and 
 5. The Q39 target checks on both platforms.
 6. The Gateway server-side limits and the logging and add-on meters on the route.
 7. Before DEMO.4, check whether the Snowflake connector re-posts the task statement after a `SESSION_EXPIRED` (390112) reply. In the connector's `network.py`, that reply renews the session and sends the same body again without `_no_retry`. If it does re-post, decide whether the re-post counts against the limit of one physical SQL submission. `OneSubmission` counts one call from the tool, not posts made inside the driver.
+8. The function and integration grant check on both platforms, as the reader, before inference in SLICE.4. See "Function and integration grants, checked in SLICE.4". A refused grant on `PUBLIC` or `account users` stops the step for Ryan.
 
 ## Cleanup and retention (answer 44)
 

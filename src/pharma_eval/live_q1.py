@@ -457,7 +457,8 @@ def run_leg(leg: LiveLeg, *, store: Path, run_id: str, attempt_id: str) -> LiveR
 
     The caller sets MLFLOW_TRACKING_URI to the store's tracking.db. The backend
     session opens once before the first model request: a failed preflight ends
-    the attempt with no model request and no SQL.
+    the attempt with no model request and no SQL. Any other open failure
+    writes a "failed" record and is then raised.
     """
     store = store.absolute()
     path = _check(leg, store, run_id, attempt_id)
@@ -489,6 +490,9 @@ def run_leg(leg: LiveLeg, *, store: Path, run_id: str, attempt_id: str) -> LiveR
     attempt: AttemptResult | None = None
     status: AttemptStatus
     error = None
+    # Any other open failure is recorded first, then raised once the record
+    # is saved, so the audit trail keeps it.
+    open_failure: Exception | None = None
     backend = leg.open_backend()
     try:
         if backend.platform is not leg.platform:
@@ -513,6 +517,8 @@ def run_leg(leg: LiveLeg, *, store: Path, run_id: str, attempt_id: str) -> LiveR
             backend.open(leg.principal, TIMEOUT_S)
         except InfraError as exc:
             status, error = "infra_error", type(exc).__name__
+        except Exception as exc:  # noqa: BLE001 - recorded below, then re-raised
+            status, error, open_failure = "failed", type(exc).__name__, exc
         else:
             with SqliteSaver.from_conn_string(str(checkpoints)) as saver:
                 agent = build_agent(
@@ -544,8 +550,6 @@ def run_leg(leg: LiveLeg, *, store: Path, run_id: str, attempt_id: str) -> LiveR
         backend.close()
     elapsed = time.monotonic() - clock
     input_tokens, output_tokens = _tokens(attempt)
-    prices = leg.model.prices
-    settings = leg.model.settings
     record = LiveRecord(
         label=LABEL,
         comparison_id=leg.comparison_id,
@@ -564,17 +568,7 @@ def run_leg(leg: LiveLeg, *, store: Path, run_id: str, attempt_id: str) -> LiveR
         prompt_sha256=hashlib.sha256(prompt.encode()).hexdigest(),
         tools=tuple(tool.name for tool in inputs.tools),
         tools_digest=inputs.tools_digest,
-        model=ModelRecord(
-            base_url=settings.base_url,
-            model=settings.model,
-            max_output_tokens=settings.max_output_tokens,
-            timeout_s=settings.timeout_s,
-            reasoning_effort=settings.reasoning_effort,
-            forced_tool_choice=settings.forced_tool_choice,
-            native_structured_output=settings.native_structured_output,
-            digest=leg.model.digest,
-            served_revision=leg.model.served_revision,
-        ),
+        model=_model_record(leg.model),
         limits=Limits(),
         scoring="manual",
         extraction_requests=0,
@@ -587,9 +581,7 @@ def run_leg(leg: LiveLeg, *, store: Path, run_id: str, attempt_id: str) -> LiveR
         model_requests=requests,
         input_tokens=input_tokens,
         output_tokens=output_tokens,
-        estimated_model_usd=None
-        if prices is None or input_tokens is None or output_tokens is None
-        else prices.estimate(input_tokens, output_tokens),
+        estimated_model_usd=_estimate(leg.model.prices, input_tokens, output_tokens),
         statements=_statements(attempt),
         trace_id=None if attempt is None else attempt.trace_id,
         mlflow_experiment_id=experiment.experiment_id,
@@ -597,15 +589,44 @@ def run_leg(leg: LiveLeg, *, store: Path, run_id: str, attempt_id: str) -> LiveR
     # The record, with its charge, is saved before the trace tags, so a failed
     # tag write cannot lose it.
     _write(path, record)
+    if open_failure is not None:
+        raise open_failure
     if attempt is not None:
-        client = mlflow.MlflowClient()
-        for key, value in {
-            "comparison_id": leg.comparison_id,
-            "platform": leg.platform.value,
-            "label": LABEL,
-            "scoring": "manual",
-            "extraction_requests": "0",
-            "prompt_revision": PROMPT_REVISION,
-        }.items():
-            client.set_trace_tag(attempt.trace_id, key, value)
+        _tag_trace(attempt.trace_id, leg)
     return record
+
+
+def _estimate(
+    prices: TokenPrices | None, input_tokens: int | None, output_tokens: int | None
+) -> float | None:
+    if prices is None or input_tokens is None or output_tokens is None:
+        return None
+    return prices.estimate(input_tokens, output_tokens)
+
+
+def _model_record(model: LiveModel) -> ModelRecord:
+    settings = model.settings
+    return ModelRecord(
+        base_url=settings.base_url,
+        model=settings.model,
+        max_output_tokens=settings.max_output_tokens,
+        timeout_s=settings.timeout_s,
+        reasoning_effort=settings.reasoning_effort,
+        forced_tool_choice=settings.forced_tool_choice,
+        native_structured_output=settings.native_structured_output,
+        digest=model.digest,
+        served_revision=model.served_revision,
+    )
+
+
+def _tag_trace(trace_id: str, leg: LiveLeg) -> None:
+    client = mlflow.MlflowClient()
+    for key, value in {
+        "comparison_id": leg.comparison_id,
+        "platform": leg.platform.value,
+        "label": LABEL,
+        "scoring": "manual",
+        "extraction_requests": "0",
+        "prompt_revision": PROMPT_REVISION,
+    }.items():
+        client.set_trace_tag(trace_id, key, value)

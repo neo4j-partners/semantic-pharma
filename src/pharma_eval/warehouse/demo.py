@@ -29,7 +29,8 @@ from databricks.sql.auth.retry import DatabricksRetryPolicy
 from databricks.sql.backend.thrift_backend import ThriftDatabricksClient
 from pydantic import BaseModel, ConfigDict, ValidationError
 from snowflake.connector import errors as sf
-from sqlglot import exp
+from sqlglot import TokenType, exp
+from sqlglot.dialects.dialect import Dialect
 
 from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse.errors import InfraError, infra_error
@@ -64,6 +65,13 @@ _DIALECTS: Mapping[Platform, Literal["databricks", "snowflake"]] = {
     Platform.DATABRICKS: "databricks",
     Platform.SNOWFLAKE: "snowflake",
 }
+# Real built-ins that sqlglot parses as unknown functions, which TableScope
+# would otherwise refuse. Each is allowed only unqualified and unquoted, in any
+# case. The list grows only when a probe shows a real built-in being refused.
+_UNPARSED_BUILT_INS: Mapping[Platform, frozenset[str]] = {
+    Platform.DATABRICKS: frozenset({"MAKE_DATE"}),
+    Platform.SNOWFLAKE: frozenset({"RATIO_TO_REPORT"}),
+}
 # Every counter of the driver's urllib3 retry policy. At zero, any further
 # attempt raises MaxRetryError instead of sending the request again.
 _RETRY_COUNTERS = ("total", "connect", "read", "other", "status", "redirect")
@@ -89,7 +97,7 @@ class TableScope:
 
     Defense in depth, not the boundary: a statement that names no table, such
     as SELECT current_metastore(), passes. The reader's grants are the
-    boundary.
+    boundary, checked by check_reader_grants.
     """
 
     platform: Platform
@@ -121,12 +129,69 @@ class TableScope:
             return part.name.lower()
         return part.name if part.quoted else part.name.upper()
 
+    def _check_calls(self, tree: exp.Query) -> None:
+        """Refuse a qualified call or one the parser cannot name as built in.
+
+        A user-defined function, such as http_request through an external
+        access integration or SNOWFLAKE.CORTEX.COMPLETE, can reach the network
+        or a paid model. Its name can be anything, so only the built-ins the
+        parser knows, and the few in _UNPARSED_BUILT_INS, are allowed. Another
+        built-in it does not know is refused too. A quoted name is refused,
+        because in Snowflake a quoted name can be a different function.
+        """
+        for dot in tree.find_all(exp.Dot):
+            if isinstance(dot.expression, exp.Func):
+                name = f"{dot.this.sql(dialect=self.dialect)}.{dot.expression.name}"
+                raise ScopeError(f"the demo calls no qualified function, not {name}")
+        known = _UNPARSED_BUILT_INS[self.platform]
+        for call in tree.find_all(exp.Anonymous):
+            # Only ASCII names match: Unicode case mapping turns look-alikes
+            # such as a dotless i or a long s into I or S.
+            name = call.name
+            if isinstance(call.this, str) and name.isascii() and name.upper() in known:
+                continue
+            raise ScopeError(f"the demo calls only built-in functions, not {call.name}")
+
+    def _check_words(self, sql: str) -> None:
+        """Refuse an unquoted word that is not ASCII.
+
+        The parser maps names to built-ins through Unicode case mapping, so
+        a look-alike such as \u017fum, with a long s, would read as SUM while
+        the warehouse receives another name. Unquoted names on both platforms
+        are ASCII, so this refuses no real statement. Strings and quoted names
+        may hold any text, but a quoted name may not be called, as in "sum"(a).
+        """
+        try:
+            tokens = Dialect.get_or_raise(self.dialect).tokenize(sql)
+        except sqlglot.errors.SqlglotError as exc:
+            raise ScopeError("the statement could not be read") from exc
+        for token, after in zip(tokens, [*tokens[1:], None], strict=True):
+            # A quoted name used as a call. The parser may read "sum"(a) as
+            # SUM, but in Snowflake a quoted name is exact and can be a UDF.
+            if (
+                token.token_type is TokenType.IDENTIFIER
+                and after is not None
+                and after.token_type is TokenType.L_PAREN
+            ):
+                raise ScopeError(
+                    f"the demo calls no function by a quoted name, not {token.text}"
+                )
+            if token.token_type in (TokenType.STRING, TokenType.IDENTIFIER):
+                continue
+            if not token.text.isascii():
+                raise ScopeError(
+                    f"the demo reads only ASCII words outside quotes, not {token.text}"
+                )
+
     def tables_in(self, sql: str) -> frozenset[str]:
         """Every table the one read-only statement names, fully qualified.
 
         A name a CTE defines is not a table. A table function, a lateral
-        source or a name that is not three plain parts is refused.
+        source, a name that is not three plain parts, a qualified function
+        call, a function the parser does not know as built in or an unquoted
+        word that is not ASCII is refused.
         """
+        self._check_words(sql)
         try:
             statements = [s for s in sqlglot.parse(sql, read=self.dialect) if s]
         except sqlglot.errors.SqlglotError as exc:
@@ -138,6 +203,7 @@ class TableScope:
             raise ScopeError("only a query may be sent")
         if any(tree.find_all(exp.UDTF)):
             raise ScopeError("table functions may not be read")
+        self._check_calls(tree)
         ctes = {cte.alias_or_name.lower() for cte in tree.find_all(exp.CTE)}
         found: set[str] = set()
         for table in tree.find_all(exp.Table):
@@ -461,3 +527,73 @@ def snowflake_demo_backend(
         session_role=name,
         no_retry=True,
     )
+
+
+class GrantRow(BaseModel):
+    """One grant a reader identity holds, as the platform lists it.
+
+    On Snowflake a row of SHOW GRANTS TO ROLE: privilege, granted_on, name and
+    grantee_name. On Databricks one effective privilege from the Unity Catalog
+    grants API: the privilege, the securable type where it was granted, its
+    full name and the principal.
+    """
+
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    grantee: str
+    privilege: str
+    on_type: str
+    on_name: str
+
+
+class GrantScopeError(InfraError):
+    """The reader can do more than read the four tables. The run ends here."""
+
+
+# The only grants a four-table reader needs, as (privilege, object type). Any
+# other grant is refused, whatever its name: a function, procedure, external
+# access integration, connection, model, service, role or database role can
+# each run code or reach the network, and their names can be anything.
+READER_GRANTS: Mapping[Platform, frozenset[tuple[str, str]]] = {
+    Platform.SNOWFLAKE: frozenset(
+        {
+            ("USAGE", "DATABASE"),
+            ("USAGE", "SCHEMA"),
+            ("USAGE", "WAREHOUSE"),
+            ("SELECT", "TABLE"),
+        }
+    ),
+    Platform.DATABRICKS: frozenset(
+        {
+            ("USE_CATALOG", "CATALOG"),
+            ("USE_SCHEMA", "SCHEMA"),
+            ("SELECT", "TABLE"),
+        }
+    ),
+}
+
+
+def _grant_key(word: str) -> str:
+    return "_".join(word.upper().split())
+
+
+def check_reader_grants(platform: Platform, rows: list[GrantRow]) -> None:
+    """Raise GrantScopeError unless every grant is one a table reader needs.
+
+    Pass the rows of every identity whose grants reach the reader: on
+    Snowflake the reader role and PUBLIC, on Databricks the reader service
+    principal and each of its groups, account users included. The error names
+    every refused grant.
+    """
+    allowed = READER_GRANTS[platform]
+    refused = [
+        row
+        for row in rows
+        if (_grant_key(row.privilege), _grant_key(row.on_type)) not in allowed
+    ]
+    if refused:
+        names = "; ".join(
+            f"{row.grantee} holds {row.privilege} on {row.on_type} {row.on_name}"
+            for row in refused
+        )
+        raise GrantScopeError(f"the reader may only read tables, but {names}")
