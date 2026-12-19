@@ -214,7 +214,7 @@ The offline DEMO.2 and DEMO.3 checks are done. These items need a live step and 
 4. The Snowflake data snapshot and the eight Q1 reference facts on the isolated SLICE.3 target, in SLICE.4.
 5. The Q39 target checks on both platforms.
 6. The Gateway server-side limits and the logging and add-on meters on the route.
-7. Before DEMO.4, check whether the Snowflake connector re-posts the task statement after a `SESSION_EXPIRED` (390112) reply. In the connector's `network.py`, that reply renews the session and sends the same body again without `_no_retry`. If it does re-post, decide whether the re-post counts against the limit of one physical SQL submission. `OneSubmission` counts one call from the tool, not posts made inside the driver.
+7. **Answered:** On a 390112 reply, `snowflake_connect` now stops the run with `SessionRenewalStop`, so the connector re-posts nothing (commit 46b2eb99).
 8. The function and integration grant check on both platforms, as the reader, before inference in SLICE.4. See "Function and integration grants, checked in SLICE.4". A refused grant on `PUBLIC` or `account users` stops the step for Ryan.
 9. The serving endpoint check on Databricks, as the reader, before inference in SLICE.4. See "Serving endpoint permissions, checked in SLICE.4". Broad access to any endpoint stops the step for Ryan.
 
