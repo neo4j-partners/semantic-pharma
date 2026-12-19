@@ -172,6 +172,7 @@ The offline DEMO.2 and DEMO.3 checks are done. These items need a live step and 
 4. The Snowflake data snapshot and the eight Q1 reference facts on the isolated SLICE.3 target, in SLICE.4.
 5. The Q39 target checks on both platforms.
 6. The Gateway server-side limits and the logging and add-on meters on the route.
+7. Before DEMO.4, check whether the Snowflake connector re-posts the task statement after a `SESSION_EXPIRED` (390112) reply. In the connector's `network.py`, that reply renews the session and sends the same body again without `_no_retry`. If it does re-post, decide whether the re-post counts against the limit of one physical SQL submission. `OneSubmission` counts one call from the tool, not posts made inside the driver.
 
 ## Cleanup and retention (answer 44)
 
