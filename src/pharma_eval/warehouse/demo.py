@@ -40,6 +40,7 @@ from pharma_eval.warehouse.sql import (
     DbApiBackend,
     DbApiConnection,
     QueryResult,
+    SessionRenewalStop,
     SnowflakeBackend,
     SqlExecutionError,
     snowflake_connect,
@@ -493,7 +494,7 @@ def pin_session_role(conn: DbApiConnection, role: str) -> None:
             cursor.execute(DROP_SECONDARY_ROLES)
             cursor.execute(CHECK_SESSION_ROLES)
             rows = cursor.fetchmany(2)
-    except sf.Error as exc:
+    except (sf.Error, SessionRenewalStop) as exc:
         conn.close()
         raise infra_error("Snowflake role check", exc) from exc
     if (problem := _role_problem(rows, role)) is not None:
@@ -533,7 +534,7 @@ def snowflake_demo_backend(
                 f"the demo signs in as {name} for {role.value} only, "
                 f"not as {principal.name}"
             )
-        conn = snowflake_connect(credentials, endpoint, timeout_s)
+        conn = snowflake_connect(credentials, endpoint, timeout_s, stop_on_renewal=True)
         pin_session_role(conn, name)
         return conn
 

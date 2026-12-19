@@ -19,6 +19,7 @@ from snowflake.connector.network import (
 )
 
 from pharma_eval.warehouse.config import ConfigError
+from pharma_eval.warehouse.demo import pin_session_role
 from pharma_eval.warehouse.errors import InfraError
 from pharma_eval.warehouse.principals import (
     Principal,
@@ -75,7 +76,6 @@ class FakeConnection:
     error: BaseException | None = None
     closed: bool = False
     executed: list[tuple[str, tuple[object, ...]]] = field(default_factory=list)
-    rest: SimpleNamespace = field(default_factory=SimpleNamespace)
 
     def cursor(self) -> FakeCursor:
         return FakeCursor(self.rows, self.error, self.executed)
@@ -379,7 +379,7 @@ def no_retry_backend() -> SnowflakeBackend:
     return SnowflakeBackend(
         platform=Platform.SNOWFLAKE,
         connect=lambda principal, timeout_s: snowflake_connect(
-            CREDENTIALS, ENDPOINT, timeout_s
+            CREDENTIALS, ENDPOINT, timeout_s, stop_on_renewal=True
         ),
         driver_errors=(sf.Error,),
         connection_errors=(sf.InterfaceError, sf.OperationalError),
@@ -435,5 +435,39 @@ def test_a_connection_without_its_rest_client_is_closed_and_ends_the_run(
     conn = RestConnection(rest=None)
     monkeypatch.setattr(snowflake.connector, "connect", lambda **_: conn)
     with pytest.raises(InfraError, match="without its REST client"):
-        snowflake_connect(CREDENTIALS, ENDPOINT, 45)
+        snowflake_connect(CREDENTIALS, ENDPOINT, 45, stop_on_renewal=True)
     assert conn.closed
+
+
+def test_the_shared_backend_keeps_the_drivers_own_renewal(
+    key_file: Path, monkeypatch: pytest.MonkeyPatch, sf_principal: Principal
+) -> None:
+    # Only the demo reader stops on 390112. The agent, scoring and preflight
+    # paths connect without stop_on_renewal and renew as the driver does.
+    renewed: list[SnowflakeRestful] = []
+
+    def renew(self: SnowflakeRestful) -> dict[str, bool]:
+        renewed.append(self)
+        return {"success": False}
+
+    monkeypatch.setattr(SnowflakeRestful, "_renew_session", renew)
+    rest, sent = driver_rest([{"code": SESSION_EXPIRED_GS_CODE}])
+    conn = RestConnection(rest)
+    monkeypatch.setattr(snowflake.connector, "connect", lambda **_: conn)
+    snowflake_backend(ENDPOINT).execute("SELECT 1", sf_principal, 1, 5)
+    assert renewed == [rest]
+    assert sent == ["post"]
+
+
+def test_a_renewal_request_while_pinning_the_role_closes_and_ends_the_run(
+    key_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rest, sent = driver_rest([{"code": SESSION_EXPIRED_GS_CODE}])
+    conn = RestConnection(rest)
+    monkeypatch.setattr(snowflake.connector, "connect", lambda **_: conn)
+    snowflake_connect(CREDENTIALS, ENDPOINT, 45, stop_on_renewal=True)
+    with pytest.raises(InfraError, match="Snowflake role check") as raised:
+        pin_session_role(conn, "FIELD_SALES")
+    assert isinstance(raised.value.__cause__, SessionRenewalStop)
+    assert conn.closed
+    assert sent == ["post"]

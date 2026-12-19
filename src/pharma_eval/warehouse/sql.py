@@ -323,14 +323,20 @@ class SessionRenewalStop(Exception):  # noqa: N818 - a stop, not a failure to ha
 
 
 def snowflake_connect(
-    credentials: SnowflakeCredentials, endpoint: SnowflakeEndpoint, timeout_s: int
+    credentials: SnowflakeCredentials,
+    endpoint: SnowflakeEndpoint,
+    timeout_s: int,
+    *,
+    stop_on_renewal: bool = False,
 ) -> DbApiConnection:
     """One snowflake-connector-python connection with key pair auth.
 
     The user and key path come from the environment through credentials.sign_in.
     The role is always set, so the session never runs as the user's default role.
     The key is unencrypted, so the driver reads the file with no passphrase.
-    A 390112 renewal request on this connection ends the run (_stop_on_renewal).
+    With stop_on_renewal, which is for the demo reader alone, a 390112 renewal
+    request on this connection ends the run (_stop_on_renewal). Every other
+    caller keeps the driver's own renewal.
     """
 
     sign_in = credentials.sign_in()
@@ -351,7 +357,8 @@ def snowflake_connect(
         paramstyle="qmark",
         session_parameters={"STATEMENT_TIMEOUT_IN_SECONDS": timeout_s},
     )
-    _stop_on_renewal(conn)
+    if stop_on_renewal:
+        _stop_on_renewal(conn)
     return conn
 
 
@@ -410,8 +417,9 @@ class SnowflakeBackend(DbApiBackend):
     With no_retry the driver's transport retries are off for the first POST of
     each statement. It then reads a lost reply as an empty response and fails
     outside its own error types. A 390112 renewal request would re-send the
-    statement with retries on, so snowflake_connect turns it into a
-    SessionRenewalStop. Any such failure drops the session and ends the run.
+    statement with retries on, so the demo connects with stop_on_renewal and
+    snowflake_connect turns it into a SessionRenewalStop. Any such failure
+    drops the session and ends the run.
     """
 
     # Bound to this connection pool at construction, never switched per query.

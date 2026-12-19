@@ -57,7 +57,7 @@ from pharma_eval.warehouse.principals import (
     SnowflakeCredentials,
     SnowflakeEndpoint,
 )
-from pharma_eval.warehouse.sql import SqlTimeoutError
+from pharma_eval.warehouse.sql import SessionRenewalStop, SqlTimeoutError
 from pharma_settings.roles import Role
 
 USER_KEY = "PHARMA_SF_MARKET_ACCESS_USER"
@@ -186,6 +186,13 @@ def test_the_task_statement_is_sent_without_driver_retries(driver: Driver) -> No
     assert session.executed[-1] == (TASK, {"_no_retry": True})
     # The installed driver still takes the option, so an upgrade cannot drop it.
     assert "_no_retry" in inspect.signature(SnowflakeCursor.execute).parameters
+
+
+def test_a_demo_session_stops_on_a_renewal_request(driver: Driver) -> None:
+    snowflake_demo_backend(ENDPOINT, Role.MARKET_ACCESS).execute(TASK, MARKET, 10, 45)
+    [session] = driver.sessions
+    with pytest.raises(SessionRenewalStop):
+        session.rest._renew_session()
 
 
 @pytest.mark.parametrize(
