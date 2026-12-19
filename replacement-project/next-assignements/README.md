@@ -38,35 +38,35 @@ Initial estimate is **12 h 30 min of effort** across setup and validation (3 h 4
 
 ## Remaining work
 
-Status on 2026-12-19. SLICE.1 and DEMO.1–3 are done offline. On Snowflake, Stage B steps a and b are done and step h is recorded. Nothing has run live on Azure Databricks yet. About **15 to 20 agent hours** remain, over about 2 elapsed days. Ryan's own time is about 30 to 45 minutes. Spend so far is $1.08 of the $10 Snowflake round budget and $0 of the $25 Databricks round budget.
+Status on 2026-12-19. SLICE.1 and DEMO.1–3 are done offline. On Snowflake, Stage B step a is done. Step b is closed by the closure check that rvq accepted. Its run report stays fail, exit 1. Step h is recorded. Nothing has run live on Azure Databricks yet. About **15 to 20 agent hours** remain, over about 2 elapsed days. Ryan's own time is about 30 to 45 minutes. Spend so far is $1.08 of the $10 Snowflake round budget and $0 of the $25 Databricks round budget.
 
 Sizes: XS is under 30 minutes, S is 30 minutes to 2 hours, and M is 2 to 4 hours. Times are agent effort and exclude waiting. arq releases each live task only after rvq accepts the one before it. Each runner writes its log to `runs-local/demo-round/`.
 
 | # | Task | Platform | Owner | Size | Time | Live cost | Status | Starts after |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| R1 | Push and green CI | Both | arq, Ryan approves the push | XS | 15 min plus a 10 min CI run | $0 | rvq accepted 3e849d5b. Five local commits are unpushed. | Ryan's push approval |
+| R1 | Push and green CI | Both | arq, Ryan approves the push | XS | 15 min plus a 10 min CI run | $0 | rvq accepted 3e849d5b. Six local commits are unpushed. | Ryan's push approval |
 | R2 | PHARMA_OPS_SVC runbook | Snowflake | Ryan | XS | 10 min | $0 | Ready. Accepted by rvq. | Nothing |
 | R3 | Fix round for the verify | Snowflake | buq, rvq | S | 30–60 min | $0 | Only if R2 fails | R2 |
-| R4 | Stage B step c | Snowflake | snow, rvq | XS | 15–30 min | $0 | Gate set | R2 with 14 PASS |
+| R4 | Stage B step c | Snowflake | snow, rvq | XS | 15–30 min | Bound $0.81 | Gate set | R2 with 14 PASS |
 | R5 | Step h fixes | Snowflake | buq, rvq | M | 3–4 h | $0 | In progress | Nothing |
 | R6 | Step h rerun | Snowflake | snow, rvq | XS | 15 min | $0 | Waiting | R5 |
 | R7 | exception-rows-q10c.md | Snowflake | buq, Ryan approves | S | 1 h, plus 15–30 min of Ryan's time | $0 | Waiting | R6 |
-| R8 | Stage B steps a–c | Azure Databricks | dbx, rvq | S | 1–2 h | Bound set at release | Script accepted, integrated through 1904c949 | R4 log read by rvq |
+| R8 | Stage B steps a–c | Azure Databricks | dbx, rvq | S | 1–2 h | Bound set at release | Script accepted, integrated through 1904c949 | R4 settled with no open charge, and rvq's separate "leg log read" message |
 | R9 | SLICE.4 parity | Snowflake | snow, rvq | S–M | 1–2 h | Under $0.50 | Reader check integrated | R4 and R7 |
 | R10 | SLICE.4 parity | Azure Databricks | dbx, rvq | S–M | 1–2 h | Bound set at release | Waiting | R8 |
 | R11 | DEMO.4 live run | Azure Databricks | dbx, rvq | M | 2–3 h | Gateway and warehouse, bound set at release | Waiting | R9 and R10 |
-| R12 | DEMO.4 live run | Snowflake | snow, rvq | M | 2–3 h | About $0.14 plus Gateway | Waiting | R11 |
-| R13 | DEMO.5 compare and report | Both | arq, Ryan scores | M | 2–3 h | $0 | Waiting | R11 and R12 |
+| R12 | DEMO.4 live run | Snowflake | snow, rvq | M | 2–3 h | About $0.14 plus Gateway | Waiting | R11 settled, and rvq's separate "leg log read" message |
+| R13 | DEMO.5 compare and report | Both | rvq checks, arq reports | M | 2–3 h | $0 | Waiting | R11 and R12, with both answers saved |
 | R14 | Cleanup after the live runs | Both | buq, arq | S | 1–2 h | $0 | Listed | R13 |
 
-**Critical path:** R5, R6, R7, R9, R11, R12, R13. R2 and R4 run alongside R5. R8 and R10 run while R5 to R7 are in progress.
+**Critical path:** R5, R6, R7, R9, R11, R12, R13. R2 and R4 run alongside R5. R8 and R10 run while R5 to R7 are in progress. No live step on one platform starts while a live step on the other is open. R6 runs between Azure steps and is released like any other step. R9 and R10 never run at the same time.
 
 **Totals:** Snowflake work is about 10 to 14 agent hours, including DEMO.5. Azure Databricks work is about 4 to 7 agent hours.
 
 ### R1 · Push and green CI
 
 - [x] rvq accepted 3e849d5b. It moves the runtime-layer pin for `eval/config/principals-demo.yaml`.
-- [ ] Ryan approves the push of bb77783a through 3e849d5b.
+- [ ] Ryan approves the push of bb77783a through 42f3b9f9, six commits.
 - [ ] arq pushes and starts `ci.yml` on `replacement/langgraph-mlflow`.
 - [ ] arq watches the run and polls at most once every 60 seconds. Every step must pass, including Import contracts and the tests.
 - [ ] On a failure, arq names the step and the commit. arq fixes it offline and sends the fix to rvq before the next push.
@@ -94,10 +94,10 @@ This task runs only if step 4 of R2 fails. Each failure costs $0.
 ### R4 · Stage B step c on Snowflake
 
 - [ ] arq releases step c to snow when the gate holds: the verify shows 14 PASS, and snow runs with `--connection pharma_ops`.
-- [ ] snow runs step c once. It signs in as the reader, checks that a table outside the slice is refused, counts the four tables and checks that a role switch is refused.
+- [ ] snow runs step c once. It reserves its $0.81 bound before any statement. It signs in as the reader, checks that a table outside the slice is refused, counts the four tables and checks that a role switch is refused. Every statement is logged with its identity. The warehouse is suspended after the run.
 - [ ] rvq reads the log and the report. The report must name operator PHARMA_OPS_SVC with role PHARMA_DEPLOYER and reader PHARMA_Q1_SVC with role PHARMA_Q1_MARKET_ACCESS.
-- [ ] arq settles the ledger. It stays at $1.08.
-- [ ] After rvq reads this log, the Azure leg R8 can start.
+- [ ] arq settles at the actual charge, at most $0.81. On a fault or exit 124 the charge stays open. rvq reads the log, and arq settles at the full $0.81.
+- [ ] The Azure leg R8 starts only when R4 is settled with no open charge and rvq sends a separate "leg log read" message.
 
 ### R5 · Step h fixes
 
@@ -131,6 +131,7 @@ Azure needs no new sign-in process. Every Databricks profile, including `azure-r
 - [ ] arq releases step c, `access`, with its bound. It signs in as the reader, counts the four tables and probes two tables the reader must not read.
 - [ ] rvq reads each log before the next step. The Q12 and Q13 rows in [exception-rows-azure.md](exception-rows-azure.md) are the only accepted extra rows.
 - [ ] arq settles each step on the ledger.
+- [ ] The first Azure reserve is timestamped after the last Snowflake settle.
 
 ### R9 and R10 · SLICE.4 parity on each warehouse
 
@@ -159,7 +160,7 @@ Azure runs first, then Snowflake. See [DEMO.4](DEMO-internal-comparison.md#demo4
 
 ### R13 · DEMO.5 compare and report
 
-- [ ] Ryan scores each answer by hand against the [eight public facts](../../eval/b1_schemas/Q1.yaml).
+- [ ] rvq checks each saved answer against the [eight public facts](../../eval/b1_schemas/Q1.yaml), following answer 32. rvq opens Q1.yaml only after both answers are saved.
 - [ ] arq fills the results table in [DEMO.5](DEMO-internal-comparison.md#demo5-compare-the-live-results) with the same timing and cost coverage for both rows. Unknown values stay marked unknown.
 - [ ] The report is labelled "W with schema supplied". It gives one observation and one limitation. It states that one question on four tables names no general winner.
 - [ ] Setup cost and validation time stay apart from answering cost and latency.
@@ -175,7 +176,7 @@ Azure runs first, then Snowflake. See [DEMO.4](DEMO-internal-comparison.md#demo4
 
 ### Other platforms
 
-- **Azure Databricks:** Azure needs no new sign-in process. An operator service principal for fully unattended runs would be size S, 1 to 2 hours. It is not planned. The reader service principal secrets expire on 2027-02-23 and should be renewed by 2027-02-09.
+- **Azure Databricks:** Azure needs no new sign-in process. An operator service principal for fully unattended runs would be size S, 1 to 2 hours. It is not planned. The existing Databricks role OAuth secrets, recreated on 2026-11-25, expire on 2027-02-23 and should be renewed by 2027-02-09. The Stage B reader service principal gets its own secret in R8 step b. That secret lasts 14 days from creation.
 - **Fabric:** Fabric is out of scope for this milestone. A later service principal setup would be size M, 3 to 5 hours, plus its own reader access setup.
 
 ## Keep the comparison simple
