@@ -184,7 +184,7 @@ def test_step_a_signs_in_as_the_named_role_with_bounded_timeouts(
             "client_session_keep_alive": False,
         }
     ]
-    assert opener.conns[0].executed == ["USE ROLE PHARMA_DEPLOYER"]
+    assert opener.conns[0].executed == []
     report = json.loads((tmp_path / "a.json").read_text(encoding="utf-8"))
     assert report["verdict"] == "pass"
     assert report["identities"] == [
@@ -388,7 +388,7 @@ def test_step_b_operator_sessions_name_no_warehouse(
     opener = Opener()
     assert _run(script, _args(tmp_path, "b", "--public-key", str(pem)), opener) == 0
     assert [(c["role"], c["warehouse"]) for c in opener.calls] == [("USERADMIN", None)]
-    assert opener.conns[0].executed == ["USE ROLE USERADMIN"]
+    assert opener.conns[0].executed == []
 
 
 def test_a_missing_out_folder_stops_before_anything(

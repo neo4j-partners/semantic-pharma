@@ -9,13 +9,13 @@ the account locator or driver error text.
         --out REPORT.json --log STEP.log < /dev/null
 
 --connection names a connections.toml entry for the operator's sign-in. Each
-operator session sets its role with USE ROLE and names a warehouse only where
-the step needs one. Step c signs the reader in through the one shared Snowflake
-path with the MARKET_ACCESS principal's env keys from --principals:
-PHARMA_SF_MARKET_ACCESS_USER and PHARMA_SF_MARKET_ACCESS_PRIVATE_KEY_PATH, with
-SNOWFLAKE_ACCOUNT. Every step needs SNOWFLAKE_WAREHOUSE=PHARMA_BENCH_WH and
-SNOWFLAKE_DATABASE=PHARMA_BENCH. Step b picks its grant role itself, by a $0
-precheck before any CREATE.
+operator session signs in with the step's exact role as role= and names a
+warehouse only where the step needs one. Step c signs the reader in through
+the one shared Snowflake path with the MARKET_ACCESS principal's env keys
+from --principals: PHARMA_SF_MARKET_ACCESS_USER and
+PHARMA_SF_MARKET_ACCESS_PRIVATE_KEY_PATH, with SNOWFLAKE_ACCOUNT. Every step
+needs SNOWFLAKE_WAREHOUSE=PHARMA_BENCH_WH and SNOWFLAKE_DATABASE=PHARMA_BENCH.
+Step b picks its grant role itself, by a $0 precheck before any CREATE.
 
 Exit codes:
     0  pass: every check held, settled at the bound.

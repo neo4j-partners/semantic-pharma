@@ -16,7 +16,7 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -1411,6 +1411,19 @@ def test_step_b_driver_fault_exits_2_and_names_what_exists(
     assert URL not in _record(report)
 
 
+def test_step_b_driver_fault_on_create_role_confirms_nothing_created(
+    account: FakeAccount, public_key: PublicKey
+) -> None:
+    account.errors["CREATE ROLE"] = _driver_down()
+
+    report = _step_b(account, public_key)
+
+    assert (report.verdict, report.exit_code) == ("fault", 2)
+    reason = str(report.reason)
+    assert "may also have taken effect" in reason
+    assert "Nothing was confirmed created" in reason
+
+
 def test_step_b_fails_when_the_warehouse_is_not_idle_as_planned(
     account: FakeAccount, public_key: PublicKey
 ) -> None:
@@ -1627,30 +1640,12 @@ def test_private_key_must_be_outside_the_repo_and_mode_600(tmp_path: Path) -> No
 # --- sign-in -------------------------------------------------------------------
 
 
-class _OpenedConnection:
-    def __init__(self, fail_use_role: bool) -> None:
-        self.executed: list[str] = []
-        self.closed = False
-        self.fail_use_role = fail_use_role
-
-    def cursor(self) -> _OpenedConnection:
-        return self
-
-    def execute(self, sql: str) -> None:
-        self.executed.append(sql)
-        if self.fail_use_role:
-            raise _refusal(stage_b.ERRNO_ROLE_NOT_GRANTED)
-
-    def close(self) -> None:
-        self.closed = True
-
-
 @pytest.mark.parametrize("warehouse", [None, stage_b.WAREHOUSE])
-def test_operator_connect_names_the_profile_role_and_warehouse_then_uses_the_role(
+def test_operator_connect_signs_in_with_the_exact_role_and_sends_no_statement(
     warehouse: str | None,
 ) -> None:
     calls: list[dict[str, Any]] = []
-    conn = _OpenedConnection(fail_use_role=False)
+    conn = object()
 
     def open_(**kwargs: Any) -> Any:  # noqa: ANN401 - the connector's keywords
         calls.append(kwargs)
@@ -1669,19 +1664,6 @@ def test_operator_connect_names_the_profile_role_and_warehouse_then_uses_the_rol
             "client_session_keep_alive": False,
         }
     ]
-    assert conn.executed == ["USE ROLE USERADMIN"]
-    assert conn.closed
-
-
-def test_operator_connect_closes_the_connection_when_use_role_is_refused() -> None:
-    conn = _OpenedConnection(fail_use_role=True)
-
-    with pytest.raises(sf.ProgrammingError):
-        stage_b.operator_connect(
-            "ops", "SECURITYADMIN", None, open_=lambda **_: cast("Any", conn)
-        )
-
-    assert conn.closed
 
 
 def test_reader_credentials_are_the_market_access_env_keys_as_the_reader_role() -> None:

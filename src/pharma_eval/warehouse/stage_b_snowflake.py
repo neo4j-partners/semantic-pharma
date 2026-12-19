@@ -960,7 +960,7 @@ def _outside(session: Session) -> str:
 
 
 SESSION_PARAMETERS = {"STATEMENT_TIMEOUT_IN_SECONDS": STATEMENT_TIMEOUT_S}
-"""Also bounds the pin statements and USE ROLE, which send no timeout of their own."""
+"""Also bounds the two pin statements, which send no timeout of their own."""
 
 
 def operator_connect(
@@ -973,11 +973,12 @@ def operator_connect(
     """The operator's sign-in through its connections.toml entry, as role.
 
     The keyword arguments override the entry, so warehouse=None names no
-    warehouse even when the entry names one. USE ROLE then sets the step's exact
-    role, so the entry's default role is never relied on. Session.open drops the
-    secondary roles and checks the pin after this.
+    warehouse even when the entry names one, and role= at login sets the step's
+    exact role, so the entry's default role is never relied on. No statement is
+    sent here: Session.open drops the secondary roles, checks that CURRENT_ROLE
+    is this role and logs CURRENT_USER before any step statement.
     """
-    conn = open_(
+    return open_(
         connection_name=connection,
         role=role,
         warehouse=warehouse,
@@ -985,13 +986,6 @@ def operator_connect(
         session_parameters=dict(SESSION_PARAMETERS),
         client_session_keep_alive=False,
     )
-    try:
-        with contextlib.closing(conn.cursor()) as cursor:
-            cursor.execute(f"USE ROLE {role}")
-    except sf.Error:
-        conn.close()
-        raise
-    return conn
 
 
 def reader_credentials(principals: Path) -> SnowflakeCredentials:
@@ -1099,9 +1093,13 @@ class _Made:
     role_to_user: bool = False
     grants: list[str] = field(default_factory=list)
 
-    def text(self) -> str:
+    def text(self, *, confirmed: bool = False) -> str:
+        """confirmed says the list holds only what is confirmed, as after a
+        fault whose statement may have taken effect."""
         if not (self.role or self.user):
-            return "Nothing was created"
+            return (
+                "Nothing was confirmed created" if confirmed else "Nothing was created"
+            )
         made = []
         if self.role:
             made.append(f"the role {READER_ROLE}")
@@ -1110,7 +1108,8 @@ class _Made:
             made.append(f"the user {READER_USER}{held}")
         grants = "; ".join(self.grants) if self.grants else "none"
         return (
-            f"Now in the account: {' and '.join(made)}, with "
+            f"{'Confirmed' if confirmed else 'Now'} in the account: "
+            f"{' and '.join(made)}, with "
             f"{len(self.grants)} of the 10 object grants ({grants}). Do not rerun "
             "step b: a rerun stops at its 'already exists' check. Cleanup follows "
             f"answer {CLEANUP_ANSWER} and needs its own release"
@@ -1213,7 +1212,7 @@ def _run_step_b(
         report.verdict = "fault"
         report.reason = (
             f"{error}. No reservation: step b runs no warehouse. The statement "
-            f"that faulted may also have taken effect. {made.text()}"
+            f"that faulted may also have taken effect. {made.text(confirmed=True)}"
         )
         return
     except StageBStop as error:
