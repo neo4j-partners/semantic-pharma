@@ -27,7 +27,7 @@ from databricks.sdk import WorkspaceClient
 from databricks.sdk.clock import Clock
 from databricks.sdk.core import Config, oauth_service_principal
 from databricks.sdk.errors import DatabricksError
-from databricks.sdk.service.catalog import EffectivePrivilege
+from databricks.sdk.service.catalog import EffectivePrivilege, SecurableType
 from databricks.sql.auth.retry import DatabricksRetryPolicy
 from databricks.sql.backend.thrift_backend import ThriftDatabricksClient
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -1045,7 +1045,12 @@ class ReaderGrants:
 
 
 class _ReadBudget:
-    """Counts calls and checks the deadline before each one."""
+    """Counts calls and checks the deadline before each one.
+
+    A list call counts once when it starts. The SDK iterator fetches further
+    pages inside that call without a count; the deadline is still checked for
+    each listed item.
+    """
 
     def __init__(
         self, max_calls: int, seconds: float, clock: Callable[[], float]
@@ -1501,11 +1506,53 @@ SYSTEM_AI_NOT_CHECKED = (
     "system.ai AI Functions: not checked server-side. system.ai EXECUTE is "
     "unreadable; AI Functions on system models are covered client-side only"
 )
+# The securable types the grant read covers. MODEL is read as registered
+# models with the function type, which Stage B checks.
+GRANT_READ_TYPES = frozenset(
+    {
+        SecurableType.METASTORE,
+        SecurableType.CATALOG,
+        SecurableType.SCHEMA,
+        SecurableType.TABLE,
+        SecurableType.FUNCTION,
+        SecurableType.VOLUME,
+        SecurableType.MODEL,
+        SecurableType.EXTERNAL_LOCATION,
+        SecurableType.STORAGE_CREDENTIAL,
+        SecurableType.CONNECTION,
+    }
+)
+# Every other securable type the SDK knows. The record names each one.
+GRANT_TYPES_NOT_READ = frozenset(
+    {
+        SecurableType.AGENT_SERVICE,
+        SecurableType.CLEAN_ROOM,
+        SecurableType.CREDENTIAL,
+        SecurableType.EXTERNAL_METADATA,
+        SecurableType.FEATURE,
+        SecurableType.MCP_SERVICE,
+        SecurableType.MODEL_PROVIDER_SERVICE,
+        SecurableType.MODEL_SERVICE,
+        SecurableType.PIPELINE,
+        SecurableType.PROVIDER,
+        SecurableType.RECIPIENT,
+        SecurableType.SHARE,
+        SecurableType.SKILL,
+        SecurableType.STAGING_TABLE,
+    }
+)
 UNITY_CATALOG_NOT_READ = (
-    "Unity Catalog shares, clean rooms and online tables: not read. The grant "
-    "read covers the metastore, catalogs, schemas, tables and views, functions, "
-    "volumes, registered models, external locations, storage credentials and "
-    "connections the reader lists"
+    "Unity Catalog securable types not read: "
+    + ", ".join(sorted(t.value for t in GRANT_TYPES_NOT_READ))
+    + ", and online tables. The grant read covers the metastore, catalogs, "
+    "schemas, tables and views, functions, volumes, registered models, external "
+    "locations, storage credentials and connections the reader lists. Registered "
+    "models are read with the function type; unverified"
+)
+NESTED_GROUP_NOT_READ = (
+    "a grant through a nested account group that SCIM Me does not list is not "
+    "read; Stage B compares the reader's own effective grants with the union "
+    "over its groups"
 )
 WAREHOUSE_GROUP_ASSUMPTION = (
     "a warehouse the reader can use through a group is assumed to appear in its "
@@ -1515,6 +1562,7 @@ WAREHOUSE_GROUP_ASSUMPTION = (
 DATABRICKS_NOT_CHECKED = (
     SYSTEM_AI_NOT_CHECKED,
     UNITY_CATALOG_NOT_READ,
+    NESTED_GROUP_NOT_READ,
     WAREHOUSE_GROUP_ASSUMPTION,
 )
 

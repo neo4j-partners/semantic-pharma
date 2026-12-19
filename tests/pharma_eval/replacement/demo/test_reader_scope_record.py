@@ -22,10 +22,14 @@ from __future__ import annotations
 import json
 
 import pytest
+from databricks.sdk.service.catalog import SecurableType
 
 from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse.demo import (
     DATABRICKS_NOT_CHECKED,
+    GRANT_READ_TYPES,
+    GRANT_TYPES_NOT_READ,
+    NESTED_GROUP_NOT_READ,
     SYSTEM_AI_NOT_CHECKED,
     UNITY_CATALOG_NOT_READ,
     WAREHOUSE_GROUP_ASSUMPTION,
@@ -147,13 +151,23 @@ def test_the_databricks_record_names_every_unchecked_part() -> None:
     assert DATABRICKS_NOT_CHECKED == (
         SYSTEM_AI_NOT_CHECKED,
         UNITY_CATALOG_NOT_READ,
+        NESTED_GROUP_NOT_READ,
         WAREHOUSE_GROUP_ASSUMPTION,
     )
     assert UNITY_CATALOG_NOT_READ == (
-        "Unity Catalog shares, clean rooms and online tables: not read. The grant "
-        "read covers the metastore, catalogs, schemas, tables and views, functions, "
-        "volumes, registered models, external locations, storage credentials and "
-        "connections the reader lists"
+        "Unity Catalog securable types not read: AGENT_SERVICE, CLEAN_ROOM, "
+        "CREDENTIAL, EXTERNAL_METADATA, FEATURE, MCP_SERVICE, "
+        "MODEL_PROVIDER_SERVICE, MODEL_SERVICE, PIPELINE, PROVIDER, RECIPIENT, "
+        "SHARE, SKILL, STAGING_TABLE, and online tables. The grant read covers the "
+        "metastore, catalogs, schemas, tables and views, functions, volumes, "
+        "registered models, external locations, storage credentials and "
+        "connections the reader lists. Registered models are read with the "
+        "function type; unverified"
+    )
+    assert NESTED_GROUP_NOT_READ == (
+        "a grant through a nested account group that SCIM Me does not list is not "
+        "read; Stage B compares the reader's own effective grants with the union "
+        "over its groups"
     )
     assert WAREHOUSE_GROUP_ASSUMPTION == (
         "a warehouse the reader can use through a group is assumed to appear in "
@@ -214,3 +228,14 @@ def test_a_databricks_record_needs_every_check(
             warehouses=warehouses,
             unity_catalog=unity_catalog,
         )
+
+
+def test_every_sdk_securable_type_is_read_or_named_as_not_read() -> None:
+    """An SDK bump that adds a securable type fails here until it is placed."""
+    assert set(SecurableType) == GRANT_READ_TYPES | GRANT_TYPES_NOT_READ
+    assert not GRANT_READ_TYPES & GRANT_TYPES_NOT_READ
+
+
+def test_the_record_names_every_type_the_read_skips() -> None:
+    for securable in GRANT_TYPES_NOT_READ:
+        assert securable.value in UNITY_CATALOG_NOT_READ
