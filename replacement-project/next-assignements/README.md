@@ -44,7 +44,7 @@ Sizes: XS is under 30 minutes, S is 30 minutes to 2 hours, and M is 2 to 4 hours
 
 | # | Task | Platform | Owner | Size | Time | Live cost | Status | Starts after |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| R1 | Push and green CI | Both | arq, Ryan approves the push | XS | 15 min plus a 10 min CI run | $0 | rvq accepted 3e849d5b. Six local commits are unpushed. | Ryan's push approval |
+| R1 | Push and green CI | Both | arq, Ryan approves the push | XS | 15 min plus a 10 min CI run | $0 | Pushed through 42f3b9f9. CI now runs on each push. | Ryan's push approval |
 | R2 | PHARMA_OPS_SVC runbook | Snowflake | Ryan | XS | 10 min | $0 | Ready. Accepted by rvq. | Nothing |
 | R3 | Fix round for the verify | Snowflake | buq, rvq | S | 30–60 min | $0 | Only if R2 fails | R2 |
 | R4 | Stage B step c | Snowflake | snow, rvq | XS | 15–30 min | Bound $0.81 | Gate set | R2 with 14 PASS |
@@ -66,8 +66,8 @@ Sizes: XS is under 30 minutes, S is 30 minutes to 2 hours, and M is 2 to 4 hours
 ### R1 · Push and green CI
 
 - [x] rvq accepted 3e849d5b. It moves the runtime-layer pin for `eval/config/principals-demo.yaml`.
-- [ ] Ryan approves the push of bb77783a through 42f3b9f9, six commits.
-- [ ] arq pushes and starts `ci.yml` on `replacement/langgraph-mlflow`.
+- [x] Ryan approved the push of bb77783a through 42f3b9f9, six commits. arq pushed them.
+- [x] From 2026-12-19, CI runs on every push to this branch. arq no longer asks before pushing reviewed work.
 - [ ] arq watches the run and polls at most once every 60 seconds. Every step must pass, including Import contracts and the tests.
 - [ ] On a failure, arq names the step and the commit. arq fixes it offline and sends the fix to rvq before the next push.
 
