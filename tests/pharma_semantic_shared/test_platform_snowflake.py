@@ -8,7 +8,6 @@ import dataclasses
 import pytest
 
 from pharma_data.spec import TABLES
-from pharma_eval.scoring.route import CATALOGS
 from pharma_semantic.shared.manifest import (
     SOURCE_PLATFORMS,
     ManifestError,
@@ -23,10 +22,6 @@ def test_platform_has_snowflake() -> None:
 
 def test_source_platforms_are_exactly_databricks_and_fabric() -> None:
     assert SOURCE_PLATFORMS == (Platform.DATABRICKS, Platform.FABRIC)
-
-
-def test_snowflake_is_not_a_scoring_catalog() -> None:
-    assert Platform.SNOWFLAKE not in CATALOGS
 
 
 def test_tool_records_and_statements_carry_snowflake() -> None:

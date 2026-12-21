@@ -13,15 +13,23 @@ from __future__ import annotations
 import ast
 import re
 from collections.abc import Iterator
+from datetime import date
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
-from pharma_eval.agent.prompts import system_prompt
+from pharma_eval.arms import compose_arm
+from pharma_eval.tool_context import Arm
+from pharma_eval.tools.warehouse import TableCatalog
+from pharma_eval.warehouse.principals import Principal
+from pharma_eval.warehouse.sql import SqlBackend
 from pharma_semantic.neo4j import cypher, tools
 from pharma_semantic.neo4j.build import BuildInputs
 from pharma_semantic.neo4j.model import LoadPlan
+from pharma_semantic.shared.tool_contract import Platform
+from pharma_settings.roles import Role
 
 ARM_D_WORDS = re.compile(
     r"\barm D\b|\bgenie\b|unity catalog|mirrors the|\bpharma_semantic\.\w+"
@@ -79,6 +87,24 @@ def _code_strings() -> Iterator[str]:
             yield node.value
 
 
+def _prompt(arm: Arm) -> str:
+    """The system prompt compose_arm gives the arm, on offline fakes."""
+    backend = Mock(spec=SqlBackend, platform=Platform.DATABRICKS, layer_reader=False)
+    catalog = TableCatalog.model_validate(
+        {"tables": ({"name": "t", "platform": Platform.DATABRICKS, "columns": ()},)}
+    )
+    composed = compose_arm(
+        arm,
+        backend=backend,
+        principal=Principal(Role.FIELD_SALES, "sp-test"),
+        as_of=date(2026, 9, 30),
+        catalog=catalog,
+        graph=Mock() if arm == "N" else None,
+    )
+    backend.execute.assert_not_called()
+    return composed.system_prompt
+
+
 def _findings(texts: Iterator[str]) -> list[str]:
     return sorted({m.group(0) for text in texts for m in ARM_D_WORDS.finditer(text)})
 
@@ -118,7 +144,7 @@ def test_no_arm_n_tool_text_names_arm_d() -> None:
     assert queries
     assert not _findings(iter(queries))
     assert not _findings(_code_strings())
-    assert not _findings(iter([system_prompt("neo4j")]))
+    assert not _findings(iter([_prompt("N")]))
 
 
 def test_the_scan_sees_each_kind_of_arm_d_mention() -> None:

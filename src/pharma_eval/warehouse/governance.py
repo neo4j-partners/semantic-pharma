@@ -5,11 +5,12 @@ sets the column masks and row filters that UC enforces. A reload of the tables d
 them, so before any run on the Databricks warehouse the harness reads
 information_schema.column_masks and row_filters and refuses to start if one is gone.
 
-The guard checks the deployed compile, the file that harness.yaml names in
-governance_sql. It never falls back to the hand-written file. The auditor scores
-against the hand-written semantic/databricks/governance/40_governance.sql, so its
-results do not depend on a local file. The guard refuses to start when the two
-disagree on the row filters.
+The guard checks the deployed compile at the path its caller passes in. The
+benchmark run setup, DatabricksRun in pharma_eval.candidate, passes its deployed_sql
+to pharma_eval.tools.preflight.check_databricks_governance. It never falls back to
+the hand-written file. The auditor scores against the hand-written
+semantic/databricks/governance/40_governance.sql, so its results do not depend on a
+local file. The guard refuses to start when the two disagree on the row filters.
 """
 
 from __future__ import annotations
@@ -146,8 +147,8 @@ def load_deployed_governance(path: Path) -> Governance:
     if not path.is_file():
         raise ConfigError(
             f"the deployed governance {path} is missing. The reload guard reads the "
-            f"deployed compile, not the hand-written one; {COMPILE}, or set "
-            "governance_sql in harness.yaml."
+            f"deployed compile, not the hand-written one; {COMPILE}, or pass the path "
+            "of the deployed compile."
         )
     resources = ResourceNames.from_env()
     deployed = Governance.parse(path.read_text(encoding="utf-8"), resources)

@@ -6,10 +6,7 @@ from typing import Any
 
 import pytest
 
-from pharma_eval.agent import cli
 from pharma_eval.questions import Question, QuestionSetError, load_questions
-from pharma_eval.warehouse.config import ConfigError
-from pharma_semantic.shared.cli_common import EXIT_CONFIG
 
 
 def test_eval_set_has_fourteen_questions(root: Path) -> None:
@@ -46,31 +43,16 @@ def test_holdout_flag(root: Path) -> None:
     assert not any(q.holdout for q in qset.questions)
 
 
-def test_holdout_file_is_refused_as_eval_or_dev_questions(
-    root: Path, tmp_path: Path
-) -> None:
+def test_holdout_file_is_refused_as_eval_or_dev_questions(root: Path) -> None:
     holdout = root / "eval/questions/holdout.yaml"
     with pytest.raises(QuestionSetError, match="is a holdout file"):
         load_questions(holdout, holdout=False)
-    with pytest.raises(ConfigError, match="is a holdout file"):
-        cli.load_question_sets([holdout], [])
-    code = cli.main(
-        [
-            *("dry-run", "--questions", str(holdout), "--question-id", "H1"),
-            *("--results-dir", str(tmp_path)),
-        ]
-    )
-    assert code == EXIT_CONFIG
-    assert not list(tmp_path.iterdir())
 
 
 def test_file_without_the_flag_is_refused_as_holdout_questions(root: Path) -> None:
     evals = root / "eval/questions/questions.yaml"
-    dev = root / "eval/questions/dev.yaml"
     with pytest.raises(QuestionSetError, match="not a holdout file"):
         load_questions(evals, holdout=True)
-    with pytest.raises(ConfigError, match="not a holdout file"):
-        cli.load_question_sets([evals], [dev])
     # Without an expectation the loader takes the file's own flag.
     assert load_questions(root / "eval/questions/holdout.yaml").holdout
     assert not load_questions(evals).holdout

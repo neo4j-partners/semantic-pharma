@@ -16,10 +16,8 @@ arm D schema when there is none, and returns the function's result rows. The two
 certified query tools (P5 and P6) pass their inputs as native named parameters,
 never in the SQL text.
 
-The harness owns the SQL backend. This module sees it only through the
-``SqlExecutor`` protocol, so it does not import the harness. The harness calls
-``configure`` with its Databricks backend and its SQL error type, and names
-``tool_handler`` in ``eval/config/arms.yaml``.
+The caller owns the SQL backend. This module sees it only through the
+``SqlExecutor`` protocol, so it does not import the caller.
 """
 
 from __future__ import annotations
@@ -179,8 +177,8 @@ MIRRORED: tuple[MirroredTool, ...] = (
     _GET_REFERENCE,
     _uc_tool("check_policy"),
 )
-"""Tool names follow ``eval/config/arms.yaml``. The first two run the certified
-queries. ``uc_get_reference`` has its own handler."""
+"""The first two run the certified queries. ``uc_get_reference`` has its own
+handler."""
 
 UC_DESCRIBE = "uc_describe_object"
 _UC_DESCRIBE_PARAMS = input_params(ARM_D_FIXED_TOOL_SCHEMAS[UC_DESCRIBE].input_schema)
@@ -1134,41 +1132,6 @@ class DatabricksTools:
         return out
 
 
-_configured: DatabricksTools | None = None
-
-
-def configure(
-    executor: SqlExecutor, error_types: tuple[type[Exception], ...] = ()
-) -> DatabricksTools:
-    """Set the executor that ``tool_handler`` uses."""
-    global _configured
-    built = DatabricksTools(executor, error_types)
-    built.handlers()  # a missing certified query raises before any paid turn
-    _configured = built
-    return _configured
-
-
-def tool_handler(name: str) -> Handler:
-    """The ``py:`` factory for ``eval/config/arms.yaml``.
-
-    The handler looks up the configured executor when it is called. Without
-    one it returns a C3 error envelope.
-    """
-    if name not in TOOL_NAMES:
-        raise KeyError(f"no arm D tool named {name}")
-
-    def handler(tool_input: dict[str, Any], ctx: Context) -> ToolResult:
-        if _configured is None:
-            return ToolResult(
-                result=None,
-                meta=ToolMeta(platform=Platform.DATABRICKS),
-                error=f"{name}: no Databricks executor is configured",
-            )
-        return _configured.handlers()[name](tool_input, ctx)
-
-    return handler
-
-
 __all__ = [
     "MIRRORED",
     "TOOL_NAMES",
@@ -1185,7 +1148,6 @@ __all__ = [
     "ToolInputError",
     "approved_paths",
     "choose_paths",
-    "configure",
     "join_paths_sql",
     "known_role",
     "metric_input",
@@ -1193,5 +1155,4 @@ __all__ = [
     "p2_description",
     "p2_lookup",
     "ratified_dimensions",
-    "tool_handler",
 ]

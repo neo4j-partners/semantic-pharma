@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import shutil
 from dataclasses import replace
+from datetime import date
 from hashlib import sha256
 from pathlib import Path
 
@@ -18,11 +19,10 @@ from sqlglot.optimizer.qualify import qualify
 from sqlglot.optimizer.scope import traverse_scope
 from sqlglot.schema import MappingSchema
 
-from pharma_eval.agent import prompts
-from pharma_eval.agent.config import WarehouseSource
+from pharma_eval import prompts
 from pharma_eval.snowflake_catalog import SNOWFLAKE_CATALOG, Catalog
 from pharma_eval.warehouse_names import COMMITTED_DATABASE
-from pharma_semantic.shared.knowledge import KnowledgeError
+from pharma_semantic.shared.knowledge import REPO_KNOWLEDGE_DIR, KnowledgeError
 from pharma_semantic.shared.manifest import Manifest
 from pharma_semantic.shared.metric_specs import SharedMetricSpec
 from pharma_semantic.shared.native import (
@@ -31,6 +31,7 @@ from pharma_semantic.shared.native import (
     load_native,
     validate_native,
 )
+from pharma_settings.resources import ResourceNames
 
 AS_OF = "2026-09-30"
 # The Databricks K text before this task, so the neutral files and the serving
@@ -275,11 +276,14 @@ def test_a_filter_has_the_values_its_operator_needs(tmp_path: Path, bad: str) ->
 
 
 def test_k_text_never_holds_a_mapping(
-    native: NativeKnowledge, monkeypatch: pytest.MonkeyPatch
+    native: NativeKnowledge, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    # Phase 12 serves K from this folder, so read it as the knowledge folder.
-    monkeypatch.setattr(prompts, "REPO_KNOWLEDGE_DIR", NATIVE_DIR)
-    text = prompts.knowledge_text(warehouse_source=WarehouseSource.DATABRICKS)
+    # Serve this folder as K's knowledge folder. K text needs reference files,
+    # which this folder lacks, so the shared ones go beside it.
+    folder = Path(shutil.copytree(NATIVE_DIR, tmp_path / "knowledge"))
+    shutil.copytree(REPO_KNOWLEDGE_DIR / "reference", folder / "reference")
+    monkeypatch.setattr(prompts, "REPO_KNOWLEDGE_DIR", folder)
+    text = prompts.knowledge_text(date.fromisoformat(AS_OF), ResourceNames.from_env())
     assert "# metric_specs.yaml" in text
     assert "graph_mapping" not in text
     meanings = [
@@ -300,5 +304,5 @@ def test_databricks_k_text_is_byte_identical(
         "FABRIC_LAKEHOUSE_NAME",
     ):
         monkeypatch.delenv(name, raising=False)
-    text = prompts.knowledge_text(warehouse_source=WarehouseSource.DATABRICKS)
+    text = prompts.knowledge_text(date.fromisoformat(AS_OF), ResourceNames.from_env())
     assert sha256(text.encode()).hexdigest() == DATABRICKS_K_SHA256

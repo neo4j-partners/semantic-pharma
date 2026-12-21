@@ -299,22 +299,6 @@ def _generic_desc(
     return f"Filled unit {num}", typ, None
 
 
-def _reach(edges: list[tuple[str, str]], start: str) -> set[str]:
-    """Every ancestor of start over (parent, child) edges."""
-    parents: dict[str, list[str]] = defaultdict(list)
-    for p, c in edges:
-        parents[c].append(p)
-    seen: set[str] = set()
-    stack = [start]
-    while stack:
-        node = stack.pop()
-        for p in parents.get(node, []):
-            if p not in seen:
-                seen.add(p)
-                stack.append(p)
-    return seen
-
-
 def _descendants(edges: list[tuple[str, str]], start: str) -> set[str]:
     children: dict[str, list[str]] = defaultdict(list)
     for p, c in edges:

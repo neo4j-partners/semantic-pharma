@@ -42,7 +42,6 @@ sensitive_paths = [
   "src/pharma_semantic/",
   "semantic/",
   "eval/config/",
-  "eval/plans/",
   "scripts/live/",
   "pyproject.toml",
   "uv.lock",

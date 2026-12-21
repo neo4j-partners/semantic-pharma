@@ -1,13 +1,10 @@
-"""SF-012: the Snowflake preflight, the live catalog check and the run wiring
+"""SF-012: the Snowflake preflight and the live catalog check
 [snowflake.md steps 5.1 and 5.2]. Snowflake is a recorded fake throughout."""
 
 from __future__ import annotations
 
-import argparse
 import json
 import shutil
-from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Literal
 
@@ -15,50 +12,27 @@ import pytest
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 from snowflake.connector import errors as sf
 
-from pharma_eval import bench
-from pharma_eval.agent import cli, prompts
-from pharma_eval.agent import plan as plans
-from pharma_eval.agent.base_tools import BaseTools, TableCatalog
-from pharma_eval.agent.config import (
-    HarnessConfig,
-    Service,
-    WarehouseSource,
-    load_arms_config,
-)
-from pharma_eval.agent.fakes import ScriptedLLM, text_response
-from pharma_eval.agent.manifest import check_manifest, write_manifest
-from pharma_eval.agent.registry import ToolContext, ToolRegistry
-from pharma_eval.agent.runner import Runner
-from pharma_eval.questions import load_questions
-from pharma_eval.records import Arm, read_runs
 from pharma_eval.sf import cli as sf_cli
 from pharma_eval.sf import preflight as snowflake_preflight
 from pharma_eval.sf.compile import COMPILED_DIR
 from pharma_eval.sf.layer_names import SCHEMA
 from pharma_eval.sf.plan import PLAN_FILE, load_plan
-from pharma_eval.snowflake_catalog import SNOWFLAKE_CATALOG
 from pharma_eval.warehouse import sql as sql_backends
-from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse.principals import (
     Principal,
     SnowflakeCredentials,
     load_principals,
 )
-from pharma_eval.warehouse.sql import SqlBackend
 from pharma_eval.warehouse_names import LAYER_SCHEMA, SnowflakeNames
 from pharma_semantic.shared.cli_common import DEFAULT_CONFIG, EXIT_CONFIG, EXIT_OK
 from pharma_settings.resources import ResourceNames
 from pharma_settings.roles import Role
 
-from ._harness_fakes import QUESTIONS, _plan
-from ._harness_fakes import no_credentials as no_credentials
-from ._harness_fakes import prepared_harness as prepared_harness
 from ._snowflake_fixtures import SEMANTIC_VIEWS, SemanticViewRow
 from ._snowflake_fixtures import load as load_shared
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures/snowflake/preflight"
 DATABASE = "NEO4J_FIELD_SEMANTIC_PHARMA"
-AS_OF = "2026-09-30"
 SF_ROLES = ("FIELD_SALES", "COMP_ANALYST", "MARKET_ACCESS", "SUPPLY_PLANNER")
 AUDITOR_KEYS = ("PHARMA_SF_AUDITOR_USER", "PHARMA_SF_AUDITOR_PRIVATE_KEY_PATH")
 ENDPOINT = {
@@ -274,30 +248,6 @@ def test_the_recorded_snowflake_passes(
     assert sorted(snowflake.connects) == sorted([*SF_ROLES, "PHARMA_AUDITOR"])
 
 
-def test_both_preflight_commands_run_the_same_checks(
-    snowflake: FakeSnowflake, capsys: pytest.CaptureFixture[str]
-) -> None:
-    expected = _preflight(capsys, plan_dir=COMPILED_DIR)
-    assert expected[0] == EXIT_OK
-    roles = list(snowflake.connects)
-    statements = list(snowflake.executed)
-    snowflake.connects.clear()
-    snowflake.executed.clear()
-    code = cli.main(
-        [
-            "snowflake-preflight",
-            "--manifest",
-            str(FIXTURES / "manifest.json"),
-            "--plan-dir",
-            str(COMPILED_DIR),
-        ]
-    )
-    out, err = capsys.readouterr()
-    assert (code, out + err) == expected
-    assert snowflake.connects == roles
-    assert snowflake.executed == statements
-
-
 def test_a_changed_row_count_stops_with_exit_2(
     snowflake: FakeSnowflake, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
@@ -442,9 +392,7 @@ def test_a_bad_database_name_exits_2_with_one_stderr_line(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("SNOWFLAKE_DATABASE", "NOT AN IDENTIFIER")
-    code = cli.main(
-        ["snowflake-preflight", "--manifest", str(FIXTURES / "manifest.json")]
-    )
+    code = sf_cli.main(["preflight", "--manifest", str(FIXTURES / "manifest.json")])
     _, err = capsys.readouterr()
     assert code == EXIT_CONFIG
     assert err.splitlines() == [
@@ -762,256 +710,3 @@ def test_a_plan_the_checks_cannot_use_stops_before_any_connection(
     assert code == EXIT_CONFIG
     assert message in out
     assert snowflake.connects == []
-
-
-# ------------------------------------------------------------ the run wiring
-
-
-def test_run_needs_asks_for_snowflake_on_a_snowflake_run() -> None:
-    arms_cfg = load_arms_config(DEFAULT_CONFIG / "arms.yaml")
-    roles = [Role.FIELD_SALES]
-    snow = cli.run_needs(arms_cfg, [Arm.WAREHOUSE], roles, WarehouseSource.SNOWFLAKE)
-    assert snow == {Service.AI_GATEWAY: frozenset(), Service.SNOWFLAKE: {*roles}}
-    dbx = cli.run_needs(arms_cfg, [Arm.WAREHOUSE], roles)
-    assert set(dbx) == {Service.AI_GATEWAY, Service.DATABRICKS_SQL}
-
-
-@contextmanager
-def _snowflake_runner(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    arms: Sequence[Arm] = (Arm.WAREHOUSE,),
-) -> Iterator[tuple[Runner, list[tuple[Path, Any]], list[tuple[Any, ...]]]]:
-    """open_runner on a Snowflake run of arms, with the catalog loads, the base
-    tools' backend and the manifest check recorded."""
-    loads: list[tuple[Path, Any]] = []
-    manifests: list[tuple[Any, ...]] = []
-    real_load = TableCatalog.load
-
-    def load(path: Path) -> TableCatalog:
-        catalog = real_load(path)
-        loads.append((path, catalog))
-        return catalog
-
-    def base_tools(catalog: TableCatalog, backend: SqlBackend, rows: int) -> BaseTools:
-        loads.append((Path("backend"), backend))
-        return real_base(catalog, backend, rows)
-
-    real_base = BaseTools
-    monkeypatch.setattr(TableCatalog, "load", staticmethod(load))
-    monkeypatch.setattr(cli, "BaseTools", base_tools)
-    monkeypatch.setattr(cli, "model_client", lambda *a, **k: "llm")
-
-    def check_manifest(*args: object, **kwargs: object) -> str:
-        manifests.append(args)
-        return "hash"
-
-    monkeypatch.setattr(cli, "check_manifest", check_manifest)
-    monkeypatch.setenv("DATABRICKS_HOST", "adb-1.azuredatabricks.net")
-    monkeypatch.setenv("DATABRICKS_CONFIG_PROFILE", "operator")
-    monkeypatch.delenv("PHARMA_GENIE_SPACE_ID", raising=False)
-    plan = plans.load_plan(_plan(tmp_path))
-    questions = list(load_questions(QUESTIONS).questions)
-    snow = WarehouseSource.SNOWFLAKE
-    with cli.open_runner(plan, list(arms), questions, AS_OF, snow) as runner:
-        yield runner, loads, manifests
-
-
-def test_a_snowflake_run_opens_one_connection_per_role_on_the_snowflake_catalog(
-    snowflake: FakeSnowflake,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    principals: dict[Role, Principal],
-) -> None:
-    """No Genie space id is set, and the manifest is checked with ""."""
-    with _snowflake_runner(tmp_path, monkeypatch) as (runner, loads, manifests):
-        [(path, _), (_, backend)] = loads
-        assert path == cli.table_catalog_path(
-            HarnessConfig(), WarehouseSource.SNOWFLAKE
-        )
-        assert path == SNOWFLAKE_CATALOG
-        assert backend.platform == "snowflake"
-        assert runner.warehouse_source is WarehouseSource.SNOWFLAKE
-        for _ in range(2):
-            for p in principals.values():
-                result = backend.execute("SELECT CURRENT_ROLE()", p, 1, 5)
-                assert p.snowflake is not None
-                assert result.rows == [[p.snowflake.role]]
-    assert snowflake.connects == list(SF_ROLES)
-    [args] = manifests
-    assert args[2] == ""
-
-
-def test_only_arm_s_runs_on_a_session_that_holds_the_layer_reader(
-    snowflake: FakeSnowflake,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    principals: dict[Role, Principal],
-) -> None:
-    """Arm S's run_sql and its sf_ tools share one backend. No other arm gets it."""
-    tools: list[SqlBackend] = []
-    monkeypatch.setattr(cli, "deployed_snapshot", lambda *_: "sha256:layer")
-    monkeypatch.setattr(cli, "configure_arm_s", lambda b, names: tools.append(b))
-    principal = principals[Role.FIELD_SALES]
-    ctx = ToolContext("run", "question", principal.role, principal)
-    sql = "SELECT CURRENT_ROLE()"
-    arms = (Arm.WAREHOUSE, Arm.SNOWFLAKE)
-    with _snowflake_runner(tmp_path, monkeypatch, arms) as (runner, _, _):
-        for arm in (Arm.SNOWFLAKE, Arm.WAREHOUSE):
-            result = runner.registries[arm].dispatch("run_sql", {"sql": sql}, ctx)
-            assert result.error is None, result.error
-        [layer] = tools
-        layer.execute(sql, principal, 1, 5)
-    assert [s.statements for s in snowflake.sessions] == [
-        [USE_LAYER_READER, sql, sql],
-        [sql],
-    ]
-
-
-def test_open_runner_passes_table_catalog_paths_result_to_the_base_tools(
-    snowflake: FakeSnowflake, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    chosen = FIXTURES / "tables.snowflake.json"
-    seen: list[tuple[HarnessConfig, WarehouseSource]] = []
-
-    def table_catalog_path(harness: HarnessConfig, source: WarehouseSource) -> Path:
-        seen.append((harness, source))
-        return chosen
-
-    monkeypatch.setattr(cli, "table_catalog_path", table_catalog_path)
-    with _snowflake_runner(tmp_path, monkeypatch) as (_, loads, _):
-        [(path, catalog), (_, base_backend)] = loads
-    assert path == chosen
-    assert [s for _, s in seen] == [WarehouseSource.SNOWFLAKE]
-    names = [t.name.upper() for t in catalog.ordered()]
-    assert names == [
-        f"{DATABASE}.CORE.IC_GOAL",
-        f"{DATABASE}.CORE.PRODUCT",
-        f"{DATABASE}.RAW_3P.PATHPT_LVL",
-    ]
-    assert base_backend.platform == "snowflake"
-
-
-@pytest.mark.parametrize("unset", ["SNOWFLAKE_ACCOUNT", "PHARMA_SF_FIELD_SALES_USER"])
-def test_a_snowflake_run_stops_before_any_paid_call_when_a_name_is_unset(
-    snowflake: FakeSnowflake,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    unset: str,
-) -> None:
-    def paid(*args: object, **kwargs: object) -> None:
-        raise AssertionError("the model client was built")
-
-    monkeypatch.delenv(unset)
-    monkeypatch.setattr(cli, "model_client", paid)
-    monkeypatch.setenv("DATABRICKS_CONFIG_PROFILE", "operator")
-    monkeypatch.setenv("DATABRICKS_HOST", "adb-1.azuredatabricks.net")
-    plan = plans.load_plan(_plan(tmp_path))
-    questions = list(load_questions(QUESTIONS).questions)
-    snow = WarehouseSource.SNOWFLAKE
-    with (
-        pytest.raises(ConfigError, match=f"environment variables not set: {unset}"),
-        cli.open_runner(plan, [Arm.WAREHOUSE], questions, AS_OF, snow),
-    ):
-        pass
-    assert snowflake.connects == []
-
-
-def test_a_databricks_run_still_needs_the_genie_space_id(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    no_credentials: dict[Role, Principal],
-) -> None:
-    monkeypatch.setattr(cli, "require_environment", lambda *a: None)
-    plan = plans.load_plan(_plan(tmp_path))
-    with (
-        pytest.raises(ConfigError, match="PHARMA_GENIE_SPACE_ID is not set"),
-        cli.open_runner(plan, [Arm.WAREHOUSE], [], AS_OF),
-    ):
-        pass
-
-
-# ------------------------------------------------------------ prompts, knowledge
-
-
-def test_a_snowflake_run_sends_the_snowflake_prompt_and_snapshot(
-    snowflake: FakeSnowflake, tmp_path: Path, principals: dict[Role, Principal]
-) -> None:
-    """WAREHOUSE_SOURCE is unset, so only the runner's own value says snowflake."""
-    snow = WarehouseSource.SNOWFLAKE
-    llm = ScriptedLLM([text_response("Done.")])
-    runner = Runner(
-        results_dir=tmp_path,
-        harness=HarnessConfig(model="m", max_turns=25, max_tokens=9),
-        arm_prompts={Arm.KNOWLEDGE: "knowledge"},
-        registries={Arm.KNOWLEDGE: ToolRegistry()},
-        principals=principals,
-        llm=llm,
-        as_of=AS_OF,
-        warehouse_source=snow,
-    )
-    question = load_questions(QUESTIONS).by_id("Q1")
-    runner.run_one(plans.RunSpec("B1", Arm.KNOWLEDGE, question, 1))
-    [record] = read_runs(runner.runs_path)
-    [request] = llm.requests
-    assert request["system"] == prompts.system_prompt(
-        "knowledge", AS_OF, warehouse_source=snow
-    )
-    assert request["system"] != prompts.system_prompt("knowledge", AS_OF)
-    snapshot = prompts.knowledge_snapshot(AS_OF, warehouse_source=snow)
-    assert record.layer_snapshot == snapshot
-    assert snapshot != prompts.knowledge_snapshot(AS_OF)
-
-
-def _git_repo(path: Path) -> Path:
-    import subprocess  # noqa: PLC0415, TID251 - the test builds a git repo
-
-    path.mkdir()
-    (path / "a.py").write_text("a", encoding="utf-8")
-    who = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
-    for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "tip"]):
-        subprocess.run(["git", *who, *args], cwd=path, check=True)  # noqa: S603, S607
-    return path
-
-
-def test_a_snowflake_manifest_holds_the_snowflake_snapshot(
-    snowflake: FakeSnowflake, tmp_path: Path
-) -> None:
-    repo, holdout = _git_repo(tmp_path / "repo"), tmp_path / "holdout"
-    holdout.mkdir()
-    (holdout / "H1.yaml").write_text("q1", encoding="utf-8")
-    path, snow, harness = (
-        tmp_path / "m.json",
-        WarehouseSource.SNOWFLAKE,
-        HarnessConfig(),
-    )
-    common = (path, harness, "", holdout, repo)
-    write_manifest(*common, as_of=AS_OF, warehouse_source=snow)
-    written = json.loads(path.read_text(encoding="utf-8"))
-    snapshot = prompts.knowledge_snapshot(AS_OF, warehouse_source=snow)
-    assert written["knowledge_snapshot"] == snapshot
-    assert written["knowledge_snapshot"] != prompts.knowledge_snapshot(AS_OF)
-    text = prompts.knowledge_text(AS_OF, warehouse_source=snow)
-    assert written["knowledge_chars"] == len(text)
-    check_manifest(*common, as_of=AS_OF, warehouse_source=snow)
-
-
-@pytest.mark.parametrize("source", list(WarehouseSource))
-def test_a_snowflake_freeze_writes_no_genie_space_id(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: WarehouseSource
-) -> None:
-    """A Databricks freeze still needs the space id, and writes it."""
-    written: list[str] = []
-    monkeypatch.setattr(
-        bench,
-        "write_manifest",
-        lambda path, harness, space, *a, **k: written.append(space),
-    )
-    monkeypatch.delenv("PHARMA_GENIE_SPACE_ID", raising=False)
-    args = argparse.Namespace(plan=_plan(tmp_path), warehouse_source=source)
-    if source is WarehouseSource.DATABRICKS:
-        with pytest.raises(ConfigError, match="PHARMA_GENIE_SPACE_ID is not set"):
-            bench.cmd_manifest(args)
-        monkeypatch.setenv("PHARMA_GENIE_SPACE_ID", "space-1")
-    assert bench.cmd_manifest(args) == EXIT_OK
-    assert written == ["" if source is WarehouseSource.SNOWFLAKE else "space-1"]

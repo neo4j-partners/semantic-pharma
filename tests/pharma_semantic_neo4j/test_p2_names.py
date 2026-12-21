@@ -8,13 +8,12 @@ import functools
 from collections.abc import Iterable
 
 import pytest
+from langchain.tools import ToolRuntime
+from langchain_core.messages import ToolMessage
+from tests._sql_fakes import FakeSqlBackend
 
-from pharma_eval.agent.base_tools import BaseTools
-from pharma_eval.agent.cli import _registries
-from pharma_eval.agent.config import load_arms_config
-from pharma_eval.agent.fakes import FakeSqlBackend, dry_run_catalog
-from pharma_eval.agent.registry import ToolContext
-from pharma_eval.records import Arm
+from pharma_eval.tool_context import AttemptContext
+from pharma_eval.tools.warehouse import make_run_sql
 from pharma_eval.warehouse.principals import Principal
 from pharma_semantic.neo4j import cypher
 from pharma_semantic.neo4j.build import BuildInputs, build_plan
@@ -25,7 +24,6 @@ from pharma_semantic.shared.tool_contract import Platform
 from pharma_settings.roles import Role
 
 from ..pharma_semantic_databricks.conftest import PlanGraph
-from .conftest import REPO
 from .tools.conftest import ok
 
 FK = tuple[str, str]
@@ -108,16 +106,37 @@ def test_join_path_finds_the_paths_that_read_each_p2_name(
 
 
 def test_run_sql_reads_every_p2_name(fks: list[FK]) -> None:
-    arms = load_arms_config(REPO / "eval/config/arms.yaml")
     backend = FakeSqlBackend(Platform.DATABRICKS)
-    base = BaseTools(dry_run_catalog(), backend)
-    registry = _registries(arms, [Arm.NEO4J], base, None)[Arm.NEO4J]
     principal = Principal(role=Role.SUPPLY_PLANNER, name="sp-test-supply-planner")
-    ctx = ToolContext("t_N_Q1_r1", "Q1", Role.SUPPLY_PLANNER, principal)
-    semantic = {"sql": "SELECT * FROM pharma_semantic.x"}
-    assert registry.dispatch("run_sql", semantic, ctx).error, "N's run_sql is fenced"
+    run_sql = make_run_sql(backend, principal, arm="N")
+    context = AttemptContext(
+        "t_N_Q1_r1",
+        principal.role.value,
+        (),
+        Platform.DATABRICKS.value,
+        principal.name,
+        "a",
+        "N",
+        "Q1",
+    )
+    runtime: ToolRuntime[AttemptContext] = ToolRuntime(
+        state={},
+        context=context,
+        config={},
+        stream_writer=lambda _: None,
+        tool_call_id="call",
+        store=None,
+    )
+
+    def status(sql: str) -> str | None:
+        out = run_sql.invoke({"runtime": runtime, "sql": sql})
+        assert isinstance(out, ToolMessage), sql
+        return out.status
+
+    semantic = "SELECT * FROM pharma_semantic.x"
+    assert status(semantic) == "error", "N's run_sql is fenced"
     # The names come from the knowledge, and the fake backend runs nothing.
     sqls = [f"SELECT * FROM {name}" for name in _names(fks)]  # noqa: S608
     for sql in sqls:
-        assert registry.dispatch("run_sql", {"sql": sql}, ctx).error is None, sql
+        assert status(sql) == "success", sql
     assert backend.calls == [(principal.name, sql) for sql in sqls]

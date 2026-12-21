@@ -10,7 +10,6 @@ from pharma_settings.resources import BENCHMARK_ROLES, DEFAULT_NAMES
 
 PHARMA_DEMO_CATALOG = DEFAULT_NAMES.data_catalog
 PHARMA_SEMANTIC_CATALOG = DEFAULT_NAMES.semantic_catalog
-SUPPLY_FOREIGN_CATALOG = DEFAULT_NAMES.foreign_catalog
 PHARMA_DEMO_SCHEMAS = ("biz", "core", "mart", "raw_3p", "ref", "sandbox")
 PHARMA_SEMANTIC_SCHEMAS = ("metrics", "ref", "tools", "memory")
 PHARMA_ROLES = BENCHMARK_ROLES
@@ -21,4 +20,3 @@ STAGING_VOLUME = "parquet"
 
 # Smoke-test objects. pharma-infra teardown smoke removes every one of them.
 SMOKE_SCHEMA = "p1_smoke"
-SMOKE_GENIE_TITLE = DEFAULT_NAMES.smoke_genie_title

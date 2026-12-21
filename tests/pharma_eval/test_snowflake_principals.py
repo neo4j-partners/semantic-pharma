@@ -16,9 +16,8 @@ from pharma_eval.warehouse.principals import (
     load_snowflake_auditor,
 )
 
-from ._harness_fakes import SECRET, _harness
-
 PRINCIPALS = "eval/config/principals.yaml"
+SECRET = "s3cr3t-value-never-logged"  # noqa: S105 - a fake value
 SNOWFLAKE_ENDPOINT = ("SNOWFLAKE_ACCOUNT", "SNOWFLAKE_WAREHOUSE", "SNOWFLAKE_DATABASE")
 
 
@@ -128,16 +127,15 @@ def test_unset_sign_in_names_raise_one_error_without_values() -> None:
     assert "credentials not set: U_KEY, P_KEY." in str(exc.value)
 
 
-def test_snowflake_endpoint_reads_the_three_names(root: Path) -> None:
-    harness = _harness(root)
+def test_snowflake_endpoint_reads_the_three_names() -> None:
     env = {name: f" value-of-{name} " for name in SNOWFLAKE_ENDPOINT}
-    assert harness.snowflake_endpoint(env) == SnowflakeEndpoint(
+    assert SnowflakeEndpoint.from_env(env) == SnowflakeEndpoint(
         account="value-of-SNOWFLAKE_ACCOUNT",
         warehouse="value-of-SNOWFLAKE_WAREHOUSE",
         database="value-of-SNOWFLAKE_DATABASE",
     )
     with pytest.raises(ConfigError) as exc:
-        harness.snowflake_endpoint({"SNOWFLAKE_WAREHOUSE": SECRET})
+        SnowflakeEndpoint.from_env({"SNOWFLAKE_WAREHOUSE": SECRET})
     message = str(exc.value)
     assert "not set: SNOWFLAKE_ACCOUNT, SNOWFLAKE_DATABASE." in message
     assert SECRET not in message

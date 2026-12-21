@@ -150,7 +150,7 @@ The snapshot hashes the Genie `serialized_space`, the UC metadata dump and the m
 
 ## Arm D tools
 
-`pharma_semantic.databricks.tools` holds `uc_describe` and the four UC function tools. Each one runs one `SELECT` as the question's principal and returns a C3 envelope. For an object in a foreign catalog, `uc_describe` runs a second `SELECT` that reads the table docs through `pharma_semantic.tools.table_docs`. When that statement fails, the result keeps the UC facts and names the failure in `docs_unavailable`. To wire them, the harness calls `configure(<Databricks SqlBackend>, (SqlExecutionError,))` and sets `impl: py:pharma_semantic.databricks.tools:tool_handler` in `eval/config/arms.yaml`. `genie_ask` belongs to the harness.
+`pharma_semantic.databricks.tools` holds `uc_describe` and the four UC function tools. Each one runs one `SELECT` as the question's principal and returns a C3 envelope. For an object in a foreign catalog, `uc_describe` runs a second `SELECT` that reads the table docs through `pharma_semantic.tools.table_docs`. When that statement fails, the result keeps the UC facts and names the failure in `docs_unavailable`.
 
 ## Preview features
 

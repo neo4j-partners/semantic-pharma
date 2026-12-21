@@ -23,15 +23,14 @@ import sys
 import guard  # type: ignore[import-not-found]
 from databricks.sdk.errors import DatabricksError
 
-from pharma_eval.agent.config import DATABRICKS_ENV_DEFAULTS
 from pharma_infra.core.context import Context, InfraError
 from pharma_infra.databricks.warehouse import SHARED_WAREHOUSE_ID
 from pharma_semantic.databricks.cli import main as pharma_dbx
 from pharma_semantic.shared.cli_common import DEFAULT_DEV_QUESTIONS
 from pharma_semantic.shared.knowledge import DEFAULT_KNOWLEDGE_DIR
 
-WAREHOUSE_ENV = DATABRICKS_ENV_DEFAULTS["warehouse_id_env"]
-SPACE_ENV = DATABRICKS_ENV_DEFAULTS["genie_space_id_env"]
+WAREHOUSE_ENV = "DATABRICKS_WAREHOUSE_ID"
+SPACE_ENV = "PHARMA_GENIE_SPACE_ID"
 SECTION = "genie"
 
 

@@ -28,10 +28,8 @@ from pharma_infra.fabric.entra import Entra
 from pharma_infra.fabric.workspace import find_workspace_id
 from pharma_infra.fabric.workspace_roles import assign_role, print_roles, remove_role
 from pharma_load.fabric_items import WorkspaceRole
-from pharma_settings.resources import DEFAULT_FABRIC_ROLE_GROUP
 from pharma_settings.roles import Role
 
-GROUP_NAME = DEFAULT_FABRIC_ROLE_GROUP
 GROUP_DESCRIPTION = "semantic-pharma role service principals for Fabric"
 WORKSPACE_ROLE: WorkspaceRole = "Viewer"
 DEFAULT_SECRET_DAYS = 30

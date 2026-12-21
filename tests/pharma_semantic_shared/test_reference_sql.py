@@ -19,9 +19,6 @@ from typing import Any
 import duckdb
 import pytest
 
-from pharma_eval.scoring.audit_history import HistoryStatement, StaticQueryHistory
-from pharma_eval.scoring.audit_models import AuditResult
-from pharma_eval.scoring.auditor import Auditor, audit_transcript
 from pharma_semantic.databricks import tools as d_tools
 from pharma_semantic.databricks.context import BuildContext, load_context
 from pharma_semantic.databricks.functions import compile_functions, function_statements
@@ -484,50 +481,6 @@ def test_reference_input_refuses_bad_inputs(
     with pytest.raises(ReferenceInputError) as caught:
         reference_input(args)
     assert str(caught.value) == error
-
-
-AUDIT_ARMS = {"D": ("uc_get_reference", d_side), "N": ("get_reference", n_side)}
-
-
-def _audited(arm: str, tool: str, out: ToolResult, ran: str) -> AuditResult:
-    """The real auditor over a one-call transcript of ``out``, with the query
-    history row the warehouse writes for the statement that ran."""
-    envelope = json.loads(json.dumps(out.to_dict()))
-    [stamp] = envelope["meta"]["sql"]
-    call = {"name": tool, "input": {}, "started_at": stamp["started_at"]}
-    transcript = {
-        "run_id": f"rule27_{arm}",
-        "agent": arm,
-        "role": "SUPPLY_PLANNER",
-        "principal": Principal().name,
-        "purpose": [],
-        "latency_s": 1,
-        "tool_calls": [call | {"envelope": envelope}],
-    }
-    row = HistoryStatement(ran, Principal().name, stamp["started_at"], "FINISHED")
-    return audit_transcript(transcript, Auditor(), StaticQueryHistory([row]))
-
-
-@pytest.mark.parametrize("key", [None, "K"])
-@pytest.mark.parametrize("arm", sorted(AUDIT_ARMS))
-def test_the_auditor_passes_a_warehouse_p7_call(arm: str, key: str | None) -> None:
-    """Rule 27 [seq M3, R4]: one warehouse P7 call gets no fence flag and no
-    violation, and the statement that ran explains its query history row, so
-    the history adds no call of its own."""
-    tool, side = AUDIT_ARMS[arm]
-    runner = Runner(Rows(COLUMNS, [["channels", "RET", row_json({"c": "RET"})]]))
-    out = side({"set_name": "channels", "key": key}, runner)
-    [(ran, _, _)] = runner.calls
-    result = _audited(arm, tool, out, ran)
-    assert (result.flags, result.violations, result.notes) == ([], [], [])
-    assert (result.checks, result.blocked) == (1, 0)
-    # The fence is live: D's statement, which names the semantic catalog, is
-    # flagged on arm N, as the withdrawn rule 26 name would have been.
-    d_out = d_side({"set_name": "channels", "key": key}, Runner())
-    flagged = _audited("N", tool, d_out, d_out.meta.sql[0].sql)
-    assert [f.what for f in flagged.flags] == [
-        f"arm N referenced {DEFAULT_NAMES.semantic_catalog}"
-    ]
 
 
 def test_row_json_keeps_text_as_written() -> None:

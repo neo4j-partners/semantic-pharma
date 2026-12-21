@@ -570,10 +570,7 @@ def holdout_check(qid: str, answer: HoldoutAnswer) -> str:
 
 
 def to_json(answer: HoldoutAnswer) -> dict[str, JsonValue]:
-    """The answer as plain JSON values, for the key file.
-
-    pharma_eval.holdout_key.HoldoutEntry reads the answer back as this type.
-    """
+    """The answer as plain JSON values, for the key file."""
     return dataclasses.asdict(answer)
 
 

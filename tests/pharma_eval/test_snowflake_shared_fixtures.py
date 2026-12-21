@@ -8,19 +8,12 @@ from __future__ import annotations
 
 import json
 import warnings
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
 from pydantic import BaseModel, ValidationError
-
-from pharma_eval.agent.fakes import FakeSqlBackend
-from pharma_eval.scoring.audit_history import SnowflakeQueryHistory
-from pharma_eval.warehouse.principals import Principal, SnowflakeCredentials
-from pharma_semantic.shared.tool_contract import Platform
-from pharma_settings.roles import Role
 
 from ._snowflake_fixtures import (
     COLUMNS,
@@ -153,31 +146,6 @@ def test_table_rows_match_the_repo_table_list() -> None:
 
 def test_column_comments_are_null_as_live_snowflake_returns_them() -> None:
     assert {r.comment for r in load(COLUMNS, ColumnRow).rows} == {None}
-
-
-def test_history_fixture_reads_through_the_history_reader() -> None:
-    fixture = load(HISTORY, HistoryRow)
-    backend = FakeSqlBackend(
-        platform=Platform.SNOWFLAKE, responder=lambda sql: fixture.result
-    )
-    creds = SnowflakeCredentials.model_validate(
-        {"user": "U", "private_key_path": "K", "role": "PHARMA_AUDITOR"}
-    )
-    auditor = Principal(Role.FIELD_SALES, "pharma-sf-auditor", snowflake=creds)
-    start = datetime(2026, 11, 1, 12, tzinfo=UTC)
-    reader = SnowflakeQueryHistory(
-        backend, auditor, "PHARMA_SVC", now=lambda: start + timedelta(hours=1)
-    )
-    roles = [r.value for r in Role]
-
-    out = reader.statements(roles, start, start + timedelta(minutes=1))
-
-    assert [h.statement_id for h in out] == [
-        r.query_id for r in fixture.rows if r.role_name in roles
-    ]
-    assert {h.role for h in out} == set(roles)
-    assert any(f"{DATABASE}.{LAYER_SCHEMA}." in h.sql for h in out)
-    assert "FAILED_WITH_ERROR" in {h.status for h in out}
 
 
 def test_show_semantic_views_has_one_view_per_ratified_metric() -> None:

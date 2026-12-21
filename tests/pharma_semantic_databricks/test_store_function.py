@@ -8,15 +8,13 @@ from pathlib import Path
 
 import pytest
 import sqlglot
+from langchain.tools import ToolRuntime
+from langchain_core.messages import ToolMessage
 from sqlglot import exp
+from tests._sql_fakes import FakeSqlBackend
 
-from pharma_eval.agent import fakes
-from pharma_eval.agent.base_tools import BaseTools
-from pharma_eval.agent.cli import _registries
-from pharma_eval.agent.config import load_arms_config
-from pharma_eval.agent.genie import GenieAdapter
-from pharma_eval.agent.registry import ToolContext
-from pharma_eval.records import Arm
+from pharma_eval.tool_context import Arm, AttemptContext
+from pharma_eval.tools.warehouse import make_run_sql
 from pharma_eval.warehouse.principals import Principal
 from pharma_infra.core.names import PHARMA_ROLES
 from pharma_infra.core.templates import sql_statements
@@ -26,7 +24,6 @@ from pharma_semantic.databricks.common import CONTEXT_STORE_FUNCTION as FN
 from pharma_semantic.shared.tool_contract import Platform
 from pharma_settings.roles import Role
 
-ROOT = Path(__file__).resolve().parents[2]
 CALLER = (
     *("current_user", "user", "session_user"),
     *("is_member", "is_account_group_member", "current_recipient"),
@@ -91,18 +88,27 @@ def test_a_role_that_can_call_join_paths_can_call_the_store(role: str) -> None:
 
 @pytest.mark.parametrize("name", [FN, "`" + FN.replace(".", "`.`") + "`"])
 def test_every_arm_run_sql_refuses_the_store_function(name: str) -> None:
-    """Rule 4 [seq M1]: W, K and N through the policy fence, D through
-    ``RUN_SQL_FENCED_ARMS``. A bare or two-part name cannot reach pharma_semantic:
-    the session pins the catalog to pharma_demo and the guard allows one SELECT."""
-    backend = fakes.FakeSqlBackend(Platform.DATABRICKS)
-    base = BaseTools(fakes.dry_run_catalog(), backend)
-    genie = GenieAdapter("s", lambda p: fakes.FakeGenieClient(), sleep=lambda s: None)
-    config = load_arms_config(ROOT / "eval/config/arms.yaml")
-    arms = [Arm.WAREHOUSE, Arm.KNOWLEDGE, Arm.NEO4J, Arm.DATABRICKS]
+    """Rule 4 [seq M1]: W, K, N and D through run_sql's semantic fence. A bare or
+    two-part name cannot reach pharma_semantic: the session pins the catalog to
+    pharma_demo and the guard allows one SELECT."""
+    backend = FakeSqlBackend(Platform.DATABRICKS)
     who = Principal(role=Role.FIELD_SALES, name="sp-test")
-    ctx = ToolContext("t", "Q1", Role.FIELD_SALES, who)
     sql = f"SELECT * FROM {name}()"  # noqa: S608 - a fixed function name
-    for arm, registry in _registries(config, arms, base, genie.handler).items():
-        error = registry.dispatch("run_sql", {"sql": sql}, ctx).error
-        assert error and error.startswith("permission denied"), arm
+    arms: tuple[Arm, ...] = ("W", "K", "N", "D")
+    for arm in arms:
+        context = AttemptContext(
+            "t", who.role.value, (), Platform.DATABRICKS.value, who.name, "a", arm, "Q1"
+        )
+        runtime: ToolRuntime[AttemptContext] = ToolRuntime(
+            state={},
+            context=context,
+            config={},
+            stream_writer=lambda _: None,
+            tool_call_id="call",
+            store=None,
+        )
+        run_sql = make_run_sql(backend, who, arm=arm)
+        out = run_sql.invoke({"runtime": runtime, "sql": sql})
+        assert isinstance(out, ToolMessage), arm
+        assert out.status == "error" and out.artifact["status"] == "blocked", arm
     assert backend.calls == []

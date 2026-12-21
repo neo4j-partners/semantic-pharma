@@ -8,8 +8,8 @@
 #
 # Top level:
 #   version: the holdout set's version, a positive integer. Bump it when the set is rewritten.
-#   holdout: true marks every question here as holdout. pharma-eval accepts this file only
-#            under --holdout-questions and refuses it under --questions or as dev questions.
+#   holdout: true marks every question here as holdout. pharma_eval.questions.load_questions
+#            refuses it when the caller asks for dev questions.
 # Fields:
 #   id, category, role, question, traps, check: as in questions.yaml.
 #   traps: the pitfalls the author expects for this question (not the planted eval traps).

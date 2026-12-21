@@ -1,4 +1,4 @@
-"""The dev helper scripts for the harness checks and the Snowflake redeploy.
+"""The dev helper script for the Snowflake redeploy.
 
 Every test uses a fake runner. Nothing calls a live service."""
 
@@ -25,12 +25,6 @@ def _load(monkeypatch: pytest.MonkeyPatch, name: str) -> ModuleType:
 
 
 @pytest.fixture
-def harness(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> ModuleType:
-    monkeypatch.setenv("SCRATCH", str(tmp_path))
-    return _load(monkeypatch, "harness_checks")
-
-
-@pytest.fixture
 def snowflake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> ModuleType:
     monkeypatch.setenv("SCRATCH", str(tmp_path))
     return _load(monkeypatch, "snowflake_redeploy")
@@ -53,35 +47,6 @@ class FakeRunner:
     @property
     def names(self) -> list[str]:
         return [step.name for step in self.ran]
-
-
-def test_harness_checks_run_the_three_free_steps_in_order(
-    harness: ModuleType, tmp_path: Path
-) -> None:
-    runner = FakeRunner()
-    assert harness.main([], runner) == 0
-    assert runner.names == ["env check", "dry-run", "gateway-check dry-run"]
-    dry = runner.ran[1].argv
-    assert dry[-2:] == (
-        "--results-dir",
-        str(tmp_path / "dev-harness-checks" / "dry-run-results"),
-    )
-    assert runner.ran[2].argv[-1] == "--dry-run"
-
-
-def test_harness_checks_make_the_paid_call_only_with_paid(harness: ModuleType) -> None:
-    runner = FakeRunner()
-    assert harness.main(["--paid"], runner) == 0
-    assert runner.names[-1] == "gateway-check"
-    assert runner.ran[-1].argv == ("uv", "run", "pharma-eval", "gateway-check")
-
-
-def test_harness_checks_make_no_paid_call_when_a_free_step_fails(
-    harness: ModuleType,
-) -> None:
-    runner = FakeRunner({"dry-run": 5})
-    assert harness.main(["--paid"], runner) == 5
-    assert runner.names == ["env check", "dry-run"]
 
 
 JOIN = "JOIN t ON kt.alias = LOWER(TRIM(REGEXP_REPLACE(x, 'a', 'b')))"

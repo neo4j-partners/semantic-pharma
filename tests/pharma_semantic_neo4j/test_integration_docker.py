@@ -29,8 +29,8 @@ from typing import Any, cast
 import pytest
 from neo4j import Driver, GraphDatabase
 from neo4j.exceptions import Neo4jError, ServiceUnavailable
+from tests._sql_fakes import FakeSqlBackend
 
-from pharma_eval.agent.fakes import FakeSqlBackend
 from pharma_semantic.neo4j import build, cypher
 from pharma_semantic.neo4j.build import BuildInputs, apply_schema, build_plan, load
 from pharma_semantic.neo4j.checks import mismatches, plan_checks, source_checks

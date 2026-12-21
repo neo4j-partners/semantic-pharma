@@ -7,16 +7,8 @@ system database, and keeps every POL-GOV-04 entry. A Databricks fence is unchang
 # ruff: noqa: S608
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
-from pharma_eval.agent.base_tools import BaseTools
-from pharma_eval.agent.cli import _registries
-from pharma_eval.agent.config import load_arms_config
-from pharma_eval.agent.fakes import FakeSqlBackend, dry_run_catalog
-from pharma_eval.agent.registry import ToolContext
-from pharma_eval.records import Arm
 from pharma_eval.warehouse.sql_guard import (
     ReadOnlyViolationError,
     check_read_only,
@@ -197,21 +189,3 @@ def test_databricks_fence_is_unchanged() -> None:
     assert (
         default.refusal("SELECT * FROM snowflake.account_usage.query_history") is None
     )
-
-
-@pytest.mark.parametrize(("sql", "target"), SNOWFLAKE_ONLY)
-@pytest.mark.parametrize("arm", [Arm.WAREHOUSE, Arm.KNOWLEDGE])
-def test_run_sql_refuses_and_records_on_a_snowflake_run(
-    root: Path, ctx: ToolContext, arm: Arm, sql: str, target: str
-) -> None:
-    arms = load_arms_config(root / "eval/config/arms.yaml")
-    backend = FakeSqlBackend(platform=Platform.SNOWFLAKE)
-    base = BaseTools(dry_run_catalog(), backend)
-    registry = _registries(arms, [arm], base, None)[arm]
-    out = registry.dispatch("run_sql", {"sql": sql}, ctx)
-    assert out.error is not None
-    assert out.error.startswith("permission denied")
-    assert backend.calls == []
-    assert [(s.platform, s.sql, s.error) for s in out.meta.sql] == [
-        (Platform.SNOWFLAKE, sql, out.error)
-    ]

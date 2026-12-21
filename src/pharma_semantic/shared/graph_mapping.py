@@ -15,9 +15,6 @@ from pydantic import model_validator
 
 from .knowledge_input import Input, Strs
 
-MAPPING_KEY = "graph_mapping"
-"""The knowledge key that holds a mapping. Arm K never sees it."""
-
 
 class Condition(Input):
     """A rule on the values of one column."""

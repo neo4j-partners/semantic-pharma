@@ -115,8 +115,6 @@ def test_a_query_that_does_not_transpile_fails(
 @pytest.mark.parametrize("name", ["duck.py", "check_questions.py"])
 def test_standalone_scripts_import_no_project_code(name: str) -> None:
     path = _TOOLS / name
-    if not path.exists():
-        pytest.skip(f"{name} is not written yet")
     tree = ast.parse(path.read_text())
     found = {
         alias.name.split(".")[0]

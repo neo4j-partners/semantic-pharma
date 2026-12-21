@@ -169,18 +169,17 @@ def test_a_certified_tool_without_its_query_raises_when_built(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Lane B review S2 and recheck NIT R2: a missing certified query is a
-    failed read. It raises when the handler is built, so ``configure`` fails
-    before any paid turn, and no SQL runs."""
+    failed read. It raises when the handlers are built, before any paid turn,
+    and no SQL runs."""
     [bom] = [t for t in MIRRORED if t.function == "shortest_bom_path"]
     lost = replace(bom, function="lost_query")
     executor = FakeExecutor()
     with pytest.raises(CertifiedQueryError, match="no certified query named lost"):
         DatabricksTools(executor).mirrored(lost)
     monkeypatch.setattr(tools, "MIRRORED", (*MIRRORED, lost))
-    monkeypatch.setattr(tools, "_configured", None)
     with pytest.raises(CertifiedQueryError, match="no certified query named lost"):
-        tools.configure(executor)
-    assert executor.calls == [] and tools._configured is None
+        DatabricksTools(executor).handlers()
+    assert executor.calls == []
     assert certified_queries() is certified_queries(), "parsed once"
 
 

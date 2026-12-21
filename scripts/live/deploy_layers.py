@@ -73,7 +73,6 @@ from scripts.questions.check_questions import (
 from sqlglot import exp
 from sqlglot.errors import ErrorLevel, SqlglotError
 
-from pharma_eval.agent.config import DATABRICKS_ENV_DEFAULTS
 from pharma_infra.core.context import Context, InfraError
 from pharma_infra.core.openssl import require_openssl3
 from pharma_infra.core.sql import databricks_sql, fabric_sql
@@ -94,8 +93,8 @@ from pharma_semantic.shared.knowledge import DEFAULT_KNOWLEDGE_DIR
 from pharma_settings import ENV_FILE_VAR
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
-WAREHOUSE_ENV = DATABRICKS_ENV_DEFAULTS["warehouse_id_env"]
-SPACE_ENV = DATABRICKS_ENV_DEFAULTS["genie_space_id_env"]
+WAREHOUSE_ENV = "DATABRICKS_WAREHOUSE_ID"
+SPACE_ENV = "PHARMA_GENIE_SPACE_ID"
 SEALED: Path = guard.ROOT.parent / f"{guard.ROOT.name}-sealed"
 SEALED_FOLDERS = ("question-author", "codex")
 OUT_DIR: Path = guard.SCRATCH / "live-keycheck"

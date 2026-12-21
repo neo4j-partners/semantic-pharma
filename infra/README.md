@@ -91,8 +91,6 @@ The workspace setting can only be set after `pharma-infra fabric workspace creat
 
 `pharma-infra fabric principals create` creates the group `pharma-fabric-sps`. The tenant blocks normal users from creating apps and security groups, so the command fails with "Insufficient privileges". An Entra admin must create the four role apps and the group with you as owner. `principals create` then reuses those objects. The other option is for an admin to give you the Application Developer role and a role that can create security groups. Application Developer alone covers the apps but not the group.
 
-To run the eval without the role apps, set `fabric.auth: azure_cli` in `eval/config/harness.yaml`. Fabric queries then run as your `az login`, so Fabric has no per-role security.
-
 ### OpenSSL on macOS
 
 The ODBC driver bundled in `mssql-python` loads only OpenSSL 1.0, 1.1 or 3. Homebrew's `openssl` alias now points to OpenSSL 4, so every connection to the SQL analytics endpoint fails with "OpenSSL library could not be loaded" (mssql-python issue #826). The repo `.envrc` sets `DYLD_LIBRARY_PATH` to `$(brew --prefix openssl@3)/lib` on macOS. Without direnv, export it yourself.

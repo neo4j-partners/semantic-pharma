@@ -1,4 +1,4 @@
-"""Every pharma-* main this package and pharma_eval own loads the root .env first."""
+"""Every pharma-* main this package owns loads the root .env first."""
 
 from __future__ import annotations
 
@@ -8,8 +8,6 @@ from pathlib import Path
 
 import pytest
 
-from pharma_eval.agent import cli as eval_cli
-from pharma_eval.scoring import cli as score_cli
 from pharma_semantic.databricks import cli as dbx_cli
 from pharma_semantic.neo4j import cli as neo_cli
 from pharma_semantic.shared import cli as knowledge_cli
@@ -17,8 +15,6 @@ from pharma_semantic.shared.cli_common import EXIT_CONFIG, load_settings
 from pharma_settings import ENV_FILE_VAR
 
 MAINS: dict[str, Callable[[list[str]], int]] = {
-    "pharma-eval": eval_cli.main,
-    "pharma-score": score_cli.main,
     "pharma-knowledge": knowledge_cli.main,
     "pharma-dbx": dbx_cli.main,
     "pharma-neo": neo_cli.main,

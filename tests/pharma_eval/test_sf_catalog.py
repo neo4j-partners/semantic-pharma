@@ -15,12 +15,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from tests._sql_fakes import FakeSqlBackend
 
-from pharma_eval.agent.base_tools import TableCatalog
-from pharma_eval.agent.fakes import FakeSqlBackend
 from pharma_eval.sf import cli
 from pharma_eval.sf.catalog import NATIVE_CATALOG, freeze_catalog
 from pharma_eval.snowflake_catalog import SNOWFLAKE_CATALOG
+from pharma_eval.tools.warehouse import TableCatalog
 from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse.principals import Principal
 from pharma_eval.warehouse.sql import QueryResult, SqlExecutionError

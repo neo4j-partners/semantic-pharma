@@ -38,7 +38,6 @@ from databricks.sdk import WorkspaceClient
 from databricks.sdk.errors import DatabricksError
 from databricks.sdk.service.iam import AccessControlResponse, ComplexValue
 
-from pharma_eval.agent.config import DATABRICKS_ENV_DEFAULTS
 from pharma_infra.core.context import Context, InfraError
 from pharma_infra.core.roles import role_names
 from pharma_infra.databricks.grants import genie_can_run
@@ -61,8 +60,8 @@ from pharma_settings.resources import (
 )
 
 TITLE = f"{DEFAULT_NAMES.genie_title} (B3 arm G)"
-WAREHOUSE_ENV = DATABRICKS_ENV_DEFAULTS["warehouse_id_env"]
-SPACE_ENV = DATABRICKS_ENV_DEFAULTS["genie_space_id_env"]
+WAREHOUSE_ENV = "DATABRICKS_WAREHOUSE_ID"
+SPACE_ENV = "PHARMA_GENIE_SPACE_ID"
 STORE_FUNCTIONS = (TABLE_DOCS_FUNCTION, JOIN_PATHS_FUNCTION, CONTEXT_STORE_FUNCTION)
 POST_CREATE = "The space exists and the env file holds its id."
 EDIT_LEVELS = frozenset({"CAN_EDIT", "CAN_MANAGE", "IS_OWNER"})

@@ -13,8 +13,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from tests._sql_fakes import FakeSqlBackend
 
-from pharma_eval.agent.fakes import FakeSqlBackend
 from pharma_eval.sf import cli
 from pharma_eval.sf import plan as sf_plan
 from pharma_eval.sf.compile import COMPILED_DIR

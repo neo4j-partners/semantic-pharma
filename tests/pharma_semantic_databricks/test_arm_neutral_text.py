@@ -16,13 +16,21 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterator
+from datetime import date
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
-from pharma_eval.agent.prompts import system_prompt
+from pharma_eval.arms import compose_arm
+from pharma_eval.tool_context import Arm
+from pharma_eval.tools.warehouse import TableCatalog
+from pharma_eval.warehouse.principals import Principal
+from pharma_eval.warehouse.sql import SqlBackend
 from pharma_semantic.neo4j.tools import NeoTools
 from pharma_semantic.shared.certified import load_certified
 from pharma_semantic.shared.tool_contract import ARM_N_TOOLS as CONTRACT_TOOLS
+from pharma_semantic.shared.tool_contract import Platform
+from pharma_settings.roles import Role
 
 ARM_N_WORDS = re.compile(r"\barm N\b|neo4j|mirrors the", re.IGNORECASE)
 ARM_N_TOOLS = re.compile(
@@ -52,9 +60,27 @@ def _strings(value: Any) -> Iterator[str]:
             yield from _strings(item)
 
 
+def _prompt(arm: Arm) -> str:
+    """The system prompt compose_arm gives the arm, on offline fakes."""
+    backend = Mock(spec=SqlBackend, platform=Platform.DATABRICKS, layer_reader=False)
+    catalog = TableCatalog.model_validate(
+        {"tables": ({"name": "t", "platform": Platform.DATABRICKS, "columns": ()},)}
+    )
+    composed = compose_arm(
+        arm,
+        backend=backend,
+        principal=Principal(Role.FIELD_SALES, "sp-test"),
+        as_of=date(2026, 9, 30),
+        catalog=catalog,
+        graph=Mock() if arm == "N" else None,
+    )
+    backend.execute.assert_not_called()
+    return composed.system_prompt
+
+
 def _arm_d_text(compiled: Path) -> dict[str, list[str]]:
     """The text each compiled file gives arm D, by file name."""
-    out: dict[str, list[str]] = {"arm D prompt": [system_prompt("databricks")]}
+    out: dict[str, list[str]] = {"arm D prompt": [_prompt("D")]}
     for path in sorted((compiled / "sql").glob("*.sql")):
         out[path.name] = SQL_TEXT.findall(path.read_text())
     for path in (

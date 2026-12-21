@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 from collections.abc import Mapping
@@ -14,9 +13,6 @@ import duckdb
 import pytest
 import yaml
 
-from pharma_eval.agent.config import load_arms_config
-from pharma_eval.agent.prompts import system_prompt
-from pharma_eval.records import Arm
 from pharma_eval.warehouse.sql_guard import check_read_only, semantic_fence
 from pharma_semantic.databricks import tools
 from pharma_semantic.databricks.common import (
@@ -45,45 +41,6 @@ from pharma_semantic.shared.tool_contract import (
 from pharma_settings.resources import DEFAULT_NAMES
 
 REPO = Path(__file__).resolve().parents[2]
-ARMS = REPO / "eval" / "config" / "arms.yaml"
-# The arms B2 ran: the sha256 of each system prompt and of each arms.yaml entry
-# as canonical JSON, taken before the B3 arms were added.
-B2_ARM_PINS = {
-    Arm.WAREHOUSE: (
-        "2bd16ce315b7831784a05ef1b9115cfdf5fda5faad6b3adb9fe9921c8684ab61",
-        "13e0c9806492431478c648d0a468c2e581e800376ea6ad609786ac394291cf5c",
-    ),
-}
-# Contract 3.9 drops D and N from the pins: B3 changes their served text. B2's
-# hashes were D (3d9e302e4d927badd0568d0320c960222bfe90ac8718a9914614337b743c37fb,
-# 3bf39611b45025ee8a818cc89a20227c5d597879016be2aa3d700d6317dc5437) and N
-# (d72e1a71c02cbd5bf8f6461d2547c4b35db70b51f487db271ed9fad33744131f,
-# cfc173b3bbbd9e78bec51e384e44ea31467f0f96204a7820ff66edf90fd125a7).
-# B3's arms, taken at b3 ba63b9bf per docs/b3/briefs/arm-pins.md. H-07 moved K's
-# prompt pin (was a4f3e06f...): its K text holds the metric specs.
-B3_ARM_PINS = {
-    Arm.WAREHOUSE: (
-        "2bd16ce315b7831784a05ef1b9115cfdf5fda5faad6b3adb9fe9921c8684ab61",
-        "13e0c9806492431478c648d0a468c2e581e800376ea6ad609786ac394291cf5c",
-    ),
-    Arm.KNOWLEDGE: (
-        "3b986aa9865508cb3f48bd4b9348c33bc2b59f0a58a981b74479fa549250f49c",
-        "649759f15a446eb55a64a5545a6c552d25d303001d09cc263d6e32d43b1e22bf",
-    ),
-    Arm.DATABRICKS: (
-        "e9cc53ecc91401bfc48dfe6f0510aefe35d8c59485beeea0fa8b093de2f241f9",
-        "31b1ac3573de65fb7288350b4a2af128d587d58ac5cb17d318ca2801ebe179de",
-    ),
-    Arm.NEO4J: (
-        "86c544e9b1238f6433396773d91b05c995de19ac7e937bc8b313d8dd08831c3a",
-        "aeb2c626671bda694883fe75a703611d4861c90ec22f1e804c3d06834835a96b",
-    ),
-    Arm.GENIE: (
-        "c3b5a3610fdd65df017e262a7e4dbc28c9b311a37f1c2fbb93f1cf026ef7b335",
-        "4596b3746ac10d37dab98ab71a361670f10216aaaac68069e917c175391f4c6b",
-    ),
-}
-
 ACCOUNT = "pharma_demo.core.account"
 PRESCRIBER = "pharma_demo.core.prescriber"
 TERRITORY = "pharma_demo.core.territory"
@@ -240,11 +197,6 @@ def _domain_objects(domain: dict[str, Any]) -> list[str]:
     return [*domain["tables"], *domain["metric_views"]]
 
 
-def _arm_d_tools() -> dict[str, str | None]:
-    arms = yaml.safe_load(ARMS.read_text())["arms"]["D"]["tools"]
-    return {t["name"]: t.get("mirrors") for t in arms}
-
-
 def test_tool_names_are_the_contract_pairs() -> None:
     """arms-wire rule 6: every pair's D tool, P3 and P4 included, has a handler."""
     pairs = [p.d_tool for p in TOOL_PAIRS.values()]
@@ -264,21 +216,14 @@ def test_tool_names_are_the_contract_pairs() -> None:
 def test_p3_and_p4_handlers_check_the_contract_inputs(
     name: str, tool_input: dict[str, Any], error: str
 ) -> None:
-    """arms-wire rule 6: tool_handler serves P3 and P4, and an input error runs
+    """arms-wire rule 6: the handlers serve P3 and P4, and an input error runs
     nothing."""
     executor = FakeExecutor()
-    tools.configure(executor, (FakeError,))
-    try:
-        out = tools.tool_handler(name)(tool_input, Ctx())
-    finally:
-        tools._configured = None
+    out = tools.DatabricksTools(executor, (FakeError,)).handlers()[name](
+        tool_input, Ctx()
+    )
     assert error in str(out.error)
     assert executor.calls == []
-
-
-def test_tool_names_match_the_harness_arm_d_tools() -> None:
-    for tool in tools.MIRRORED:
-        assert _arm_d_tools()[tool.tool] == tool.function
 
 
 @pytest.mark.parametrize("pair", ["P5", "P6"])
@@ -690,60 +635,3 @@ def test_p2_names_are_usable_by_run_sql_uc_describe_and_uc_join_path(
         "raw_3p.clmlns_adj.prod_ndc11 -> core.product",
         "raw_3p.rxt_wkly.prod_ndc11 -> core.product",
     }
-
-
-def test_factory_without_executor_returns_an_error() -> None:
-    tools._configured = None
-    out = tools.tool_handler("uc_describe_object")({"object": "a.b.c"}, Ctx())
-    assert out.error and "no Databricks executor" in out.error
-
-
-def test_factory_uses_the_configured_executor() -> None:
-    executor = FakeExecutor()
-    tools.configure(executor, (FakeError,))
-    try:
-        out = tools.tool_handler("uc_get_reference")({"set_name": "lead_times"}, Ctx())
-    finally:
-        tools._configured = None
-    assert out.error is None
-    assert executor.calls
-
-
-def test_factory_rejects_unknown_names() -> None:
-    with pytest.raises(KeyError):
-        tools.tool_handler("genie_ask")
-
-
-def _sha256(text: str) -> str:
-    return hashlib.sha256(text.encode()).hexdigest()
-
-
-def _unplatformed(entry: dict[str, Any]) -> dict[str, Any]:
-    """An arms.yaml entry without platforms, which SF-002 added after the pins."""
-    return {k: v for k, v in entry.items() if k != "platforms"}
-
-
-def test_the_b2_arms_are_pinned() -> None:
-    arms, entries = load_arms_config(ARMS), yaml.safe_load(ARMS.read_text())["arms"]
-    pins = {
-        arm: (
-            _sha256(system_prompt(arms[arm].prompt)),
-            _sha256(json.dumps(_unplatformed(entries[arm]), sort_keys=True)),
-        )
-        for arm in B2_ARM_PINS
-    }
-    assert pins == B2_ARM_PINS
-
-
-def test_the_b3_arms_are_pinned() -> None:
-    arms, entries = load_arms_config(ARMS), yaml.safe_load(ARMS.read_text())["arms"]
-    pins = {
-        arm: (
-            _sha256(system_prompt(arms[arm].prompt)),
-            _sha256(json.dumps(_unplatformed(entries[arm]), sort_keys=True)),
-        )
-        for arm in B3_ARM_PINS
-    }
-    assert pins == B3_ARM_PINS
-    assert set(entries) == set(arms)
-    assert set(B3_ARM_PINS) == set(arms) - {Arm.SNOWFLAKE}  # S is not in B3

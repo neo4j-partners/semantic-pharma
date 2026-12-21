@@ -82,8 +82,8 @@ The project needs Python 3.13 and [uv](https://docs.astral.sh/uv/). The cloud st
 - **`pharma-knowledge`:** This command checks the shared knowledge files against the data. A wrong table or column name stops the build.
 - **`pharma-dbx`:** This command builds the Databricks layer for arm D and deploys it to the workspace.
 - **`pharma-neo`:** This command builds the Neo4j graph for arm N and loads it into Aura.
-- **`pharma-eval`:** This command runs the three agents on the questions and records every run.
-- **`pharma-score`:** This command scores and audits the runs, then writes one results row per run.
+- **`pharma-candidate`:** This command runs the LangGraph and MLflow benchmark candidate, offline or as the live Q1 leg.
+- **`pharma-sf`:** This command builds the Snowflake semantic layer for arm S and deploys it.
 - **`pharma-infra`:** This command creates, checks, pauses and deletes the cloud resources.
 
 ## Documentation

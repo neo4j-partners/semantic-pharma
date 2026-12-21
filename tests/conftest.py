@@ -4,9 +4,9 @@
 an empty file stops a console script's ``main`` from loading real settings or
 secrets into ``os.environ`` during a test.
 
-``_no_live_clients`` refuses every AI Gateway client build and stops
-every httpx2 socket transport, so a test that forgets a fake fails loudly and
-sends nothing. A test that needs a client patches its own over the guard.
+``_no_live_clients`` stops every httpx2 socket transport, so a test that forgets
+a fake fails loudly and sends nothing. A test that needs a client patches its
+own over the guard.
 
 A test may still build a ``DefaultAzureCredential``, because code such as
 ``azure_auth`` only constructs one. Asking the sync or the aio class for a
@@ -33,7 +33,6 @@ moves.
 from __future__ import annotations
 
 import os
-import sys
 from pathlib import Path
 from typing import NoReturn
 
@@ -106,7 +105,6 @@ async def _refuse_async(*args: object, **kwargs: object) -> None:
     raise RealCredentialError(REAL_CREDENTIAL)
 
 
-LIVE_GATEWAY = "live Gateway in tests"
 LIVE_HTTP = "live HTTP in tests"
 
 
@@ -114,10 +112,6 @@ class LiveClientInTests(BaseException):
     """A live client used in a test. It is a BaseException, so the anthropic
     SDK's retry loop, which catches Exception, cannot turn it into a
     connection error and an infra exit."""
-
-
-def _no_gateway(*_args: object, **_kwargs: object) -> NoReturn:
-    raise LiveClientInTests(LIVE_GATEWAY)
 
 
 def _no_http(_self: httpx2.HTTPTransport, _request: httpx2.Request) -> NoReturn:
@@ -143,19 +137,8 @@ def _empty_env_file(
 
 @pytest.fixture(autouse=True)
 def _no_live_clients(
-    monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # A replacement-only run must work with the original agent removed.
-    replacement = Path(__file__).parent / "pharma_eval" / "replacement"
-    if (
-        request.path.is_relative_to(replacement)
-        and "pharma_eval.agent.llm" not in sys.modules
-    ):
-        monkeypatch.setitem(sys.modules, "pharma_eval.agent.llm", None)
-    else:
-        from pharma_eval.agent.llm import AnthropicMessagesClient  # noqa: PLC0415
-
-        monkeypatch.setattr(AnthropicMessagesClient, "for_gateway", _no_gateway)
     monkeypatch.setattr(httpx2.HTTPTransport, "handle_request", _no_http)
     monkeypatch.setattr(
         httpx2.AsyncHTTPTransport, "handle_async_request", _no_async_http

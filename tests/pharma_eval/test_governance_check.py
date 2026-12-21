@@ -6,9 +6,8 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import pytest
+from tests._sql_fakes import FakeSqlBackend
 
-from pharma_eval.agent.config import DEPLOYED_GOVERNANCE_SQL, load_harness_config
-from pharma_eval.agent.fakes import FakeSqlBackend
 from pharma_eval.tools.preflight import check_databricks_governance
 from pharma_eval.warehouse.config import ConfigError
 from pharma_eval.warehouse.governance import (
@@ -217,13 +216,6 @@ def test_queries_name_only_live_columns(
     assert filtered and set(filtered[0]) <= set(LIVE_COLUMNS[view])
 
 
-def test_harness_names_the_deployed_compile(root: Path) -> None:
-    harness = load_harness_config(root / "eval/config/harness.yaml")
-    assert harness.governance_sql == DEPLOYED_GOVERNANCE_SQL
-    assert Path(harness.governance_sql).parts[0] == "data"
-    assert Path(harness.governance_sql).name == GOVERNANCE_SQL.name
-
-
 def test_deployed_governance_is_read_from_the_given_path(tmp_path: Path) -> None:
     deployed = tmp_path / "40_governance.sql"
     deployed.write_text(GOVERNANCE_SQL.read_text(encoding="utf-8"), encoding="utf-8")
@@ -239,7 +231,7 @@ def test_a_missing_deployed_compile_is_an_error_not_the_fixture(
     message = str(info.value)
     assert str(missing) in message
     assert "pharma-dbx compile" in message
-    assert "governance_sql" in message
+    assert "pass the path of the deployed compile" in message
 
 
 def test_deployed_row_filters_must_match_what_the_auditor_scores(

@@ -4,7 +4,6 @@ version = "0.1.0"
 description = "Databricks semantic layer versus Neo4j knowledge layer comparison over two-platform pharma data"
 requires-python = ">=3.13,<3.15"
 dependencies = [
-    "anthropic",
     "azure-core>=1.41.0",
     "azure-identity",
     "azure-mgmt-databricks>=3.0.0",
@@ -15,7 +14,6 @@ dependencies = [
     "databricks-sql-connector",
     "duckdb",
     "httpx>=0.28.1",
-    "httpx2",
     "jsonschema",
     "langchain>=1.7.0",
     "langchain-core>=1.9.5",
@@ -48,10 +46,7 @@ pharma-load = "pharma_load.cli:main"
 pharma-knowledge = "pharma_semantic.shared.cli:main"
 pharma-dbx = "pharma_semantic.databricks.cli:main"
 pharma-neo = "pharma_semantic.neo4j.cli:main"
-pharma-eval = "pharma_eval.agent.cli:main"
 pharma-candidate = "pharma_eval.candidate:main"
-pharma-score = "pharma_eval.scoring.cli:main"
-pharma-bench = "pharma_eval.bench:main"
 pharma-infra = "pharma_infra.cli:main"
 pharma-sf = "pharma_eval.sf.cli:main"
 
@@ -59,6 +54,7 @@ pharma-sf = "pharma_eval.sf.cli:main"
 dev = [
     "deptry>=0.25.1",
     "grimp>=3.20",
+    "httpx2>=2.16.2",
     "import-linter>=2.17",
     "langchain-ollama>=1.2.0",
     "mypy",
@@ -142,7 +138,6 @@ max-complexity = 10
 "src/**/cli.py" = ["T201"]
 "src/**/cli_*.py" = ["T201"]
 "src/pharma_infra/core/context.py" = ["PLC0415", "S101", "S603", "S607", "T201", "TID251"]  # TID251 stays; the rest is baseline
-"src/pharma_eval/holdout_key.py" = ["ANN401"]
 "src/pharma_semantic/shared/question_file.py" = ["C901"]
 "src/pharma_settings/databricks_profiles.py" = ["TID251"]
 "tests/pharma_semantic_neo4j/test_integration_docker.py" = ["ANN401", "S603", "S607", "TID251"]  # TID251 stays; the rest is baseline
@@ -166,23 +161,7 @@ max-complexity = 10
 "src/pharma_data/knowledge.py" = ["S608"]
 "src/pharma_data/supply.py" = ["C901", "PERF401", "PLR0912", "PLR0915"]
 "src/pharma_data/supply_network.py" = ["C901", "PLR0912", "PLR0915"]
-"src/pharma_eval/agent/arm_adapters.py" = ["PLW0603", "TRY300"]
-"src/pharma_eval/agent/base_tools.py" = ["ANN401", "S608"]
-"src/pharma_eval/agent/config.py" = ["ANN401"]
-"src/pharma_eval/agent/gateway.py" = ["ANN401", "PLC0415"]
-"src/pharma_eval/agent/genie.py" = ["ANN401", "PLC0415"]
-"src/pharma_eval/agent/infra.py" = ["PLC0415"]
-"src/pharma_eval/agent/llm.py" = ["ANN401", "PLC0415", "PLR0913"]
-"src/pharma_eval/agent/loop.py" = ["ANN401", "PLR0913"]
-"src/pharma_eval/agent/registry.py" = ["ANN401"]
-"src/pharma_eval/agent/runner.py" = ["PLR0913", "PLR0917"]
-"src/pharma_eval/agent/sql_backends.py" = ["ANN401", "PLC0415"]
 "src/pharma_eval/q1_slice.py" = ["S608"]
-"src/pharma_eval/scoring/audit_evidence.py" = ["ANN401"]
-"src/pharma_eval/scoring/audit_history.py" = ["S608"]
-"src/pharma_eval/scoring/auditor.py" = ["ANN401"]
-"src/pharma_eval/scoring/report.py" = ["ANN401"]
-"src/pharma_eval/scoring/scores.py" = ["ANN401"]
 "src/pharma_infra/core/databricks.py" = ["PLC0415"]
 "src/pharma_infra/core/roles.py" = ["ANN401"]
 "src/pharma_infra/core/sql.py" = ["PLC0415"]
@@ -219,7 +198,7 @@ max-complexity = 10
 "src/pharma_semantic/databricks/pages.py" = ["PERF401"]
 "src/pharma_semantic/databricks/reference_load.py" = ["ANN401", "PLR0911"]
 "src/pharma_semantic/databricks/snapshot.py" = ["ANN401"]
-"src/pharma_semantic/databricks/tools.py" = ["ANN401", "PLW0603", "S608"]
+"src/pharma_semantic/databricks/tools.py" = ["ANN401", "S608"]
 "src/pharma_semantic/databricks/uc_metadata.py" = ["C901", "PERF401", "PLR0912"]
 "src/pharma_semantic/neo4j/model.py" = ["ANN401", "PLR0913", "PLR0917"]
 "src/pharma_semantic/neo4j/snapshot.py" = ["ANN401", "C901", "PLR0911"]
@@ -234,17 +213,6 @@ max-complexity = 10
 "tests/pharma_data/test_holdout.py" = ["ANN401", "S608"]
 "tests/pharma_data/test_outcomes.py" = ["S608"]
 "tests/pharma_data/test_traps.py" = ["S608"]
-"tests/pharma_eval/_gateway_fakes.py" = ["ANN401", "S105"]
-"tests/pharma_eval/_harness_fakes.py" = ["ANN401", "PLC0415", "S105"]
-"tests/pharma_eval/_infra_fakes.py" = ["BLE001", "TRY301"]
-"tests/pharma_eval/test_audit_history.py" = ["S608"]
-"tests/pharma_eval/test_auditor.py" = ["ANN401"]
-"tests/pharma_eval/test_harness_setup.py" = ["ANN401", "PLC0415"]
-"tests/pharma_eval/test_holdout_key.py" = ["ANN401"]
-"tests/pharma_eval/test_infra.py" = ["ANN401", "S105", "S106"]
-"tests/pharma_eval/test_llm_gateway.py" = ["PLW0108"]
-"tests/pharma_eval/test_scores_report.py" = ["ANN401"]
-"tests/pharma_eval/test_tools.py" = ["ANN401"]
 "tests/pharma_infra/_aura_fakes.py" = ["ANN001", "ANN202", "S105"]
 "tests/pharma_infra/_dbx_account.py" = ["ANN401"]
 "tests/pharma_infra/conftest.py" = ["PLR0913"]
@@ -291,7 +259,6 @@ max-complexity = 10
 "tests/pharma_semantic_neo4j/test_snapshot.py" = ["ANN401", "DTZ001", "S311"]
 "tests/pharma_semantic_neo4j/tools/conftest.py" = ["ANN401"]
 "tests/pharma_semantic_shared/test_org_roles.py" = ["ANN401"]
-"tests/pharma_semantic_shared/test_results_schema.py" = ["ANN401"]
 
 [tool.mypy]
 python_version = "3.13"
@@ -326,10 +293,7 @@ module = [
     "tests.pharma_infra.test_teardown",
     "tests.pharma_data.test_golden",
     "tests.pharma_data.test_holdout",
-    "tests.pharma_eval.test_harness_setup",
-    "tests.pharma_eval.test_holdout_key",
     "tests.pharma_eval.test_questions",
-    "tests.pharma_eval.test_scores_report",
     "tests.pharma_eval.test_sql_guard",
     "tests.pharma_semantic_databricks.test_compile",
 ]
@@ -418,9 +382,6 @@ type = "layers"
 containers = ["pharma_eval"]
 exhaustive = true
 layers = [
-    "(bench)",
-    "scoring",
-    "agent",
     "candidate",
     "live_q1",
     "rehearsal",
@@ -435,8 +396,6 @@ layers = [
     "tool_context",
     "fingerprints",
     "questions",
-    "records",
-    "holdout_key",
     "warehouse",
     "q1_slice",
     "snowflake_catalog",
@@ -446,7 +405,7 @@ layers = [
 
 [[tool.importlinter.contracts]]
 id = "candidate-blind"
-name = "Execution and design cannot import analysis, reporting, evaluation, keys or legacy records"
+name = "Execution and design cannot import analysis, reporting, evaluation or keys"
 type = "forbidden"
 source_modules = [
     "pharma_eval.arms",
@@ -464,26 +423,19 @@ forbidden_modules = [
     "pharma_eval.analysis",
     "pharma_eval.reporting",
     "pharma_eval.evaluation",
-    "pharma_eval.records",
-    "pharma_eval.holdout_key",
     "pharma_data.golden",
 ]
 
 [[tool.importlinter.contracts]]
-id = "scoring-arm-neutral"
-name = "Scoring, evaluation, analysis and reporting import no arm"
+id = "evaluation-arm-neutral"
+name = "Evaluation, analysis and reporting import no arm"
 type = "forbidden"
 source_modules = [
-    "pharma_eval.scoring",
     "pharma_eval.evaluation",
     "pharma_eval.analysis",
     "pharma_eval.reporting",
 ]
 forbidden_modules = ["pharma_semantic.databricks", "pharma_semantic.neo4j"]
-ignore_imports = [
-    # An existing import. A new one fails.
-    "pharma_eval.scoring.audit_history -> pharma_semantic.databricks.common",
-]
 
 # The Databricks code may import the Fabric code, for federation and the smoke
 # test, but Fabric and Neo4j do not import each other or Databricks.
