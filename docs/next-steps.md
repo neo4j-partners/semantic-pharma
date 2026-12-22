@@ -20,7 +20,7 @@ The target layout is in [Proposed module layout](code-overview.md#proposed-modul
 
 | Stage | Overview | Priority | Complexity | Size | % done | Status |
 |---:|---|---|---|---|---:|---|
-| [0](#stage-0-clean-baseline-and-one-plan) | Settle the working tree, fix stale docs and names, remove leftovers | P0 | Low | L | 29% | In progress |
+| [0](#stage-0-clean-baseline-and-one-plan) | Settle the working tree, fix stale docs and names, remove leftovers | P0 | Low | L | 30% | In progress |
 | [1](#stage-1-contracts-and-clients) | Move shared types and cloud clients into two new packages | P1 | Medium | XL | 0% | Pending |
 | [2](#stage-2-split-pharma_eval) | Split `pharma_eval` into agent, cases, scoring and bench | P1 | High | XL | 0% | Pending |
 | [3](#stage-3-simplify-the-hard-spots) | Split `reporting.py` and simplify the hardest functions | P2 | High | L | 0% | Pending |
@@ -45,10 +45,7 @@ There are no hour estimates. The old plan's 12 hours included tasks that are now
 
 ## Decisions needed from Ryan
 
-| # | Question | Recommendation | Blocks |
-|---:|---|---|---|
-| 1 | Should the golden check text match the wording in the questions? This is old item M-13. | Decide per question. Twelve of 14 differ today, and a test pins that. | 7.1 |
-| 2 | Keep the two branches with unmatched commits? | Look at `task/bldz-slice1-demo1` and `task/buq-demo2-demo3` before deleting them. | 0.6 |
+No decision is open. The last two were answered on 2026-12-21 and are listed under [Decisions already made](#decisions-already-made).
 
 ## Stage 0: Clean baseline and one plan
 
@@ -61,7 +58,7 @@ There are no hour estimates. The old plan's 12 hours included tasks that are now
 | 0.3 | Fix the docs that name deleted commands | M | 0% | Pending | 0.2 |
 | 0.4 | Delete the dead code | XS | 0% | Pending | 0.2 |
 | 0.5 | Fix the old id file and env file names | S | 0% | Pending | 0.2 |
-| 0.6 | Remove merged branches, worktrees and leftover folders | S | 0% | Pending | Decision 2 |
+| 0.6 | Remove merged branches, worktrees and leftover folders | S | 10% | In progress | None |
 | 0.7 | Add a test that checks commands named in docs | S | 0% | Pending | 0.3 |
 | 0.8 | Move the operator steps into the runbooks | S | 0% | Pending | 0.2 |
 
@@ -70,7 +67,7 @@ There are no hour estimates. The old plan's 12 hours included tasks that are now
 - **0.3 Stale docs:** 74 lines in eight docs mention `pharma-eval`, `pharma-bench`, `pharma-score` or `harness_checks`. Start with `runbooks/run-eval.md`, which holds 35 of them.
 - **0.4 Dead code:** Seven names have no references. They are listed under [Safe to delete now](code-overview.md#safe-to-delete-now), and they come to about 30 lines.
 - **0.5 Old names:** `scripts/live/reset_aura.py` reads `aura-b2.id`, but `pharma-infra neo4j aura record-ids` writes `aura-1.dbid` and `aura-2.dbid`. The live guard still expects a file named `b3-live.env`. Pick one name for each and update the tests.
-- **0.6 Leftovers:** There are 17 local task and backup branches. All but two have every patch in the current branch. Two worktrees are clean and sit on merged branches. `src/pharma_eval/agent` and `src/pharma_eval/scoring` hold only `__pycache__`, and stage 2 needs those names.
+- **0.6 Leftovers:** Two branches with unmatched commits were deleted on 2026-12-21. Their last commits were `ebe56ae5` for `task/bldz-slice1-demo1` and `1f498425` for `task/buq-demo2-demo3`. The other 15 local task and backup branches have every patch in the current branch. Two worktrees are clean and sit on merged branches. `src/pharma_eval/agent` and `src/pharma_eval/scoring` hold only `__pycache__`, and stage 2 needs those names.
 - **0.7 Doc check:** A small test reads the command names in the docs and compares them with the installed commands. It would have caught all of 0.3.
 - **0.8 Operator steps:** The Aura and arm D steps already have runbooks. The Snowflake redeploy has none, so its steps stay [on this page](#operator-steps-that-still-apply) until they move.
 
@@ -238,10 +235,10 @@ There are no hour estimates. The old plan's 12 hours included tasks that are now
 
 | Task | Old ID | What | Size | % done | Status | Depends on |
 |---|---|---|---|---:|---|---|
-| 7.1 | 6C | Align the check wording | S | 0% | Blocked on decision 1 | None |
+| 7.1 | 6C | Keep one check text per question | S | 0% | Pending | 0.2 |
 | 7.2 | 6D | Give every ranking a tie rule and test it | S | 50% | In progress | 0.2 |
 
-- **7.1 Wording:** Twelve of 14 golden checks differ from the question text. Only Q2 and Q5 match. A test pins the difference today, so any change is deliberate.
+- **7.1 Wording:** Twelve of 14 golden checks differ from the question text. Only Q2 and Q5 match. The golden key will read its text from `questions.yaml`, so one copy is left. Ryan sees all 12 differences before anything changes. Q1 and Q14 differ in what they grade, and the other ten differ mostly in detail.
 - **7.2 Ties:** Q1, both Q2 rankings, Q3, Q5 and the supply questions have no tie rule. No test covers a tie. A changed answer key changes scores, so do this between benchmark runs.
 
 **Done when:**
@@ -283,12 +280,12 @@ The layout work is a chain, because each stage changes imports across the repo. 
 |---:|---|---|---|
 | 1 | 0.4 and 0.5 | 5.5, 5.6 | 0.6 |
 | 2 | 1.1, then 1.2 | 5.1, 5.2, 5.3, 5.4 | 0.3, then 0.7 |
-| 3 | 1.3, then 1.4 and 1.6 | 7.2, 3.1 | 0.8 |
+| 3 | 1.3, then 1.4 and 1.6 | 7.1, 7.2, 3.1 | 0.8 |
 | 4 | 2.1 to 2.7 | 1.5, 6.1, then 6.2 | Diagram updates |
 | 5 | 3.2, then 3.3 | 4.1, 4.2, then 4.3 | 3.4 |
 | 6 | 3.5 | 6.3 | Stage 8 tasks whose condition is met |
 
-Tasks 4.4 and 7.1 are not in a wave, because both are blocked. The rest of stage 0 does not hold up stage 1.
+Task 4.4 is not in a wave, because it is blocked. The rest of stage 0 does not hold up stage 1.
 
 **Rules that keep parallel work safe:**
 
@@ -353,7 +350,7 @@ uv run python scripts/dev/snowflake_redeploy.py --catalog <FROZEN_CATALOG_FILE> 
 - **Archive finished plans in one place:** `docs/plans/` mixes active, paused and cancelled plans. `snowflake.md` is 136 KB at the repo root. Move finished history to one archive folder.
 - **Clear the sibling folders:** Seven `semantic-pharma-*` folders and `semantic-benchmark-results` sit beside the repo, in addition to the two task worktrees. Check each one for unique content, then archive or delete it.
 - **Drop old round names:** Names such as `aura-b2.id` and `b3-live.env` outlived the rounds they came from. Name files by purpose.
-- **Keep the scripts that make docs:** The diagram generator is only in `runs-local/docs-backup-2026-12-21/`, which git ignores. Move it to `scripts/dev/` if the diagrams are committed.
+- **Keep the scripts that make docs:** The diagram generator is only in `runs-local/docs-backup-2026-12-21/`, which git ignores. Move it to `scripts/dev/`, because the diagrams are now in git.
 
 ## Decisions already made
 
@@ -365,6 +362,9 @@ uv run python scripts/dev/snowflake_redeploy.py --catalog <FROZEN_CATALOG_FILE> 
 | `pharma_infra` keeps its name | A rename touches many files and changes no behavior | `pharma_ops` |
 | Snowflake code stays in `pharma_eval/sf` | The work is paused | Moving it now |
 | The agent's SQL tool is the only table boundary on both platforms | Ryan accepted this on 2026-12-19 | Separate grant audits and exception rows |
+| The check text in `questions.yaml` is the real one | It holds the later, more detailed grading rules | The shorter text in `golden/checks.py` |
+| The two unmatched task branches are deleted | Their work served the dropped grant audits and exception rows | Reviewing or keeping them |
+| The Codex and MCP config files stay local | The repo is public, and the files hold a real workspace address and laptop paths | Committing them |
 
 ## Deliberately not doing
 

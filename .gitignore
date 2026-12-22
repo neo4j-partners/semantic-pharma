@@ -236,6 +236,11 @@ temp/
 # Agent worktrees
 .claude/worktrees/
 
+# Local MCP settings. They hold a workspace address and laptop paths, and this
+# repo is public. scripts/setup_databricks_mcp.py writes the Codex one.
+/.codex/config.toml
+/.mcp.json
+
 # =============================================================================
 # Eval results
 # =============================================================================
