@@ -92,7 +92,14 @@ def compete(path: Path, previous: str | None, gate: Barrier, output: Path) -> No
 
 
 @pytest.mark.parametrize("resume", [False, True])
-def test_competing_processes(tmp_path: Path, resume: bool) -> None:
+def test_competing_processes(
+    tmp_path: Path,
+    resume: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    pytestconfig: pytest.Config,
+) -> None:
+    # A spawned child gets this process's sys.path and imports compete by name.
+    monkeypatch.syspath_prepend(pytestconfig.rootpath)
     path = tmp_path / "conversation.db"
     benchmark.create_attempt_store(path, experiment_id=CTX.experiment_id)
     previous = None
