@@ -1,4 +1,0 @@
-interface:
-  display_name: "Pharma Parallel Delivery"
-  short_description: "Coordinate scoped work on the benchmark replacement"
-  default_prompt: "Use $pharma-parallel-delivery to prepare the next eligible replacement task."

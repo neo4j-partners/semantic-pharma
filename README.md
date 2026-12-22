@@ -58,9 +58,7 @@ single-pass ToolStrategy. Value support v2 withholds unsupported scores and
 historical replay retains the saved policy.
 
 New attempts use atomic claims in the same `checkpoints.db` as LangGraph.
-Pre-change stores are replay only. Both live pilot legs remain skipped. See the
-[pilot decision](replacement-project/12-pilot-decision.md) and
-[cutover review](replacement-project/13-cutover-review.md).
+Pre-change stores are replay only. Both live pilot legs remain skipped.
 
 ## Quick start
 

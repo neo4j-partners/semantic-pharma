@@ -1,4 +1,0 @@
-interface:
-  display_name: "Pharma Benchmark Review"
-  short_description: "Verify phase evidence and benchmark parity"
-  default_prompt: "Use $pharma-benchmark-review to check the current replacement phase independently."

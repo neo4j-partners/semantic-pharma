@@ -8,11 +8,6 @@ name: CI
 on:
   push:
     branches: [main, next, replacement/langgraph-mlflow]
-    # A push that changes only Markdown under replacement-project/ runs no
-    # checks.
-    paths:
-      - "**"
-      - "!replacement-project/**/*.md"
   pull_request:
   workflow_dispatch:
 

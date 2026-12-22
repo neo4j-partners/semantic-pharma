@@ -1,4 +1,0 @@
-interface:
-  display_name: "Pharma SDK Audit"
-  short_description: "Check cloud operations for direct SDK replacements"
-  default_prompt: "Use $pharma-sdk-audit to assess one cloud client against its installed SDK."

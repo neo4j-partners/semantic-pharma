@@ -76,7 +76,7 @@ The models stay Claude. The `anthropic` package stays installed, because `langch
 
 ### Links to the code review
 
-M-05, M-06 and M-34 in `code-review.md` touch the same code. Fix them as part of this move or before it, not in parallel with it.
+M-05, M-06 and M-34 of the December 2026 code review touch the same code. The review file is deleted but stays in the local backup. Fix them as part of this move or before it, not in parallel with it.
 
 ## Proposed design
 
