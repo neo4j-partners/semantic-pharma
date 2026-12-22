@@ -27,10 +27,10 @@ The target layout is in [Proposed module layout](code-overview.md#proposed-modul
 | [4](#stage-4-live-operations-in-one-place) | Move Stage B setup into `pharma_infra` and thin out the scripts | P2 | Medium | L | 0% | Pending |
 | [5](#stage-5-protect-shared-resources) | Check ownership before any live change or delete | P1 | Medium | L | 28% | In progress |
 | [6](#stage-6-releases-and-dataset-identity) | Validate deploy plans, protect releases, tie runs to their data | P2 | Medium | M | 37% | In progress |
-| [7](#stage-7-golden-answers) | Settle check wording and ranking ties | P2 | Medium | S | 25% | In progress |
+| [7](#stage-7-golden-answers) | Settle check wording and ranking ties | P2 | Medium | S | 75% | In progress |
 | [8](#stage-8-one-copy-of-each-reader-and-rule) | Merge duplicate readers, parsers and rules | P3 | Medium | L | 25% | In progress |
 
-About 13% of the whole plan is done, counted by task points.
+About 14% of the whole plan is done, counted by task points.
 
 ### How to read the columns
 
@@ -235,10 +235,10 @@ No decision is open. The last two were answered on 2026-12-21 and are listed und
 
 | Task | Old ID | What | Size | % done | Status | Depends on |
 |---|---|---|---|---:|---|---|
-| 7.1 | 6C | Keep one check text per question | S | 0% | Pending | 0.2 |
+| 7.1 | 6C | Keep one check text per question | S | 100% | Complete | 0.2 |
 | 7.2 | 6D | Give every ranking a tie rule and test it | S | 50% | In progress | 0.2 |
 
-- **7.1 Wording:** Twelve of 14 golden checks differ from the question text. Only Q2 and Q5 match. The golden key will read its text from `questions.yaml`, so one copy is left. Ryan sees all 12 differences before anything changes. Q1 and Q14 differ in what they grade, and the other ten differ mostly in detail.
+- **7.1 Wording:** The golden key now copies each check text from `questions.yaml`, so one copy is left. Ryan saw all 12 differences and approved the change on 2026-12-21. Only the check texts changed. Every answer and every SQL statement in the key is the same as before. The current benchmark does not read the check text, so no score changed.
 - **7.2 Ties:** Q1, both Q2 rankings, Q3, Q5 and the supply questions have no tie rule. No test covers a tie. A changed answer key changes scores, so do this between benchmark runs.
 
 **Done when:**
@@ -280,7 +280,7 @@ The layout work is a chain, because each stage changes imports across the repo. 
 |---:|---|---|---|
 | 1 | 0.4 and 0.5 | 5.5, 5.6 | 0.6 |
 | 2 | 1.1, then 1.2 | 5.1, 5.2, 5.3, 5.4 | 0.3, then 0.7 |
-| 3 | 1.3, then 1.4 and 1.6 | 7.1, 7.2, 3.1 | 0.8 |
+| 3 | 1.3, then 1.4 and 1.6 | 7.2, 3.1 | 0.8 |
 | 4 | 2.1 to 2.7 | 1.5, 6.1, then 6.2 | Diagram updates |
 | 5 | 3.2, then 3.3 | 4.1, 4.2, then 4.3 | 3.4 |
 | 6 | 3.5 | 6.3 | Stage 8 tasks whose condition is met |

@@ -4,6 +4,7 @@
 # Fabric names stay SUPPLY_DEMO.dbo.<TABLE>.
 # Expected values in the check rules come from the original golden answers. The P0 generator
 # re-derives them, and the grader reads values from eval/golden/golden_answers.json, not from here.
+# The golden key copies each check text from this file. Run pharma-data golden after changing one.
 #
 # Fields:
 #   id, category, role, question, traps, check: as in the original file.

@@ -68,12 +68,12 @@ The packages form one chain. Lower packages never import higher ones.
 - **writer.py:** This module writes parquet, the knowledge JSON and the manifest with content hashes.
 - **golden/db.py:** This module opens a DuckDB session over the parquet with both platforms attached under their real names.
 - **golden/questions.py:** This module holds one function per question, `q1` to `q14`, that computes its answer.
-- **golden/checks.py:** This module holds the check rule text per question and the log of changes from the original key.
+- **golden/checks.py:** This module reads the check text per question from `eval/questions/questions.yaml`. It also writes the log of changes from the original key.
 - **golden/build.py:** This module writes `golden_answers.json` and `check_rule_changes.md`.
 
 **Key names:** Start with `generate.generate` and `spec.TableSpec`. Each builder module lists its planted anchors and traps in its docstring. A trap is a data feature that catches a careless agent, such as a deprecated table that still looks fresh.
 
-**Reads:** The generator reads only the seed. `golden` reads `data/`.
+**Reads:** The generator reads only the seed. `golden` reads `data/` and the question files.
 
 **Writes:** The generator writes `data/`. `golden` writes `eval/golden/`.
 
@@ -345,7 +345,7 @@ This folder is the one knowledge source. Both layers compile from it.
 - **`contracts/`:** `tables.json` is the frozen table metadata. `tools.md` documents contract C3. `results.schema.json` is the JSON schema for one `runs.jsonl` line.
 - **`eval/config/`:** `harness.yaml` sets the model, limits, prices and endpoints. `arms.yaml` lists each arm's extra tools. `principals.yaml` names each role's principal and the `.env` keys of its credentials.
 - **`eval/questions/`:** `questions.yaml` holds the 14 eval questions. `dev.yaml` holds 10 dev questions that the Genie space uses as examples.
-- **`eval/golden/`:** `golden_answers.json` holds the computed answers. `check_rule_changes.md` logs how each check rule changed from the original.
+- **`eval/golden/`:** `golden_answers.json` holds the computed answers. `check_rule_changes.md` lists each check rule with its original expected values and the new ones.
 - **`eval/grader/`:** `scrub.yaml` lists the terms removed from a final answer before extraction.
 - **`eval/plans/`:** Each plan file names a run's phases, questions, arms, seeds and cap per section. `pharma-bench run --plan` reads one.
 - **`scripts/live/`:** These scripts run the live steps. They deploy the layers, reset the Aura graph, reload the warehouses, check federation and run the benchmark and scoring commands. `guard.py` holds the checks every script makes before it loads credentials.

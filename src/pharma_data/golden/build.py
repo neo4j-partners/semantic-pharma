@@ -10,7 +10,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from pharma_data.golden.checks import CHECKS, change_log
+from pharma_data.golden.checks import QUESTIONS_YAML, change_log, load_checks
 from pharma_data.golden.data_check import check_data
 from pharma_data.golden.db import Session, connect, load_knowledge
 from pharma_data.golden.holdout import (
@@ -31,8 +31,8 @@ HOLDOUT_FILE = "holdout_answers.json"
 
 def compute_answers(
     data: Path,
+    checks: Mapping[str, str],
     questions: Mapping[str, Callable[[Context], Answer]] = QUESTIONS,
-    checks: Mapping[str, str] = CHECKS,
 ) -> dict[str, dict[str, Any]]:
     """Run every question against the parquet in data and return the entries."""
     knowledge = {name: load_knowledge(data, name) for name in KNOWLEDGE_FILES}
@@ -79,13 +79,20 @@ def _checked_manifest(data: Path) -> Manifest:
     return manifest
 
 
-def build_golden(data: Path, out: Path) -> dict[str, dict[str, Any]]:
-    """Compute the golden answers and write them with the check rule log."""
+def build_golden(
+    data: Path, out: Path, questions: Path = QUESTIONS_YAML
+) -> dict[str, dict[str, Any]]:
+    """Compute the golden answers and write them with the check rule log.
+
+    Each entry's check text comes from the questions file.
+    """
+    checks = load_checks(questions)
     manifest = _checked_manifest(data)
-    entries = compute_answers(data)
+    entries = compute_answers(data, checks)
     _write_key(manifest.as_of, manifest.manifest_hash, entries, out / ANSWERS_FILE)
     answers = {qid: e["answer"] for qid, e in entries.items()}
-    (out / CHANGES_FILE).write_text(change_log(answers, manifest.manifest_hash))
+    log = change_log(answers, manifest.manifest_hash, checks)
+    (out / CHANGES_FILE).write_text(log)
     return entries
 
 

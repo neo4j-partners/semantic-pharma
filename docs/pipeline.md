@@ -36,7 +36,7 @@ uv run pytest tests/pharma_data
 - **Manifest:** The generator writes `data/manifest.json`. It records the seed, the as-of date, every table's platform, namespace, path, row count, columns, comment and content hash, and every knowledge file's hash.
 - **Hashes:** A table hash covers each column's name, type and values. It ignores the parquet bytes. A knowledge file hash covers the file bytes. The manifest hash is the sha256 of all these hashes, sorted and joined.
 - **Current data:** The current manifest has seed 42, as-of date 2026-09-30 and manifest hash `f9650b5a…98f1`.
-- **Golden answers:** The golden step runs each eval question as DuckDB SQL over the parquet. It writes `eval/golden/golden_answers.json` with the manifest hash and one answer, check rule and SQL per question. It also writes `eval/golden/check_rule_changes.md`, which lists each original expected value next to the new one.
+- **Golden answers:** The golden step runs each eval question as DuckDB SQL over the parquet. It writes `eval/golden/golden_answers.json` with the manifest hash and one answer, check rule and SQL per question. The check rule comes from `eval/questions/questions.yaml`. It also writes `eval/golden/check_rule_changes.md`, which lists each original expected value next to the new one.
 - **Key location:** The golden answers live in `eval/golden/`. They never go into `data/`.
 - **Gate:** The `tests/pharma_data` suite must pass. It checks the 43 tables, seed 42 determinism, every planted trap, every anchor outcome and the golden answers for Q1 to Q14. The infra smoke tests must also pass before the first load. In B1, these together opened gate G2.
 

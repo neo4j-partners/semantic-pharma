@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 import yaml
 
-from pharma_data.golden.checks import CHECKS
+from pharma_data.golden.checks import load_checks
 from pharma_data.golden.questions import QUESTIONS
 from pharma_data.knowledge import recall_decision
 from pharma_data.master import TOP_PA_PLAN
@@ -35,7 +35,7 @@ def test_header(golden: dict[str, Any], manifest: dict[str, Any]) -> None:
 @pytest.mark.parametrize("qid", QIDS)
 def test_entry_shape(golden: dict[str, Any], qid: str) -> None:
     entry = golden["answers"][qid]
-    assert entry["check"] == CHECKS[qid]
+    assert entry["check"] == load_checks()[qid]
     assert entry["golden_sql"]
     for query in entry["golden_sql"]:
         assert query["dialect"] == "duckdb"
@@ -55,8 +55,8 @@ def test_change_log(golden_dir: Path, manifest: dict[str, Any]) -> None:
     assert "RAW_3P" not in text
     assert "CLMLNS_ADJ" not in text
     assert "PATHPT_LVL" not in text
-    assert "pharma_demo.raw_3p.pathpt_lvl" in text
-    assert "pharma_demo.raw_3p.clmlns_adj" in text
+    assert "raw_3p.pathpt_lvl" in text
+    assert "raw_3p.clmlns_adj" in text
 
 
 def test_q1(answers: dict[str, Any]) -> None:
