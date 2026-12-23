@@ -11,7 +11,8 @@ volume path.
 that ``create`` puts in each catalog's comment (``pharma_settings.ownership``).
 An existing catalog that is not owned, or whose owner is unclear, stops the
 command before it changes anything. The first create writes PHARMA_DEPLOYMENT_ID
-to the root ``.env``. ``federation`` and ``teardown`` use the same check.
+to the root ``.env``. ``federation``, ``grants`` and ``teardown`` use the same
+check.
 """
 
 from __future__ import annotations
@@ -91,12 +92,6 @@ def exists(ctx: Context, label: str, get: Callable[[], object]) -> bool:
     return ctx.read(f"{label} # existence check", check, False)
 
 
-def catalog_exists(ctx: Context, name: str) -> bool:
-    return exists(
-        ctx, f"get catalog {name}", lambda: ctx.workspace().catalogs.get(name)
-    )
-
-
 @dataclass(frozen=True, slots=True)
 class CheckedTarget:
     """One live resource after the ownership check.
@@ -119,19 +114,20 @@ def _own_id(ctx: Context) -> str | None:
 def check_owner(
     ctx: Context,
     what: str,
-    *,
+    *targets: Verdict,
     exists: bool,
     comment: str | None,
-    targets: list[Verdict],
+    field: str = "comment",
 ) -> CheckedTarget:
     """Check who owns ``what`` from its comment and its compared ``targets``.
 
-    A dry run reads nothing, so it says that the check did not run.
+    ``field`` is the name of the field that holds ``comment``. A Genie space has
+    a description. A dry run reads nothing, so it says that the check did not run.
     """
     if ctx.dry_run:
         ctx.log(
             f"[dry-run] Ownership of {what} is not checked. If it exists, a live run "
-            f"requires {marker(f'<{DEPLOYMENT_ID_VAR}>')} in its comment."
+            f"requires {marker(f'<{DEPLOYMENT_ID_VAR}>')} in its {field}."
         )
         return CheckedTarget(exists=False)
     if not exists:
@@ -140,7 +136,7 @@ def check_owner(
     verdict = judge(comment, own_id, *targets)
     if verdict.ownership is Ownership.OWNED:
         return CheckedTarget(exists=True)
-    return CheckedTarget(exists=True, refusal=refusal(what, "comment", verdict, own_id))
+    return CheckedTarget(exists=True, refusal=refusal(what, field, verdict, own_id))
 
 
 def require_owned(*checked: CheckedTarget) -> None:
@@ -167,7 +163,6 @@ def check_catalog(ctx: Context, name: str) -> CheckedTarget:
         f"catalog {name}",
         exists=info is not None,
         comment=info.comment if info else None,
-        targets=[],
     )
 
 

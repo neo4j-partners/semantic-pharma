@@ -19,9 +19,11 @@ from databricks.sdk.service.sql import (
 )
 
 from pharma_semantic.databricks import deploy
+from pharma_settings.ownership import marker, with_marker
 from pharma_settings.resources import DEFAULT_NAMES
 
 from .conftest import (
+    OURS,
     WH,
     FakeGenie,
     FakeStatements,
@@ -31,6 +33,7 @@ from .conftest import (
     _client,
     _genie_body,
     _index,
+    _space,
     _sql_plan,
 )
 
@@ -118,7 +121,7 @@ def test_genie_is_created_when_no_space_matches() -> None:
             "warehouse_id": WH,
             "serialized_space": '{"version": 2}',
             "title": "Pharma semantic layer",
-            "description": "d",
+            "description": with_marker("d", OURS),
             "parent_path": "/Users/me",
         }
     ]
@@ -126,7 +129,7 @@ def test_genie_is_created_when_no_space_matches() -> None:
 
 
 def test_genie_space_id_variable_updates_that_space() -> None:
-    ws = FakeWorkspace()
+    ws = FakeWorkspace(genie=FakeGenie(details={"given": _space("given")}))
     client = _client(ws, GENIE_SPACE_ID="given")
     _call_genie(client, _genie_body())
     assert ws.genie.listed == []
@@ -135,6 +138,7 @@ def test_genie_space_id_variable_updates_that_space() -> None:
     assert update["space_id"] == "given"
     assert update["serialized_space"] == '{"version": 2}'
     assert update["warehouse_id"] == WH
+    assert update["description"] == with_marker("d", OURS)
     assert (client.genie_space_id, client.genie_action) == ("given", "updated")
 
 
@@ -153,9 +157,10 @@ class RecordingApi:
         path: str,
         body: dict[str, Any] | None = None,
         headers: dict[str, str] | None = None,
+        query: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         self.calls.append((method, path, body))
-        return {"space_id": path.rsplit("/", 1)[-1]}
+        return {"space_id": path.rsplit("/", 1)[-1], "description": marker(OURS)}
 
 
 def _strings(value: Any) -> Iterator[str]:
@@ -177,7 +182,8 @@ def test_genie_update_request_carries_no_title(plan: dict[str, Any]) -> None:
     ws.genie = GenieAPI(api)  # type: ignore[assignment,no-untyped-call]
     request = deploy.substitute(raw, {"WAREHOUSE_ID": WH})
     _call_genie(_client(ws, GENIE_SPACE_ID="given"), request)
-    [(method, path, body)] = api.calls
+    [(read, _, _), (method, path, body)] = api.calls
+    assert read == "GET"
     assert (method, path) == ("PATCH", "/api/2.0/genie/spaces/given")
     assert body is not None
     assert sorted(body) == ["description", "serialized_space", "warehouse_id"]
@@ -196,7 +202,7 @@ def test_genie_space_found_by_title_and_path_is_updated() -> None:
         ],
         [GenieSpace(space_id="c", title=title, parent_path="/Workspace/Users/me/")],
     ]
-    ws = FakeWorkspace(genie=FakeGenie(pages=pages))
+    ws = FakeWorkspace(genie=FakeGenie(pages=pages, details={"c": _space("c")}))
     client = _client(ws)
     _call_genie(client, _genie_body())
     assert ws.genie.listed == [None, "1"]
@@ -208,7 +214,8 @@ def test_genie_space_found_by_title_and_path_is_updated() -> None:
 
 def test_default_genie_deploy_accepts_a_single_title_without_listed_parent() -> None:
     existing = GenieSpace(space_id="default-space", title=DEFAULT_NAMES.genie_title)
-    ws = FakeWorkspace(genie=FakeGenie(pages=[[existing]]))
+    details = {"default-space": _space("default-space")}
+    ws = FakeWorkspace(genie=FakeGenie(pages=[[existing]], details=details))
     _call_genie(_client(ws), _genie_body())
     assert [call["space_id"] for call in ws.genie.updated] == ["default-space"]
     assert ws.genie.created == []

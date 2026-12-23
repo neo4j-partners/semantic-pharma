@@ -11,12 +11,16 @@ data/semantic/databricks, never into the committed semantic/databricks. It then
 validates the plan and prints the deploy dry run. The validate step creates and
 drops a scratch schema, so it uses a few warehouse minutes.
 
-With --live it goes on with the live phases, in this order: build, metadata,
+With --live it checks right after the compile who owns the catalogs, the domains
+and the Genie space that the run would change. It refuses with the reason when
+one is not this deployment's or cannot be read, before validate and any change.
+After the dry run it goes on with the live phases, in this order: build, metadata,
 domains, genie, grants and snapshot. The deploy calls use the compiled plan that
 validate and the dry run just checked. Grants run for the semantic catalog only.
 A step that fails stops the run before any later step. Each step prints one line,
 held output stays out of the log, and the snapshot step prints the layer hash.
-The script never reads or prints a SQL statement, a space id or a host.
+The script never prints a SQL statement or a host. Only an owner refusal can name
+the Genie space by its id.
 """
 
 import argparse
@@ -61,7 +65,8 @@ LIVE_DEPLOY = tuple(
 
 
 def out_dir() -> Path:
-    return guard.ROOT / OUT_REL
+    root: Path = guard.ROOT
+    return root / OUT_REL
 
 
 def compile_argv() -> list[str]:
@@ -109,6 +114,11 @@ def snapshot_line(output: str) -> str:
     return lines[-1]
 
 
+def live_calls() -> list[list[str]]:
+    """The live deploy calls, one for each phase of ``LIVE_DEPLOY``."""
+    return [plan_argv("deploy", *phase.selection) for phase in LIVE_DEPLOY]
+
+
 def run(live: bool) -> None:
     guard.require_ready()
     ctx = deploy_layers.live_context()
@@ -117,14 +127,16 @@ def run(live: bool) -> None:
         deploy_layers.step, script=SCRIPT
     )
     step("compile", partial(cli.main, compile_argv()))
+    if live:
+        deploy_layers.check_owners(ctx, live_calls(), SCRIPT)
     step("validate", partial(cli.main, plan_argv("validate")))
     step("dry run", partial(cli.main, plan_argv("deploy", "--dry-run")))
     if not live:
         print("stopped after the dry run: pass --live to deploy")
         return
     refuse_shared_space(ctx)
-    for phase in LIVE_DEPLOY:
-        step(phase.name, partial(cli.main, plan_argv("deploy", *phase.selection)))
+    for phase, call in zip(LIVE_DEPLOY, live_calls(), strict=True):
+        step(phase.name, partial(cli.main, call))
     step("grants", partial(grants.run, ctx, semantic_only=True))
     shown = step("snapshot", partial(cli.main, ["snapshot", "--dir", str(out_dir())]))
     print(snapshot_line(shown))

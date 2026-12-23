@@ -8,6 +8,12 @@ CAN_USE on the warehouse and CAN_RUN on the Genie space in PHARMA_GENIE_SPACE_ID
 Grants are idempotent. Last, it signs in as each role's service principal and
 checks that the role can open the Genie space.
 
+Before the first grant it checks who owns each catalog and the Genie space, with
+the marker that their creators put in the comment or description
+(``pharma_settings.ownership``). One that is not owned, or whose owner is
+unclear, stops the command before it changes anything. The warehouse is shared,
+so it has no marker and no check.
+
 Earlier versions granted USE SCHEMA, SELECT and EXECUTE on the whole
 pharma_semantic catalog. Those legacy grants are listed as a warning, and
 ``--revoke-legacy`` revokes them.
@@ -19,6 +25,8 @@ import json
 import re
 from pathlib import Path
 
+from databricks.sdk.errors import NotFound
+from databricks.sdk.service.dashboards import GenieSpace
 from databricks.sdk.service.iam import AccessControlRequest, PermissionLevel
 
 from pharma_infra.core.cli import CommandGroup
@@ -35,7 +43,15 @@ from pharma_infra.core.names import (
 )
 from pharma_infra.core.roles import role_names
 from pharma_infra.core.templates import sql_statements
-from pharma_infra.databricks.catalogs import catalog_exists, exists
+from pharma_infra.databricks.catalogs import (
+    CheckedTarget,
+    check_catalog,
+    check_catalogs,
+    check_owner,
+    exists,
+    require_owned,
+)
+from pharma_infra.databricks.federation import check_foreign_catalog
 from pharma_infra.databricks.warehouse import verify_named_warehouse
 from pharma_settings.resources import same_workspace_path
 
@@ -84,9 +100,18 @@ pharma_semantic catalog. grants lists any it finds as a warning.
 Grants are idempotent. Run after catalogs create and principals. Run again
 after federation create and after pharma-dbx deploy.
 
+grants changes nothing when an existing catalog or the Genie space does not
+carry this deployment's marker,
+"[semantic-pharma deployment=<PHARMA_DEPLOYMENT_ID>]",
+in its comment or description, or when the foreign catalog points at a
+connection or lakehouse other than the one in the settings.
+
 Needs: DATABRICKS_CONFIG_PROFILE (or DATABRICKS_HOST with auth) for a catalog
        owner or metastore admin
        DATABRICKS_WAREHOUSE_ID
+       PHARMA_DEPLOYMENT_ID (when a catalog or the Genie space exists)
+       FABRIC_LAKEHOUSE_ID (when the foreign catalog exists)
+       DATABRICKS_ONELAKE_CONNECTION (default onelake_supply_demo)
        PHARMA_GENIE_SPACE_ID and the role credentials, for the Genie steps
 Cost: runs a few statements on the warehouse, which starts it if stopped.
 """
@@ -244,11 +269,17 @@ def run(
     pharma_semantic. Without it, it lists them as a warning. Returns 1 when a
     role cannot open the space. ``semantic_only`` runs only the grants on the
     semantic catalog, with no prompt (r4-dbx-only rule 3).
+
+    Every catalog and Genie space that would get a grant or a revoke is checked
+    before the first change. ``semantic_only`` checks the semantic catalog.
     """
     ctx.require_env("DATABRICKS_WAREHOUSE_ID")
     warehouse = ctx.get("DATABRICKS_WAREHOUSE_ID")
     resources = ctx.resources
-    if not semantic_only:
+    supply_exists = False
+    if semantic_only:
+        require_owned(check_catalog(ctx, resources.semantic_catalog))
+    else:
         space_id = ctx.get(GENIE_SPACE_ENV)
         question = f"Run the UC grants on warehouse {warehouse}?"
         if revoke_legacy:
@@ -263,8 +294,12 @@ def run(
             )
         ctx.confirm(f"{question} This starts the warehouse if it is stopped.")
         verify_named_warehouse(ctx, warehouse)
+        supply = check_foreign_catalog(ctx)
+        targets = [*check_catalogs(ctx), supply]
         if space_id:
-            _verify_genie_target(ctx, space_id)
+            targets.append(_check_genie_space(ctx, space_id))
+        require_owned(*targets)
+        supply_exists = supply.exists
 
     # Genie reads these tables as the user, so each needs a table grant once
     # pharma-dbx deploy has created it.
@@ -287,7 +322,7 @@ def run(
             )
     has_supply = not semantic_only and _found(
         ctx,
-        catalog_exists(ctx, resources.foreign_catalog),
+        supply_exists,
         f"Catalog {resources.foreign_catalog}",
         f"Catalog {resources.foreign_catalog} not found yet. Skipping its grants. "
         "Re-run after pharma-infra databricks federation create.",
@@ -339,20 +374,39 @@ def run(
     return 0 if _check_genie_access(ctx, space_id, make_role_client) else 1
 
 
-def _verify_genie_target(ctx: Context, space_id: str) -> None:
+def _check_genie_space(ctx: Context, space_id: str) -> CheckedTarget:
+    """Read the Genie space, then check its title, its folder and who owns it.
+
+    The operator sets its ID, so a missing space raises. A failed read raises.
+    """
+
+    def get() -> GenieSpace | None:
+        try:
+            return ctx.workspace().genie.get_space(space_id)
+        except NotFound as err:
+            raise InfraError(
+                f"Genie space {space_id} not found. Check {GENIE_SPACE_ENV}. "
+                "This command changed nothing."
+            ) from err
+
+    space = ctx.read(f"genie get-space {space_id} # check grant target", get, None)
+    if space is not None:
+        _verify_genie_target(ctx, space_id, space)
+    return check_owner(
+        ctx,
+        f"Genie space {space_id}",
+        exists=space is not None,
+        comment=space.description if space else None,
+        field="description",
+    )
+
+
+def _verify_genie_target(ctx: Context, space_id: str, space: GenieSpace) -> None:
+    """Compare the title and folder with the settings, when either is set."""
     title = ctx.get("PHARMA_GENIE_SPACE_TITLE")
     parent = ctx.get("GENIE_PARENT_PATH")
     if not (title or parent):
         return
-    space = ctx.read(
-        f"genie get-space {space_id} # check grant target",
-        lambda: ctx.workspace().genie.get_space(space_id),
-        None,
-    )
-    if ctx.dry_run:
-        return
-    if space is None:
-        raise InfraError(f"Genie space {space_id} did not return target metadata.")
     expected_title = title or ctx.resources.genie_title
     if space.title != expected_title:
         raise InfraError(

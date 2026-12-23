@@ -371,6 +371,20 @@ def test_delete_cannot_tell_without_a_setting_that_the_check_needs(
     assert_untouched(workspace)
 
 
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_refused_first_create_saves_no_id(
+    make_ctx: ContextFactory, workspace: FakeWorkspace, tmp_path: Path, kind: str
+) -> None:
+    workspace.add_owned(kind)
+    env = {k: v for k, v in ENV.items() if k != DEPLOYMENT_ID_VAR}
+    ctx, transport = over(make_ctx, workspace, env=env)
+    with pytest.raises(InfraError, match="This command changed nothing"):
+        federation.run(ctx, "create")
+    assert not (tmp_path / ".env").exists()
+    assert transport.received == []
+    assert_untouched(workspace)
+
+
 @pytest.mark.parametrize("action", ["create", "delete"])
 @pytest.mark.parametrize("kind", KINDS)
 def test_a_failed_read_is_not_a_missing_object(

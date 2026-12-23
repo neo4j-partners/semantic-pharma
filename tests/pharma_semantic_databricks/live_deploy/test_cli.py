@@ -14,13 +14,16 @@ from pharma_semantic.databricks import deploy
 from pharma_semantic.databricks.cli import main
 from pharma_semantic.databricks.common import CompileError
 from pharma_semantic.shared.knowledge import DEFAULT_KNOWLEDGE_DIR
+from pharma_settings.ownership import DEPLOYMENT_ID_VAR, marker
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
 from ..conftest import DEV_QUESTIONS, FIXTURES
 from .conftest import (
+    OURS,
     WH,
     FakeWorkspace,
     _index,
+    _space,
 )
 
 
@@ -62,6 +65,7 @@ def fake_workspace(monkeypatch: pytest.MonkeyPatch) -> FakeWorkspace:
         return ws
 
     monkeypatch.setattr(deploy, "workspace_client", factory)
+    monkeypatch.setenv(DEPLOYMENT_ID_VAR, OURS)
     ws.profiles = profiles  # type: ignore[attr-defined]
     return ws
 
@@ -142,13 +146,13 @@ def test_cli_genie_uses_configured_space_id(
     args = ["deploy", "--plan", plan_path, "--section", "genie"]
     if override:
         args.extend(["--var", f"GENIE_SPACE_ID={override}"])
+    target = override or "configured-space"
+    fake_workspace.genie.details[target] = _space(target)
     assert main(args) == 0
     assert fake_workspace.genie.listed == []
-    assert fake_workspace.genie.fetched == []
+    assert set(fake_workspace.genie.fetched) == {target}
     assert fake_workspace.genie.created == []
-    assert [call["space_id"] for call in fake_workspace.genie.updated] == [
-        override or "configured-space"
-    ]
+    assert [call["space_id"] for call in fake_workspace.genie.updated] == [target]
 
 
 def test_live_genie_section_writes_only_the_configured_space(
@@ -159,6 +163,7 @@ def test_live_genie_section_writes_only_the_configured_space(
 
     monkeypatch.setattr(fake_workspace.genie, "list_spaces", refuse)
     monkeypatch.setattr(fake_workspace.genie, "create_space", refuse)
+    fake_workspace.genie.details["configured-space"] = _space("configured-space")
     monkeypatch.setenv("DATABRICKS_WAREHOUSE_ID", WH)
     monkeypatch.setenv("PHARMA_GENIE_SPACE_ID", "configured-space")
     monkeypatch.delenv("GENIE_PARENT_PATH", raising=False)
@@ -170,7 +175,9 @@ def test_live_genie_section_writes_only_the_configured_space(
     assert main(["deploy", *inputs, "--section", "genie"]) == 0
     assert fake_workspace.genie.listed == []
     assert [c["space_id"] for c in fake_workspace.genie.updated] == ["configured-space"]
-    assert fake_workspace.call_count() == 1
+    # The check before the first step and the check in the step each read once.
+    assert fake_workspace.genie.fetched == ["configured-space"] * 2
+    assert fake_workspace.call_count() == 3
 
 
 @pytest.mark.parametrize(
@@ -259,7 +266,12 @@ def test_cli_renamed_deploy_checks_implicit_genie_target(
     path = _renamed_genie_plan(plan, tmp_path, monkeypatch, title)
     monkeypatch.setenv("GENIE_PARENT_PATH", "/Users/me")
     monkeypatch.delenv("PHARMA_GENIE_SPACE_ID", raising=False)
-    listed = GenieSpace(space_id="listed", title=title, parent_path=listed_parent)
+    listed = GenieSpace(
+        space_id="listed",
+        title=title,
+        parent_path=listed_parent,
+        description=marker(OURS),
+    )
     fake_workspace.genie.pages = [[listed]]
     fake_workspace.genie.details["listed"] = listed
 
@@ -274,7 +286,7 @@ def test_cli_renamed_deploy_checks_implicit_genie_target(
         assert f"Genie space {expected_action}" in capsys.readouterr().out
         assert len(fake_workspace.genie.created) == int(expected_action == "created")
         if expected_action == "updated":
-            assert fake_workspace.genie.fetched == ["listed"]
+            assert set(fake_workspace.genie.fetched) == {"listed"}
             assert [call["space_id"] for call in fake_workspace.genie.updated] == [
                 "listed"
             ]
@@ -326,12 +338,15 @@ def test_cli_renamed_deploy_verifies_configured_genie_id(
         monkeypatch.delenv("GENIE_PARENT_PATH", raising=False)
     if actual_title:
         fake_workspace.genie.details["configured-space"] = GenieSpace(
-            space_id="configured-space", title=actual_title, parent_path=actual_parent
+            space_id="configured-space",
+            title=actual_title,
+            parent_path=actual_parent,
+            description=marker(OURS),
         )
 
     code = main(["deploy", "--plan", str(path), "--section", "genie"])
 
-    assert fake_workspace.genie.fetched == ["configured-space"]
+    assert set(fake_workspace.genie.fetched) == {"configured-space"}
     assert fake_workspace.genie.listed == []
     assert fake_workspace.genie.created == []
     if error:
@@ -352,9 +367,12 @@ def test_cli_dry_run_honours_the_step_filter(
     path = str(compiled / "deploy_plan.json")
     assert main(["deploy", "--dry-run", "--plan", path, "--step", str(index)]) == 0
     captured = capsys.readouterr()
-    assert captured.out.strip() == "# [domains] POST /api/2.0/domains " + (
-        f"(PATCH {plan['steps'][index]['update_path']} when it exists)"
-    )
+    assert captured.out.splitlines() == [
+        "# [domains] POST /api/2.0/domains "
+        f"(PATCH {plan['steps'][index]['update_path']} when it exists)",
+        "# Its ownership is not checked. If it exists, a live deploy requires "
+        "[semantic-pharma deployment=<PHARMA_DEPLOYMENT_ID>] in its description.",
+    ]
     assert "# 1 steps" in captured.err
 
 

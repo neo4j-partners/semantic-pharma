@@ -292,7 +292,7 @@ This subpackage loads the knowledge into the arm N graph in Neo4j and holds the 
 - **`databricks warehouse`:** This command creates, shows, stops or deletes the serverless SQL warehouse.
 - **`databricks catalogs`:** This command creates, shows or deletes the catalogs, their schemas and the staging volume.
 - **`databricks principals`:** This command manages one account group and service principal per role.
-- **`databricks grants`:** This command grants the role groups their UC privileges, warehouse access and Genie space access. It then checks that each role can open the Genie space.
+- **`databricks grants`:** This command grants the role groups their UC privileges, warehouse access and Genie space access. It then checks that each role can open the Genie space. It stops before any grant when an existing catalog or the Genie space lacks this deployment's marker, as [Mark an existing object](runbooks/fabric-databricks.md#mark-an-existing-object) explains.
 - **`databricks federation`:** This command creates, shows or deletes the OneLake federation and the `supply_demo` foreign catalog.
 - **`databricks smoke-federation`:** This command reads the Lakehouse through the OneLake foreign catalog and compares row counts.
 - **`databricks smoke-genie`:** This command asks Genie one question as a role principal.
