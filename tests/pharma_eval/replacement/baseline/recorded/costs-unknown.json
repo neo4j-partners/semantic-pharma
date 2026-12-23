@@ -1,0 +1,228 @@
+{
+  "manifest_digest": "b8ced67310fabbda4e6e4100a88ceaff8f5e8cf921141b51c078409a2a930eee",
+  "schedule": [
+    {
+      "phase": "costs",
+      "section": "one",
+      "question_id": "Q2",
+      "arm": "K",
+      "replicate": 1
+    },
+    {
+      "phase": "costs",
+      "section": "one",
+      "question_id": "Q2",
+      "arm": "W",
+      "replicate": 1
+    },
+    {
+      "phase": "costs",
+      "section": "one",
+      "question_id": "Q3",
+      "arm": "K",
+      "replicate": 1
+    },
+    {
+      "phase": "costs",
+      "section": "one",
+      "question_id": "Q3",
+      "arm": "W",
+      "replicate": 1
+    },
+    {
+      "phase": "costs",
+      "section": "one",
+      "question_id": "Q1",
+      "arm": "K",
+      "replicate": 1
+    },
+    {
+      "phase": "costs",
+      "section": "one",
+      "question_id": "Q1",
+      "arm": "W",
+      "replicate": 1
+    }
+  ],
+  "steps": {
+    "init": {
+      "executor_calls": [
+        "costs_K_Q2_r1",
+        "costs_W_Q2_r1",
+        "costs_W_Q2_r1",
+        "costs_K_Q3_r1"
+      ],
+      "result": {
+        "stop": "reconcile",
+        "billed_micros": "Unresolved spend"
+      },
+      "section": {
+        "manifest_digest": "b8ced67310fabbda4e6e4100a88ceaff8f5e8cf921141b51c078409a2a930eee",
+        "section": "one",
+        "planned": [
+          "costs_K_Q2_r1",
+          "costs_W_Q2_r1",
+          "costs_K_Q3_r1",
+          "costs_W_Q3_r1",
+          "costs_K_Q1_r1",
+          "costs_W_Q1_r1"
+        ],
+        "rules": {
+          "cap_micros": 1000000,
+          "infra_retries": 1
+        },
+        "pricing": null,
+        "finished": [
+          {
+            "run_id": "costs_K_Q2_r1",
+            "arm": "K",
+            "workers": 1,
+            "receipt": {
+              "attempt_id": "db0a4fcef626c95d7b84d734617dce365c591edde8e4d550182b1d0b06bd0f8e",
+              "trace_id": "trace-costs_K_Q2_r1-1",
+              "checkpoint_id": "checkpoint-costs_K_Q2_r1-1",
+              "status": "answered",
+              "billed_micros": 1000,
+              "sql_timeouts": 0,
+              "rate_limited": false
+            }
+          },
+          {
+            "run_id": "costs_W_Q2_r1",
+            "arm": "W",
+            "workers": 1,
+            "receipt": {
+              "attempt_id": "6d9f80efaa15066ba517134cf00bb10c539687de9b5e2c792367b9331534e683",
+              "trace_id": "trace-costs_W_Q2_r1-1",
+              "checkpoint_id": "checkpoint-costs_W_Q2_r1-1",
+              "status": "infra_error",
+              "billed_micros": 250,
+              "sql_timeouts": 0,
+              "rate_limited": false
+            }
+          },
+          {
+            "run_id": "costs_W_Q2_r1",
+            "arm": "W",
+            "workers": 1,
+            "receipt": {
+              "attempt_id": "d71dfa3c857173c6b660289d171479d5f0cd5e9c2a8ca3e015cbc99107902d99",
+              "trace_id": "trace-costs_W_Q2_r1-2",
+              "checkpoint_id": "checkpoint-costs_W_Q2_r1-2",
+              "status": "answered",
+              "billed_micros": 2000,
+              "sql_timeouts": 0,
+              "rate_limited": false
+            }
+          },
+          {
+            "run_id": "costs_K_Q3_r1",
+            "arm": "K",
+            "workers": 1,
+            "receipt": {
+              "attempt_id": "adbdf1893ebff97fd387c25fd5090204879d0affb840b59547c1bcc6465884ca",
+              "trace_id": "trace-costs_K_Q3_r1-1",
+              "checkpoint_id": "checkpoint-costs_K_Q3_r1-1",
+              "status": "answered",
+              "billed_micros": null,
+              "sql_timeouts": 0,
+              "rate_limited": false
+            }
+          }
+        ],
+        "active": [],
+        "stop": "reconcile",
+        "offset": null
+      },
+      "model_requests": [],
+      "files": {}
+    },
+    "resume": {
+      "executor_calls": [],
+      "result": {
+        "refused": "Section requires reconciliation"
+      },
+      "section": {
+        "manifest_digest": "b8ced67310fabbda4e6e4100a88ceaff8f5e8cf921141b51c078409a2a930eee",
+        "section": "one",
+        "planned": [
+          "costs_K_Q2_r1",
+          "costs_W_Q2_r1",
+          "costs_K_Q3_r1",
+          "costs_W_Q3_r1",
+          "costs_K_Q1_r1",
+          "costs_W_Q1_r1"
+        ],
+        "rules": {
+          "cap_micros": 1000000,
+          "infra_retries": 1
+        },
+        "pricing": null,
+        "finished": [
+          {
+            "run_id": "costs_K_Q2_r1",
+            "arm": "K",
+            "workers": 1,
+            "receipt": {
+              "attempt_id": "db0a4fcef626c95d7b84d734617dce365c591edde8e4d550182b1d0b06bd0f8e",
+              "trace_id": "trace-costs_K_Q2_r1-1",
+              "checkpoint_id": "checkpoint-costs_K_Q2_r1-1",
+              "status": "answered",
+              "billed_micros": 1000,
+              "sql_timeouts": 0,
+              "rate_limited": false
+            }
+          },
+          {
+            "run_id": "costs_W_Q2_r1",
+            "arm": "W",
+            "workers": 1,
+            "receipt": {
+              "attempt_id": "6d9f80efaa15066ba517134cf00bb10c539687de9b5e2c792367b9331534e683",
+              "trace_id": "trace-costs_W_Q2_r1-1",
+              "checkpoint_id": "checkpoint-costs_W_Q2_r1-1",
+              "status": "infra_error",
+              "billed_micros": 250,
+              "sql_timeouts": 0,
+              "rate_limited": false
+            }
+          },
+          {
+            "run_id": "costs_W_Q2_r1",
+            "arm": "W",
+            "workers": 1,
+            "receipt": {
+              "attempt_id": "d71dfa3c857173c6b660289d171479d5f0cd5e9c2a8ca3e015cbc99107902d99",
+              "trace_id": "trace-costs_W_Q2_r1-2",
+              "checkpoint_id": "checkpoint-costs_W_Q2_r1-2",
+              "status": "answered",
+              "billed_micros": 2000,
+              "sql_timeouts": 0,
+              "rate_limited": false
+            }
+          },
+          {
+            "run_id": "costs_K_Q3_r1",
+            "arm": "K",
+            "workers": 1,
+            "receipt": {
+              "attempt_id": "adbdf1893ebff97fd387c25fd5090204879d0affb840b59547c1bcc6465884ca",
+              "trace_id": "trace-costs_K_Q3_r1-1",
+              "checkpoint_id": "checkpoint-costs_K_Q3_r1-1",
+              "status": "answered",
+              "billed_micros": null,
+              "sql_timeouts": 0,
+              "rate_limited": false
+            }
+          }
+        ],
+        "active": [],
+        "stop": "reconcile",
+        "offset": null
+      },
+      "model_requests": [],
+      "files": {}
+    }
+  },
+  "scores": {}
+}

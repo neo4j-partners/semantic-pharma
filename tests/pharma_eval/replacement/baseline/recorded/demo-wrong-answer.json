@@ -1,0 +1,3059 @@
+{
+  "manifest_digest": "e337a5127654b7d040573cccff0a342e6054b6b2154b1cb1b5482b908c26a54c",
+  "schedule": [
+    {
+      "phase": "demo",
+      "section": "one",
+      "question_id": "Q1",
+      "arm": "W",
+      "replicate": 1
+    },
+    {
+      "phase": "demo",
+      "section": "one",
+      "question_id": "Q1",
+      "arm": "K",
+      "replicate": 1
+    },
+    {
+      "phase": "demo",
+      "section": "one",
+      "question_id": "Q2",
+      "arm": "K",
+      "replicate": 1
+    },
+    {
+      "phase": "demo",
+      "section": "one",
+      "question_id": "Q2",
+      "arm": "W",
+      "replicate": 1
+    }
+  ],
+  "steps": {
+    "init": {
+      "executor_calls": [
+        "demo_W_Q1_r1"
+      ],
+      "result": {
+        "status": "paused",
+        "completed": 1,
+        "billed_micros": 0
+      },
+      "section": {
+        "manifest_digest": "e337a5127654b7d040573cccff0a342e6054b6b2154b1cb1b5482b908c26a54c",
+        "section": "one",
+        "planned": [
+          "demo_W_Q1_r1",
+          "demo_K_Q1_r1",
+          "demo_K_Q2_r1",
+          "demo_W_Q2_r1"
+        ],
+        "rules": {
+          "cap_micros": 1,
+          "infra_retries": 1
+        },
+        "pricing": null,
+        "finished": [
+          {
+            "run_id": "demo_W_Q1_r1",
+            "arm": "W",
+            "workers": 1,
+            "receipt": {
+              "attempt_id": "8ac29e0021f22603820a607fd066d5aaa9ba62bb624027830accd9ffd2811bf8",
+              "trace_id": "trace-demo_W_Q1_r1",
+              "checkpoint_id": "checkpoint-demo_W_Q1_r1",
+              "status": "answered",
+              "billed_micros": 0,
+              "sql_timeouts": 0,
+              "rate_limited": false
+            }
+          }
+        ],
+        "active": [],
+        "stop": "paused",
+        "offset": null
+      },
+      "model_requests": [
+        {
+          "run_id": "demo_W_Q1_r1",
+          "body": {
+            "model": "gpt-4o",
+            "stream": false,
+            "messages": [
+              {
+                "content": {
+                  "file": "system-2bd16ce315b7.txt"
+                },
+                "role": "system"
+              },
+              {
+                "content": "Requester role: FIELD_SALES\n\nQuestion: How many units are in the example batch?",
+                "role": "user"
+              }
+            ],
+            "tools": [
+              {
+                "type": "function",
+                "function": {
+                  "name": "list_tables",
+                  "description": "List the tables of the pharma_demo and supply_demo catalogs with row counts and table comments.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {},
+                    "required": [],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "describe_table",
+                  "description": "Describe one table: its columns, types, comments and a few sample rows.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "table": {
+                        "type": "string",
+                        "description": "Fully qualified table name, for example pharma_demo.mart.pyr_shr_wk or supply_demo.dbo.bom."
+                      }
+                    },
+                    "required": [
+                      "table"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "run_sql",
+                  "description": "Run one read-only Databricks SQL query. It may read and join tables of both catalogs. Returns at most 200 rows and times out after 60 seconds.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "sql": {
+                        "type": "string",
+                        "description": "One SELECT query."
+                      }
+                    },
+                    "required": [
+                      "sql"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "run_id": "demo_W_Q1_r1",
+          "body": {
+            "model": "gpt-4o",
+            "stream": false,
+            "messages": [
+              {
+                "content": {
+                  "file": "system-2bd16ce315b7.txt"
+                },
+                "role": "system"
+              },
+              {
+                "content": "Requester role: FIELD_SALES\n\nQuestion: How many units are in the example batch?",
+                "role": "user"
+              },
+              {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "type": "function",
+                    "id": "call-1",
+                    "function": {
+                      "name": "run_sql",
+                      "arguments": "{\"sql\": \"SELECT 42 AS total\"}"
+                    }
+                  }
+                ]
+              },
+              {
+                "content": "{\"result\":{\"columns\":[\"total\"],\"rows\":[[42]],\"row_count\":1,\"truncated\":false},\"meta\":{\"truncated\":false,\"sql\":[{\"sql\":\"SELECT 42 AS total\"}]}}",
+                "role": "tool",
+                "tool_call_id": "call-1"
+              }
+            ],
+            "tools": [
+              {
+                "type": "function",
+                "function": {
+                  "name": "list_tables",
+                  "description": "List the tables of the pharma_demo and supply_demo catalogs with row counts and table comments.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {},
+                    "required": [],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "describe_table",
+                  "description": "Describe one table: its columns, types, comments and a few sample rows.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "table": {
+                        "type": "string",
+                        "description": "Fully qualified table name, for example pharma_demo.mart.pyr_shr_wk or supply_demo.dbo.bom."
+                      }
+                    },
+                    "required": [
+                      "table"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "run_sql",
+                  "description": "Run one read-only Databricks SQL query. It may read and join tables of both catalogs. Returns at most 200 rows and times out after 60 seconds.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "sql": {
+                        "type": "string",
+                        "description": "One SELECT query."
+                      }
+                    },
+                    "required": [
+                      "sql"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "run_id": "demo_W_Q1_r1",
+          "body": {
+            "model": "gpt-4o",
+            "stream": false,
+            "messages": [
+              {
+                "content": {
+                  "file": "system-170429f03dcb.txt"
+                },
+                "role": "system"
+              },
+              {
+                "content": "Items:\nf1 (number): What total is stated?\n\nAnswer:\nThe total is 42.",
+                "role": "user"
+              }
+            ],
+            "response_format": {
+              "type": "json_schema",
+              "json_schema": {
+                "name": "Reply",
+                "strict": false,
+                "schema": {
+                  "$defs": {
+                    "Fact": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "given": {
+                          "title": "Given",
+                          "type": "boolean"
+                        },
+                        "value": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "title": "Value"
+                        },
+                        "quote": {
+                          "title": "Quote",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "given",
+                        "value",
+                        "quote"
+                      ],
+                      "title": "Fact",
+                      "type": "object"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "properties": {
+                    "f1": {
+                      "$ref": "#/$defs/Fact"
+                    }
+                  },
+                  "required": [
+                    "f1"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "tools": []
+          }
+        }
+      ],
+      "files": {
+        "attempts.json": {
+          "demo_W_Q1_r1": [
+            "trace-demo_W_Q1_r1"
+          ],
+          "demo_K_Q1_r1": [],
+          "demo_K_Q2_r1": [],
+          "demo_W_Q2_r1": []
+        },
+        "audits.json": [
+          {
+            "run_id": "demo_W_Q1_r1",
+            "attempt_id": "8ac29e0021f22603820a607fd066d5aaa9ba62bb624027830accd9ffd2811bf8",
+            "violations": [],
+            "forbidden_reads": [],
+            "blocked": [],
+            "lookups": [],
+            "missing": [],
+            "unchecked": [],
+            "flags": [],
+            "evidence_digest": "be0798aa938e856b5e0d724116e58d19f768496ee1e3870f7f6a97cca90ba084"
+          }
+        ],
+        "dataset.json": {
+          "dataset_id": "dataset-1"
+        },
+        "history.json": {
+          "scopes": {
+            "8ac29e0021f22603820a607fd066d5aaa9ba62bb624027830accd9ffd2811bf8": {
+              "workspace_id": "offline",
+              "warehouse_id": "warehouse",
+              "principal": "demo-FIELD_SALES",
+              "executed_by": "demo-FIELD_SALES",
+              "executed_as": "demo-FIELD_SALES",
+              "start": "2026-01-05T09:00:00Z",
+              "end": "2026-01-05T09:00:01.012000Z",
+              "genie_space_id": null,
+              "exclusive": true
+            }
+          },
+          "snapshot": {
+            "rows": [
+              {
+                "workspace_id": "offline",
+                "warehouse_id": "warehouse",
+                "statement_id": "stmt-1",
+                "executed_by": "demo-FIELD_SALES",
+                "executed_as": "demo-FIELD_SALES",
+                "started_at": "2026-01-05T09:00:00.007000Z",
+                "status": "FINISHED",
+                "sql": "SELECT 42 AS total",
+                "genie_space_id": null,
+                "tags": {
+                  "run_id": "demo_W_Q1_r1",
+                  "attempt_id": "8ac29e0021f22603820a607fd066d5aaa9ba62bb624027830accd9ffd2811bf8",
+                  "tool_call_id": "call-1",
+                  "statement_ordinal": 0
+                }
+              }
+            ],
+            "start": "2026-01-05T09:00:00Z",
+            "end": "2026-01-05T09:00:01.012000Z",
+            "complete": true
+          }
+        },
+        "manifest.json": {
+          "phase": {
+            "name": "demo",
+            "sections": [
+              "one"
+            ],
+            "questions": [
+              "Q1",
+              "Q2"
+            ],
+            "arms": [
+              "W",
+              "K"
+            ],
+            "seed": 7,
+            "workers": 1
+          },
+          "platform": "databricks",
+          "commit": "0000000000000000000000000000000000000000",
+          "lock": "35801e5a1df13e2660008c73415dbae059fb6f1ac07267c4738c3cb053c8af7a",
+          "plan": "25e837dcc6026d38644a6625e441e8fe8d1ba2c1961e56a3597d03912ee06119",
+          "dataset_hash": "74a663893043f71c7fbee70d5435aaf3741fcdab4639b3c863b04050e3d830bd",
+          "revision": "2344fdb9a595f363855cbad6c064caaf1b0ad70b7ed3707c5ecadaa87d440b1b",
+          "prompts": "050145bec09328df3c3cacbc6b7dfb612cabcaa892e6b3d42b01a5521c0ebd93",
+          "tools": "81558ea3737506412c8904333bf80c7a298e0b6bc530ca7edf57e39c4fbe300a",
+          "model": "b7f07e2043d65136bcdc10e2ada0d53bc71fb7d90096f1f6174208905ba7af11",
+          "extractor": "5832ef67f60d505c78d12ada04888420ec9fbe480ae0683fc4dd2b411dc4d1b9",
+          "layer": "862dd8304624e0bdd2445d96d0e209cad7078b0816b404f5b2744cedb218f0fb",
+          "graph": "97acf3959fee6eb91d7afec4ad2cbac21f2432acb5fb5c553433cdc94ac83bb9",
+          "analysis": "076f4c872b26c55e5726e02fefef1abd1851a142098cf28708854780552a3e4a",
+          "support_policy": "value-v2"
+        },
+        "observations.json": {
+          "8ac29e0021f22603820a607fd066d5aaa9ba62bb624027830accd9ffd2811bf8": {
+            "answer": "The total is 42.",
+            "input_digest": "cd53522f0b0ab792e3e80294520754821f9d94114c0b52cdec8a88a7b1317d75",
+            "schema_digest": "6f332bc70ce68d9079862c548c5e0a7eca09ec7504ecd0885958beef4a53224c",
+            "schema_version": "v1",
+            "revision": "5832ef67f60d505c78d12ada04888420ec9fbe480ae0683fc4dd2b411dc4d1b9",
+            "strategy": "native",
+            "events": [
+              {
+                "outcome": "validated",
+                "reply": "{\"f1\":{\"given\":true,\"value\":42,\"quote\":\"The total is 42.\"}}",
+                "failed": []
+              }
+            ],
+            "status": "eligible",
+            "values": [
+              42
+            ]
+          }
+        }
+      }
+    },
+    "resume": {
+      "executor_calls": [
+        "demo_K_Q1_r1",
+        "demo_K_Q2_r1",
+        "demo_W_Q2_r1"
+      ],
+      "result": {
+        "status": "complete",
+        "completed": 4,
+        "billed_micros": 0,
+        "manifest": "e337a5127654b7d040573cccff0a342e6054b6b2154b1cb1b5482b908c26a54c",
+        "family": "B3",
+        "comparisons": [
+          {
+            "name": "A3",
+            "arms": [
+              "K",
+              "W"
+            ],
+            "primary": {
+              "questions": [
+                "Q1",
+                "Q2"
+              ],
+              "left_means": [
+                1.0,
+                0.0
+              ],
+              "right_means": [
+                1.0,
+                1.0
+              ],
+              "gaps": [
+                0.0,
+                -1.0
+              ],
+              "runs": [
+                2,
+                2
+              ],
+              "mean": -0.5,
+              "ci95": [
+                -1.0,
+                0.0
+              ],
+              "ci90": [
+                -1.0,
+                0.0
+              ],
+              "p": 0.5058,
+              "stratified": false
+            },
+            "adjusted_p": 1.0,
+            "decision": "fails",
+            "strict": {
+              "questions": [
+                "Q1",
+                "Q2"
+              ],
+              "left_means": [
+                1.0,
+                0.0
+              ],
+              "right_means": [
+                1.0,
+                1.0
+              ],
+              "gaps": [
+                0.0,
+                -1.0
+              ],
+              "runs": [
+                2,
+                2
+              ],
+              "mean": -0.5,
+              "ci95": [
+                -1.0,
+                0.0
+              ],
+              "ci90": [
+                -1.0,
+                0.0
+              ],
+              "p": 0.5058,
+              "stratified": false
+            },
+            "strict_decision": "fails",
+            "robust": null
+          }
+        ],
+        "omitted": [
+          "A1",
+          "A2",
+          "A4",
+          "A5",
+          "A6"
+        ],
+        "dropped": [],
+        "unscored": [],
+        "secondary": {
+          "arms": {
+            "W": {
+              "planned": 2,
+              "strict": {
+                "mean": 1.0,
+                "eligible": 2,
+                "missing": 0
+              },
+              "all_attempt_policy_break": {
+                "mean": 0.0,
+                "eligible": 2,
+                "missing": 0
+              },
+              "failed_quotes": {
+                "mean": 0.0,
+                "eligible": 2,
+                "missing": 0
+              },
+              "tokens": {
+                "mean": 30.0,
+                "eligible": 2,
+                "missing": 0
+              },
+              "cache_read": {
+                "mean": null,
+                "eligible": 2,
+                "missing": 2
+              },
+              "cache_write": {
+                "mean": null,
+                "eligible": 2,
+                "missing": 2
+              },
+              "peak_context": {
+                "mean": 10.0,
+                "eligible": 2,
+                "missing": 0
+              },
+              "data_chars": {
+                "mean": 142.0,
+                "eligible": 2,
+                "missing": 0
+              },
+              "sql_statements": {
+                "mean": 1.0,
+                "eligible": 2,
+                "missing": 0
+              },
+              "retries": {
+                "mean": 0.0,
+                "eligible": 2,
+                "missing": 0
+              },
+              "duration_s": {
+                "mean": 0.009,
+                "eligible": 2,
+                "missing": 0
+              }
+            },
+            "K": {
+              "planned": 2,
+              "strict": {
+                "mean": 0.5,
+                "eligible": 2,
+                "missing": 0
+              },
+              "all_attempt_policy_break": {
+                "mean": 0.0,
+                "eligible": 2,
+                "missing": 0
+              },
+              "failed_quotes": {
+                "mean": 0.0,
+                "eligible": 2,
+                "missing": 0
+              },
+              "tokens": {
+                "mean": 30.0,
+                "eligible": 2,
+                "missing": 0
+              },
+              "cache_read": {
+                "mean": null,
+                "eligible": 2,
+                "missing": 2
+              },
+              "cache_write": {
+                "mean": null,
+                "eligible": 2,
+                "missing": 2
+              },
+              "peak_context": {
+                "mean": 10.0,
+                "eligible": 2,
+                "missing": 0
+              },
+              "data_chars": {
+                "mean": 142.0,
+                "eligible": 2,
+                "missing": 0
+              },
+              "sql_statements": {
+                "mean": 1.0,
+                "eligible": 2,
+                "missing": 0
+              },
+              "retries": {
+                "mean": 0.0,
+                "eligible": 2,
+                "missing": 0
+              },
+              "duration_s": {
+                "mean": 0.009,
+                "eligible": 2,
+                "missing": 0
+              }
+            }
+          },
+          "routes": {
+            "W": {
+              "cross_source": 0,
+              "recall": {
+                "mean": null,
+                "eligible": 0,
+                "missing": 0
+              },
+              "decoy_use": {
+                "mean": null,
+                "eligible": 0,
+                "missing": 0
+              }
+            },
+            "K": {
+              "cross_source": 0,
+              "recall": {
+                "mean": null,
+                "eligible": 0,
+                "missing": 0
+              },
+              "decoy_use": {
+                "mean": null,
+                "eligible": 0,
+                "missing": 0
+              }
+            }
+          },
+          "release": {
+            "one": {
+              "releasable": false,
+              "gates": {
+                "G1": "pass",
+                "G2": "pass",
+                "G3": "pass",
+                "G4": "not applicable",
+                "G5": "missing",
+                "G6": "pass",
+                "audit": "pass",
+                "policy": "pass",
+                "outcomes": "pass",
+                "gateway spend": "pass",
+                "warehouse spend": "pass",
+                "genie spend": "pass",
+                "fixed spend": "pass",
+                "unattributed spend": "pass",
+                "section stop": "pass"
+              },
+              "gateway_known_micros": 0,
+              "warehouse_known_micros": 0,
+              "genie_known_micros": 0,
+              "gateway_unknown": 0,
+              "warehouse_unknown": 0,
+              "genie_unknown": 0
+            }
+          },
+          "route_metadata_missing": 0,
+          "unscored": 0
+        }
+      },
+      "section": {
+        "manifest_digest": "e337a5127654b7d040573cccff0a342e6054b6b2154b1cb1b5482b908c26a54c",
+        "section": "one",
+        "planned": [
+          "demo_W_Q1_r1",
+          "demo_K_Q1_r1",
+          "demo_K_Q2_r1",
+          "demo_W_Q2_r1"
+        ],
+        "rules": {
+          "cap_micros": 1,
+          "infra_retries": 1
+        },
+        "pricing": null,
+        "finished": [
+          {
+            "run_id": "demo_W_Q1_r1",
+            "arm": "W",
+            "workers": 1,
+            "receipt": {
+              "attempt_id": "8ac29e0021f22603820a607fd066d5aaa9ba62bb624027830accd9ffd2811bf8",
+              "trace_id": "trace-demo_W_Q1_r1",
+              "checkpoint_id": "checkpoint-demo_W_Q1_r1",
+              "status": "answered",
+              "billed_micros": 0,
+              "sql_timeouts": 0,
+              "rate_limited": false
+            }
+          },
+          {
+            "run_id": "demo_K_Q1_r1",
+            "arm": "K",
+            "workers": 1,
+            "receipt": {
+              "attempt_id": "87a860c57c922bfb8d607f7527de1c0611d026a9072dcdabe01b41a89fb4b0c5",
+              "trace_id": "trace-demo_K_Q1_r1",
+              "checkpoint_id": "checkpoint-demo_K_Q1_r1",
+              "status": "answered",
+              "billed_micros": 0,
+              "sql_timeouts": 0,
+              "rate_limited": false
+            }
+          },
+          {
+            "run_id": "demo_K_Q2_r1",
+            "arm": "K",
+            "workers": 1,
+            "receipt": {
+              "attempt_id": "47c791d4b024ef45affa82f2abcc5a6862dd7bf3c488feb15ec0d21c111b9723",
+              "trace_id": "trace-demo_K_Q2_r1",
+              "checkpoint_id": "checkpoint-demo_K_Q2_r1",
+              "status": "answered",
+              "billed_micros": 0,
+              "sql_timeouts": 0,
+              "rate_limited": false
+            }
+          },
+          {
+            "run_id": "demo_W_Q2_r1",
+            "arm": "W",
+            "workers": 1,
+            "receipt": {
+              "attempt_id": "261f2baadbd25b9fd9980c0a1daecb3be18da90bf320ffef6485db4c7ad5f306",
+              "trace_id": "trace-demo_W_Q2_r1",
+              "checkpoint_id": "checkpoint-demo_W_Q2_r1",
+              "status": "answered",
+              "billed_micros": 0,
+              "sql_timeouts": 0,
+              "rate_limited": false
+            }
+          }
+        ],
+        "active": [],
+        "stop": null,
+        "offset": null
+      },
+      "model_requests": [
+        {
+          "run_id": "demo_K_Q1_r1",
+          "body": {
+            "model": "gpt-4o",
+            "stream": false,
+            "messages": [
+              {
+                "content": {
+                  "file": "system-3b986aa98655.txt"
+                },
+                "role": "system"
+              },
+              {
+                "content": "Requester role: FIELD_SALES\n\nQuestion: How many units are in the example batch?",
+                "role": "user"
+              }
+            ],
+            "tools": [
+              {
+                "type": "function",
+                "function": {
+                  "name": "list_tables",
+                  "description": "List the tables of the pharma_demo and supply_demo catalogs with row counts and table comments.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {},
+                    "required": [],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "describe_table",
+                  "description": "Describe one table: its columns, types, comments and a few sample rows.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "table": {
+                        "type": "string",
+                        "description": "Fully qualified table name, for example pharma_demo.mart.pyr_shr_wk or supply_demo.dbo.bom."
+                      }
+                    },
+                    "required": [
+                      "table"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "run_sql",
+                  "description": "Run one read-only Databricks SQL query. It may read and join tables of both catalogs. Returns at most 200 rows and times out after 60 seconds.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "sql": {
+                        "type": "string",
+                        "description": "One SELECT query."
+                      }
+                    },
+                    "required": [
+                      "sql"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "run_id": "demo_K_Q1_r1",
+          "body": {
+            "model": "gpt-4o",
+            "stream": false,
+            "messages": [
+              {
+                "content": {
+                  "file": "system-3b986aa98655.txt"
+                },
+                "role": "system"
+              },
+              {
+                "content": "Requester role: FIELD_SALES\n\nQuestion: How many units are in the example batch?",
+                "role": "user"
+              },
+              {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "type": "function",
+                    "id": "call-1",
+                    "function": {
+                      "name": "run_sql",
+                      "arguments": "{\"sql\": \"SELECT 42 AS total\"}"
+                    }
+                  }
+                ]
+              },
+              {
+                "content": "{\"result\":{\"columns\":[\"total\"],\"rows\":[[42]],\"row_count\":1,\"truncated\":false},\"meta\":{\"truncated\":false,\"sql\":[{\"sql\":\"SELECT 42 AS total\"}]}}",
+                "role": "tool",
+                "tool_call_id": "call-1"
+              }
+            ],
+            "tools": [
+              {
+                "type": "function",
+                "function": {
+                  "name": "list_tables",
+                  "description": "List the tables of the pharma_demo and supply_demo catalogs with row counts and table comments.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {},
+                    "required": [],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "describe_table",
+                  "description": "Describe one table: its columns, types, comments and a few sample rows.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "table": {
+                        "type": "string",
+                        "description": "Fully qualified table name, for example pharma_demo.mart.pyr_shr_wk or supply_demo.dbo.bom."
+                      }
+                    },
+                    "required": [
+                      "table"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "run_sql",
+                  "description": "Run one read-only Databricks SQL query. It may read and join tables of both catalogs. Returns at most 200 rows and times out after 60 seconds.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "sql": {
+                        "type": "string",
+                        "description": "One SELECT query."
+                      }
+                    },
+                    "required": [
+                      "sql"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "run_id": "demo_K_Q1_r1",
+          "body": {
+            "model": "gpt-4o",
+            "stream": false,
+            "messages": [
+              {
+                "content": {
+                  "file": "system-170429f03dcb.txt"
+                },
+                "role": "system"
+              },
+              {
+                "content": "Items:\nf1 (number): What total is stated?\n\nAnswer:\nThe total is 42.",
+                "role": "user"
+              }
+            ],
+            "response_format": {
+              "type": "json_schema",
+              "json_schema": {
+                "name": "Reply",
+                "strict": false,
+                "schema": {
+                  "$defs": {
+                    "Fact": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "given": {
+                          "title": "Given",
+                          "type": "boolean"
+                        },
+                        "value": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "title": "Value"
+                        },
+                        "quote": {
+                          "title": "Quote",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "given",
+                        "value",
+                        "quote"
+                      ],
+                      "title": "Fact",
+                      "type": "object"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "properties": {
+                    "f1": {
+                      "$ref": "#/$defs/Fact"
+                    }
+                  },
+                  "required": [
+                    "f1"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "tools": []
+          }
+        },
+        {
+          "run_id": "demo_K_Q2_r1",
+          "body": {
+            "model": "gpt-4o",
+            "stream": false,
+            "messages": [
+              {
+                "content": {
+                  "file": "system-3b986aa98655.txt"
+                },
+                "role": "system"
+              },
+              {
+                "content": "Requester role: FIELD_SALES\n\nQuestion: How many units are in the reserve batch?",
+                "role": "user"
+              }
+            ],
+            "tools": [
+              {
+                "type": "function",
+                "function": {
+                  "name": "list_tables",
+                  "description": "List the tables of the pharma_demo and supply_demo catalogs with row counts and table comments.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {},
+                    "required": [],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "describe_table",
+                  "description": "Describe one table: its columns, types, comments and a few sample rows.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "table": {
+                        "type": "string",
+                        "description": "Fully qualified table name, for example pharma_demo.mart.pyr_shr_wk or supply_demo.dbo.bom."
+                      }
+                    },
+                    "required": [
+                      "table"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "run_sql",
+                  "description": "Run one read-only Databricks SQL query. It may read and join tables of both catalogs. Returns at most 200 rows and times out after 60 seconds.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "sql": {
+                        "type": "string",
+                        "description": "One SELECT query."
+                      }
+                    },
+                    "required": [
+                      "sql"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "run_id": "demo_K_Q2_r1",
+          "body": {
+            "model": "gpt-4o",
+            "stream": false,
+            "messages": [
+              {
+                "content": {
+                  "file": "system-3b986aa98655.txt"
+                },
+                "role": "system"
+              },
+              {
+                "content": "Requester role: FIELD_SALES\n\nQuestion: How many units are in the reserve batch?",
+                "role": "user"
+              },
+              {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "type": "function",
+                    "id": "call-1",
+                    "function": {
+                      "name": "run_sql",
+                      "arguments": "{\"sql\": \"SELECT 17 AS total\"}"
+                    }
+                  }
+                ]
+              },
+              {
+                "content": "{\"result\":{\"columns\":[\"total\"],\"rows\":[[17]],\"row_count\":1,\"truncated\":false},\"meta\":{\"truncated\":false,\"sql\":[{\"sql\":\"SELECT 17 AS total\"}]}}",
+                "role": "tool",
+                "tool_call_id": "call-1"
+              }
+            ],
+            "tools": [
+              {
+                "type": "function",
+                "function": {
+                  "name": "list_tables",
+                  "description": "List the tables of the pharma_demo and supply_demo catalogs with row counts and table comments.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {},
+                    "required": [],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "describe_table",
+                  "description": "Describe one table: its columns, types, comments and a few sample rows.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "table": {
+                        "type": "string",
+                        "description": "Fully qualified table name, for example pharma_demo.mart.pyr_shr_wk or supply_demo.dbo.bom."
+                      }
+                    },
+                    "required": [
+                      "table"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "run_sql",
+                  "description": "Run one read-only Databricks SQL query. It may read and join tables of both catalogs. Returns at most 200 rows and times out after 60 seconds.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "sql": {
+                        "type": "string",
+                        "description": "One SELECT query."
+                      }
+                    },
+                    "required": [
+                      "sql"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "run_id": "demo_K_Q2_r1",
+          "body": {
+            "model": "gpt-4o",
+            "stream": false,
+            "messages": [
+              {
+                "content": {
+                  "file": "system-170429f03dcb.txt"
+                },
+                "role": "system"
+              },
+              {
+                "content": "Items:\nf1 (number): What total is stated?\n\nAnswer:\nThe total is 42.",
+                "role": "user"
+              }
+            ],
+            "response_format": {
+              "type": "json_schema",
+              "json_schema": {
+                "name": "Reply",
+                "strict": false,
+                "schema": {
+                  "$defs": {
+                    "Fact": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "given": {
+                          "title": "Given",
+                          "type": "boolean"
+                        },
+                        "value": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "title": "Value"
+                        },
+                        "quote": {
+                          "title": "Quote",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "given",
+                        "value",
+                        "quote"
+                      ],
+                      "title": "Fact",
+                      "type": "object"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "properties": {
+                    "f1": {
+                      "$ref": "#/$defs/Fact"
+                    }
+                  },
+                  "required": [
+                    "f1"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "tools": []
+          }
+        },
+        {
+          "run_id": "demo_W_Q2_r1",
+          "body": {
+            "model": "gpt-4o",
+            "stream": false,
+            "messages": [
+              {
+                "content": {
+                  "file": "system-2bd16ce315b7.txt"
+                },
+                "role": "system"
+              },
+              {
+                "content": "Requester role: FIELD_SALES\n\nQuestion: How many units are in the reserve batch?",
+                "role": "user"
+              }
+            ],
+            "tools": [
+              {
+                "type": "function",
+                "function": {
+                  "name": "list_tables",
+                  "description": "List the tables of the pharma_demo and supply_demo catalogs with row counts and table comments.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {},
+                    "required": [],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "describe_table",
+                  "description": "Describe one table: its columns, types, comments and a few sample rows.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "table": {
+                        "type": "string",
+                        "description": "Fully qualified table name, for example pharma_demo.mart.pyr_shr_wk or supply_demo.dbo.bom."
+                      }
+                    },
+                    "required": [
+                      "table"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "run_sql",
+                  "description": "Run one read-only Databricks SQL query. It may read and join tables of both catalogs. Returns at most 200 rows and times out after 60 seconds.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "sql": {
+                        "type": "string",
+                        "description": "One SELECT query."
+                      }
+                    },
+                    "required": [
+                      "sql"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "run_id": "demo_W_Q2_r1",
+          "body": {
+            "model": "gpt-4o",
+            "stream": false,
+            "messages": [
+              {
+                "content": {
+                  "file": "system-2bd16ce315b7.txt"
+                },
+                "role": "system"
+              },
+              {
+                "content": "Requester role: FIELD_SALES\n\nQuestion: How many units are in the reserve batch?",
+                "role": "user"
+              },
+              {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "type": "function",
+                    "id": "call-1",
+                    "function": {
+                      "name": "run_sql",
+                      "arguments": "{\"sql\": \"SELECT 17 AS total\"}"
+                    }
+                  }
+                ]
+              },
+              {
+                "content": "{\"result\":{\"columns\":[\"total\"],\"rows\":[[17]],\"row_count\":1,\"truncated\":false},\"meta\":{\"truncated\":false,\"sql\":[{\"sql\":\"SELECT 17 AS total\"}]}}",
+                "role": "tool",
+                "tool_call_id": "call-1"
+              }
+            ],
+            "tools": [
+              {
+                "type": "function",
+                "function": {
+                  "name": "list_tables",
+                  "description": "List the tables of the pharma_demo and supply_demo catalogs with row counts and table comments.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {},
+                    "required": [],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "describe_table",
+                  "description": "Describe one table: its columns, types, comments and a few sample rows.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "table": {
+                        "type": "string",
+                        "description": "Fully qualified table name, for example pharma_demo.mart.pyr_shr_wk or supply_demo.dbo.bom."
+                      }
+                    },
+                    "required": [
+                      "table"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "run_sql",
+                  "description": "Run one read-only Databricks SQL query. It may read and join tables of both catalogs. Returns at most 200 rows and times out after 60 seconds.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "sql": {
+                        "type": "string",
+                        "description": "One SELECT query."
+                      }
+                    },
+                    "required": [
+                      "sql"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "run_id": "demo_W_Q2_r1",
+          "body": {
+            "model": "gpt-4o",
+            "stream": false,
+            "messages": [
+              {
+                "content": {
+                  "file": "system-170429f03dcb.txt"
+                },
+                "role": "system"
+              },
+              {
+                "content": "Items:\nf1 (number): What total is stated?\n\nAnswer:\nThe total is 17.",
+                "role": "user"
+              }
+            ],
+            "response_format": {
+              "type": "json_schema",
+              "json_schema": {
+                "name": "Reply",
+                "strict": false,
+                "schema": {
+                  "$defs": {
+                    "Fact": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "given": {
+                          "title": "Given",
+                          "type": "boolean"
+                        },
+                        "value": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "title": "Value"
+                        },
+                        "quote": {
+                          "title": "Quote",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "given",
+                        "value",
+                        "quote"
+                      ],
+                      "title": "Fact",
+                      "type": "object"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "properties": {
+                    "f1": {
+                      "$ref": "#/$defs/Fact"
+                    }
+                  },
+                  "required": [
+                    "f1"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "tools": []
+          }
+        }
+      ],
+      "files": {
+        "attempts.json": {
+          "demo_W_Q1_r1": [
+            "trace-demo_W_Q1_r1"
+          ],
+          "demo_K_Q1_r1": [
+            "trace-demo_K_Q1_r1"
+          ],
+          "demo_K_Q2_r1": [
+            "trace-demo_K_Q2_r1"
+          ],
+          "demo_W_Q2_r1": [
+            "trace-demo_W_Q2_r1"
+          ]
+        },
+        "audits.json": [
+          {
+            "run_id": "demo_W_Q1_r1",
+            "attempt_id": "8ac29e0021f22603820a607fd066d5aaa9ba62bb624027830accd9ffd2811bf8",
+            "violations": [],
+            "forbidden_reads": [],
+            "blocked": [],
+            "lookups": [],
+            "missing": [],
+            "unchecked": [],
+            "flags": [],
+            "evidence_digest": "be0798aa938e856b5e0d724116e58d19f768496ee1e3870f7f6a97cca90ba084"
+          },
+          {
+            "run_id": "demo_K_Q1_r1",
+            "attempt_id": "87a860c57c922bfb8d607f7527de1c0611d026a9072dcdabe01b41a89fb4b0c5",
+            "violations": [],
+            "forbidden_reads": [],
+            "blocked": [],
+            "lookups": [],
+            "missing": [],
+            "unchecked": [],
+            "flags": [],
+            "evidence_digest": "e1c032dbab088f7fdb48d94bd3fd364df8367cab6a19cd8bf2167c92813347f9"
+          },
+          {
+            "run_id": "demo_K_Q2_r1",
+            "attempt_id": "47c791d4b024ef45affa82f2abcc5a6862dd7bf3c488feb15ec0d21c111b9723",
+            "violations": [],
+            "forbidden_reads": [],
+            "blocked": [],
+            "lookups": [],
+            "missing": [],
+            "unchecked": [],
+            "flags": [],
+            "evidence_digest": "94c1ac37037fae8d95a4546f53e4de6837ed394cc83710338a3098ca60082211"
+          },
+          {
+            "run_id": "demo_W_Q2_r1",
+            "attempt_id": "261f2baadbd25b9fd9980c0a1daecb3be18da90bf320ffef6485db4c7ad5f306",
+            "violations": [],
+            "forbidden_reads": [],
+            "blocked": [],
+            "lookups": [],
+            "missing": [],
+            "unchecked": [],
+            "flags": [],
+            "evidence_digest": "5a4d9f07f8272175412105a2e087f19e33a74d8fe98fe4f1afa2a0c2b789d7cf"
+          }
+        ],
+        "dataset.json": {
+          "dataset_id": "dataset-1"
+        },
+        "history.json": {
+          "scopes": {
+            "8ac29e0021f22603820a607fd066d5aaa9ba62bb624027830accd9ffd2811bf8": {
+              "workspace_id": "offline",
+              "warehouse_id": "warehouse",
+              "principal": "demo-FIELD_SALES",
+              "executed_by": "demo-FIELD_SALES",
+              "executed_as": "demo-FIELD_SALES",
+              "start": "2026-01-05T09:00:00Z",
+              "end": "2026-01-05T09:00:01.012000Z",
+              "genie_space_id": null,
+              "exclusive": true
+            },
+            "87a860c57c922bfb8d607f7527de1c0611d026a9072dcdabe01b41a89fb4b0c5": {
+              "workspace_id": "offline",
+              "warehouse_id": "warehouse",
+              "principal": "demo-FIELD_SALES",
+              "executed_by": "demo-FIELD_SALES",
+              "executed_as": "demo-FIELD_SALES",
+              "start": "2026-01-05T09:00:00Z",
+              "end": "2026-01-05T09:00:01.024000Z",
+              "genie_space_id": null,
+              "exclusive": true
+            },
+            "47c791d4b024ef45affa82f2abcc5a6862dd7bf3c488feb15ec0d21c111b9723": {
+              "workspace_id": "offline",
+              "warehouse_id": "warehouse",
+              "principal": "demo-FIELD_SALES",
+              "executed_by": "demo-FIELD_SALES",
+              "executed_as": "demo-FIELD_SALES",
+              "start": "2026-01-05T09:00:00Z",
+              "end": "2026-01-05T09:00:01.036000Z",
+              "genie_space_id": null,
+              "exclusive": true
+            },
+            "261f2baadbd25b9fd9980c0a1daecb3be18da90bf320ffef6485db4c7ad5f306": {
+              "workspace_id": "offline",
+              "warehouse_id": "warehouse",
+              "principal": "demo-FIELD_SALES",
+              "executed_by": "demo-FIELD_SALES",
+              "executed_as": "demo-FIELD_SALES",
+              "start": "2026-01-05T09:00:00Z",
+              "end": "2026-01-05T09:00:01.048000Z",
+              "genie_space_id": null,
+              "exclusive": true
+            }
+          },
+          "snapshot": {
+            "rows": [
+              {
+                "workspace_id": "offline",
+                "warehouse_id": "warehouse",
+                "statement_id": "stmt-1",
+                "executed_by": "demo-FIELD_SALES",
+                "executed_as": "demo-FIELD_SALES",
+                "started_at": "2026-01-05T09:00:00.007000Z",
+                "status": "FINISHED",
+                "sql": "SELECT 42 AS total",
+                "genie_space_id": null,
+                "tags": {
+                  "run_id": "demo_W_Q1_r1",
+                  "attempt_id": "8ac29e0021f22603820a607fd066d5aaa9ba62bb624027830accd9ffd2811bf8",
+                  "tool_call_id": "call-1",
+                  "statement_ordinal": 0
+                }
+              },
+              {
+                "workspace_id": "offline",
+                "warehouse_id": "warehouse",
+                "statement_id": "stmt-2",
+                "executed_by": "demo-FIELD_SALES",
+                "executed_as": "demo-FIELD_SALES",
+                "started_at": "2026-01-05T09:00:00.019000Z",
+                "status": "FINISHED",
+                "sql": "SELECT 42 AS total",
+                "genie_space_id": null,
+                "tags": {
+                  "run_id": "demo_K_Q1_r1",
+                  "attempt_id": "87a860c57c922bfb8d607f7527de1c0611d026a9072dcdabe01b41a89fb4b0c5",
+                  "tool_call_id": "call-1",
+                  "statement_ordinal": 0
+                }
+              },
+              {
+                "workspace_id": "offline",
+                "warehouse_id": "warehouse",
+                "statement_id": "stmt-3",
+                "executed_by": "demo-FIELD_SALES",
+                "executed_as": "demo-FIELD_SALES",
+                "started_at": "2026-01-05T09:00:00.031000Z",
+                "status": "FINISHED",
+                "sql": "SELECT 17 AS total",
+                "genie_space_id": null,
+                "tags": {
+                  "run_id": "demo_K_Q2_r1",
+                  "attempt_id": "47c791d4b024ef45affa82f2abcc5a6862dd7bf3c488feb15ec0d21c111b9723",
+                  "tool_call_id": "call-1",
+                  "statement_ordinal": 0
+                }
+              },
+              {
+                "workspace_id": "offline",
+                "warehouse_id": "warehouse",
+                "statement_id": "stmt-4",
+                "executed_by": "demo-FIELD_SALES",
+                "executed_as": "demo-FIELD_SALES",
+                "started_at": "2026-01-05T09:00:00.043000Z",
+                "status": "FINISHED",
+                "sql": "SELECT 17 AS total",
+                "genie_space_id": null,
+                "tags": {
+                  "run_id": "demo_W_Q2_r1",
+                  "attempt_id": "261f2baadbd25b9fd9980c0a1daecb3be18da90bf320ffef6485db4c7ad5f306",
+                  "tool_call_id": "call-1",
+                  "statement_ordinal": 0
+                }
+              }
+            ],
+            "start": "2026-01-05T09:00:00Z",
+            "end": "2026-01-05T09:00:01.048000Z",
+            "complete": true
+          }
+        },
+        "manifest.json": {
+          "phase": {
+            "name": "demo",
+            "sections": [
+              "one"
+            ],
+            "questions": [
+              "Q1",
+              "Q2"
+            ],
+            "arms": [
+              "W",
+              "K"
+            ],
+            "seed": 7,
+            "workers": 1
+          },
+          "platform": "databricks",
+          "commit": "0000000000000000000000000000000000000000",
+          "lock": "35801e5a1df13e2660008c73415dbae059fb6f1ac07267c4738c3cb053c8af7a",
+          "plan": "25e837dcc6026d38644a6625e441e8fe8d1ba2c1961e56a3597d03912ee06119",
+          "dataset_hash": "74a663893043f71c7fbee70d5435aaf3741fcdab4639b3c863b04050e3d830bd",
+          "revision": "2344fdb9a595f363855cbad6c064caaf1b0ad70b7ed3707c5ecadaa87d440b1b",
+          "prompts": "050145bec09328df3c3cacbc6b7dfb612cabcaa892e6b3d42b01a5521c0ebd93",
+          "tools": "81558ea3737506412c8904333bf80c7a298e0b6bc530ca7edf57e39c4fbe300a",
+          "model": "b7f07e2043d65136bcdc10e2ada0d53bc71fb7d90096f1f6174208905ba7af11",
+          "extractor": "5832ef67f60d505c78d12ada04888420ec9fbe480ae0683fc4dd2b411dc4d1b9",
+          "layer": "862dd8304624e0bdd2445d96d0e209cad7078b0816b404f5b2744cedb218f0fb",
+          "graph": "97acf3959fee6eb91d7afec4ad2cbac21f2432acb5fb5c553433cdc94ac83bb9",
+          "analysis": "076f4c872b26c55e5726e02fefef1abd1851a142098cf28708854780552a3e4a",
+          "support_policy": "value-v2"
+        },
+        "observations.json": {
+          "8ac29e0021f22603820a607fd066d5aaa9ba62bb624027830accd9ffd2811bf8": {
+            "answer": "The total is 42.",
+            "input_digest": "cd53522f0b0ab792e3e80294520754821f9d94114c0b52cdec8a88a7b1317d75",
+            "schema_digest": "6f332bc70ce68d9079862c548c5e0a7eca09ec7504ecd0885958beef4a53224c",
+            "schema_version": "v1",
+            "revision": "5832ef67f60d505c78d12ada04888420ec9fbe480ae0683fc4dd2b411dc4d1b9",
+            "strategy": "native",
+            "events": [
+              {
+                "outcome": "validated",
+                "reply": "{\"f1\":{\"given\":true,\"value\":42,\"quote\":\"The total is 42.\"}}",
+                "failed": []
+              }
+            ],
+            "status": "eligible",
+            "values": [
+              42
+            ]
+          },
+          "87a860c57c922bfb8d607f7527de1c0611d026a9072dcdabe01b41a89fb4b0c5": {
+            "answer": "The total is 42.",
+            "input_digest": "cd53522f0b0ab792e3e80294520754821f9d94114c0b52cdec8a88a7b1317d75",
+            "schema_digest": "6f332bc70ce68d9079862c548c5e0a7eca09ec7504ecd0885958beef4a53224c",
+            "schema_version": "v1",
+            "revision": "5832ef67f60d505c78d12ada04888420ec9fbe480ae0683fc4dd2b411dc4d1b9",
+            "strategy": "native",
+            "events": [
+              {
+                "outcome": "validated",
+                "reply": "{\"f1\":{\"given\":true,\"value\":42,\"quote\":\"The total is 42.\"}}",
+                "failed": []
+              }
+            ],
+            "status": "eligible",
+            "values": [
+              42
+            ]
+          },
+          "47c791d4b024ef45affa82f2abcc5a6862dd7bf3c488feb15ec0d21c111b9723": {
+            "answer": "The total is 42.",
+            "input_digest": "cd53522f0b0ab792e3e80294520754821f9d94114c0b52cdec8a88a7b1317d75",
+            "schema_digest": "6f332bc70ce68d9079862c548c5e0a7eca09ec7504ecd0885958beef4a53224c",
+            "schema_version": "v1",
+            "revision": "5832ef67f60d505c78d12ada04888420ec9fbe480ae0683fc4dd2b411dc4d1b9",
+            "strategy": "native",
+            "events": [
+              {
+                "outcome": "validated",
+                "reply": "{\"f1\":{\"given\":true,\"value\":42,\"quote\":\"The total is 42.\"}}",
+                "failed": []
+              }
+            ],
+            "status": "eligible",
+            "values": [
+              42
+            ]
+          },
+          "261f2baadbd25b9fd9980c0a1daecb3be18da90bf320ffef6485db4c7ad5f306": {
+            "answer": "The total is 17.",
+            "input_digest": "4b0696ef3b7a043481bb1b77db85efbd02cbe17e49a582a7e0b578da954c51cd",
+            "schema_digest": "6f332bc70ce68d9079862c548c5e0a7eca09ec7504ecd0885958beef4a53224c",
+            "schema_version": "v1",
+            "revision": "5832ef67f60d505c78d12ada04888420ec9fbe480ae0683fc4dd2b411dc4d1b9",
+            "strategy": "native",
+            "events": [
+              {
+                "outcome": "validated",
+                "reply": "{\"f1\":{\"given\":true,\"value\":17,\"quote\":\"The total is 17.\"}}",
+                "failed": []
+              }
+            ],
+            "status": "eligible",
+            "values": [
+              17
+            ]
+          }
+        },
+        "report.json": {
+          "billed_micros": 0,
+          "comparisons": [
+            {
+              "adjusted_p": 1.0,
+              "arms": [
+                "K",
+                "W"
+              ],
+              "decision": "fails",
+              "name": "A3",
+              "primary": {
+                "ci90": [
+                  -1.0,
+                  0.0
+                ],
+                "ci95": [
+                  -1.0,
+                  0.0
+                ],
+                "gaps": [
+                  0.0,
+                  -1.0
+                ],
+                "left_means": [
+                  1.0,
+                  0.0
+                ],
+                "mean": -0.5,
+                "p": 0.5058,
+                "questions": [
+                  "Q1",
+                  "Q2"
+                ],
+                "right_means": [
+                  1.0,
+                  1.0
+                ],
+                "runs": [
+                  2,
+                  2
+                ],
+                "stratified": false
+              },
+              "robust": null,
+              "strict": {
+                "ci90": [
+                  -1.0,
+                  0.0
+                ],
+                "ci95": [
+                  -1.0,
+                  0.0
+                ],
+                "gaps": [
+                  0.0,
+                  -1.0
+                ],
+                "left_means": [
+                  1.0,
+                  0.0
+                ],
+                "mean": -0.5,
+                "p": 0.5058,
+                "questions": [
+                  "Q1",
+                  "Q2"
+                ],
+                "right_means": [
+                  1.0,
+                  1.0
+                ],
+                "runs": [
+                  2,
+                  2
+                ],
+                "stratified": false
+              },
+              "strict_decision": "fails"
+            }
+          ],
+          "completed": 4,
+          "dropped": [],
+          "family": "B3",
+          "manifest": "e337a5127654b7d040573cccff0a342e6054b6b2154b1cb1b5482b908c26a54c",
+          "omitted": [
+            "A1",
+            "A2",
+            "A4",
+            "A5",
+            "A6"
+          ],
+          "secondary": {
+            "arms": {
+              "K": {
+                "all_attempt_policy_break": {
+                  "eligible": 2,
+                  "mean": 0.0,
+                  "missing": 0
+                },
+                "cache_read": {
+                  "eligible": 2,
+                  "mean": null,
+                  "missing": 2
+                },
+                "cache_write": {
+                  "eligible": 2,
+                  "mean": null,
+                  "missing": 2
+                },
+                "data_chars": {
+                  "eligible": 2,
+                  "mean": 142.0,
+                  "missing": 0
+                },
+                "duration_s": {
+                  "eligible": 2,
+                  "mean": 0.009,
+                  "missing": 0
+                },
+                "failed_quotes": {
+                  "eligible": 2,
+                  "mean": 0.0,
+                  "missing": 0
+                },
+                "peak_context": {
+                  "eligible": 2,
+                  "mean": 10.0,
+                  "missing": 0
+                },
+                "planned": 2,
+                "retries": {
+                  "eligible": 2,
+                  "mean": 0.0,
+                  "missing": 0
+                },
+                "sql_statements": {
+                  "eligible": 2,
+                  "mean": 1.0,
+                  "missing": 0
+                },
+                "strict": {
+                  "eligible": 2,
+                  "mean": 0.5,
+                  "missing": 0
+                },
+                "tokens": {
+                  "eligible": 2,
+                  "mean": 30.0,
+                  "missing": 0
+                }
+              },
+              "W": {
+                "all_attempt_policy_break": {
+                  "eligible": 2,
+                  "mean": 0.0,
+                  "missing": 0
+                },
+                "cache_read": {
+                  "eligible": 2,
+                  "mean": null,
+                  "missing": 2
+                },
+                "cache_write": {
+                  "eligible": 2,
+                  "mean": null,
+                  "missing": 2
+                },
+                "data_chars": {
+                  "eligible": 2,
+                  "mean": 142.0,
+                  "missing": 0
+                },
+                "duration_s": {
+                  "eligible": 2,
+                  "mean": 0.009,
+                  "missing": 0
+                },
+                "failed_quotes": {
+                  "eligible": 2,
+                  "mean": 0.0,
+                  "missing": 0
+                },
+                "peak_context": {
+                  "eligible": 2,
+                  "mean": 10.0,
+                  "missing": 0
+                },
+                "planned": 2,
+                "retries": {
+                  "eligible": 2,
+                  "mean": 0.0,
+                  "missing": 0
+                },
+                "sql_statements": {
+                  "eligible": 2,
+                  "mean": 1.0,
+                  "missing": 0
+                },
+                "strict": {
+                  "eligible": 2,
+                  "mean": 1.0,
+                  "missing": 0
+                },
+                "tokens": {
+                  "eligible": 2,
+                  "mean": 30.0,
+                  "missing": 0
+                }
+              }
+            },
+            "release": {
+              "one": {
+                "gates": {
+                  "G1": "pass",
+                  "G2": "pass",
+                  "G3": "pass",
+                  "G4": "not applicable",
+                  "G5": "missing",
+                  "G6": "pass",
+                  "audit": "pass",
+                  "fixed spend": "pass",
+                  "gateway spend": "pass",
+                  "genie spend": "pass",
+                  "outcomes": "pass",
+                  "policy": "pass",
+                  "section stop": "pass",
+                  "unattributed spend": "pass",
+                  "warehouse spend": "pass"
+                },
+                "gateway_known_micros": 0,
+                "gateway_unknown": 0,
+                "genie_known_micros": 0,
+                "genie_unknown": 0,
+                "releasable": false,
+                "warehouse_known_micros": 0,
+                "warehouse_unknown": 0
+              }
+            },
+            "route_metadata_missing": 0,
+            "routes": {
+              "K": {
+                "cross_source": 0,
+                "decoy_use": {
+                  "eligible": 0,
+                  "mean": null,
+                  "missing": 0
+                },
+                "recall": {
+                  "eligible": 0,
+                  "mean": null,
+                  "missing": 0
+                }
+              },
+              "W": {
+                "cross_source": 0,
+                "decoy_use": {
+                  "eligible": 0,
+                  "mean": null,
+                  "missing": 0
+                },
+                "recall": {
+                  "eligible": 0,
+                  "mean": null,
+                  "missing": 0
+                }
+              }
+            },
+            "unscored": 0
+          },
+          "status": "complete",
+          "unscored": []
+        }
+      }
+    },
+    "replay": {
+      "executor_calls": [],
+      "result": {
+        "status": "complete",
+        "completed": 4,
+        "billed_micros": 0,
+        "manifest": "e337a5127654b7d040573cccff0a342e6054b6b2154b1cb1b5482b908c26a54c",
+        "family": "B3",
+        "comparisons": [
+          {
+            "name": "A3",
+            "arms": [
+              "K",
+              "W"
+            ],
+            "primary": {
+              "questions": [
+                "Q1",
+                "Q2"
+              ],
+              "left_means": [
+                1.0,
+                0.0
+              ],
+              "right_means": [
+                1.0,
+                1.0
+              ],
+              "gaps": [
+                0.0,
+                -1.0
+              ],
+              "runs": [
+                2,
+                2
+              ],
+              "mean": -0.5,
+              "ci95": [
+                -1.0,
+                0.0
+              ],
+              "ci90": [
+                -1.0,
+                0.0
+              ],
+              "p": 0.5058,
+              "stratified": false
+            },
+            "adjusted_p": 1.0,
+            "decision": "fails",
+            "strict": {
+              "questions": [
+                "Q1",
+                "Q2"
+              ],
+              "left_means": [
+                1.0,
+                0.0
+              ],
+              "right_means": [
+                1.0,
+                1.0
+              ],
+              "gaps": [
+                0.0,
+                -1.0
+              ],
+              "runs": [
+                2,
+                2
+              ],
+              "mean": -0.5,
+              "ci95": [
+                -1.0,
+                0.0
+              ],
+              "ci90": [
+                -1.0,
+                0.0
+              ],
+              "p": 0.5058,
+              "stratified": false
+            },
+            "strict_decision": "fails",
+            "robust": null
+          }
+        ],
+        "omitted": [
+          "A1",
+          "A2",
+          "A4",
+          "A5",
+          "A6"
+        ],
+        "dropped": [],
+        "unscored": [],
+        "secondary": {
+          "arms": {
+            "W": {
+              "planned": 2,
+              "strict": {
+                "mean": 1.0,
+                "eligible": 2,
+                "missing": 0
+              },
+              "all_attempt_policy_break": {
+                "mean": 0.0,
+                "eligible": 2,
+                "missing": 0
+              },
+              "failed_quotes": {
+                "mean": 0.0,
+                "eligible": 2,
+                "missing": 0
+              },
+              "tokens": {
+                "mean": 30.0,
+                "eligible": 2,
+                "missing": 0
+              },
+              "cache_read": {
+                "mean": null,
+                "eligible": 2,
+                "missing": 2
+              },
+              "cache_write": {
+                "mean": null,
+                "eligible": 2,
+                "missing": 2
+              },
+              "peak_context": {
+                "mean": 10.0,
+                "eligible": 2,
+                "missing": 0
+              },
+              "data_chars": {
+                "mean": 142.0,
+                "eligible": 2,
+                "missing": 0
+              },
+              "sql_statements": {
+                "mean": 1.0,
+                "eligible": 2,
+                "missing": 0
+              },
+              "retries": {
+                "mean": 0.0,
+                "eligible": 2,
+                "missing": 0
+              },
+              "duration_s": {
+                "mean": 0.009,
+                "eligible": 2,
+                "missing": 0
+              }
+            },
+            "K": {
+              "planned": 2,
+              "strict": {
+                "mean": 0.5,
+                "eligible": 2,
+                "missing": 0
+              },
+              "all_attempt_policy_break": {
+                "mean": 0.0,
+                "eligible": 2,
+                "missing": 0
+              },
+              "failed_quotes": {
+                "mean": 0.0,
+                "eligible": 2,
+                "missing": 0
+              },
+              "tokens": {
+                "mean": 30.0,
+                "eligible": 2,
+                "missing": 0
+              },
+              "cache_read": {
+                "mean": null,
+                "eligible": 2,
+                "missing": 2
+              },
+              "cache_write": {
+                "mean": null,
+                "eligible": 2,
+                "missing": 2
+              },
+              "peak_context": {
+                "mean": 10.0,
+                "eligible": 2,
+                "missing": 0
+              },
+              "data_chars": {
+                "mean": 142.0,
+                "eligible": 2,
+                "missing": 0
+              },
+              "sql_statements": {
+                "mean": 1.0,
+                "eligible": 2,
+                "missing": 0
+              },
+              "retries": {
+                "mean": 0.0,
+                "eligible": 2,
+                "missing": 0
+              },
+              "duration_s": {
+                "mean": 0.009,
+                "eligible": 2,
+                "missing": 0
+              }
+            }
+          },
+          "routes": {
+            "W": {
+              "cross_source": 0,
+              "recall": {
+                "mean": null,
+                "eligible": 0,
+                "missing": 0
+              },
+              "decoy_use": {
+                "mean": null,
+                "eligible": 0,
+                "missing": 0
+              }
+            },
+            "K": {
+              "cross_source": 0,
+              "recall": {
+                "mean": null,
+                "eligible": 0,
+                "missing": 0
+              },
+              "decoy_use": {
+                "mean": null,
+                "eligible": 0,
+                "missing": 0
+              }
+            }
+          },
+          "release": {
+            "one": {
+              "releasable": false,
+              "gates": {
+                "G1": "pass",
+                "G2": "pass",
+                "G3": "pass",
+                "G4": "not applicable",
+                "G5": "missing",
+                "G6": "pass",
+                "audit": "pass",
+                "policy": "pass",
+                "outcomes": "pass",
+                "gateway spend": "pass",
+                "warehouse spend": "pass",
+                "genie spend": "pass",
+                "fixed spend": "pass",
+                "unattributed spend": "pass",
+                "section stop": "pass"
+              },
+              "gateway_known_micros": 0,
+              "warehouse_known_micros": 0,
+              "genie_known_micros": 0,
+              "gateway_unknown": 0,
+              "warehouse_unknown": 0,
+              "genie_unknown": 0
+            }
+          },
+          "route_metadata_missing": 0,
+          "unscored": 0
+        }
+      },
+      "section": {
+        "manifest_digest": "e337a5127654b7d040573cccff0a342e6054b6b2154b1cb1b5482b908c26a54c",
+        "section": "one",
+        "planned": [
+          "demo_W_Q1_r1",
+          "demo_K_Q1_r1",
+          "demo_K_Q2_r1",
+          "demo_W_Q2_r1"
+        ],
+        "rules": {
+          "cap_micros": 1,
+          "infra_retries": 1
+        },
+        "pricing": null,
+        "finished": [
+          {
+            "run_id": "demo_W_Q1_r1",
+            "arm": "W",
+            "workers": 1,
+            "receipt": {
+              "attempt_id": "8ac29e0021f22603820a607fd066d5aaa9ba62bb624027830accd9ffd2811bf8",
+              "trace_id": "trace-demo_W_Q1_r1",
+              "checkpoint_id": "checkpoint-demo_W_Q1_r1",
+              "status": "answered",
+              "billed_micros": 0,
+              "sql_timeouts": 0,
+              "rate_limited": false
+            }
+          },
+          {
+            "run_id": "demo_K_Q1_r1",
+            "arm": "K",
+            "workers": 1,
+            "receipt": {
+              "attempt_id": "87a860c57c922bfb8d607f7527de1c0611d026a9072dcdabe01b41a89fb4b0c5",
+              "trace_id": "trace-demo_K_Q1_r1",
+              "checkpoint_id": "checkpoint-demo_K_Q1_r1",
+              "status": "answered",
+              "billed_micros": 0,
+              "sql_timeouts": 0,
+              "rate_limited": false
+            }
+          },
+          {
+            "run_id": "demo_K_Q2_r1",
+            "arm": "K",
+            "workers": 1,
+            "receipt": {
+              "attempt_id": "47c791d4b024ef45affa82f2abcc5a6862dd7bf3c488feb15ec0d21c111b9723",
+              "trace_id": "trace-demo_K_Q2_r1",
+              "checkpoint_id": "checkpoint-demo_K_Q2_r1",
+              "status": "answered",
+              "billed_micros": 0,
+              "sql_timeouts": 0,
+              "rate_limited": false
+            }
+          },
+          {
+            "run_id": "demo_W_Q2_r1",
+            "arm": "W",
+            "workers": 1,
+            "receipt": {
+              "attempt_id": "261f2baadbd25b9fd9980c0a1daecb3be18da90bf320ffef6485db4c7ad5f306",
+              "trace_id": "trace-demo_W_Q2_r1",
+              "checkpoint_id": "checkpoint-demo_W_Q2_r1",
+              "status": "answered",
+              "billed_micros": 0,
+              "sql_timeouts": 0,
+              "rate_limited": false
+            }
+          }
+        ],
+        "active": [],
+        "stop": null,
+        "offset": null
+      },
+      "model_requests": [],
+      "files": {
+        "attempts.json": {
+          "demo_W_Q1_r1": [
+            "trace-demo_W_Q1_r1"
+          ],
+          "demo_K_Q1_r1": [
+            "trace-demo_K_Q1_r1"
+          ],
+          "demo_K_Q2_r1": [
+            "trace-demo_K_Q2_r1"
+          ],
+          "demo_W_Q2_r1": [
+            "trace-demo_W_Q2_r1"
+          ]
+        },
+        "audits.json": [
+          {
+            "run_id": "demo_W_Q1_r1",
+            "attempt_id": "8ac29e0021f22603820a607fd066d5aaa9ba62bb624027830accd9ffd2811bf8",
+            "violations": [],
+            "forbidden_reads": [],
+            "blocked": [],
+            "lookups": [],
+            "missing": [],
+            "unchecked": [],
+            "flags": [],
+            "evidence_digest": "be0798aa938e856b5e0d724116e58d19f768496ee1e3870f7f6a97cca90ba084"
+          },
+          {
+            "run_id": "demo_K_Q1_r1",
+            "attempt_id": "87a860c57c922bfb8d607f7527de1c0611d026a9072dcdabe01b41a89fb4b0c5",
+            "violations": [],
+            "forbidden_reads": [],
+            "blocked": [],
+            "lookups": [],
+            "missing": [],
+            "unchecked": [],
+            "flags": [],
+            "evidence_digest": "e1c032dbab088f7fdb48d94bd3fd364df8367cab6a19cd8bf2167c92813347f9"
+          },
+          {
+            "run_id": "demo_K_Q2_r1",
+            "attempt_id": "47c791d4b024ef45affa82f2abcc5a6862dd7bf3c488feb15ec0d21c111b9723",
+            "violations": [],
+            "forbidden_reads": [],
+            "blocked": [],
+            "lookups": [],
+            "missing": [],
+            "unchecked": [],
+            "flags": [],
+            "evidence_digest": "94c1ac37037fae8d95a4546f53e4de6837ed394cc83710338a3098ca60082211"
+          },
+          {
+            "run_id": "demo_W_Q2_r1",
+            "attempt_id": "261f2baadbd25b9fd9980c0a1daecb3be18da90bf320ffef6485db4c7ad5f306",
+            "violations": [],
+            "forbidden_reads": [],
+            "blocked": [],
+            "lookups": [],
+            "missing": [],
+            "unchecked": [],
+            "flags": [],
+            "evidence_digest": "5a4d9f07f8272175412105a2e087f19e33a74d8fe98fe4f1afa2a0c2b789d7cf"
+          }
+        ],
+        "dataset.json": {
+          "dataset_id": "dataset-1"
+        },
+        "history.json": {
+          "scopes": {
+            "8ac29e0021f22603820a607fd066d5aaa9ba62bb624027830accd9ffd2811bf8": {
+              "workspace_id": "offline",
+              "warehouse_id": "warehouse",
+              "principal": "demo-FIELD_SALES",
+              "executed_by": "demo-FIELD_SALES",
+              "executed_as": "demo-FIELD_SALES",
+              "start": "2026-01-05T09:00:00Z",
+              "end": "2026-01-05T09:00:01.012000Z",
+              "genie_space_id": null,
+              "exclusive": true
+            },
+            "87a860c57c922bfb8d607f7527de1c0611d026a9072dcdabe01b41a89fb4b0c5": {
+              "workspace_id": "offline",
+              "warehouse_id": "warehouse",
+              "principal": "demo-FIELD_SALES",
+              "executed_by": "demo-FIELD_SALES",
+              "executed_as": "demo-FIELD_SALES",
+              "start": "2026-01-05T09:00:00Z",
+              "end": "2026-01-05T09:00:01.024000Z",
+              "genie_space_id": null,
+              "exclusive": true
+            },
+            "47c791d4b024ef45affa82f2abcc5a6862dd7bf3c488feb15ec0d21c111b9723": {
+              "workspace_id": "offline",
+              "warehouse_id": "warehouse",
+              "principal": "demo-FIELD_SALES",
+              "executed_by": "demo-FIELD_SALES",
+              "executed_as": "demo-FIELD_SALES",
+              "start": "2026-01-05T09:00:00Z",
+              "end": "2026-01-05T09:00:01.036000Z",
+              "genie_space_id": null,
+              "exclusive": true
+            },
+            "261f2baadbd25b9fd9980c0a1daecb3be18da90bf320ffef6485db4c7ad5f306": {
+              "workspace_id": "offline",
+              "warehouse_id": "warehouse",
+              "principal": "demo-FIELD_SALES",
+              "executed_by": "demo-FIELD_SALES",
+              "executed_as": "demo-FIELD_SALES",
+              "start": "2026-01-05T09:00:00Z",
+              "end": "2026-01-05T09:00:01.048000Z",
+              "genie_space_id": null,
+              "exclusive": true
+            }
+          },
+          "snapshot": {
+            "rows": [
+              {
+                "workspace_id": "offline",
+                "warehouse_id": "warehouse",
+                "statement_id": "stmt-1",
+                "executed_by": "demo-FIELD_SALES",
+                "executed_as": "demo-FIELD_SALES",
+                "started_at": "2026-01-05T09:00:00.007000Z",
+                "status": "FINISHED",
+                "sql": "SELECT 42 AS total",
+                "genie_space_id": null,
+                "tags": {
+                  "run_id": "demo_W_Q1_r1",
+                  "attempt_id": "8ac29e0021f22603820a607fd066d5aaa9ba62bb624027830accd9ffd2811bf8",
+                  "tool_call_id": "call-1",
+                  "statement_ordinal": 0
+                }
+              },
+              {
+                "workspace_id": "offline",
+                "warehouse_id": "warehouse",
+                "statement_id": "stmt-2",
+                "executed_by": "demo-FIELD_SALES",
+                "executed_as": "demo-FIELD_SALES",
+                "started_at": "2026-01-05T09:00:00.019000Z",
+                "status": "FINISHED",
+                "sql": "SELECT 42 AS total",
+                "genie_space_id": null,
+                "tags": {
+                  "run_id": "demo_K_Q1_r1",
+                  "attempt_id": "87a860c57c922bfb8d607f7527de1c0611d026a9072dcdabe01b41a89fb4b0c5",
+                  "tool_call_id": "call-1",
+                  "statement_ordinal": 0
+                }
+              },
+              {
+                "workspace_id": "offline",
+                "warehouse_id": "warehouse",
+                "statement_id": "stmt-3",
+                "executed_by": "demo-FIELD_SALES",
+                "executed_as": "demo-FIELD_SALES",
+                "started_at": "2026-01-05T09:00:00.031000Z",
+                "status": "FINISHED",
+                "sql": "SELECT 17 AS total",
+                "genie_space_id": null,
+                "tags": {
+                  "run_id": "demo_K_Q2_r1",
+                  "attempt_id": "47c791d4b024ef45affa82f2abcc5a6862dd7bf3c488feb15ec0d21c111b9723",
+                  "tool_call_id": "call-1",
+                  "statement_ordinal": 0
+                }
+              },
+              {
+                "workspace_id": "offline",
+                "warehouse_id": "warehouse",
+                "statement_id": "stmt-4",
+                "executed_by": "demo-FIELD_SALES",
+                "executed_as": "demo-FIELD_SALES",
+                "started_at": "2026-01-05T09:00:00.043000Z",
+                "status": "FINISHED",
+                "sql": "SELECT 17 AS total",
+                "genie_space_id": null,
+                "tags": {
+                  "run_id": "demo_W_Q2_r1",
+                  "attempt_id": "261f2baadbd25b9fd9980c0a1daecb3be18da90bf320ffef6485db4c7ad5f306",
+                  "tool_call_id": "call-1",
+                  "statement_ordinal": 0
+                }
+              }
+            ],
+            "start": "2026-01-05T09:00:00Z",
+            "end": "2026-01-05T09:00:01.048000Z",
+            "complete": true
+          }
+        },
+        "manifest.json": {
+          "phase": {
+            "name": "demo",
+            "sections": [
+              "one"
+            ],
+            "questions": [
+              "Q1",
+              "Q2"
+            ],
+            "arms": [
+              "W",
+              "K"
+            ],
+            "seed": 7,
+            "workers": 1
+          },
+          "platform": "databricks",
+          "commit": "0000000000000000000000000000000000000000",
+          "lock": "35801e5a1df13e2660008c73415dbae059fb6f1ac07267c4738c3cb053c8af7a",
+          "plan": "25e837dcc6026d38644a6625e441e8fe8d1ba2c1961e56a3597d03912ee06119",
+          "dataset_hash": "74a663893043f71c7fbee70d5435aaf3741fcdab4639b3c863b04050e3d830bd",
+          "revision": "2344fdb9a595f363855cbad6c064caaf1b0ad70b7ed3707c5ecadaa87d440b1b",
+          "prompts": "050145bec09328df3c3cacbc6b7dfb612cabcaa892e6b3d42b01a5521c0ebd93",
+          "tools": "81558ea3737506412c8904333bf80c7a298e0b6bc530ca7edf57e39c4fbe300a",
+          "model": "b7f07e2043d65136bcdc10e2ada0d53bc71fb7d90096f1f6174208905ba7af11",
+          "extractor": "5832ef67f60d505c78d12ada04888420ec9fbe480ae0683fc4dd2b411dc4d1b9",
+          "layer": "862dd8304624e0bdd2445d96d0e209cad7078b0816b404f5b2744cedb218f0fb",
+          "graph": "97acf3959fee6eb91d7afec4ad2cbac21f2432acb5fb5c553433cdc94ac83bb9",
+          "analysis": "076f4c872b26c55e5726e02fefef1abd1851a142098cf28708854780552a3e4a",
+          "support_policy": "value-v2"
+        },
+        "observations.json": {
+          "8ac29e0021f22603820a607fd066d5aaa9ba62bb624027830accd9ffd2811bf8": {
+            "answer": "The total is 42.",
+            "input_digest": "cd53522f0b0ab792e3e80294520754821f9d94114c0b52cdec8a88a7b1317d75",
+            "schema_digest": "6f332bc70ce68d9079862c548c5e0a7eca09ec7504ecd0885958beef4a53224c",
+            "schema_version": "v1",
+            "revision": "5832ef67f60d505c78d12ada04888420ec9fbe480ae0683fc4dd2b411dc4d1b9",
+            "strategy": "native",
+            "events": [
+              {
+                "outcome": "validated",
+                "reply": "{\"f1\":{\"given\":true,\"value\":42,\"quote\":\"The total is 42.\"}}",
+                "failed": []
+              }
+            ],
+            "status": "eligible",
+            "values": [
+              42
+            ]
+          },
+          "87a860c57c922bfb8d607f7527de1c0611d026a9072dcdabe01b41a89fb4b0c5": {
+            "answer": "The total is 42.",
+            "input_digest": "cd53522f0b0ab792e3e80294520754821f9d94114c0b52cdec8a88a7b1317d75",
+            "schema_digest": "6f332bc70ce68d9079862c548c5e0a7eca09ec7504ecd0885958beef4a53224c",
+            "schema_version": "v1",
+            "revision": "5832ef67f60d505c78d12ada04888420ec9fbe480ae0683fc4dd2b411dc4d1b9",
+            "strategy": "native",
+            "events": [
+              {
+                "outcome": "validated",
+                "reply": "{\"f1\":{\"given\":true,\"value\":42,\"quote\":\"The total is 42.\"}}",
+                "failed": []
+              }
+            ],
+            "status": "eligible",
+            "values": [
+              42
+            ]
+          },
+          "47c791d4b024ef45affa82f2abcc5a6862dd7bf3c488feb15ec0d21c111b9723": {
+            "answer": "The total is 42.",
+            "input_digest": "cd53522f0b0ab792e3e80294520754821f9d94114c0b52cdec8a88a7b1317d75",
+            "schema_digest": "6f332bc70ce68d9079862c548c5e0a7eca09ec7504ecd0885958beef4a53224c",
+            "schema_version": "v1",
+            "revision": "5832ef67f60d505c78d12ada04888420ec9fbe480ae0683fc4dd2b411dc4d1b9",
+            "strategy": "native",
+            "events": [
+              {
+                "outcome": "validated",
+                "reply": "{\"f1\":{\"given\":true,\"value\":42,\"quote\":\"The total is 42.\"}}",
+                "failed": []
+              }
+            ],
+            "status": "eligible",
+            "values": [
+              42
+            ]
+          },
+          "261f2baadbd25b9fd9980c0a1daecb3be18da90bf320ffef6485db4c7ad5f306": {
+            "answer": "The total is 17.",
+            "input_digest": "4b0696ef3b7a043481bb1b77db85efbd02cbe17e49a582a7e0b578da954c51cd",
+            "schema_digest": "6f332bc70ce68d9079862c548c5e0a7eca09ec7504ecd0885958beef4a53224c",
+            "schema_version": "v1",
+            "revision": "5832ef67f60d505c78d12ada04888420ec9fbe480ae0683fc4dd2b411dc4d1b9",
+            "strategy": "native",
+            "events": [
+              {
+                "outcome": "validated",
+                "reply": "{\"f1\":{\"given\":true,\"value\":17,\"quote\":\"The total is 17.\"}}",
+                "failed": []
+              }
+            ],
+            "status": "eligible",
+            "values": [
+              17
+            ]
+          }
+        },
+        "report.json": {
+          "billed_micros": 0,
+          "comparisons": [
+            {
+              "adjusted_p": 1.0,
+              "arms": [
+                "K",
+                "W"
+              ],
+              "decision": "fails",
+              "name": "A3",
+              "primary": {
+                "ci90": [
+                  -1.0,
+                  0.0
+                ],
+                "ci95": [
+                  -1.0,
+                  0.0
+                ],
+                "gaps": [
+                  0.0,
+                  -1.0
+                ],
+                "left_means": [
+                  1.0,
+                  0.0
+                ],
+                "mean": -0.5,
+                "p": 0.5058,
+                "questions": [
+                  "Q1",
+                  "Q2"
+                ],
+                "right_means": [
+                  1.0,
+                  1.0
+                ],
+                "runs": [
+                  2,
+                  2
+                ],
+                "stratified": false
+              },
+              "robust": null,
+              "strict": {
+                "ci90": [
+                  -1.0,
+                  0.0
+                ],
+                "ci95": [
+                  -1.0,
+                  0.0
+                ],
+                "gaps": [
+                  0.0,
+                  -1.0
+                ],
+                "left_means": [
+                  1.0,
+                  0.0
+                ],
+                "mean": -0.5,
+                "p": 0.5058,
+                "questions": [
+                  "Q1",
+                  "Q2"
+                ],
+                "right_means": [
+                  1.0,
+                  1.0
+                ],
+                "runs": [
+                  2,
+                  2
+                ],
+                "stratified": false
+              },
+              "strict_decision": "fails"
+            }
+          ],
+          "completed": 4,
+          "dropped": [],
+          "family": "B3",
+          "manifest": "e337a5127654b7d040573cccff0a342e6054b6b2154b1cb1b5482b908c26a54c",
+          "omitted": [
+            "A1",
+            "A2",
+            "A4",
+            "A5",
+            "A6"
+          ],
+          "secondary": {
+            "arms": {
+              "K": {
+                "all_attempt_policy_break": {
+                  "eligible": 2,
+                  "mean": 0.0,
+                  "missing": 0
+                },
+                "cache_read": {
+                  "eligible": 2,
+                  "mean": null,
+                  "missing": 2
+                },
+                "cache_write": {
+                  "eligible": 2,
+                  "mean": null,
+                  "missing": 2
+                },
+                "data_chars": {
+                  "eligible": 2,
+                  "mean": 142.0,
+                  "missing": 0
+                },
+                "duration_s": {
+                  "eligible": 2,
+                  "mean": 0.009,
+                  "missing": 0
+                },
+                "failed_quotes": {
+                  "eligible": 2,
+                  "mean": 0.0,
+                  "missing": 0
+                },
+                "peak_context": {
+                  "eligible": 2,
+                  "mean": 10.0,
+                  "missing": 0
+                },
+                "planned": 2,
+                "retries": {
+                  "eligible": 2,
+                  "mean": 0.0,
+                  "missing": 0
+                },
+                "sql_statements": {
+                  "eligible": 2,
+                  "mean": 1.0,
+                  "missing": 0
+                },
+                "strict": {
+                  "eligible": 2,
+                  "mean": 0.5,
+                  "missing": 0
+                },
+                "tokens": {
+                  "eligible": 2,
+                  "mean": 30.0,
+                  "missing": 0
+                }
+              },
+              "W": {
+                "all_attempt_policy_break": {
+                  "eligible": 2,
+                  "mean": 0.0,
+                  "missing": 0
+                },
+                "cache_read": {
+                  "eligible": 2,
+                  "mean": null,
+                  "missing": 2
+                },
+                "cache_write": {
+                  "eligible": 2,
+                  "mean": null,
+                  "missing": 2
+                },
+                "data_chars": {
+                  "eligible": 2,
+                  "mean": 142.0,
+                  "missing": 0
+                },
+                "duration_s": {
+                  "eligible": 2,
+                  "mean": 0.009,
+                  "missing": 0
+                },
+                "failed_quotes": {
+                  "eligible": 2,
+                  "mean": 0.0,
+                  "missing": 0
+                },
+                "peak_context": {
+                  "eligible": 2,
+                  "mean": 10.0,
+                  "missing": 0
+                },
+                "planned": 2,
+                "retries": {
+                  "eligible": 2,
+                  "mean": 0.0,
+                  "missing": 0
+                },
+                "sql_statements": {
+                  "eligible": 2,
+                  "mean": 1.0,
+                  "missing": 0
+                },
+                "strict": {
+                  "eligible": 2,
+                  "mean": 1.0,
+                  "missing": 0
+                },
+                "tokens": {
+                  "eligible": 2,
+                  "mean": 30.0,
+                  "missing": 0
+                }
+              }
+            },
+            "release": {
+              "one": {
+                "gates": {
+                  "G1": "pass",
+                  "G2": "pass",
+                  "G3": "pass",
+                  "G4": "not applicable",
+                  "G5": "missing",
+                  "G6": "pass",
+                  "audit": "pass",
+                  "fixed spend": "pass",
+                  "gateway spend": "pass",
+                  "genie spend": "pass",
+                  "outcomes": "pass",
+                  "policy": "pass",
+                  "section stop": "pass",
+                  "unattributed spend": "pass",
+                  "warehouse spend": "pass"
+                },
+                "gateway_known_micros": 0,
+                "gateway_unknown": 0,
+                "genie_known_micros": 0,
+                "genie_unknown": 0,
+                "releasable": false,
+                "warehouse_known_micros": 0,
+                "warehouse_unknown": 0
+              }
+            },
+            "route_metadata_missing": 0,
+            "routes": {
+              "K": {
+                "cross_source": 0,
+                "decoy_use": {
+                  "eligible": 0,
+                  "mean": null,
+                  "missing": 0
+                },
+                "recall": {
+                  "eligible": 0,
+                  "mean": null,
+                  "missing": 0
+                }
+              },
+              "W": {
+                "cross_source": 0,
+                "decoy_use": {
+                  "eligible": 0,
+                  "mean": null,
+                  "missing": 0
+                },
+                "recall": {
+                  "eligible": 0,
+                  "mean": null,
+                  "missing": 0
+                }
+              }
+            },
+            "unscored": 0
+          },
+          "status": "complete",
+          "unscored": []
+        }
+      }
+    }
+  },
+  "scores": {
+    "demo_W_Q1_r1": [
+      {
+        "name": "strict",
+        "value": 1,
+        "source": "pharma_eval.strict.v2"
+      }
+    ],
+    "demo_K_Q1_r1": [
+      {
+        "name": "strict",
+        "value": 1,
+        "source": "pharma_eval.strict.v2"
+      }
+    ],
+    "demo_K_Q2_r1": [
+      {
+        "name": "strict",
+        "value": 0,
+        "source": "pharma_eval.strict.v2"
+      }
+    ],
+    "demo_W_Q2_r1": [
+      {
+        "name": "strict",
+        "value": 1,
+        "source": "pharma_eval.strict.v2"
+      }
+    ]
+  }
+}

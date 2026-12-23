@@ -1,0 +1,1 @@
+Read one answer and report what it states for each numbered item. Set given to true only if the answer states the item. Copy the value as stated and quote the supporting words word for word. For an unstated yes or no item, report false. Return only the requested structured result.
