@@ -194,7 +194,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if git diff --quiet "$BASE" HEAD -- pyproject.toml uv.lock; then
+          # A base from before the policy can only be checked for these two files.
+          if ! git cat-file -e "$BASE:scripts/dev/pyproject_review.py" &&
+             git diff --quiet "$BASE" HEAD -- pyproject.toml uv.lock; then
             exit 0
           fi
           # When first enabling the policy, fall back to a maintainer review.
@@ -204,8 +206,10 @@ jobs:
             git show "$BASE:scripts/dev/pyproject_review.py" > "$RUNNER_TEMP/policy.py"
             git show "$BASE:pyproject.toml" > "$RUNNER_TEMP/base.toml"
             git show HEAD:pyproject.toml > "$RUNNER_TEMP/proposed.toml"
+            git diff --name-only --no-renames -z "$BASE" HEAD > "$RUNNER_TEMP/changed"
             result=0
-            python3 -I "$RUNNER_TEMP/policy.py" "$RUNNER_TEMP/base.toml" "$RUNNER_TEMP/proposed.toml" || result=$?
+            python3 -I "$RUNNER_TEMP/policy.py" "$RUNNER_TEMP/base.toml" \
+              "$RUNNER_TEMP/proposed.toml" "$RUNNER_TEMP/changed" || result=$?
             if [[ "$result" == 0 ]]; then
               echo "Within reviewer scope."
               exit 0

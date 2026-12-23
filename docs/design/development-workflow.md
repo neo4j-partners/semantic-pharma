@@ -82,6 +82,7 @@ The builders split each stage of the [refactor plan](architecture-refactor-plan.
 | Before a live step | `uv run python scripts/dev/preflight.py < /dev/null` |
 | On every PR | The "Offline checks" job in CI |
 
+- **Name the base commit when the work is already committed.** Add `--base <previous commit>` to `changed_checks.py`. Without it, the script checks only uncommitted files and can report a pass for work it never read.
 - **Run one test by its node id.** Never run a whole slow file to check one test.
 - **Keep full runs in CI.** The runner handles a required final offline suite before live work. Queue wide test runs, type checks and wheel checks on the same laptop. Record the worktree, SHA, command, duration, peak memory and exit code. Builders retain fast individual tests.
 - **Treat exit 3 as a CI requirement.** For a `pyproject.toml` edit, run Ruff and import checks plus affected tests and type checks where applicable. A local failure takes priority. Changes to `uv.lock` or the root test fixture go directly to CI.
@@ -188,10 +189,10 @@ The builders split each stage of the [refactor plan](architecture-refactor-plan.
 
 ## Project configuration review
 
-**Check the actual changes.** The [policy](../../scripts/dev/pyproject_review.py) runs from the PR base commit. The reviewer checks routine additions to wheel package paths, import roots and import restrictions. Preserve existing paths, layer order and protections.
+**Check the actual changes.** The [policy](../../scripts/dev/pyproject_review.py) runs from the PR base commit. The reviewer checks routine additions to wheel package paths, import roots and import restrictions. Preserve existing paths, layer order and protections. A new wheel package must also be in import-linter `root_packages` and deptry `known_first_party`.
 
-**Require maintainer approval for wider changes.** Dependencies, lockfiles, test exclusions, build settings, exceptions, removed rules and changes the policy cannot classify need a current-head approval from a repository maintainer or administrator. Mixed changes follow this rule. After approval, rerun failed jobs. A new commit requires a fresh decision.
+**Require maintainer approval for wider changes.** Dependencies, lockfiles, test exclusions, build settings, exceptions, removed rules and changes the policy cannot classify need a current-head approval from a repository maintainer or administrator. So do changes to files that override `pyproject.toml`, such as `ruff.toml`, `pytest.ini`, `setup.cfg` or a nested `pyproject.toml`, and any other deptry edit. Mixed changes follow this rule. After approval, rerun failed jobs. A new commit requires a fresh decision.
 
 **The author cannot approve their own PR.** GitHub blocks it. When the maintainer opens a PR that needs this approval, another maintainer approves it. A repository administrator can instead merge it with the ruleset bypass, which works only inside a PR. Check first that the review job and the `Offline checks` result that depends on it are the only failures.
 
-**Protect the policy.** Sandwright protects the workflow and policy script from task edits. Keep the existing sensitive paths for live operations, semantic code, evaluation settings and the lockfile. Update the [refactor plan](architecture-refactor-plan.md#decisions-already-made) when these rules change.
+**Protect the policy.** Sandwright protects the workflow and policy script from task edits. The review job does not flag edits to these two files, so the reviewer checks them by hand. Keep the existing sensitive paths for live operations, semantic code, evaluation settings and the lockfile. Update the [refactor plan](architecture-refactor-plan.md#decisions-already-made) when these rules change.
