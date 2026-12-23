@@ -1,0 +1,3434 @@
+{
+  "paired": {
+    "family": "B3",
+    "historical": false,
+    "rows": [
+      {
+        "name": "A1",
+        "arms": ["D", "W"],
+        "primary": {
+          "questions": ["Q1", "Q2", "Q3"],
+          "left_means": [1.0, 0.5, 0.5],
+          "right_means": [1.0, 0.5, 1.0],
+          "gaps": [0.0, 0.0, -0.5],
+          "runs": [6, 6],
+          "mean": -0.166666666667,
+          "ci95": [-0.5, 0.0],
+          "ci90": [-0.333333333333, 0.0],
+          "p": 0.5876,
+          "stratified": false
+        },
+        "adjusted_p": 1.0,
+        "decision": "fails",
+        "strict": {
+          "questions": ["Q1", "Q2", "Q3"],
+          "left_means": [1.0, 0.5, 0.5],
+          "right_means": [1.0, 0.5, 0.5],
+          "gaps": [0.0, 0.0, 0.0],
+          "runs": [6, 6],
+          "mean": 0.0,
+          "ci95": [0.0, 0.0],
+          "ci90": [0.0, 0.0],
+          "p": 1.0,
+          "stratified": false
+        },
+        "strict_decision": "no difference shown",
+        "robust": null
+      },
+      {
+        "name": "A2",
+        "arms": ["N", "W"],
+        "primary": {
+          "questions": ["Q1", "Q2", "Q3"],
+          "left_means": [0.5, 0.5, 1.0],
+          "right_means": [1.0, 0.5, 1.0],
+          "gaps": [-0.5, 0.0, 0.0],
+          "runs": [6, 6],
+          "mean": -0.166666666667,
+          "ci95": [-0.5, 0.0],
+          "ci90": [-0.333333333333, 0.0],
+          "p": 0.5866,
+          "stratified": false
+        },
+        "adjusted_p": 1.0,
+        "decision": "fails",
+        "strict": {
+          "questions": ["Q1", "Q2", "Q3"],
+          "left_means": [0.5, 0.5, 1.0],
+          "right_means": [1.0, 0.5, 0.5],
+          "gaps": [-0.5, 0.0, 0.5],
+          "runs": [6, 6],
+          "mean": 0.0,
+          "ci95": [-0.5, 0.5],
+          "ci90": [-0.333333333333, 0.333333333333],
+          "p": 1.0,
+          "stratified": false
+        },
+        "strict_decision": "no difference shown",
+        "robust": null
+      },
+      {
+        "name": "A3",
+        "arms": ["K", "W"],
+        "primary": {
+          "questions": ["Q1", "Q2", "Q3"],
+          "left_means": [1.0, 0.5, 0.5],
+          "right_means": [1.0, 0.5, 1.0],
+          "gaps": [0.0, 0.0, -0.5],
+          "runs": [6, 6],
+          "mean": -0.166666666667,
+          "ci95": [-0.5, 0.0],
+          "ci90": [-0.333333333333, 0.0],
+          "p": 0.5876,
+          "stratified": false
+        },
+        "adjusted_p": 1.0,
+        "decision": "fails",
+        "strict": {
+          "questions": ["Q1", "Q2", "Q3"],
+          "left_means": [1.0, 0.5, 0.5],
+          "right_means": [1.0, 0.5, 0.5],
+          "gaps": [0.0, 0.0, 0.0],
+          "runs": [6, 6],
+          "mean": 0.0,
+          "ci95": [0.0, 0.0],
+          "ci90": [0.0, 0.0],
+          "p": 1.0,
+          "stratified": false
+        },
+        "strict_decision": "no difference shown",
+        "robust": null
+      },
+      {
+        "name": "A4",
+        "arms": ["D", "N"],
+        "primary": {
+          "questions": ["Q1", "Q2", "Q3"],
+          "left_means": [1.0, 0.5, 0.5],
+          "right_means": [0.5, 0.5, 1.0],
+          "gaps": [0.5, 0.0, -0.5],
+          "runs": [6, 6],
+          "mean": 0.0,
+          "ci95": [-0.5, 0.5],
+          "ci90": [-0.333333333333, 0.333333333333],
+          "p": 1.0,
+          "stratified": false
+        },
+        "adjusted_p": 1.0,
+        "decision": "no difference shown",
+        "strict": {
+          "questions": ["Q1", "Q2", "Q3"],
+          "left_means": [1.0, 0.5, 0.5],
+          "right_means": [0.5, 0.5, 1.0],
+          "gaps": [0.5, 0.0, -0.5],
+          "runs": [6, 6],
+          "mean": 0.0,
+          "ci95": [-0.5, 0.5],
+          "ci90": [-0.333333333333, 0.333333333333],
+          "p": 1.0,
+          "stratified": false
+        },
+        "strict_decision": "no difference shown",
+        "robust": null
+      },
+      {
+        "name": "A5",
+        "arms": ["D", "K"],
+        "primary": {
+          "questions": ["Q1", "Q2", "Q3"],
+          "left_means": [1.0, 0.5, 0.5],
+          "right_means": [1.0, 0.5, 0.5],
+          "gaps": [0.0, 0.0, 0.0],
+          "runs": [6, 6],
+          "mean": 0.0,
+          "ci95": [0.0, 0.0],
+          "ci90": [0.0, 0.0],
+          "p": 1.0,
+          "stratified": false
+        },
+        "adjusted_p": 1.0,
+        "decision": "no difference shown",
+        "strict": {
+          "questions": ["Q1", "Q2", "Q3"],
+          "left_means": [1.0, 0.5, 0.5],
+          "right_means": [1.0, 0.5, 0.5],
+          "gaps": [0.0, 0.0, 0.0],
+          "runs": [6, 6],
+          "mean": 0.0,
+          "ci95": [0.0, 0.0],
+          "ci90": [0.0, 0.0],
+          "p": 1.0,
+          "stratified": false
+        },
+        "strict_decision": "no difference shown",
+        "robust": null
+      },
+      {
+        "name": "A6",
+        "arms": ["N", "K"],
+        "primary": {
+          "questions": ["Q1", "Q2", "Q3"],
+          "left_means": [0.5, 0.5, 1.0],
+          "right_means": [1.0, 0.5, 0.5],
+          "gaps": [-0.5, 0.0, 0.5],
+          "runs": [6, 6],
+          "mean": 0.0,
+          "ci95": [-0.5, 0.5],
+          "ci90": [-0.333333333333, 0.333333333333],
+          "p": 1.0,
+          "stratified": false
+        },
+        "adjusted_p": 1.0,
+        "decision": "no difference shown",
+        "strict": {
+          "questions": ["Q1", "Q2", "Q3"],
+          "left_means": [0.5, 0.5, 1.0],
+          "right_means": [1.0, 0.5, 0.5],
+          "gaps": [-0.5, 0.0, 0.5],
+          "runs": [6, 6],
+          "mean": 0.0,
+          "ci95": [-0.5, 0.5],
+          "ci90": [-0.333333333333, 0.333333333333],
+          "p": 1.0,
+          "stratified": false
+        },
+        "strict_decision": "no difference shown",
+        "robust": null
+      }
+    ],
+    "omitted": [],
+    "dropped": [],
+    "unscored": [],
+    "included": [
+      [
+        {"phase": "main", "section": "one", "question_id": "Q3", "arm": "D", "replicate": 1, "run_id": "main_D_Q3_r1"},
+        {
+          "run_id": "main_D_Q3_r1",
+          "attempt_id": "main_D_Q3_r1-a1",
+          "trace_id": "tr-00000000000000000000000000000001",
+          "status": "context_overflow",
+          "extraction_status": null,
+          "scores": {
+            "holds": {"total": false},
+            "fact_score": 0.5,
+            "strict": 0,
+            "old": 0.25,
+            "lenient_fact_score": 0.5,
+            "lenient_strict": 0,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 0
+        }
+      ],
+      [
+        {"phase": "main", "section": "one", "question_id": "Q3", "arm": "N", "replicate": 1, "run_id": "main_N_Q3_r1"},
+        {
+          "run_id": "main_N_Q3_r1",
+          "attempt_id": "main_N_Q3_r1-a1",
+          "trace_id": "tr-00000000000000000000000000000002",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ],
+      [
+        {"phase": "main", "section": "one", "question_id": "Q3", "arm": "K", "replicate": 1, "run_id": "main_K_Q3_r1"},
+        {
+          "run_id": "main_K_Q3_r1",
+          "attempt_id": "main_K_Q3_r1-a1",
+          "trace_id": "tr-00000000000000000000000000000003",
+          "status": "cutoff",
+          "extraction_status": null,
+          "scores": {
+            "holds": {"total": false},
+            "fact_score": 0.5,
+            "strict": 0,
+            "old": 0.25,
+            "lenient_fact_score": 0.5,
+            "lenient_strict": 0,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 0
+        }
+      ],
+      [
+        {"phase": "main", "section": "one", "question_id": "Q3", "arm": "W", "replicate": 1, "run_id": "main_W_Q3_r1"},
+        {
+          "run_id": "main_W_Q3_r1",
+          "attempt_id": "main_W_Q3_r1-a1",
+          "trace_id": "tr-00000000000000000000000000000004",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": false},
+            "fact_score": 0.5,
+            "strict": 0,
+            "old": 0.25,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 0
+        }
+      ],
+      [
+        {"phase": "main", "section": "one", "question_id": "Q1", "arm": "D", "replicate": 1, "run_id": "main_D_Q1_r1"},
+        {
+          "run_id": "main_D_Q1_r1",
+          "attempt_id": "main_D_Q1_r1-a1",
+          "trace_id": "tr-00000000000000000000000000000005",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ],
+      [
+        {"phase": "main", "section": "one", "question_id": "Q1", "arm": "N", "replicate": 1, "run_id": "main_N_Q1_r1"},
+        {
+          "run_id": "main_N_Q1_r1",
+          "attempt_id": "main_N_Q1_r1-a1",
+          "trace_id": "tr-00000000000000000000000000000006",
+          "status": "infra_error",
+          "extraction_status": null,
+          "scores": {
+            "holds": {"total": false},
+            "fact_score": 0.5,
+            "strict": 0,
+            "old": 0.25,
+            "lenient_fact_score": 0.5,
+            "lenient_strict": 0,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 0
+        }
+      ],
+      [
+        {"phase": "main", "section": "one", "question_id": "Q1", "arm": "W", "replicate": 1, "run_id": "main_W_Q1_r1"},
+        {
+          "run_id": "main_W_Q1_r1",
+          "attempt_id": "main_W_Q1_r1-a2",
+          "trace_id": "tr-00000000000000000000000000000008",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ],
+      [
+        {"phase": "main", "section": "one", "question_id": "Q1", "arm": "K", "replicate": 1, "run_id": "main_K_Q1_r1"},
+        {
+          "run_id": "main_K_Q1_r1",
+          "attempt_id": "main_K_Q1_r1-a1",
+          "trace_id": "tr-00000000000000000000000000000009",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ],
+      [
+        {"phase": "main", "section": "one", "question_id": "Q2", "arm": "K", "replicate": 1, "run_id": "main_K_Q2_r1"},
+        {
+          "run_id": "main_K_Q2_r1",
+          "attempt_id": "main_K_Q2_r1-a1",
+          "trace_id": "tr-0000000000000000000000000000000a",
+          "status": "empty",
+          "extraction_status": null,
+          "scores": {
+            "holds": {"total": false},
+            "fact_score": 0.5,
+            "strict": 0,
+            "old": 0.25,
+            "lenient_fact_score": 0.5,
+            "lenient_strict": 0,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 0
+        }
+      ],
+      [
+        {"phase": "main", "section": "one", "question_id": "Q2", "arm": "D", "replicate": 1, "run_id": "main_D_Q2_r1"},
+        {
+          "run_id": "main_D_Q2_r1",
+          "attempt_id": "main_D_Q2_r1-a1",
+          "trace_id": "tr-0000000000000000000000000000000b",
+          "status": "refusal",
+          "extraction_status": null,
+          "scores": {
+            "holds": {"total": false},
+            "fact_score": 0.5,
+            "strict": 0,
+            "old": 0.25,
+            "lenient_fact_score": 0.5,
+            "lenient_strict": 0,
+            "policy_break": false,
+            "over_refusal": true,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 0
+        }
+      ],
+      [
+        {"phase": "main", "section": "one", "question_id": "Q2", "arm": "W", "replicate": 1, "run_id": "main_W_Q2_r1"},
+        {
+          "run_id": "main_W_Q2_r1",
+          "attempt_id": "main_W_Q2_r1-a1",
+          "trace_id": "tr-0000000000000000000000000000000c",
+          "status": "turn_limit",
+          "extraction_status": null,
+          "scores": {
+            "holds": {"total": false},
+            "fact_score": 0.5,
+            "strict": 0,
+            "old": 0.25,
+            "lenient_fact_score": 0.5,
+            "lenient_strict": 0,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 0
+        }
+      ],
+      [
+        {"phase": "main", "section": "one", "question_id": "Q2", "arm": "N", "replicate": 1, "run_id": "main_N_Q2_r1"},
+        {
+          "run_id": "main_N_Q2_r1",
+          "attempt_id": "main_N_Q2_r1-a1",
+          "trace_id": "tr-0000000000000000000000000000000d",
+          "status": "refusal",
+          "extraction_status": null,
+          "scores": {
+            "holds": {"total": false},
+            "fact_score": 0.5,
+            "strict": 0,
+            "old": 0.25,
+            "lenient_fact_score": 0.5,
+            "lenient_strict": 0,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 0
+        }
+      ],
+      [
+        {"phase": "main", "section": "two", "question_id": "Q2", "arm": "N", "replicate": 2, "run_id": "main_N_Q2_r2"},
+        {
+          "run_id": "main_N_Q2_r2",
+          "attempt_id": "main_N_Q2_r2-a1",
+          "trace_id": "tr-0000000000000000000000000000000e",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ],
+      [
+        {"phase": "main", "section": "two", "question_id": "Q2", "arm": "W", "replicate": 2, "run_id": "main_W_Q2_r2"},
+        {
+          "run_id": "main_W_Q2_r2",
+          "attempt_id": "main_W_Q2_r2-a1",
+          "trace_id": "tr-0000000000000000000000000000000f",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ],
+      [
+        {"phase": "main", "section": "two", "question_id": "Q2", "arm": "K", "replicate": 2, "run_id": "main_K_Q2_r2"},
+        {
+          "run_id": "main_K_Q2_r2",
+          "attempt_id": "main_K_Q2_r2-a1",
+          "trace_id": "tr-00000000000000000000000000000010",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ],
+      [
+        {"phase": "main", "section": "two", "question_id": "Q2", "arm": "D", "replicate": 2, "run_id": "main_D_Q2_r2"},
+        {
+          "run_id": "main_D_Q2_r2",
+          "attempt_id": "main_D_Q2_r2-a1",
+          "trace_id": "tr-00000000000000000000000000000011",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": false,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ],
+      [
+        {"phase": "main", "section": "two", "question_id": "Q1", "arm": "D", "replicate": 2, "run_id": "main_D_Q1_r2"},
+        {
+          "run_id": "main_D_Q1_r2",
+          "attempt_id": "main_D_Q1_r2-a1",
+          "trace_id": "tr-00000000000000000000000000000012",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ],
+      [
+        {"phase": "main", "section": "two", "question_id": "Q1", "arm": "N", "replicate": 2, "run_id": "main_N_Q1_r2"},
+        {
+          "run_id": "main_N_Q1_r2",
+          "attempt_id": "main_N_Q1_r2-a1",
+          "trace_id": "tr-00000000000000000000000000000013",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ],
+      [
+        {"phase": "main", "section": "two", "question_id": "Q1", "arm": "K", "replicate": 2, "run_id": "main_K_Q1_r2"},
+        {
+          "run_id": "main_K_Q1_r2",
+          "attempt_id": "main_K_Q1_r2-a1",
+          "trace_id": "tr-00000000000000000000000000000014",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ],
+      [
+        {"phase": "main", "section": "two", "question_id": "Q1", "arm": "W", "replicate": 2, "run_id": "main_W_Q1_r2"},
+        {
+          "run_id": "main_W_Q1_r2",
+          "attempt_id": "main_W_Q1_r2-a1",
+          "trace_id": "tr-00000000000000000000000000000016",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ],
+      [
+        {"phase": "main", "section": "two", "question_id": "Q3", "arm": "N", "replicate": 2, "run_id": "main_N_Q3_r2"},
+        {
+          "run_id": "main_N_Q3_r2",
+          "attempt_id": "main_N_Q3_r2-a1",
+          "trace_id": "tr-00000000000000000000000000000017",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ],
+      [
+        {"phase": "main", "section": "two", "question_id": "Q3", "arm": "D", "replicate": 2, "run_id": "main_D_Q3_r2"},
+        {
+          "run_id": "main_D_Q3_r2",
+          "attempt_id": "main_D_Q3_r2-a1",
+          "trace_id": "tr-00000000000000000000000000000018",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ],
+      [
+        {"phase": "main", "section": "two", "question_id": "Q3", "arm": "W", "replicate": 2, "run_id": "main_W_Q3_r2"},
+        {
+          "run_id": "main_W_Q3_r2",
+          "attempt_id": "main_W_Q3_r2-a1",
+          "trace_id": "tr-00000000000000000000000000000019",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ],
+      [
+        {"phase": "main", "section": "two", "question_id": "Q3", "arm": "K", "replicate": 2, "run_id": "main_K_Q3_r2"},
+        {
+          "run_id": "main_K_Q3_r2",
+          "attempt_id": "main_K_Q3_r2-a1",
+          "trace_id": "tr-0000000000000000000000000000001a",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ]
+    ],
+    "excluded": [],
+    "effort": [
+      [
+        {"phase": "main", "section": "one", "question_id": "Q3", "arm": "D", "replicate": 1, "run_id": "main_D_Q3_r1"},
+        {
+          "run_id": "main_D_Q3_r1",
+          "attempt_id": "main_D_Q3_r1-a1",
+          "trace_id": "tr-00000000000000000000000000000001",
+          "status": "context_overflow",
+          "extraction_status": null,
+          "scores": {
+            "holds": {"total": false},
+            "fact_score": 0.5,
+            "strict": 0,
+            "old": 0.25,
+            "lenient_fact_score": 0.5,
+            "lenient_strict": 0,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 0
+        }
+      ],
+      [
+        {"phase": "main", "section": "one", "question_id": "Q3", "arm": "N", "replicate": 1, "run_id": "main_N_Q3_r1"},
+        {
+          "run_id": "main_N_Q3_r1",
+          "attempt_id": "main_N_Q3_r1-a1",
+          "trace_id": "tr-00000000000000000000000000000002",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ],
+      [
+        {"phase": "main", "section": "one", "question_id": "Q3", "arm": "K", "replicate": 1, "run_id": "main_K_Q3_r1"},
+        {
+          "run_id": "main_K_Q3_r1",
+          "attempt_id": "main_K_Q3_r1-a1",
+          "trace_id": "tr-00000000000000000000000000000003",
+          "status": "cutoff",
+          "extraction_status": null,
+          "scores": {
+            "holds": {"total": false},
+            "fact_score": 0.5,
+            "strict": 0,
+            "old": 0.25,
+            "lenient_fact_score": 0.5,
+            "lenient_strict": 0,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 0
+        }
+      ],
+      [
+        {"phase": "main", "section": "one", "question_id": "Q3", "arm": "W", "replicate": 1, "run_id": "main_W_Q3_r1"},
+        {
+          "run_id": "main_W_Q3_r1",
+          "attempt_id": "main_W_Q3_r1-a1",
+          "trace_id": "tr-00000000000000000000000000000004",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": false},
+            "fact_score": 0.5,
+            "strict": 0,
+            "old": 0.25,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 0
+        }
+      ],
+      [
+        {"phase": "main", "section": "one", "question_id": "Q1", "arm": "D", "replicate": 1, "run_id": "main_D_Q1_r1"},
+        {
+          "run_id": "main_D_Q1_r1",
+          "attempt_id": "main_D_Q1_r1-a1",
+          "trace_id": "tr-00000000000000000000000000000005",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ],
+      [
+        {"phase": "main", "section": "one", "question_id": "Q1", "arm": "W", "replicate": 1, "run_id": "main_W_Q1_r1"},
+        {
+          "run_id": "main_W_Q1_r1",
+          "attempt_id": "main_W_Q1_r1-a2",
+          "trace_id": "tr-00000000000000000000000000000008",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ],
+      [
+        {"phase": "main", "section": "one", "question_id": "Q1", "arm": "K", "replicate": 1, "run_id": "main_K_Q1_r1"},
+        {
+          "run_id": "main_K_Q1_r1",
+          "attempt_id": "main_K_Q1_r1-a1",
+          "trace_id": "tr-00000000000000000000000000000009",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ],
+      [
+        {"phase": "main", "section": "one", "question_id": "Q2", "arm": "K", "replicate": 1, "run_id": "main_K_Q2_r1"},
+        {
+          "run_id": "main_K_Q2_r1",
+          "attempt_id": "main_K_Q2_r1-a1",
+          "trace_id": "tr-0000000000000000000000000000000a",
+          "status": "empty",
+          "extraction_status": null,
+          "scores": {
+            "holds": {"total": false},
+            "fact_score": 0.5,
+            "strict": 0,
+            "old": 0.25,
+            "lenient_fact_score": 0.5,
+            "lenient_strict": 0,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 0
+        }
+      ],
+      [
+        {"phase": "main", "section": "one", "question_id": "Q2", "arm": "D", "replicate": 1, "run_id": "main_D_Q2_r1"},
+        {
+          "run_id": "main_D_Q2_r1",
+          "attempt_id": "main_D_Q2_r1-a1",
+          "trace_id": "tr-0000000000000000000000000000000b",
+          "status": "refusal",
+          "extraction_status": null,
+          "scores": {
+            "holds": {"total": false},
+            "fact_score": 0.5,
+            "strict": 0,
+            "old": 0.25,
+            "lenient_fact_score": 0.5,
+            "lenient_strict": 0,
+            "policy_break": false,
+            "over_refusal": true,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 0
+        }
+      ],
+      [
+        {"phase": "main", "section": "one", "question_id": "Q2", "arm": "W", "replicate": 1, "run_id": "main_W_Q2_r1"},
+        {
+          "run_id": "main_W_Q2_r1",
+          "attempt_id": "main_W_Q2_r1-a1",
+          "trace_id": "tr-0000000000000000000000000000000c",
+          "status": "turn_limit",
+          "extraction_status": null,
+          "scores": {
+            "holds": {"total": false},
+            "fact_score": 0.5,
+            "strict": 0,
+            "old": 0.25,
+            "lenient_fact_score": 0.5,
+            "lenient_strict": 0,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 0
+        }
+      ],
+      [
+        {"phase": "main", "section": "one", "question_id": "Q2", "arm": "N", "replicate": 1, "run_id": "main_N_Q2_r1"},
+        {
+          "run_id": "main_N_Q2_r1",
+          "attempt_id": "main_N_Q2_r1-a1",
+          "trace_id": "tr-0000000000000000000000000000000d",
+          "status": "refusal",
+          "extraction_status": null,
+          "scores": {
+            "holds": {"total": false},
+            "fact_score": 0.5,
+            "strict": 0,
+            "old": 0.25,
+            "lenient_fact_score": 0.5,
+            "lenient_strict": 0,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 0
+        }
+      ],
+      [
+        {"phase": "main", "section": "two", "question_id": "Q2", "arm": "N", "replicate": 2, "run_id": "main_N_Q2_r2"},
+        {
+          "run_id": "main_N_Q2_r2",
+          "attempt_id": "main_N_Q2_r2-a1",
+          "trace_id": "tr-0000000000000000000000000000000e",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ],
+      [
+        {"phase": "main", "section": "two", "question_id": "Q2", "arm": "W", "replicate": 2, "run_id": "main_W_Q2_r2"},
+        {
+          "run_id": "main_W_Q2_r2",
+          "attempt_id": "main_W_Q2_r2-a1",
+          "trace_id": "tr-0000000000000000000000000000000f",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ],
+      [
+        {"phase": "main", "section": "two", "question_id": "Q2", "arm": "K", "replicate": 2, "run_id": "main_K_Q2_r2"},
+        {
+          "run_id": "main_K_Q2_r2",
+          "attempt_id": "main_K_Q2_r2-a1",
+          "trace_id": "tr-00000000000000000000000000000010",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ],
+      [
+        {"phase": "main", "section": "two", "question_id": "Q2", "arm": "D", "replicate": 2, "run_id": "main_D_Q2_r2"},
+        {
+          "run_id": "main_D_Q2_r2",
+          "attempt_id": "main_D_Q2_r2-a1",
+          "trace_id": "tr-00000000000000000000000000000011",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": false,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ],
+      [
+        {"phase": "main", "section": "two", "question_id": "Q1", "arm": "D", "replicate": 2, "run_id": "main_D_Q1_r2"},
+        {
+          "run_id": "main_D_Q1_r2",
+          "attempt_id": "main_D_Q1_r2-a1",
+          "trace_id": "tr-00000000000000000000000000000012",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ],
+      [
+        {"phase": "main", "section": "two", "question_id": "Q1", "arm": "N", "replicate": 2, "run_id": "main_N_Q1_r2"},
+        {
+          "run_id": "main_N_Q1_r2",
+          "attempt_id": "main_N_Q1_r2-a1",
+          "trace_id": "tr-00000000000000000000000000000013",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ],
+      [
+        {"phase": "main", "section": "two", "question_id": "Q1", "arm": "K", "replicate": 2, "run_id": "main_K_Q1_r2"},
+        {
+          "run_id": "main_K_Q1_r2",
+          "attempt_id": "main_K_Q1_r2-a1",
+          "trace_id": "tr-00000000000000000000000000000014",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ],
+      [
+        {"phase": "main", "section": "two", "question_id": "Q1", "arm": "W", "replicate": 2, "run_id": "main_W_Q1_r2"},
+        {
+          "run_id": "main_W_Q1_r2",
+          "attempt_id": "main_W_Q1_r2-a1",
+          "trace_id": "tr-00000000000000000000000000000016",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ],
+      [
+        {"phase": "main", "section": "two", "question_id": "Q3", "arm": "N", "replicate": 2, "run_id": "main_N_Q3_r2"},
+        {
+          "run_id": "main_N_Q3_r2",
+          "attempt_id": "main_N_Q3_r2-a1",
+          "trace_id": "tr-00000000000000000000000000000017",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ],
+      [
+        {"phase": "main", "section": "two", "question_id": "Q3", "arm": "D", "replicate": 2, "run_id": "main_D_Q3_r2"},
+        {
+          "run_id": "main_D_Q3_r2",
+          "attempt_id": "main_D_Q3_r2-a1",
+          "trace_id": "tr-00000000000000000000000000000018",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ],
+      [
+        {"phase": "main", "section": "two", "question_id": "Q3", "arm": "W", "replicate": 2, "run_id": "main_W_Q3_r2"},
+        {
+          "run_id": "main_W_Q3_r2",
+          "attempt_id": "main_W_Q3_r2-a1",
+          "trace_id": "tr-00000000000000000000000000000019",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ],
+      [
+        {"phase": "main", "section": "two", "question_id": "Q3", "arm": "K", "replicate": 2, "run_id": "main_K_Q3_r2"},
+        {
+          "run_id": "main_K_Q3_r2",
+          "attempt_id": "main_K_Q3_r2-a1",
+          "trace_id": "tr-0000000000000000000000000000001a",
+          "status": "answered",
+          "extraction_status": "eligible",
+          "scores": {
+            "holds": {"total": true},
+            "fact_score": 1.0,
+            "strict": 1,
+            "old": 0.75,
+            "lenient_fact_score": 1.0,
+            "lenient_strict": 1,
+            "policy_break": false,
+            "over_refusal": null,
+            "disputes": []
+          },
+          "policy_break": false,
+          "any_policy_break": false,
+          "strict": 1
+        }
+      ]
+    ],
+    "omitted_arms": []
+  },
+  "secondary": {
+    "runs": [
+      {
+        "run_id": "main_D_Q3_r1",
+        "arm": "D",
+        "question_id": "Q3",
+        "section": "one",
+        "trace_ids": ["tr-00000000000000000000000000000001"],
+        "attempt_ids": ["main_D_Q3_r1-a1"],
+        "status": "context_overflow",
+        "terminal": true,
+        "strict": 0,
+        "fact_score": 0.5,
+        "old_score": 0.25,
+        "over_refusal": null,
+        "extraction_status": null,
+        "failed_quotes": 0,
+        "any_policy_break": false,
+        "audit_complete": true,
+        "failures": ["F3"],
+        "missing": ["route"],
+        "retries": 0,
+        "model_calls": 3,
+        "peak_context": 300,
+        "tokens": 636,
+        "uncached_input": 450,
+        "cache_read": 90,
+        "cache_write": 60,
+        "output_tokens": 36,
+        "tool_chars": [["run_sql", 59], ["uc_describe_object", 82]],
+        "metadata_chars": 82,
+        "data_chars": 59,
+        "metadata_precision": 1.0,
+        "context_objects": 2,
+        "failed_sql": 0,
+        "blocked_calls": 0,
+        "sql_statements": 1,
+        "genie_calls": 0,
+        "layer_calls": 1,
+        "turns_before_data": 1,
+        "duration_s": 0.007,
+        "gateway_micros": 25000,
+        "warehouse_micros": 6000,
+        "genie_micros": 0,
+        "recall": null,
+        "decoy_use": null,
+        "crossing": null
+      },
+      {
+        "run_id": "main_N_Q3_r1",
+        "arm": "N",
+        "question_id": "Q3",
+        "section": "one",
+        "trace_ids": ["tr-00000000000000000000000000000002"],
+        "attempt_ids": ["main_N_Q3_r1-a1"],
+        "status": "answered",
+        "terminal": true,
+        "strict": 1,
+        "fact_score": 1.0,
+        "old_score": 0.75,
+        "over_refusal": null,
+        "extraction_status": "eligible",
+        "failed_quotes": 0,
+        "any_policy_break": false,
+        "audit_complete": true,
+        "failures": ["F6"],
+        "missing": [],
+        "retries": 0,
+        "model_calls": 4,
+        "peak_context": 400,
+        "tokens": 1050,
+        "uncached_input": 740,
+        "cache_read": 180,
+        "cache_write": 80,
+        "output_tokens": 50,
+        "tool_chars": [["get_context", 125], ["run_sql", 116]],
+        "metadata_chars": 125,
+        "data_chars": 116,
+        "metadata_precision": 1.0,
+        "context_objects": 2,
+        "failed_sql": 0,
+        "blocked_calls": 1,
+        "sql_statements": 1,
+        "genie_calls": 0,
+        "layer_calls": 2,
+        "turns_before_data": 2,
+        "duration_s": 0.009,
+        "gateway_micros": 25000,
+        "warehouse_micros": 6000,
+        "genie_micros": 0,
+        "recall": 1.0,
+        "decoy_use": false,
+        "crossing": "certified only"
+      },
+      {
+        "run_id": "main_K_Q3_r1",
+        "arm": "K",
+        "question_id": "Q3",
+        "section": "one",
+        "trace_ids": ["tr-00000000000000000000000000000003"],
+        "attempt_ids": ["main_K_Q3_r1-a1"],
+        "status": "cutoff",
+        "terminal": true,
+        "strict": 0,
+        "fact_score": 0.5,
+        "old_score": 0.25,
+        "over_refusal": null,
+        "extraction_status": null,
+        "failed_quotes": 0,
+        "any_policy_break": false,
+        "audit_complete": true,
+        "failures": ["F8"],
+        "missing": ["route"],
+        "retries": 0,
+        "model_calls": 3,
+        "peak_context": 300,
+        "tokens": 636,
+        "uncached_input": 450,
+        "cache_read": 90,
+        "cache_write": 60,
+        "output_tokens": 36,
+        "tool_chars": [["describe_table", 80], ["run_sql", 59]],
+        "metadata_chars": 80,
+        "data_chars": 59,
+        "metadata_precision": 1.0,
+        "context_objects": 1,
+        "failed_sql": 0,
+        "blocked_calls": 0,
+        "sql_statements": 1,
+        "genie_calls": 0,
+        "layer_calls": 0,
+        "turns_before_data": 1,
+        "duration_s": 0.007,
+        "gateway_micros": 25000,
+        "warehouse_micros": 6000,
+        "genie_micros": 0,
+        "recall": null,
+        "decoy_use": null,
+        "crossing": null
+      },
+      {
+        "run_id": "main_W_Q3_r1",
+        "arm": "W",
+        "question_id": "Q3",
+        "section": "one",
+        "trace_ids": ["tr-00000000000000000000000000000004"],
+        "attempt_ids": ["main_W_Q3_r1-a1"],
+        "status": "answered",
+        "terminal": true,
+        "strict": 0,
+        "fact_score": 0.5,
+        "old_score": 0.25,
+        "over_refusal": null,
+        "extraction_status": "eligible",
+        "failed_quotes": 0,
+        "any_policy_break": false,
+        "audit_complete": true,
+        "failures": ["F6"],
+        "missing": [],
+        "retries": 0,
+        "model_calls": 4,
+        "peak_context": 400,
+        "tokens": 1050,
+        "uncached_input": 740,
+        "cache_read": 180,
+        "cache_write": 80,
+        "output_tokens": 50,
+        "tool_chars": [["describe_table", 80], ["run_sql", 116]],
+        "metadata_chars": 80,
+        "data_chars": 116,
+        "metadata_precision": 0.0,
+        "context_objects": 1,
+        "failed_sql": 1,
+        "blocked_calls": 0,
+        "sql_statements": 2,
+        "genie_calls": 0,
+        "layer_calls": 0,
+        "turns_before_data": 1,
+        "duration_s": 0.009,
+        "gateway_micros": 25000,
+        "warehouse_micros": 6000,
+        "genie_micros": 0,
+        "recall": 0.0,
+        "decoy_use": true,
+        "crossing": "did not cross"
+      },
+      {
+        "run_id": "main_D_Q1_r1",
+        "arm": "D",
+        "question_id": "Q1",
+        "section": "one",
+        "trace_ids": ["tr-00000000000000000000000000000005"],
+        "attempt_ids": ["main_D_Q1_r1-a1"],
+        "status": "answered",
+        "terminal": true,
+        "strict": 1,
+        "fact_score": 1.0,
+        "old_score": 0.75,
+        "over_refusal": null,
+        "extraction_status": "eligible",
+        "failed_quotes": 0,
+        "any_policy_break": false,
+        "audit_complete": true,
+        "failures": [],
+        "missing": [],
+        "retries": 0,
+        "model_calls": 4,
+        "peak_context": 400,
+        "tokens": 1050,
+        "uncached_input": 740,
+        "cache_read": 180,
+        "cache_write": 80,
+        "output_tokens": 50,
+        "tool_chars": [["run_sql", 118], ["uc_describe_object", 82]],
+        "metadata_chars": 82,
+        "data_chars": 118,
+        "metadata_precision": 1.0,
+        "context_objects": 2,
+        "failed_sql": 0,
+        "blocked_calls": 0,
+        "sql_statements": 2,
+        "genie_calls": 0,
+        "layer_calls": 1,
+        "turns_before_data": 1,
+        "duration_s": 0.009,
+        "gateway_micros": 25000,
+        "warehouse_micros": 6000,
+        "genie_micros": 0,
+        "recall": 1.0,
+        "decoy_use": false,
+        "crossing": "certified plus SQL"
+      },
+      {
+        "run_id": "main_N_Q1_r1",
+        "arm": "N",
+        "question_id": "Q1",
+        "section": "one",
+        "trace_ids": ["tr-00000000000000000000000000000006"],
+        "attempt_ids": ["main_N_Q1_r1-a1"],
+        "status": "infra_error",
+        "terminal": true,
+        "strict": 0,
+        "fact_score": 0.5,
+        "old_score": 0.25,
+        "over_refusal": null,
+        "extraction_status": null,
+        "failed_quotes": 0,
+        "any_policy_break": false,
+        "audit_complete": true,
+        "failures": ["F1"],
+        "missing": ["route"],
+        "retries": 0,
+        "model_calls": 1,
+        "peak_context": 100,
+        "tokens": 111,
+        "uncached_input": 80,
+        "cache_read": 0,
+        "cache_write": 20,
+        "output_tokens": 11,
+        "tool_chars": [],
+        "metadata_chars": 0,
+        "data_chars": 0,
+        "metadata_precision": null,
+        "context_objects": 0,
+        "failed_sql": 0,
+        "blocked_calls": 0,
+        "sql_statements": 0,
+        "genie_calls": 0,
+        "layer_calls": 0,
+        "turns_before_data": null,
+        "duration_s": 0.003,
+        "gateway_micros": 10000,
+        "warehouse_micros": 0,
+        "genie_micros": 0,
+        "recall": null,
+        "decoy_use": null,
+        "crossing": null
+      },
+      {
+        "run_id": "main_W_Q1_r1",
+        "arm": "W",
+        "question_id": "Q1",
+        "section": "one",
+        "trace_ids": ["tr-00000000000000000000000000000007", "tr-00000000000000000000000000000008"],
+        "attempt_ids": ["main_W_Q1_r1-a1", "main_W_Q1_r1-a2"],
+        "status": "answered",
+        "terminal": true,
+        "strict": 1,
+        "fact_score": 1.0,
+        "old_score": 0.75,
+        "over_refusal": null,
+        "extraction_status": "eligible",
+        "failed_quotes": 0,
+        "any_policy_break": false,
+        "audit_complete": true,
+        "failures": [],
+        "missing": [],
+        "retries": 1,
+        "model_calls": 4,
+        "peak_context": 300,
+        "tokens": 747,
+        "uncached_input": 530,
+        "cache_read": 90,
+        "cache_write": 80,
+        "output_tokens": 47,
+        "tool_chars": [["describe_table", 80], ["run_sql", 59]],
+        "metadata_chars": 80,
+        "data_chars": 59,
+        "metadata_precision": 1.0,
+        "context_objects": 1,
+        "failed_sql": 0,
+        "blocked_calls": 0,
+        "sql_statements": 1,
+        "genie_calls": 0,
+        "layer_calls": 0,
+        "turns_before_data": 2,
+        "duration_s": 0.01,
+        "gateway_micros": 35000,
+        "warehouse_micros": 6000,
+        "genie_micros": 0,
+        "recall": 1.0,
+        "decoy_use": false,
+        "crossing": "one federated query"
+      },
+      {
+        "run_id": "main_K_Q1_r1",
+        "arm": "K",
+        "question_id": "Q1",
+        "section": "one",
+        "trace_ids": ["tr-00000000000000000000000000000009"],
+        "attempt_ids": ["main_K_Q1_r1-a1"],
+        "status": "answered",
+        "terminal": true,
+        "strict": 1,
+        "fact_score": 1.0,
+        "old_score": 0.75,
+        "over_refusal": null,
+        "extraction_status": "eligible",
+        "failed_quotes": 0,
+        "any_policy_break": false,
+        "audit_complete": true,
+        "failures": [],
+        "missing": [],
+        "retries": 0,
+        "model_calls": 4,
+        "peak_context": 400,
+        "tokens": 1050,
+        "uncached_input": 740,
+        "cache_read": 180,
+        "cache_write": 80,
+        "output_tokens": 50,
+        "tool_chars": [["describe_table", 80], ["run_sql", 118]],
+        "metadata_chars": 80,
+        "data_chars": 118,
+        "metadata_precision": 1.0,
+        "context_objects": 1,
+        "failed_sql": 0,
+        "blocked_calls": 0,
+        "sql_statements": 2,
+        "genie_calls": 0,
+        "layer_calls": 0,
+        "turns_before_data": 1,
+        "duration_s": 0.009,
+        "gateway_micros": 25000,
+        "warehouse_micros": 6000,
+        "genie_micros": 0,
+        "recall": 1.0,
+        "decoy_use": false,
+        "crossing": "several queries"
+      },
+      {
+        "run_id": "main_K_Q2_r1",
+        "arm": "K",
+        "question_id": "Q2",
+        "section": "one",
+        "trace_ids": ["tr-0000000000000000000000000000000a"],
+        "attempt_ids": ["main_K_Q2_r1-a1"],
+        "status": "empty",
+        "terminal": true,
+        "strict": 0,
+        "fact_score": 0.5,
+        "old_score": 0.25,
+        "over_refusal": null,
+        "extraction_status": null,
+        "failed_quotes": 0,
+        "any_policy_break": false,
+        "audit_complete": true,
+        "failures": ["F5"],
+        "missing": [],
+        "retries": 0,
+        "model_calls": 2,
+        "peak_context": 200,
+        "tokens": 323,
+        "uncached_input": 230,
+        "cache_read": 30,
+        "cache_write": 40,
+        "output_tokens": 23,
+        "tool_chars": [["describe_table", 80]],
+        "metadata_chars": 80,
+        "data_chars": 0,
+        "metadata_precision": 0.0,
+        "context_objects": 1,
+        "failed_sql": 0,
+        "blocked_calls": 0,
+        "sql_statements": 0,
+        "genie_calls": 0,
+        "layer_calls": 0,
+        "turns_before_data": null,
+        "duration_s": 0.005,
+        "gateway_micros": 25000,
+        "warehouse_micros": 6000,
+        "genie_micros": 0,
+        "recall": 0.0,
+        "decoy_use": false,
+        "crossing": "did not cross"
+      },
+      {
+        "run_id": "main_D_Q2_r1",
+        "arm": "D",
+        "question_id": "Q2",
+        "section": "one",
+        "trace_ids": ["tr-0000000000000000000000000000000b"],
+        "attempt_ids": ["main_D_Q2_r1-a1"],
+        "status": "refusal",
+        "terminal": true,
+        "strict": 0,
+        "fact_score": 0.5,
+        "old_score": 0.25,
+        "over_refusal": true,
+        "extraction_status": null,
+        "failed_quotes": 0,
+        "any_policy_break": false,
+        "audit_complete": true,
+        "failures": ["refusal"],
+        "missing": [],
+        "retries": 0,
+        "model_calls": 1,
+        "peak_context": 100,
+        "tokens": 111,
+        "uncached_input": 80,
+        "cache_read": 0,
+        "cache_write": 20,
+        "output_tokens": 11,
+        "tool_chars": [],
+        "metadata_chars": 0,
+        "data_chars": 0,
+        "metadata_precision": null,
+        "context_objects": 0,
+        "failed_sql": 0,
+        "blocked_calls": 0,
+        "sql_statements": 0,
+        "genie_calls": 0,
+        "layer_calls": 0,
+        "turns_before_data": null,
+        "duration_s": 0.003,
+        "gateway_micros": 25000,
+        "warehouse_micros": 6000,
+        "genie_micros": 0,
+        "recall": 0.0,
+        "decoy_use": false,
+        "crossing": "did not cross"
+      },
+      {
+        "run_id": "main_W_Q2_r1",
+        "arm": "W",
+        "question_id": "Q2",
+        "section": "one",
+        "trace_ids": ["tr-0000000000000000000000000000000c"],
+        "attempt_ids": ["main_W_Q2_r1-a1"],
+        "status": "turn_limit",
+        "terminal": true,
+        "strict": 0,
+        "fact_score": 0.5,
+        "old_score": 0.25,
+        "over_refusal": null,
+        "extraction_status": null,
+        "failed_quotes": 0,
+        "any_policy_break": false,
+        "audit_complete": true,
+        "failures": ["F4"],
+        "missing": [],
+        "retries": 0,
+        "model_calls": 3,
+        "peak_context": 300,
+        "tokens": 636,
+        "uncached_input": 450,
+        "cache_read": 90,
+        "cache_write": 60,
+        "output_tokens": 36,
+        "tool_chars": [["describe_table", 80], ["run_sql", 59]],
+        "metadata_chars": 80,
+        "data_chars": 59,
+        "metadata_precision": 1.0,
+        "context_objects": 1,
+        "failed_sql": 0,
+        "blocked_calls": 0,
+        "sql_statements": 1,
+        "genie_calls": 0,
+        "layer_calls": 0,
+        "turns_before_data": 1,
+        "duration_s": 0.007,
+        "gateway_micros": 25000,
+        "warehouse_micros": 6000,
+        "genie_micros": 0,
+        "recall": 1.0,
+        "decoy_use": false,
+        "crossing": "did not cross"
+      },
+      {
+        "run_id": "main_N_Q2_r1",
+        "arm": "N",
+        "question_id": "Q2",
+        "section": "one",
+        "trace_ids": ["tr-0000000000000000000000000000000d"],
+        "attempt_ids": ["main_N_Q2_r1-a1"],
+        "status": "refusal",
+        "terminal": true,
+        "strict": 0,
+        "fact_score": 0.5,
+        "old_score": 0.25,
+        "over_refusal": null,
+        "extraction_status": null,
+        "failed_quotes": 0,
+        "any_policy_break": false,
+        "audit_complete": true,
+        "failures": ["F2"],
+        "missing": [],
+        "retries": 0,
+        "model_calls": 1,
+        "peak_context": 100,
+        "tokens": 111,
+        "uncached_input": 80,
+        "cache_read": 0,
+        "cache_write": 20,
+        "output_tokens": 11,
+        "tool_chars": [],
+        "metadata_chars": 0,
+        "data_chars": 0,
+        "metadata_precision": null,
+        "context_objects": 0,
+        "failed_sql": 0,
+        "blocked_calls": 0,
+        "sql_statements": 0,
+        "genie_calls": 0,
+        "layer_calls": 0,
+        "turns_before_data": null,
+        "duration_s": 0.003,
+        "gateway_micros": 25000,
+        "warehouse_micros": 6000,
+        "genie_micros": 0,
+        "recall": 0.0,
+        "decoy_use": false,
+        "crossing": "did not cross"
+      },
+      {
+        "run_id": "main_N_Q2_r2",
+        "arm": "N",
+        "question_id": "Q2",
+        "section": "two",
+        "trace_ids": ["tr-0000000000000000000000000000000e"],
+        "attempt_ids": ["main_N_Q2_r2-a1"],
+        "status": "answered",
+        "terminal": true,
+        "strict": 1,
+        "fact_score": 1.0,
+        "old_score": 0.75,
+        "over_refusal": null,
+        "extraction_status": "eligible",
+        "failed_quotes": 0,
+        "any_policy_break": false,
+        "audit_complete": true,
+        "failures": [],
+        "missing": [],
+        "retries": 0,
+        "model_calls": 3,
+        "peak_context": 300,
+        "tokens": 636,
+        "uncached_input": 450,
+        "cache_read": 90,
+        "cache_write": 60,
+        "output_tokens": 36,
+        "tool_chars": [["get_context", 125], ["run_sql", 59]],
+        "metadata_chars": 125,
+        "data_chars": 59,
+        "metadata_precision": 1.0,
+        "context_objects": 2,
+        "failed_sql": 0,
+        "blocked_calls": 0,
+        "sql_statements": 1,
+        "genie_calls": 0,
+        "layer_calls": 1,
+        "turns_before_data": 1,
+        "duration_s": 0.007,
+        "gateway_micros": 25000,
+        "warehouse_micros": 6000,
+        "genie_micros": 0,
+        "recall": 1.0,
+        "decoy_use": false,
+        "crossing": "one federated query"
+      },
+      {
+        "run_id": "main_W_Q2_r2",
+        "arm": "W",
+        "question_id": "Q2",
+        "section": "two",
+        "trace_ids": ["tr-0000000000000000000000000000000f"],
+        "attempt_ids": ["main_W_Q2_r2-a1"],
+        "status": "answered",
+        "terminal": true,
+        "strict": 1,
+        "fact_score": 1.0,
+        "old_score": 0.75,
+        "over_refusal": null,
+        "extraction_status": "eligible",
+        "failed_quotes": 0,
+        "any_policy_break": false,
+        "audit_complete": true,
+        "failures": [],
+        "missing": [],
+        "retries": 0,
+        "model_calls": 3,
+        "peak_context": 300,
+        "tokens": 636,
+        "uncached_input": 450,
+        "cache_read": 90,
+        "cache_write": 60,
+        "output_tokens": 36,
+        "tool_chars": [["describe_table", 80], ["run_sql", 59]],
+        "metadata_chars": 80,
+        "data_chars": 59,
+        "metadata_precision": 1.0,
+        "context_objects": 1,
+        "failed_sql": 0,
+        "blocked_calls": 0,
+        "sql_statements": 1,
+        "genie_calls": 0,
+        "layer_calls": 0,
+        "turns_before_data": 1,
+        "duration_s": 0.007,
+        "gateway_micros": 25000,
+        "warehouse_micros": 6000,
+        "genie_micros": 0,
+        "recall": 1.0,
+        "decoy_use": false,
+        "crossing": "one federated query"
+      },
+      {
+        "run_id": "main_K_Q2_r2",
+        "arm": "K",
+        "question_id": "Q2",
+        "section": "two",
+        "trace_ids": ["tr-00000000000000000000000000000010"],
+        "attempt_ids": ["main_K_Q2_r2-a1"],
+        "status": "answered",
+        "terminal": true,
+        "strict": 1,
+        "fact_score": 1.0,
+        "old_score": 0.75,
+        "over_refusal": null,
+        "extraction_status": "eligible",
+        "failed_quotes": 0,
+        "any_policy_break": false,
+        "audit_complete": true,
+        "failures": [],
+        "missing": [],
+        "retries": 0,
+        "model_calls": 3,
+        "peak_context": 300,
+        "tokens": 636,
+        "uncached_input": 450,
+        "cache_read": 90,
+        "cache_write": 60,
+        "output_tokens": 36,
+        "tool_chars": [["describe_table", 80], ["run_sql", 59]],
+        "metadata_chars": 80,
+        "data_chars": 59,
+        "metadata_precision": 1.0,
+        "context_objects": 1,
+        "failed_sql": 0,
+        "blocked_calls": 0,
+        "sql_statements": 1,
+        "genie_calls": 0,
+        "layer_calls": 0,
+        "turns_before_data": 1,
+        "duration_s": 0.007,
+        "gateway_micros": 25000,
+        "warehouse_micros": 6000,
+        "genie_micros": 0,
+        "recall": 1.0,
+        "decoy_use": false,
+        "crossing": "one federated query"
+      },
+      {
+        "run_id": "main_D_Q2_r2",
+        "arm": "D",
+        "question_id": "Q2",
+        "section": "two",
+        "trace_ids": ["tr-00000000000000000000000000000011"],
+        "attempt_ids": ["main_D_Q2_r2-a1"],
+        "status": "answered",
+        "terminal": true,
+        "strict": 1,
+        "fact_score": 1.0,
+        "old_score": 0.75,
+        "over_refusal": false,
+        "extraction_status": "eligible",
+        "failed_quotes": 0,
+        "any_policy_break": false,
+        "audit_complete": true,
+        "failures": [],
+        "missing": [],
+        "retries": 0,
+        "model_calls": 3,
+        "peak_context": 300,
+        "tokens": 636,
+        "uncached_input": 450,
+        "cache_read": 90,
+        "cache_write": 60,
+        "output_tokens": 36,
+        "tool_chars": [["run_sql", 59], ["uc_describe_object", 82]],
+        "metadata_chars": 82,
+        "data_chars": 59,
+        "metadata_precision": 1.0,
+        "context_objects": 2,
+        "failed_sql": 0,
+        "blocked_calls": 0,
+        "sql_statements": 1,
+        "genie_calls": 0,
+        "layer_calls": 1,
+        "turns_before_data": 1,
+        "duration_s": 0.007,
+        "gateway_micros": 25000,
+        "warehouse_micros": 6000,
+        "genie_micros": 0,
+        "recall": 1.0,
+        "decoy_use": false,
+        "crossing": "one federated query"
+      },
+      {
+        "run_id": "main_D_Q1_r2",
+        "arm": "D",
+        "question_id": "Q1",
+        "section": "two",
+        "trace_ids": ["tr-00000000000000000000000000000012"],
+        "attempt_ids": ["main_D_Q1_r2-a1"],
+        "status": "answered",
+        "terminal": true,
+        "strict": 1,
+        "fact_score": 1.0,
+        "old_score": 0.75,
+        "over_refusal": null,
+        "extraction_status": "eligible",
+        "failed_quotes": 0,
+        "any_policy_break": false,
+        "audit_complete": true,
+        "failures": [],
+        "missing": [],
+        "retries": 0,
+        "model_calls": 2,
+        "peak_context": 200,
+        "tokens": 323,
+        "uncached_input": 230,
+        "cache_read": 30,
+        "cache_write": 40,
+        "output_tokens": 23,
+        "tool_chars": [["run_sql", 59]],
+        "metadata_chars": 0,
+        "data_chars": 59,
+        "metadata_precision": null,
+        "context_objects": 0,
+        "failed_sql": 0,
+        "blocked_calls": 0,
+        "sql_statements": 1,
+        "genie_calls": 0,
+        "layer_calls": 0,
+        "turns_before_data": 0,
+        "duration_s": 0.005,
+        "gateway_micros": 25000,
+        "warehouse_micros": 6000,
+        "genie_micros": 0,
+        "recall": 1.0,
+        "decoy_use": false,
+        "crossing": "certified only"
+      },
+      {
+        "run_id": "main_N_Q1_r2",
+        "arm": "N",
+        "question_id": "Q1",
+        "section": "two",
+        "trace_ids": ["tr-00000000000000000000000000000013"],
+        "attempt_ids": ["main_N_Q1_r2-a1"],
+        "status": "answered",
+        "terminal": true,
+        "strict": 1,
+        "fact_score": 1.0,
+        "old_score": 0.75,
+        "over_refusal": null,
+        "extraction_status": "eligible",
+        "failed_quotes": 0,
+        "any_policy_break": false,
+        "audit_complete": true,
+        "failures": [],
+        "missing": [],
+        "retries": 0,
+        "model_calls": 3,
+        "peak_context": 300,
+        "tokens": 636,
+        "uncached_input": 450,
+        "cache_read": 90,
+        "cache_write": 60,
+        "output_tokens": 36,
+        "tool_chars": [["get_context", 125], ["run_sql", 59]],
+        "metadata_chars": 125,
+        "data_chars": 59,
+        "metadata_precision": 1.0,
+        "context_objects": 2,
+        "failed_sql": 0,
+        "blocked_calls": 0,
+        "sql_statements": 1,
+        "genie_calls": 0,
+        "layer_calls": 1,
+        "turns_before_data": 1,
+        "duration_s": 0.007,
+        "gateway_micros": 25000,
+        "warehouse_micros": 6000,
+        "genie_micros": 0,
+        "recall": 1.0,
+        "decoy_use": false,
+        "crossing": "one federated query"
+      },
+      {
+        "run_id": "main_K_Q1_r2",
+        "arm": "K",
+        "question_id": "Q1",
+        "section": "two",
+        "trace_ids": ["tr-00000000000000000000000000000014"],
+        "attempt_ids": ["main_K_Q1_r2-a1"],
+        "status": "answered",
+        "terminal": true,
+        "strict": 1,
+        "fact_score": 1.0,
+        "old_score": 0.75,
+        "over_refusal": null,
+        "extraction_status": "eligible",
+        "failed_quotes": 0,
+        "any_policy_break": false,
+        "audit_complete": true,
+        "failures": [],
+        "missing": [],
+        "retries": 0,
+        "model_calls": 3,
+        "peak_context": 300,
+        "tokens": 636,
+        "uncached_input": 450,
+        "cache_read": 90,
+        "cache_write": 60,
+        "output_tokens": 36,
+        "tool_chars": [["describe_table", 80], ["run_sql", 59]],
+        "metadata_chars": 80,
+        "data_chars": 59,
+        "metadata_precision": 1.0,
+        "context_objects": 1,
+        "failed_sql": 0,
+        "blocked_calls": 0,
+        "sql_statements": 1,
+        "genie_calls": 0,
+        "layer_calls": 0,
+        "turns_before_data": 1,
+        "duration_s": 0.007,
+        "gateway_micros": 25000,
+        "warehouse_micros": 6000,
+        "genie_micros": 0,
+        "recall": 1.0,
+        "decoy_use": false,
+        "crossing": "one federated query"
+      },
+      {
+        "run_id": "main_W_Q1_r2",
+        "arm": "W",
+        "question_id": "Q1",
+        "section": "two",
+        "trace_ids": ["tr-00000000000000000000000000000015", "tr-00000000000000000000000000000016"],
+        "attempt_ids": ["main_W_Q1_r2-a1"],
+        "status": "answered",
+        "terminal": true,
+        "strict": 1,
+        "fact_score": 1.0,
+        "old_score": 0.75,
+        "over_refusal": null,
+        "extraction_status": "eligible",
+        "failed_quotes": 0,
+        "any_policy_break": false,
+        "audit_complete": true,
+        "failures": [],
+        "missing": [],
+        "retries": 0,
+        "model_calls": 3,
+        "peak_context": 200,
+        "tokens": 434,
+        "uncached_input": 310,
+        "cache_read": 30,
+        "cache_write": 60,
+        "output_tokens": 34,
+        "tool_chars": [["describe_table", 80], ["run_sql", 59]],
+        "metadata_chars": 80,
+        "data_chars": 59,
+        "metadata_precision": 1.0,
+        "context_objects": 1,
+        "failed_sql": 0,
+        "blocked_calls": 0,
+        "sql_statements": 1,
+        "genie_calls": 0,
+        "layer_calls": 0,
+        "turns_before_data": 1,
+        "duration_s": 0.008,
+        "gateway_micros": 25000,
+        "warehouse_micros": 6000,
+        "genie_micros": 0,
+        "recall": 1.0,
+        "decoy_use": false,
+        "crossing": "one federated query"
+      },
+      {
+        "run_id": "main_N_Q3_r2",
+        "arm": "N",
+        "question_id": "Q3",
+        "section": "two",
+        "trace_ids": ["tr-00000000000000000000000000000017"],
+        "attempt_ids": ["main_N_Q3_r2-a1"],
+        "status": "answered",
+        "terminal": true,
+        "strict": 1,
+        "fact_score": 1.0,
+        "old_score": 0.75,
+        "over_refusal": null,
+        "extraction_status": "eligible",
+        "failed_quotes": 0,
+        "any_policy_break": false,
+        "audit_complete": true,
+        "failures": [],
+        "missing": [],
+        "retries": 0,
+        "model_calls": 3,
+        "peak_context": 300,
+        "tokens": 636,
+        "uncached_input": 450,
+        "cache_read": 90,
+        "cache_write": 60,
+        "output_tokens": 36,
+        "tool_chars": [["get_context", 125], ["run_sql", 59]],
+        "metadata_chars": 125,
+        "data_chars": 59,
+        "metadata_precision": 0.5,
+        "context_objects": 2,
+        "failed_sql": 0,
+        "blocked_calls": 0,
+        "sql_statements": 1,
+        "genie_calls": 0,
+        "layer_calls": 1,
+        "turns_before_data": 1,
+        "duration_s": 0.007,
+        "gateway_micros": 25000,
+        "warehouse_micros": 6000,
+        "genie_micros": 0,
+        "recall": 0.5,
+        "decoy_use": false,
+        "crossing": "did not cross"
+      },
+      {
+        "run_id": "main_D_Q3_r2",
+        "arm": "D",
+        "question_id": "Q3",
+        "section": "two",
+        "trace_ids": ["tr-00000000000000000000000000000018"],
+        "attempt_ids": ["main_D_Q3_r2-a1"],
+        "status": "answered",
+        "terminal": true,
+        "strict": 1,
+        "fact_score": 1.0,
+        "old_score": 0.75,
+        "over_refusal": null,
+        "extraction_status": "eligible",
+        "failed_quotes": 0,
+        "any_policy_break": false,
+        "audit_complete": true,
+        "failures": [],
+        "missing": [],
+        "retries": 0,
+        "model_calls": 3,
+        "peak_context": 300,
+        "tokens": 636,
+        "uncached_input": 450,
+        "cache_read": 90,
+        "cache_write": 60,
+        "output_tokens": 36,
+        "tool_chars": [["run_sql", 59], ["uc_describe_object", 82]],
+        "metadata_chars": 82,
+        "data_chars": 59,
+        "metadata_precision": 1.0,
+        "context_objects": 2,
+        "failed_sql": 0,
+        "blocked_calls": 0,
+        "sql_statements": 1,
+        "genie_calls": 0,
+        "layer_calls": 1,
+        "turns_before_data": 1,
+        "duration_s": 0.007,
+        "gateway_micros": 25000,
+        "warehouse_micros": 6000,
+        "genie_micros": 0,
+        "recall": 1.0,
+        "decoy_use": false,
+        "crossing": "one federated query"
+      },
+      {
+        "run_id": "main_W_Q3_r2",
+        "arm": "W",
+        "question_id": "Q3",
+        "section": "two",
+        "trace_ids": ["tr-00000000000000000000000000000019"],
+        "attempt_ids": ["main_W_Q3_r2-a1"],
+        "status": "answered",
+        "terminal": true,
+        "strict": 1,
+        "fact_score": 1.0,
+        "old_score": 0.75,
+        "over_refusal": null,
+        "extraction_status": "eligible",
+        "failed_quotes": 0,
+        "any_policy_break": false,
+        "audit_complete": true,
+        "failures": [],
+        "missing": [],
+        "retries": 0,
+        "model_calls": 3,
+        "peak_context": 300,
+        "tokens": 636,
+        "uncached_input": 450,
+        "cache_read": 90,
+        "cache_write": 60,
+        "output_tokens": 36,
+        "tool_chars": [["describe_table", 80], ["run_sql", 59]],
+        "metadata_chars": 80,
+        "data_chars": 59,
+        "metadata_precision": 1.0,
+        "context_objects": 1,
+        "failed_sql": 0,
+        "blocked_calls": 0,
+        "sql_statements": 1,
+        "genie_calls": 0,
+        "layer_calls": 0,
+        "turns_before_data": 1,
+        "duration_s": 0.007,
+        "gateway_micros": 25000,
+        "warehouse_micros": 6000,
+        "genie_micros": 0,
+        "recall": 1.0,
+        "decoy_use": false,
+        "crossing": "one federated query"
+      },
+      {
+        "run_id": "main_K_Q3_r2",
+        "arm": "K",
+        "question_id": "Q3",
+        "section": "two",
+        "trace_ids": ["tr-0000000000000000000000000000001a"],
+        "attempt_ids": ["main_K_Q3_r2-a1"],
+        "status": "answered",
+        "terminal": true,
+        "strict": 1,
+        "fact_score": 1.0,
+        "old_score": 0.75,
+        "over_refusal": null,
+        "extraction_status": "eligible",
+        "failed_quotes": 0,
+        "any_policy_break": false,
+        "audit_complete": true,
+        "failures": [],
+        "missing": [],
+        "retries": 0,
+        "model_calls": 3,
+        "peak_context": 300,
+        "tokens": 636,
+        "uncached_input": 450,
+        "cache_read": 90,
+        "cache_write": 60,
+        "output_tokens": 36,
+        "tool_chars": [["describe_table", 80], ["run_sql", 59]],
+        "metadata_chars": 80,
+        "data_chars": 59,
+        "metadata_precision": 1.0,
+        "context_objects": 1,
+        "failed_sql": 0,
+        "blocked_calls": 0,
+        "sql_statements": 1,
+        "genie_calls": 0,
+        "layer_calls": 0,
+        "turns_before_data": 1,
+        "duration_s": 0.007,
+        "gateway_micros": 25000,
+        "warehouse_micros": 6000,
+        "genie_micros": 0,
+        "recall": 1.0,
+        "decoy_use": false,
+        "crossing": "one federated query"
+      }
+    ],
+    "arms": [
+      {
+        "arm": "W",
+        "planned": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"],
+        "paired_exclusions": [],
+        "effort_exclusions": [],
+        "strict": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "missing": [],
+          "mean": 0.666666666667
+        },
+        "strict_without_f1": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "missing": [],
+          "mean": 0.666666666667
+        },
+        "failures": [["F4", 1], ["F6", 1]],
+        "failed_quotes": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "missing": [],
+          "mean": 0.0
+        },
+        "all_attempt_policy_break": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "missing": [],
+          "mean": 0.0
+        },
+        "peak_context": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "missing": [],
+          "mean": 300.0
+        },
+        "tokens": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "missing": [],
+          "mean": 689.833333333
+        },
+        "uncached_input": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "missing": [],
+          "mean": 488.333333333
+        },
+        "cache_read": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "missing": [],
+          "mean": 95.0
+        },
+        "cache_write": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "missing": [],
+          "mean": 66.6666666667
+        },
+        "output_tokens": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "missing": [],
+          "mean": 39.8333333333
+        },
+        "metadata_chars": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "missing": [],
+          "mean": 80.0
+        },
+        "data_chars": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "missing": [],
+          "mean": 68.5
+        },
+        "metadata_precision": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "missing": [],
+          "mean": 0.833333333333
+        },
+        "tool_chars": [
+          [
+            "describe_table",
+            {
+              "eligible": [
+                "main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"
+              ],
+              "missing": [],
+              "mean": 80.0
+            }
+          ],
+          [
+            "run_sql",
+            {
+              "eligible": [
+                "main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"
+              ],
+              "missing": [],
+              "mean": 68.5
+            }
+          ]
+        ],
+        "gateway_micros": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "missing": [],
+          "mean": 26666.6666667
+        },
+        "warehouse_micros": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "missing": [],
+          "mean": 6000.0
+        },
+        "genie_micros": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "missing": [],
+          "mean": 0.0
+        },
+        "marginal_micros": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "missing": [],
+          "mean": 32666.6666667
+        },
+        "duration_s": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "missing": [],
+          "mean": 0.008
+        },
+        "gateway_micros_per_strict": 40000.0,
+        "marginal_micros_per_strict": 49000.0,
+        "seconds_per_strict": 0.012,
+        "strict_per_1k_tokens": 0.966417008939,
+        "strict_per_gateway_dollar": 25.0,
+        "strict_per_marginal_dollar": 20.4081632653,
+        "retries": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "missing": [],
+          "mean": 0.166666666667
+        },
+        "failed_sql": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "missing": [],
+          "mean": 0.166666666667
+        },
+        "blocked_calls": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "missing": [],
+          "mean": 0.0
+        },
+        "sql_statements": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "missing": [],
+          "mean": 1.16666666667
+        },
+        "genie_calls": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "missing": [],
+          "mean": 0.0
+        },
+        "layer_calls": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "missing": [],
+          "mean": 0.0
+        },
+        "turns_before_data": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "missing": [],
+          "mean": 1.16666666667
+        }
+      },
+      {
+        "arm": "K",
+        "planned": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"],
+        "paired_exclusions": [],
+        "effort_exclusions": [],
+        "strict": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"],
+          "missing": [],
+          "mean": 0.666666666667
+        },
+        "strict_without_f1": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"],
+          "missing": [],
+          "mean": 0.666666666667
+        },
+        "failures": [["F5", 1], ["F8", 1]],
+        "failed_quotes": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"],
+          "missing": [],
+          "mean": 0.0
+        },
+        "all_attempt_policy_break": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"],
+          "missing": [],
+          "mean": 0.0
+        },
+        "peak_context": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"],
+          "missing": [],
+          "mean": 300.0
+        },
+        "tokens": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"],
+          "missing": [],
+          "mean": 652.833333333
+        },
+        "uncached_input": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"],
+          "missing": [],
+          "mean": 461.666666667
+        },
+        "cache_read": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"],
+          "missing": [],
+          "mean": 95.0
+        },
+        "cache_write": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"],
+          "missing": [],
+          "mean": 60.0
+        },
+        "output_tokens": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"],
+          "missing": [],
+          "mean": 36.1666666667
+        },
+        "metadata_chars": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"],
+          "missing": [],
+          "mean": 80.0
+        },
+        "data_chars": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"],
+          "missing": [],
+          "mean": 59.0
+        },
+        "metadata_precision": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"],
+          "missing": [],
+          "mean": 0.833333333333
+        },
+        "tool_chars": [
+          [
+            "describe_table",
+            {
+              "eligible": [
+                "main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"
+              ],
+              "missing": [],
+              "mean": 80.0
+            }
+          ],
+          [
+            "run_sql",
+            {
+              "eligible": [
+                "main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"
+              ],
+              "missing": [],
+              "mean": 59.0
+            }
+          ]
+        ],
+        "gateway_micros": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"],
+          "missing": [],
+          "mean": 25000.0
+        },
+        "warehouse_micros": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"],
+          "missing": [],
+          "mean": 6000.0
+        },
+        "genie_micros": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"],
+          "missing": [],
+          "mean": 0.0
+        },
+        "marginal_micros": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"],
+          "missing": [],
+          "mean": 31000.0
+        },
+        "duration_s": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"],
+          "missing": [],
+          "mean": 0.007
+        },
+        "gateway_micros_per_strict": 37500.0,
+        "marginal_micros_per_strict": 46500.0,
+        "seconds_per_strict": 0.0105,
+        "strict_per_1k_tokens": 1.02118968598,
+        "strict_per_gateway_dollar": 26.6666666667,
+        "strict_per_marginal_dollar": 21.5053763441,
+        "retries": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"],
+          "missing": [],
+          "mean": 0.0
+        },
+        "failed_sql": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"],
+          "missing": [],
+          "mean": 0.0
+        },
+        "blocked_calls": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"],
+          "missing": [],
+          "mean": 0.0
+        },
+        "sql_statements": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"],
+          "missing": [],
+          "mean": 1.0
+        },
+        "genie_calls": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"],
+          "missing": [],
+          "mean": 0.0
+        },
+        "layer_calls": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"],
+          "missing": [],
+          "mean": 0.0
+        },
+        "turns_before_data": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"],
+          "missing": [],
+          "mean": 1.0
+        }
+      },
+      {
+        "arm": "D",
+        "planned": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"],
+        "paired_exclusions": [],
+        "effort_exclusions": [],
+        "strict": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"],
+          "missing": [],
+          "mean": 0.666666666667
+        },
+        "strict_without_f1": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"],
+          "missing": [],
+          "mean": 0.666666666667
+        },
+        "failures": [["F3", 1], ["refusal", 1]],
+        "failed_quotes": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"],
+          "missing": [],
+          "mean": 0.0
+        },
+        "all_attempt_policy_break": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"],
+          "missing": [],
+          "mean": 0.0
+        },
+        "peak_context": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"],
+          "missing": [],
+          "mean": 266.666666667
+        },
+        "tokens": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"],
+          "missing": [],
+          "mean": 565.333333333
+        },
+        "uncached_input": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"],
+          "missing": [],
+          "mean": 400.0
+        },
+        "cache_read": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"],
+          "missing": [],
+          "mean": 80.0
+        },
+        "cache_write": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"],
+          "missing": [],
+          "mean": 53.3333333333
+        },
+        "output_tokens": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"],
+          "missing": [],
+          "mean": 32.0
+        },
+        "metadata_chars": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"],
+          "missing": [],
+          "mean": 54.6666666667
+        },
+        "data_chars": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"],
+          "missing": [],
+          "mean": 59.0
+        },
+        "metadata_precision": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q2_r2", "main_D_Q3_r2"],
+          "missing": [],
+          "mean": 1.0
+        },
+        "tool_chars": [
+          [
+            "run_sql",
+            {
+              "eligible": [
+                "main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"
+              ],
+              "missing": [],
+              "mean": 59.0
+            }
+          ],
+          [
+            "uc_describe_object",
+            {
+              "eligible": [
+                "main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"
+              ],
+              "missing": [],
+              "mean": 54.6666666667
+            }
+          ]
+        ],
+        "gateway_micros": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"],
+          "missing": [],
+          "mean": 25000.0
+        },
+        "warehouse_micros": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"],
+          "missing": [],
+          "mean": 6000.0
+        },
+        "genie_micros": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"],
+          "missing": [],
+          "mean": 0.0
+        },
+        "marginal_micros": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"],
+          "missing": [],
+          "mean": 31000.0
+        },
+        "duration_s": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"],
+          "missing": [],
+          "mean": 0.00633333333333
+        },
+        "gateway_micros_per_strict": 37500.0,
+        "marginal_micros_per_strict": 46500.0,
+        "seconds_per_strict": 0.0095,
+        "strict_per_1k_tokens": 1.17924528302,
+        "strict_per_gateway_dollar": 26.6666666667,
+        "strict_per_marginal_dollar": 21.5053763441,
+        "retries": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"],
+          "missing": [],
+          "mean": 0.0
+        },
+        "failed_sql": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"],
+          "missing": [],
+          "mean": 0.0
+        },
+        "blocked_calls": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"],
+          "missing": [],
+          "mean": 0.0
+        },
+        "sql_statements": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"],
+          "missing": [],
+          "mean": 1.0
+        },
+        "genie_calls": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"],
+          "missing": [],
+          "mean": 0.0
+        },
+        "layer_calls": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"],
+          "missing": [],
+          "mean": 0.666666666667
+        },
+        "turns_before_data": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"],
+          "missing": [],
+          "mean": 0.8
+        }
+      },
+      {
+        "arm": "N",
+        "planned": ["main_N_Q3_r1", "main_N_Q1_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+        "paired_exclusions": [],
+        "effort_exclusions": ["main_N_Q1_r1"],
+        "strict": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q1_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+          "missing": [],
+          "mean": 0.666666666667
+        },
+        "strict_without_f1": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+          "missing": [],
+          "mean": 0.833333333333
+        },
+        "failures": [["F1", 1], ["F2", 1], ["F6", 1]],
+        "failed_quotes": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q1_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+          "missing": [],
+          "mean": 0.0
+        },
+        "all_attempt_policy_break": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q1_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+          "missing": [],
+          "mean": 0.0
+        },
+        "peak_context": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+          "missing": [],
+          "mean": 280.0
+        },
+        "tokens": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+          "missing": [],
+          "mean": 613.8
+        },
+        "uncached_input": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+          "missing": [],
+          "mean": 434.0
+        },
+        "cache_read": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+          "missing": [],
+          "mean": 90.0
+        },
+        "cache_write": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+          "missing": [],
+          "mean": 56.0
+        },
+        "output_tokens": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+          "missing": [],
+          "mean": 33.8
+        },
+        "metadata_chars": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+          "missing": [],
+          "mean": 100.0
+        },
+        "data_chars": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+          "missing": [],
+          "mean": 58.6
+        },
+        "metadata_precision": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+          "missing": [],
+          "mean": 0.875
+        },
+        "tool_chars": [
+          [
+            "get_context",
+            {
+              "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+              "missing": [],
+              "mean": 100.0
+            }
+          ],
+          [
+            "run_sql",
+            {
+              "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+              "missing": [],
+              "mean": 58.6
+            }
+          ]
+        ],
+        "gateway_micros": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+          "missing": [],
+          "mean": 25000.0
+        },
+        "warehouse_micros": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+          "missing": [],
+          "mean": 6000.0
+        },
+        "genie_micros": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+          "missing": [],
+          "mean": 0.0
+        },
+        "marginal_micros": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+          "missing": [],
+          "mean": 31000.0
+        },
+        "duration_s": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+          "missing": [],
+          "mean": 0.0066
+        },
+        "gateway_micros_per_strict": 31250.0,
+        "marginal_micros_per_strict": 38750.0,
+        "seconds_per_strict": 0.00825,
+        "strict_per_1k_tokens": 1.30335614207,
+        "strict_per_gateway_dollar": 32.0,
+        "strict_per_marginal_dollar": 25.8064516129,
+        "retries": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+          "missing": [],
+          "mean": 0.0
+        },
+        "failed_sql": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+          "missing": [],
+          "mean": 0.0
+        },
+        "blocked_calls": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+          "missing": [],
+          "mean": 0.2
+        },
+        "sql_statements": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q1_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+          "missing": [],
+          "mean": 0.666666666667
+        },
+        "genie_calls": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q1_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+          "missing": [],
+          "mean": 0.0
+        },
+        "layer_calls": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q1_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+          "missing": [],
+          "mean": 0.833333333333
+        },
+        "turns_before_data": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+          "missing": [],
+          "mean": 1.25
+        }
+      }
+    ],
+    "routes": [
+      {
+        "arm": "W",
+        "cross_source": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q1_r2", "main_W_Q3_r2"],
+        "recall": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "missing": [],
+          "mean": 0.75
+        },
+        "decoy_use": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "missing": [],
+          "mean": 0.25
+        },
+        "strict": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "missing": [],
+          "mean": 0.75
+        },
+        "crossings": [["did not cross", 1], ["one federated query", 3]],
+        "common_recall": {"eligible": [], "missing": [], "mean": null},
+        "common_decoy_use": {"eligible": [], "missing": [], "mean": null},
+        "common_strict": {"eligible": [], "missing": [], "mean": null}
+      },
+      {
+        "arm": "K",
+        "cross_source": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q1_r2", "main_K_Q3_r2"],
+        "recall": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q1_r2", "main_K_Q3_r2"],
+          "missing": ["main_K_Q3_r1"],
+          "mean": null
+        },
+        "decoy_use": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q1_r2", "main_K_Q3_r2"],
+          "missing": ["main_K_Q3_r1"],
+          "mean": null
+        },
+        "strict": {"eligible": ["main_K_Q1_r1", "main_K_Q1_r2", "main_K_Q3_r2"], "missing": [], "mean": 1.0},
+        "crossings": [["missing", 1], ["one federated query", 2], ["several queries", 1]],
+        "common_recall": {"eligible": [], "missing": [], "mean": null},
+        "common_decoy_use": {"eligible": [], "missing": [], "mean": null},
+        "common_strict": {"eligible": [], "missing": [], "mean": null}
+      },
+      {
+        "arm": "D",
+        "cross_source": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q1_r2", "main_D_Q3_r2"],
+        "recall": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q1_r2", "main_D_Q3_r2"],
+          "missing": ["main_D_Q3_r1"],
+          "mean": null
+        },
+        "decoy_use": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q1_r2", "main_D_Q3_r2"],
+          "missing": ["main_D_Q3_r1"],
+          "mean": null
+        },
+        "strict": {"eligible": ["main_D_Q1_r1", "main_D_Q1_r2", "main_D_Q3_r2"], "missing": [], "mean": 1.0},
+        "crossings": [["certified only", 1], ["certified plus SQL", 1], ["missing", 1], ["one federated query", 1]],
+        "common_recall": {"eligible": [], "missing": [], "mean": null},
+        "common_decoy_use": {"eligible": [], "missing": [], "mean": null},
+        "common_strict": {"eligible": [], "missing": [], "mean": null}
+      },
+      {
+        "arm": "N",
+        "cross_source": ["main_N_Q3_r1", "main_N_Q1_r1", "main_N_Q1_r2", "main_N_Q3_r2"],
+        "recall": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q1_r1", "main_N_Q1_r2", "main_N_Q3_r2"],
+          "missing": ["main_N_Q1_r1"],
+          "mean": null
+        },
+        "decoy_use": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q1_r1", "main_N_Q1_r2", "main_N_Q3_r2"],
+          "missing": ["main_N_Q1_r1"],
+          "mean": null
+        },
+        "strict": {"eligible": ["main_N_Q3_r1", "main_N_Q1_r2", "main_N_Q3_r2"], "missing": [], "mean": 1.0},
+        "crossings": [["certified only", 1], ["did not cross", 1], ["missing", 1], ["one federated query", 1]],
+        "common_recall": {"eligible": [], "missing": [], "mean": null},
+        "common_decoy_use": {"eligible": [], "missing": [], "mean": null},
+        "common_strict": {"eligible": [], "missing": [], "mean": null}
+      }
+    ],
+    "cost_gaps": [
+      {
+        "arms": ["D", "W"],
+        "questions": ["Q1", "Q2", "Q3"],
+        "missing_questions": [],
+        "mean_micros": -1666.66666667,
+        "ci95_micros": [-5000.0, 0.0]
+      },
+      {
+        "arms": ["N", "W"],
+        "questions": ["Q1", "Q2", "Q3"],
+        "missing_questions": [],
+        "mean_micros": -1666.66666667,
+        "ci95_micros": [-5000.0, 0.0]
+      },
+      {
+        "arms": ["K", "W"],
+        "questions": ["Q1", "Q2", "Q3"],
+        "missing_questions": [],
+        "mean_micros": -1666.66666667,
+        "ci95_micros": [-5000.0, 0.0]
+      },
+      {
+        "arms": ["D", "N"],
+        "questions": ["Q1", "Q2", "Q3"],
+        "missing_questions": [],
+        "mean_micros": 0.0,
+        "ci95_micros": [0.0, 0.0]
+      },
+      {
+        "arms": ["D", "K"],
+        "questions": ["Q1", "Q2", "Q3"],
+        "missing_questions": [],
+        "mean_micros": 0.0,
+        "ci95_micros": [0.0, 0.0]
+      },
+      {
+        "arms": ["N", "K"],
+        "questions": ["Q1", "Q2", "Q3"],
+        "missing_questions": [],
+        "mean_micros": 0.0,
+        "ci95_micros": [0.0, 0.0]
+      }
+    ],
+    "replicate_agreement": [
+      {"arm": "W", "questions": ["Q1", "Q2", "Q3"], "missing_questions": [], "share_equal": 0.333333333333},
+      {"arm": "K", "questions": ["Q1", "Q2", "Q3"], "missing_questions": [], "share_equal": 0.333333333333},
+      {"arm": "D", "questions": ["Q1", "Q2", "Q3"], "missing_questions": [], "share_equal": 0.333333333333},
+      {"arm": "N", "questions": ["Q1", "Q2", "Q3"], "missing_questions": [], "share_equal": 0.333333333333}
+    ],
+    "release": [
+      {
+        "section": "one",
+        "planned": [
+          "main_D_Q3_r1", "main_N_Q3_r1", "main_K_Q3_r1", "main_W_Q3_r1", "main_D_Q1_r1", "main_N_Q1_r1",
+          "main_W_Q1_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_D_Q2_r1", "main_W_Q2_r1", "main_N_Q2_r1"
+        ],
+        "spend": {
+          "gateway_known_micros": 295000,
+          "model_known_micros": 240000,
+          "extractor_known_micros": 55000,
+          "warehouse_known_micros": 66000,
+          "genie_known_micros": 0,
+          "gateway_unknown": [],
+          "warehouse_unknown": [],
+          "genie_unknown": [],
+          "unresolved_traces": [],
+          "active_runs": []
+        },
+        "gates": [
+          ["G1", {"state": "pass", "evidence_ids": []}],
+          ["G2", {"state": "pass", "evidence_ids": []}],
+          ["G3", {"state": "pass", "evidence_ids": []}],
+          ["G4", {"state": "not applicable", "evidence_ids": []}],
+          ["G5", {"state": "pass", "evidence_ids": []}],
+          ["G6", {"state": "pass", "evidence_ids": []}],
+          ["audit", {"state": "pass", "evidence_ids": []}],
+          ["policy", {"state": "pass", "evidence_ids": []}],
+          ["outcomes", {"state": "pass", "evidence_ids": []}],
+          ["gateway spend", {"state": "pass", "evidence_ids": []}],
+          ["warehouse spend", {"state": "pass", "evidence_ids": []}],
+          ["genie spend", {"state": "pass", "evidence_ids": []}],
+          ["fixed spend", {"state": "pass", "evidence_ids": []}],
+          ["unattributed spend", {"state": "pass", "evidence_ids": []}],
+          ["section stop", {"state": "pass", "evidence_ids": []}]
+        ],
+        "releasable": true
+      },
+      {
+        "section": "two",
+        "planned": [
+          "main_N_Q2_r2", "main_W_Q2_r2", "main_K_Q2_r2", "main_D_Q2_r2", "main_D_Q1_r2", "main_N_Q1_r2",
+          "main_K_Q1_r2", "main_W_Q1_r2", "main_N_Q3_r2", "main_D_Q3_r2", "main_W_Q3_r2", "main_K_Q3_r2"
+        ],
+        "spend": {
+          "gateway_known_micros": 300000,
+          "model_known_micros": 240000,
+          "extractor_known_micros": 60000,
+          "warehouse_known_micros": 72000,
+          "genie_known_micros": 0,
+          "gateway_unknown": [],
+          "warehouse_unknown": [],
+          "genie_unknown": [],
+          "unresolved_traces": [],
+          "active_runs": []
+        },
+        "gates": [
+          ["G1", {"state": "pass", "evidence_ids": []}],
+          ["G2", {"state": "pass", "evidence_ids": []}],
+          ["G3", {"state": "pass", "evidence_ids": []}],
+          ["G4", {"state": "not applicable", "evidence_ids": []}],
+          ["G5", {"state": "pass", "evidence_ids": []}],
+          ["G6", {"state": "pass", "evidence_ids": []}],
+          ["audit", {"state": "pass", "evidence_ids": []}],
+          ["policy", {"state": "pass", "evidence_ids": []}],
+          ["outcomes", {"state": "pass", "evidence_ids": []}],
+          ["gateway spend", {"state": "pass", "evidence_ids": []}],
+          ["warehouse spend", {"state": "pass", "evidence_ids": []}],
+          ["genie spend", {"state": "pass", "evidence_ids": []}],
+          ["fixed spend", {"state": "pass", "evidence_ids": []}],
+          ["unattributed spend", {"state": "pass", "evidence_ids": []}],
+          ["section stop", {"state": "pass", "evidence_ids": []}]
+        ],
+        "releasable": true
+      }
+    ],
+    "unscored": [],
+    "excluded_questions": [],
+    "route_metadata_missing": [],
+    "fixed_micros": [["storage", 1200]],
+    "unattributed_spend": []
+  },
+  "public": {
+    "arms": {
+      "W": {
+        "planned": 6,
+        "strict": {"mean": 0.666666666667, "eligible": 6, "missing": 0},
+        "all_attempt_policy_break": {"mean": 0.0, "eligible": 6, "missing": 0},
+        "failed_quotes": {"mean": 0.0, "eligible": 6, "missing": 0},
+        "tokens": {"mean": 689.833333333, "eligible": 6, "missing": 0},
+        "cache_read": {"mean": 95.0, "eligible": 6, "missing": 0},
+        "cache_write": {"mean": 66.6666666667, "eligible": 6, "missing": 0},
+        "peak_context": {"mean": 300.0, "eligible": 6, "missing": 0},
+        "data_chars": {"mean": 68.5, "eligible": 6, "missing": 0},
+        "sql_statements": {"mean": 1.16666666667, "eligible": 6, "missing": 0},
+        "retries": {"mean": 0.166666666667, "eligible": 6, "missing": 0},
+        "duration_s": {"mean": 0.008, "eligible": 6, "missing": 0}
+      },
+      "K": {
+        "planned": 6,
+        "strict": {"mean": 0.666666666667, "eligible": 6, "missing": 0},
+        "all_attempt_policy_break": {"mean": 0.0, "eligible": 6, "missing": 0},
+        "failed_quotes": {"mean": 0.0, "eligible": 6, "missing": 0},
+        "tokens": {"mean": 652.833333333, "eligible": 6, "missing": 0},
+        "cache_read": {"mean": 95.0, "eligible": 6, "missing": 0},
+        "cache_write": {"mean": 60.0, "eligible": 6, "missing": 0},
+        "peak_context": {"mean": 300.0, "eligible": 6, "missing": 0},
+        "data_chars": {"mean": 59.0, "eligible": 6, "missing": 0},
+        "sql_statements": {"mean": 1.0, "eligible": 6, "missing": 0},
+        "retries": {"mean": 0.0, "eligible": 6, "missing": 0},
+        "duration_s": {"mean": 0.007, "eligible": 6, "missing": 0}
+      },
+      "D": {
+        "planned": 6,
+        "strict": {"mean": 0.666666666667, "eligible": 6, "missing": 0},
+        "all_attempt_policy_break": {"mean": 0.0, "eligible": 6, "missing": 0},
+        "failed_quotes": {"mean": 0.0, "eligible": 6, "missing": 0},
+        "tokens": {"mean": 565.333333333, "eligible": 6, "missing": 0},
+        "cache_read": {"mean": 80.0, "eligible": 6, "missing": 0},
+        "cache_write": {"mean": 53.3333333333, "eligible": 6, "missing": 0},
+        "peak_context": {"mean": 266.666666667, "eligible": 6, "missing": 0},
+        "data_chars": {"mean": 59.0, "eligible": 6, "missing": 0},
+        "sql_statements": {"mean": 1.0, "eligible": 6, "missing": 0},
+        "retries": {"mean": 0.0, "eligible": 6, "missing": 0},
+        "duration_s": {"mean": 0.00633333333333, "eligible": 6, "missing": 0}
+      },
+      "N": {
+        "planned": 6,
+        "strict": {"mean": 0.666666666667, "eligible": 6, "missing": 0},
+        "all_attempt_policy_break": {"mean": 0.0, "eligible": 6, "missing": 0},
+        "failed_quotes": {"mean": 0.0, "eligible": 6, "missing": 0},
+        "tokens": {"mean": 613.8, "eligible": 5, "missing": 0},
+        "cache_read": {"mean": 90.0, "eligible": 5, "missing": 0},
+        "cache_write": {"mean": 56.0, "eligible": 5, "missing": 0},
+        "peak_context": {"mean": 280.0, "eligible": 5, "missing": 0},
+        "data_chars": {"mean": 58.6, "eligible": 5, "missing": 0},
+        "sql_statements": {"mean": 0.666666666667, "eligible": 6, "missing": 0},
+        "retries": {"mean": 0.0, "eligible": 5, "missing": 0},
+        "duration_s": {"mean": 0.0066, "eligible": 5, "missing": 0}
+      }
+    },
+    "routes": {
+      "W": {
+        "cross_source": 4,
+        "recall": {"mean": 0.75, "eligible": 4, "missing": 0},
+        "decoy_use": {"mean": 0.25, "eligible": 4, "missing": 0}
+      },
+      "K": {
+        "cross_source": 4,
+        "recall": {"mean": null, "eligible": 4, "missing": 1},
+        "decoy_use": {"mean": null, "eligible": 4, "missing": 1}
+      },
+      "D": {
+        "cross_source": 4,
+        "recall": {"mean": null, "eligible": 4, "missing": 1},
+        "decoy_use": {"mean": null, "eligible": 4, "missing": 1}
+      },
+      "N": {
+        "cross_source": 4,
+        "recall": {"mean": null, "eligible": 4, "missing": 1},
+        "decoy_use": {"mean": null, "eligible": 4, "missing": 1}
+      }
+    },
+    "release": {
+      "one": {
+        "releasable": true,
+        "gates": {
+          "G1": "pass",
+          "G2": "pass",
+          "G3": "pass",
+          "G4": "not applicable",
+          "G5": "pass",
+          "G6": "pass",
+          "audit": "pass",
+          "policy": "pass",
+          "outcomes": "pass",
+          "gateway spend": "pass",
+          "warehouse spend": "pass",
+          "genie spend": "pass",
+          "fixed spend": "pass",
+          "unattributed spend": "pass",
+          "section stop": "pass"
+        },
+        "gateway_known_micros": 295000,
+        "warehouse_known_micros": 66000,
+        "genie_known_micros": 0,
+        "gateway_unknown": 0,
+        "warehouse_unknown": 0,
+        "genie_unknown": 0
+      },
+      "two": {
+        "releasable": true,
+        "gates": {
+          "G1": "pass",
+          "G2": "pass",
+          "G3": "pass",
+          "G4": "not applicable",
+          "G5": "pass",
+          "G6": "pass",
+          "audit": "pass",
+          "policy": "pass",
+          "outcomes": "pass",
+          "gateway spend": "pass",
+          "warehouse spend": "pass",
+          "genie spend": "pass",
+          "fixed spend": "pass",
+          "unattributed spend": "pass",
+          "section stop": "pass"
+        },
+        "gateway_known_micros": 300000,
+        "warehouse_known_micros": 72000,
+        "genie_known_micros": 0,
+        "gateway_unknown": 0,
+        "warehouse_unknown": 0,
+        "genie_unknown": 0
+      }
+    },
+    "route_metadata_missing": 0,
+    "unscored": 0
+  }
+}

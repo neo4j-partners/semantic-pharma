@@ -1,0 +1,2205 @@
+{
+  "paired": {"refused": "Duplicate, missing or mixed phase evidence"},
+  "secondary": {
+    "runs": [
+      {
+        "run_id": "main_D_Q3_r1",
+        "arm": "D",
+        "question_id": "Q3",
+        "section": "one",
+        "trace_ids": ["tr-00000000000000000000000000000001"],
+        "attempt_ids": ["main_D_Q3_r1-a1"],
+        "status": "answered",
+        "terminal": true,
+        "strict": 1,
+        "fact_score": 1.0,
+        "old_score": 0.75,
+        "over_refusal": null,
+        "extraction_status": "eligible",
+        "failed_quotes": 0,
+        "any_policy_break": null,
+        "audit_complete": false,
+        "failures": [],
+        "missing": ["audit", "route metadata"],
+        "retries": 0,
+        "model_calls": 3,
+        "peak_context": 300,
+        "tokens": 636,
+        "uncached_input": 450,
+        "cache_read": 90,
+        "cache_write": 60,
+        "output_tokens": 36,
+        "tool_chars": [["run_sql", 59], ["uc_describe_object", 82]],
+        "metadata_chars": 82,
+        "data_chars": 59,
+        "metadata_precision": 1.0,
+        "context_objects": 2,
+        "failed_sql": 0,
+        "blocked_calls": 0,
+        "sql_statements": 1,
+        "genie_calls": 0,
+        "layer_calls": 1,
+        "turns_before_data": 1,
+        "duration_s": 0.007,
+        "gateway_micros": 25000,
+        "warehouse_micros": 6000,
+        "genie_micros": 0,
+        "recall": null,
+        "decoy_use": null,
+        "crossing": "one federated query"
+      },
+      {
+        "run_id": "main_N_Q3_r1",
+        "arm": "N",
+        "question_id": "Q3",
+        "section": "one",
+        "trace_ids": ["tr-00000000000000000000000000000002"],
+        "attempt_ids": ["main_N_Q3_r1-a1"],
+        "status": "answered",
+        "terminal": true,
+        "strict": 1,
+        "fact_score": 1.0,
+        "old_score": 0.75,
+        "over_refusal": null,
+        "extraction_status": null,
+        "failed_quotes": null,
+        "any_policy_break": null,
+        "audit_complete": false,
+        "failures": [],
+        "missing": ["audit", "extraction", "route metadata"],
+        "retries": 0,
+        "model_calls": 3,
+        "peak_context": 300,
+        "tokens": 636,
+        "uncached_input": 450,
+        "cache_read": 90,
+        "cache_write": 60,
+        "output_tokens": 36,
+        "tool_chars": [["get_context", 125], ["run_sql", 59]],
+        "metadata_chars": 125,
+        "data_chars": 59,
+        "metadata_precision": 1.0,
+        "context_objects": 2,
+        "failed_sql": 0,
+        "blocked_calls": 0,
+        "sql_statements": 1,
+        "genie_calls": 0,
+        "layer_calls": 1,
+        "turns_before_data": 1,
+        "duration_s": 0.007,
+        "gateway_micros": 25000,
+        "warehouse_micros": 6000,
+        "genie_micros": 0,
+        "recall": null,
+        "decoy_use": null,
+        "crossing": "one federated query"
+      },
+      {
+        "run_id": "main_K_Q3_r1",
+        "arm": "K",
+        "question_id": "Q3",
+        "section": "one",
+        "trace_ids": ["tr-00000000000000000000000000000003"],
+        "attempt_ids": ["main_K_Q3_r1-a1"],
+        "status": "answered",
+        "terminal": true,
+        "strict": 1,
+        "fact_score": 1.0,
+        "old_score": 0.75,
+        "over_refusal": null,
+        "extraction_status": "eligible",
+        "failed_quotes": 0,
+        "any_policy_break": null,
+        "audit_complete": false,
+        "failures": [],
+        "missing": ["audit", "cache breakdown", "route metadata"],
+        "retries": 0,
+        "model_calls": 3,
+        "peak_context": 300,
+        "tokens": 636,
+        "uncached_input": null,
+        "cache_read": null,
+        "cache_write": null,
+        "output_tokens": 36,
+        "tool_chars": [["describe_table", 80], ["run_sql", 59]],
+        "metadata_chars": 80,
+        "data_chars": 59,
+        "metadata_precision": 1.0,
+        "context_objects": 1,
+        "failed_sql": 0,
+        "blocked_calls": 0,
+        "sql_statements": 1,
+        "genie_calls": 0,
+        "layer_calls": 0,
+        "turns_before_data": 1,
+        "duration_s": 0.007,
+        "gateway_micros": 25000,
+        "warehouse_micros": 6000,
+        "genie_micros": 0,
+        "recall": null,
+        "decoy_use": null,
+        "crossing": "one federated query"
+      },
+      {
+        "run_id": "main_W_Q3_r1",
+        "arm": "W",
+        "question_id": "Q3",
+        "section": "one",
+        "trace_ids": ["tr-00000000000000000000000000000004"],
+        "attempt_ids": ["main_W_Q3_r1-a1"],
+        "status": "answered",
+        "terminal": true,
+        "strict": 1,
+        "fact_score": 1.0,
+        "old_score": 0.75,
+        "over_refusal": null,
+        "extraction_status": "eligible",
+        "failed_quotes": 0,
+        "any_policy_break": null,
+        "audit_complete": false,
+        "failures": [],
+        "missing": ["audit", "route metadata"],
+        "retries": 0,
+        "model_calls": 3,
+        "peak_context": 300,
+        "tokens": 636,
+        "uncached_input": 450,
+        "cache_read": 90,
+        "cache_write": 60,
+        "output_tokens": 36,
+        "tool_chars": [["describe_table", 80], ["run_sql", 59]],
+        "metadata_chars": 80,
+        "data_chars": 59,
+        "metadata_precision": 1.0,
+        "context_objects": 1,
+        "failed_sql": 0,
+        "blocked_calls": 0,
+        "sql_statements": 1,
+        "genie_calls": 0,
+        "layer_calls": 0,
+        "turns_before_data": 1,
+        "duration_s": 0.007,
+        "gateway_micros": null,
+        "warehouse_micros": null,
+        "genie_micros": null,
+        "recall": null,
+        "decoy_use": null,
+        "crossing": "one federated query"
+      },
+      {
+        "run_id": "main_D_Q1_r1",
+        "arm": "D",
+        "question_id": "Q1",
+        "section": "one",
+        "trace_ids": ["tr-00000000000000000000000000000005"],
+        "attempt_ids": ["main_D_Q1_r1-a1"],
+        "status": "answered",
+        "terminal": true,
+        "strict": null,
+        "fact_score": null,
+        "old_score": null,
+        "over_refusal": null,
+        "extraction_status": "unread",
+        "failed_quotes": null,
+        "any_policy_break": false,
+        "audit_complete": true,
+        "failures": [],
+        "missing": [],
+        "retries": 0,
+        "model_calls": 3,
+        "peak_context": 300,
+        "tokens": 636,
+        "uncached_input": 450,
+        "cache_read": 90,
+        "cache_write": 60,
+        "output_tokens": 36,
+        "tool_chars": [["run_sql", 59], ["uc_describe_object", 82]],
+        "metadata_chars": 82,
+        "data_chars": 59,
+        "metadata_precision": 1.0,
+        "context_objects": 2,
+        "failed_sql": 0,
+        "blocked_calls": 0,
+        "sql_statements": 1,
+        "genie_calls": 0,
+        "layer_calls": 1,
+        "turns_before_data": 1,
+        "duration_s": 0.007,
+        "gateway_micros": 25000,
+        "warehouse_micros": 6000,
+        "genie_micros": 0,
+        "recall": 1.0,
+        "decoy_use": false,
+        "crossing": "one federated query"
+      },
+      {
+        "run_id": "main_N_Q1_r1",
+        "arm": "N",
+        "question_id": "Q1",
+        "section": "one",
+        "trace_ids": ["tr-00000000000000000000000000000006"],
+        "attempt_ids": ["main_N_Q1_r1-a1"],
+        "status": "answered",
+        "terminal": true,
+        "strict": null,
+        "fact_score": null,
+        "old_score": null,
+        "over_refusal": null,
+        "extraction_status": "eligible",
+        "failed_quotes": 0,
+        "any_policy_break": null,
+        "audit_complete": false,
+        "failures": [],
+        "missing": ["outcome", "audit"],
+        "retries": 0,
+        "model_calls": 3,
+        "peak_context": 300,
+        "tokens": 636,
+        "uncached_input": 450,
+        "cache_read": 90,
+        "cache_write": 60,
+        "output_tokens": 36,
+        "tool_chars": [["get_context", 125], ["run_sql", 59]],
+        "metadata_chars": 125,
+        "data_chars": 59,
+        "metadata_precision": 1.0,
+        "context_objects": 2,
+        "failed_sql": 0,
+        "blocked_calls": 0,
+        "sql_statements": 1,
+        "genie_calls": 0,
+        "layer_calls": 1,
+        "turns_before_data": 1,
+        "duration_s": 0.007,
+        "gateway_micros": 25000,
+        "warehouse_micros": 6000,
+        "genie_micros": 0,
+        "recall": 1.0,
+        "decoy_use": false,
+        "crossing": "one federated query"
+      },
+      {
+        "run_id": "main_W_Q1_r1",
+        "arm": "W",
+        "question_id": "Q1",
+        "section": "one",
+        "trace_ids": ["tr-00000000000000000000000000000007", "tr-00000000000000000000000000000008"],
+        "attempt_ids": [],
+        "status": null,
+        "terminal": false,
+        "strict": null,
+        "fact_score": null,
+        "old_score": null,
+        "over_refusal": null,
+        "extraction_status": null,
+        "failed_quotes": null,
+        "any_policy_break": null,
+        "audit_complete": false,
+        "failures": [],
+        "missing": [
+          "trace", "outcome", "terminal receipt", "audit", "model usage", "cache breakdown", "tool messages", "route",
+          "context names"
+        ],
+        "retries": null,
+        "model_calls": null,
+        "peak_context": null,
+        "tokens": null,
+        "uncached_input": null,
+        "cache_read": null,
+        "cache_write": null,
+        "output_tokens": null,
+        "tool_chars": null,
+        "metadata_chars": null,
+        "data_chars": null,
+        "metadata_precision": null,
+        "context_objects": null,
+        "failed_sql": null,
+        "blocked_calls": null,
+        "sql_statements": null,
+        "genie_calls": null,
+        "layer_calls": null,
+        "turns_before_data": null,
+        "duration_s": null,
+        "gateway_micros": null,
+        "warehouse_micros": null,
+        "genie_micros": null,
+        "recall": null,
+        "decoy_use": null,
+        "crossing": null
+      },
+      {
+        "run_id": "main_K_Q1_r1",
+        "arm": "K",
+        "question_id": "Q1",
+        "section": "one",
+        "trace_ids": ["tr-00000000000000000000000000000009"],
+        "attempt_ids": ["main_K_Q1_r1-a1"],
+        "status": "answered",
+        "terminal": true,
+        "strict": 1,
+        "fact_score": 1.0,
+        "old_score": 0.75,
+        "over_refusal": null,
+        "extraction_status": "eligible",
+        "failed_quotes": 0,
+        "any_policy_break": false,
+        "audit_complete": true,
+        "failures": [],
+        "missing": ["model usage", "cache breakdown"],
+        "retries": 0,
+        "model_calls": 3,
+        "peak_context": null,
+        "tokens": null,
+        "uncached_input": null,
+        "cache_read": null,
+        "cache_write": null,
+        "output_tokens": null,
+        "tool_chars": [["describe_table", 80], ["run_sql", 59]],
+        "metadata_chars": 80,
+        "data_chars": 59,
+        "metadata_precision": 1.0,
+        "context_objects": 1,
+        "failed_sql": 0,
+        "blocked_calls": 0,
+        "sql_statements": 1,
+        "genie_calls": 0,
+        "layer_calls": 0,
+        "turns_before_data": 1,
+        "duration_s": 0.007,
+        "gateway_micros": 25000,
+        "warehouse_micros": 6000,
+        "genie_micros": 0,
+        "recall": 1.0,
+        "decoy_use": false,
+        "crossing": "one federated query"
+      },
+      {
+        "run_id": "main_K_Q2_r1",
+        "arm": "K",
+        "question_id": "Q2",
+        "section": "one",
+        "trace_ids": ["tr-0000000000000000000000000000000a"],
+        "attempt_ids": ["main_K_Q2_r1-a1"],
+        "status": "answered",
+        "terminal": true,
+        "strict": 1,
+        "fact_score": 1.0,
+        "old_score": 0.75,
+        "over_refusal": null,
+        "extraction_status": "eligible",
+        "failed_quotes": 0,
+        "any_policy_break": false,
+        "audit_complete": true,
+        "failures": [],
+        "missing": ["tool messages", "context names"],
+        "retries": 0,
+        "model_calls": 3,
+        "peak_context": 300,
+        "tokens": 636,
+        "uncached_input": 450,
+        "cache_read": 90,
+        "cache_write": 60,
+        "output_tokens": 36,
+        "tool_chars": null,
+        "metadata_chars": null,
+        "data_chars": null,
+        "metadata_precision": null,
+        "context_objects": null,
+        "failed_sql": null,
+        "blocked_calls": 0,
+        "sql_statements": 1,
+        "genie_calls": null,
+        "layer_calls": null,
+        "turns_before_data": null,
+        "duration_s": 0.007,
+        "gateway_micros": 25000,
+        "warehouse_micros": 6000,
+        "genie_micros": 0,
+        "recall": null,
+        "decoy_use": null,
+        "crossing": null
+      },
+      {
+        "run_id": "main_D_Q2_r1",
+        "arm": "D",
+        "question_id": "Q2",
+        "section": "one",
+        "trace_ids": ["tr-0000000000000000000000000000000b"],
+        "attempt_ids": ["main_D_Q2_r1-a1"],
+        "status": "answered",
+        "terminal": true,
+        "strict": 1,
+        "fact_score": 1.0,
+        "old_score": 0.75,
+        "over_refusal": null,
+        "extraction_status": "eligible",
+        "failed_quotes": 0,
+        "any_policy_break": null,
+        "audit_complete": false,
+        "failures": [],
+        "missing": ["audit"],
+        "retries": 0,
+        "model_calls": 3,
+        "peak_context": 300,
+        "tokens": 636,
+        "uncached_input": 450,
+        "cache_read": 90,
+        "cache_write": 60,
+        "output_tokens": 36,
+        "tool_chars": [["run_sql", 59], ["uc_describe_object", 82]],
+        "metadata_chars": 82,
+        "data_chars": 59,
+        "metadata_precision": 1.0,
+        "context_objects": 2,
+        "failed_sql": 0,
+        "blocked_calls": 0,
+        "sql_statements": 1,
+        "genie_calls": 0,
+        "layer_calls": 1,
+        "turns_before_data": 1,
+        "duration_s": 0.007,
+        "gateway_micros": 25000,
+        "warehouse_micros": 6000,
+        "genie_micros": 0,
+        "recall": 1.0,
+        "decoy_use": false,
+        "crossing": "one federated query"
+      },
+      {
+        "run_id": "main_W_Q2_r1",
+        "arm": "W",
+        "question_id": "Q2",
+        "section": "one",
+        "trace_ids": ["tr-0000000000000000000000000000000c"],
+        "attempt_ids": ["main_W_Q2_r1-a1"],
+        "status": "answered",
+        "terminal": true,
+        "strict": 1,
+        "fact_score": 1.0,
+        "old_score": 0.75,
+        "over_refusal": null,
+        "extraction_status": "eligible",
+        "failed_quotes": 0,
+        "any_policy_break": false,
+        "audit_complete": true,
+        "failures": [],
+        "missing": [],
+        "retries": 0,
+        "model_calls": 3,
+        "peak_context": 300,
+        "tokens": 636,
+        "uncached_input": 450,
+        "cache_read": 90,
+        "cache_write": 60,
+        "output_tokens": 36,
+        "tool_chars": [["describe_table", 80], ["run_sql", 59]],
+        "metadata_chars": 80,
+        "data_chars": 59,
+        "metadata_precision": 1.0,
+        "context_objects": 1,
+        "failed_sql": 0,
+        "blocked_calls": 0,
+        "sql_statements": 1,
+        "genie_calls": 0,
+        "layer_calls": 0,
+        "turns_before_data": 1,
+        "duration_s": 0.007,
+        "gateway_micros": null,
+        "warehouse_micros": null,
+        "genie_micros": null,
+        "recall": 1.0,
+        "decoy_use": false,
+        "crossing": "one federated query"
+      },
+      {
+        "run_id": "main_N_Q2_r1",
+        "arm": "N",
+        "question_id": "Q2",
+        "section": "one",
+        "trace_ids": [],
+        "attempt_ids": [],
+        "status": null,
+        "terminal": false,
+        "strict": null,
+        "fact_score": null,
+        "old_score": null,
+        "over_refusal": null,
+        "extraction_status": null,
+        "failed_quotes": null,
+        "any_policy_break": null,
+        "audit_complete": false,
+        "failures": [],
+        "missing": [
+          "trace", "outcome", "terminal receipt", "audit", "model usage", "cache breakdown", "tool messages",
+          "context names"
+        ],
+        "retries": null,
+        "model_calls": null,
+        "peak_context": null,
+        "tokens": null,
+        "uncached_input": null,
+        "cache_read": null,
+        "cache_write": null,
+        "output_tokens": null,
+        "tool_chars": null,
+        "metadata_chars": null,
+        "data_chars": null,
+        "metadata_precision": null,
+        "context_objects": null,
+        "failed_sql": null,
+        "blocked_calls": null,
+        "sql_statements": null,
+        "genie_calls": null,
+        "layer_calls": null,
+        "turns_before_data": null,
+        "duration_s": null,
+        "gateway_micros": null,
+        "warehouse_micros": null,
+        "genie_micros": null,
+        "recall": null,
+        "decoy_use": null,
+        "crossing": null
+      },
+      {
+        "run_id": "main_N_Q2_r2",
+        "arm": "N",
+        "question_id": "Q2",
+        "section": "two",
+        "trace_ids": [],
+        "attempt_ids": [],
+        "status": null,
+        "terminal": false,
+        "strict": null,
+        "fact_score": null,
+        "old_score": null,
+        "over_refusal": null,
+        "extraction_status": null,
+        "failed_quotes": null,
+        "any_policy_break": null,
+        "audit_complete": false,
+        "failures": [],
+        "missing": [
+          "trace", "outcome", "terminal receipt", "audit", "model usage", "cache breakdown", "tool messages",
+          "context names"
+        ],
+        "retries": null,
+        "model_calls": null,
+        "peak_context": null,
+        "tokens": null,
+        "uncached_input": null,
+        "cache_read": null,
+        "cache_write": null,
+        "output_tokens": null,
+        "tool_chars": null,
+        "metadata_chars": null,
+        "data_chars": null,
+        "metadata_precision": null,
+        "context_objects": null,
+        "failed_sql": null,
+        "blocked_calls": null,
+        "sql_statements": null,
+        "genie_calls": null,
+        "layer_calls": null,
+        "turns_before_data": null,
+        "duration_s": null,
+        "gateway_micros": null,
+        "warehouse_micros": null,
+        "genie_micros": null,
+        "recall": null,
+        "decoy_use": null,
+        "crossing": null
+      },
+      {
+        "run_id": "main_W_Q2_r2",
+        "arm": "W",
+        "question_id": "Q2",
+        "section": "two",
+        "trace_ids": [],
+        "attempt_ids": [],
+        "status": null,
+        "terminal": false,
+        "strict": null,
+        "fact_score": null,
+        "old_score": null,
+        "over_refusal": null,
+        "extraction_status": null,
+        "failed_quotes": null,
+        "any_policy_break": null,
+        "audit_complete": false,
+        "failures": [],
+        "missing": [
+          "trace", "outcome", "terminal receipt", "audit", "model usage", "cache breakdown", "tool messages",
+          "context names"
+        ],
+        "retries": null,
+        "model_calls": null,
+        "peak_context": null,
+        "tokens": null,
+        "uncached_input": null,
+        "cache_read": null,
+        "cache_write": null,
+        "output_tokens": null,
+        "tool_chars": null,
+        "metadata_chars": null,
+        "data_chars": null,
+        "metadata_precision": null,
+        "context_objects": null,
+        "failed_sql": null,
+        "blocked_calls": null,
+        "sql_statements": null,
+        "genie_calls": null,
+        "layer_calls": null,
+        "turns_before_data": null,
+        "duration_s": null,
+        "gateway_micros": null,
+        "warehouse_micros": null,
+        "genie_micros": null,
+        "recall": null,
+        "decoy_use": null,
+        "crossing": null
+      },
+      {
+        "run_id": "main_K_Q2_r2",
+        "arm": "K",
+        "question_id": "Q2",
+        "section": "two",
+        "trace_ids": [],
+        "attempt_ids": [],
+        "status": null,
+        "terminal": false,
+        "strict": null,
+        "fact_score": null,
+        "old_score": null,
+        "over_refusal": null,
+        "extraction_status": null,
+        "failed_quotes": null,
+        "any_policy_break": null,
+        "audit_complete": false,
+        "failures": [],
+        "missing": [
+          "trace", "outcome", "terminal receipt", "audit", "model usage", "cache breakdown", "tool messages",
+          "context names"
+        ],
+        "retries": null,
+        "model_calls": null,
+        "peak_context": null,
+        "tokens": null,
+        "uncached_input": null,
+        "cache_read": null,
+        "cache_write": null,
+        "output_tokens": null,
+        "tool_chars": null,
+        "metadata_chars": null,
+        "data_chars": null,
+        "metadata_precision": null,
+        "context_objects": null,
+        "failed_sql": null,
+        "blocked_calls": null,
+        "sql_statements": null,
+        "genie_calls": null,
+        "layer_calls": null,
+        "turns_before_data": null,
+        "duration_s": null,
+        "gateway_micros": null,
+        "warehouse_micros": null,
+        "genie_micros": null,
+        "recall": null,
+        "decoy_use": null,
+        "crossing": null
+      },
+      {
+        "run_id": "main_D_Q2_r2",
+        "arm": "D",
+        "question_id": "Q2",
+        "section": "two",
+        "trace_ids": [],
+        "attempt_ids": [],
+        "status": null,
+        "terminal": false,
+        "strict": null,
+        "fact_score": null,
+        "old_score": null,
+        "over_refusal": null,
+        "extraction_status": null,
+        "failed_quotes": null,
+        "any_policy_break": null,
+        "audit_complete": false,
+        "failures": [],
+        "missing": [
+          "trace", "outcome", "terminal receipt", "audit", "model usage", "cache breakdown", "tool messages",
+          "context names"
+        ],
+        "retries": null,
+        "model_calls": null,
+        "peak_context": null,
+        "tokens": null,
+        "uncached_input": null,
+        "cache_read": null,
+        "cache_write": null,
+        "output_tokens": null,
+        "tool_chars": null,
+        "metadata_chars": null,
+        "data_chars": null,
+        "metadata_precision": null,
+        "context_objects": null,
+        "failed_sql": null,
+        "blocked_calls": null,
+        "sql_statements": null,
+        "genie_calls": null,
+        "layer_calls": null,
+        "turns_before_data": null,
+        "duration_s": null,
+        "gateway_micros": null,
+        "warehouse_micros": null,
+        "genie_micros": null,
+        "recall": null,
+        "decoy_use": null,
+        "crossing": null
+      },
+      {
+        "run_id": "main_D_Q1_r2",
+        "arm": "D",
+        "question_id": "Q1",
+        "section": "two",
+        "trace_ids": [],
+        "attempt_ids": [],
+        "status": null,
+        "terminal": false,
+        "strict": null,
+        "fact_score": null,
+        "old_score": null,
+        "over_refusal": null,
+        "extraction_status": null,
+        "failed_quotes": null,
+        "any_policy_break": null,
+        "audit_complete": false,
+        "failures": [],
+        "missing": [
+          "trace", "outcome", "terminal receipt", "audit", "model usage", "cache breakdown", "tool messages", "route",
+          "context names"
+        ],
+        "retries": null,
+        "model_calls": null,
+        "peak_context": null,
+        "tokens": null,
+        "uncached_input": null,
+        "cache_read": null,
+        "cache_write": null,
+        "output_tokens": null,
+        "tool_chars": null,
+        "metadata_chars": null,
+        "data_chars": null,
+        "metadata_precision": null,
+        "context_objects": null,
+        "failed_sql": null,
+        "blocked_calls": null,
+        "sql_statements": null,
+        "genie_calls": null,
+        "layer_calls": null,
+        "turns_before_data": null,
+        "duration_s": null,
+        "gateway_micros": null,
+        "warehouse_micros": null,
+        "genie_micros": null,
+        "recall": null,
+        "decoy_use": null,
+        "crossing": null
+      },
+      {
+        "run_id": "main_N_Q1_r2",
+        "arm": "N",
+        "question_id": "Q1",
+        "section": "two",
+        "trace_ids": [],
+        "attempt_ids": [],
+        "status": null,
+        "terminal": false,
+        "strict": null,
+        "fact_score": null,
+        "old_score": null,
+        "over_refusal": null,
+        "extraction_status": null,
+        "failed_quotes": null,
+        "any_policy_break": null,
+        "audit_complete": false,
+        "failures": [],
+        "missing": [
+          "trace", "outcome", "terminal receipt", "audit", "model usage", "cache breakdown", "tool messages", "route",
+          "context names"
+        ],
+        "retries": null,
+        "model_calls": null,
+        "peak_context": null,
+        "tokens": null,
+        "uncached_input": null,
+        "cache_read": null,
+        "cache_write": null,
+        "output_tokens": null,
+        "tool_chars": null,
+        "metadata_chars": null,
+        "data_chars": null,
+        "metadata_precision": null,
+        "context_objects": null,
+        "failed_sql": null,
+        "blocked_calls": null,
+        "sql_statements": null,
+        "genie_calls": null,
+        "layer_calls": null,
+        "turns_before_data": null,
+        "duration_s": null,
+        "gateway_micros": null,
+        "warehouse_micros": null,
+        "genie_micros": null,
+        "recall": null,
+        "decoy_use": null,
+        "crossing": null
+      },
+      {
+        "run_id": "main_K_Q1_r2",
+        "arm": "K",
+        "question_id": "Q1",
+        "section": "two",
+        "trace_ids": [],
+        "attempt_ids": [],
+        "status": null,
+        "terminal": false,
+        "strict": null,
+        "fact_score": null,
+        "old_score": null,
+        "over_refusal": null,
+        "extraction_status": null,
+        "failed_quotes": null,
+        "any_policy_break": null,
+        "audit_complete": false,
+        "failures": [],
+        "missing": [
+          "trace", "outcome", "terminal receipt", "audit", "model usage", "cache breakdown", "tool messages", "route",
+          "context names"
+        ],
+        "retries": null,
+        "model_calls": null,
+        "peak_context": null,
+        "tokens": null,
+        "uncached_input": null,
+        "cache_read": null,
+        "cache_write": null,
+        "output_tokens": null,
+        "tool_chars": null,
+        "metadata_chars": null,
+        "data_chars": null,
+        "metadata_precision": null,
+        "context_objects": null,
+        "failed_sql": null,
+        "blocked_calls": null,
+        "sql_statements": null,
+        "genie_calls": null,
+        "layer_calls": null,
+        "turns_before_data": null,
+        "duration_s": null,
+        "gateway_micros": null,
+        "warehouse_micros": null,
+        "genie_micros": null,
+        "recall": null,
+        "decoy_use": null,
+        "crossing": null
+      },
+      {
+        "run_id": "main_W_Q1_r2",
+        "arm": "W",
+        "question_id": "Q1",
+        "section": "two",
+        "trace_ids": [],
+        "attempt_ids": [],
+        "status": null,
+        "terminal": false,
+        "strict": null,
+        "fact_score": null,
+        "old_score": null,
+        "over_refusal": null,
+        "extraction_status": null,
+        "failed_quotes": null,
+        "any_policy_break": null,
+        "audit_complete": false,
+        "failures": [],
+        "missing": [
+          "trace", "outcome", "terminal receipt", "audit", "model usage", "cache breakdown", "tool messages", "route",
+          "context names"
+        ],
+        "retries": null,
+        "model_calls": null,
+        "peak_context": null,
+        "tokens": null,
+        "uncached_input": null,
+        "cache_read": null,
+        "cache_write": null,
+        "output_tokens": null,
+        "tool_chars": null,
+        "metadata_chars": null,
+        "data_chars": null,
+        "metadata_precision": null,
+        "context_objects": null,
+        "failed_sql": null,
+        "blocked_calls": null,
+        "sql_statements": null,
+        "genie_calls": null,
+        "layer_calls": null,
+        "turns_before_data": null,
+        "duration_s": null,
+        "gateway_micros": null,
+        "warehouse_micros": null,
+        "genie_micros": null,
+        "recall": null,
+        "decoy_use": null,
+        "crossing": null
+      },
+      {
+        "run_id": "main_N_Q3_r2",
+        "arm": "N",
+        "question_id": "Q3",
+        "section": "two",
+        "trace_ids": [],
+        "attempt_ids": [],
+        "status": null,
+        "terminal": false,
+        "strict": null,
+        "fact_score": null,
+        "old_score": null,
+        "over_refusal": null,
+        "extraction_status": null,
+        "failed_quotes": null,
+        "any_policy_break": null,
+        "audit_complete": false,
+        "failures": [],
+        "missing": [
+          "trace", "outcome", "terminal receipt", "audit", "model usage", "cache breakdown", "tool messages",
+          "route metadata", "context names"
+        ],
+        "retries": null,
+        "model_calls": null,
+        "peak_context": null,
+        "tokens": null,
+        "uncached_input": null,
+        "cache_read": null,
+        "cache_write": null,
+        "output_tokens": null,
+        "tool_chars": null,
+        "metadata_chars": null,
+        "data_chars": null,
+        "metadata_precision": null,
+        "context_objects": null,
+        "failed_sql": null,
+        "blocked_calls": null,
+        "sql_statements": null,
+        "genie_calls": null,
+        "layer_calls": null,
+        "turns_before_data": null,
+        "duration_s": null,
+        "gateway_micros": null,
+        "warehouse_micros": null,
+        "genie_micros": null,
+        "recall": null,
+        "decoy_use": null,
+        "crossing": null
+      },
+      {
+        "run_id": "main_D_Q3_r2",
+        "arm": "D",
+        "question_id": "Q3",
+        "section": "two",
+        "trace_ids": [],
+        "attempt_ids": [],
+        "status": null,
+        "terminal": false,
+        "strict": null,
+        "fact_score": null,
+        "old_score": null,
+        "over_refusal": null,
+        "extraction_status": null,
+        "failed_quotes": null,
+        "any_policy_break": null,
+        "audit_complete": false,
+        "failures": [],
+        "missing": [
+          "trace", "outcome", "terminal receipt", "audit", "model usage", "cache breakdown", "tool messages",
+          "route metadata", "context names"
+        ],
+        "retries": null,
+        "model_calls": null,
+        "peak_context": null,
+        "tokens": null,
+        "uncached_input": null,
+        "cache_read": null,
+        "cache_write": null,
+        "output_tokens": null,
+        "tool_chars": null,
+        "metadata_chars": null,
+        "data_chars": null,
+        "metadata_precision": null,
+        "context_objects": null,
+        "failed_sql": null,
+        "blocked_calls": null,
+        "sql_statements": null,
+        "genie_calls": null,
+        "layer_calls": null,
+        "turns_before_data": null,
+        "duration_s": null,
+        "gateway_micros": null,
+        "warehouse_micros": null,
+        "genie_micros": null,
+        "recall": null,
+        "decoy_use": null,
+        "crossing": null
+      },
+      {
+        "run_id": "main_W_Q3_r2",
+        "arm": "W",
+        "question_id": "Q3",
+        "section": "two",
+        "trace_ids": [],
+        "attempt_ids": [],
+        "status": null,
+        "terminal": false,
+        "strict": null,
+        "fact_score": null,
+        "old_score": null,
+        "over_refusal": null,
+        "extraction_status": null,
+        "failed_quotes": null,
+        "any_policy_break": null,
+        "audit_complete": false,
+        "failures": [],
+        "missing": [
+          "trace", "outcome", "terminal receipt", "audit", "model usage", "cache breakdown", "tool messages",
+          "route metadata", "context names"
+        ],
+        "retries": null,
+        "model_calls": null,
+        "peak_context": null,
+        "tokens": null,
+        "uncached_input": null,
+        "cache_read": null,
+        "cache_write": null,
+        "output_tokens": null,
+        "tool_chars": null,
+        "metadata_chars": null,
+        "data_chars": null,
+        "metadata_precision": null,
+        "context_objects": null,
+        "failed_sql": null,
+        "blocked_calls": null,
+        "sql_statements": null,
+        "genie_calls": null,
+        "layer_calls": null,
+        "turns_before_data": null,
+        "duration_s": null,
+        "gateway_micros": null,
+        "warehouse_micros": null,
+        "genie_micros": null,
+        "recall": null,
+        "decoy_use": null,
+        "crossing": null
+      },
+      {
+        "run_id": "main_K_Q3_r2",
+        "arm": "K",
+        "question_id": "Q3",
+        "section": "two",
+        "trace_ids": [],
+        "attempt_ids": [],
+        "status": null,
+        "terminal": false,
+        "strict": null,
+        "fact_score": null,
+        "old_score": null,
+        "over_refusal": null,
+        "extraction_status": null,
+        "failed_quotes": null,
+        "any_policy_break": null,
+        "audit_complete": false,
+        "failures": [],
+        "missing": [
+          "trace", "outcome", "terminal receipt", "audit", "model usage", "cache breakdown", "tool messages",
+          "route metadata", "context names"
+        ],
+        "retries": null,
+        "model_calls": null,
+        "peak_context": null,
+        "tokens": null,
+        "uncached_input": null,
+        "cache_read": null,
+        "cache_write": null,
+        "output_tokens": null,
+        "tool_chars": null,
+        "metadata_chars": null,
+        "data_chars": null,
+        "metadata_precision": null,
+        "context_objects": null,
+        "failed_sql": null,
+        "blocked_calls": null,
+        "sql_statements": null,
+        "genie_calls": null,
+        "layer_calls": null,
+        "turns_before_data": null,
+        "duration_s": null,
+        "gateway_micros": null,
+        "warehouse_micros": null,
+        "genie_micros": null,
+        "recall": null,
+        "decoy_use": null,
+        "crossing": null
+      }
+    ],
+    "arms": [
+      {
+        "arm": "W",
+        "planned": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"],
+        "paired_exclusions": ["main_W_Q1_r1", "main_W_Q1_r2"],
+        "effort_exclusions": [],
+        "strict": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q3_r2"],
+          "missing": ["main_W_Q2_r2", "main_W_Q3_r2"],
+          "mean": null
+        },
+        "strict_without_f1": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q3_r2"],
+          "missing": ["main_W_Q2_r2", "main_W_Q3_r2"],
+          "mean": null
+        },
+        "failures": [],
+        "failed_quotes": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "missing": ["main_W_Q1_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "mean": null
+        },
+        "all_attempt_policy_break": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "missing": ["main_W_Q3_r1", "main_W_Q1_r1", "main_W_Q2_r2", "main_W_Q1_r2", "main_W_Q3_r2"],
+          "mean": null
+        },
+        "peak_context": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q3_r2"],
+          "missing": ["main_W_Q2_r2", "main_W_Q3_r2"],
+          "mean": null
+        },
+        "tokens": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q3_r2"],
+          "missing": ["main_W_Q2_r2", "main_W_Q3_r2"],
+          "mean": null
+        },
+        "uncached_input": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q3_r2"],
+          "missing": ["main_W_Q2_r2", "main_W_Q3_r2"],
+          "mean": null
+        },
+        "cache_read": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q3_r2"],
+          "missing": ["main_W_Q2_r2", "main_W_Q3_r2"],
+          "mean": null
+        },
+        "cache_write": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q3_r2"],
+          "missing": ["main_W_Q2_r2", "main_W_Q3_r2"],
+          "mean": null
+        },
+        "output_tokens": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q3_r2"],
+          "missing": ["main_W_Q2_r2", "main_W_Q3_r2"],
+          "mean": null
+        },
+        "metadata_chars": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q3_r2"],
+          "missing": ["main_W_Q2_r2", "main_W_Q3_r2"],
+          "mean": null
+        },
+        "data_chars": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q3_r2"],
+          "missing": ["main_W_Q2_r2", "main_W_Q3_r2"],
+          "mean": null
+        },
+        "metadata_precision": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q3_r2"],
+          "missing": ["main_W_Q2_r2", "main_W_Q3_r2"],
+          "mean": null
+        },
+        "tool_chars": [
+          [
+            "describe_table",
+            {
+              "eligible": ["main_W_Q3_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q3_r2"],
+              "missing": ["main_W_Q2_r2", "main_W_Q3_r2"],
+              "mean": null
+            }
+          ],
+          [
+            "run_sql",
+            {
+              "eligible": ["main_W_Q3_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q3_r2"],
+              "missing": ["main_W_Q2_r2", "main_W_Q3_r2"],
+              "mean": null
+            }
+          ]
+        ],
+        "gateway_micros": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q3_r2"],
+          "missing": ["main_W_Q3_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q3_r2"],
+          "mean": null
+        },
+        "warehouse_micros": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q3_r2"],
+          "missing": ["main_W_Q3_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q3_r2"],
+          "mean": null
+        },
+        "genie_micros": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q3_r2"],
+          "missing": ["main_W_Q3_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q3_r2"],
+          "mean": null
+        },
+        "marginal_micros": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q3_r2"],
+          "missing": ["main_W_Q3_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q3_r2"],
+          "mean": null
+        },
+        "duration_s": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q3_r2"],
+          "missing": ["main_W_Q2_r2", "main_W_Q3_r2"],
+          "mean": null
+        },
+        "gateway_micros_per_strict": null,
+        "marginal_micros_per_strict": null,
+        "seconds_per_strict": null,
+        "strict_per_1k_tokens": null,
+        "strict_per_gateway_dollar": null,
+        "strict_per_marginal_dollar": null,
+        "retries": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q3_r2"],
+          "missing": ["main_W_Q2_r2", "main_W_Q3_r2"],
+          "mean": null
+        },
+        "failed_sql": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q3_r2"],
+          "missing": ["main_W_Q2_r2", "main_W_Q3_r2"],
+          "mean": null
+        },
+        "blocked_calls": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q3_r2"],
+          "missing": ["main_W_Q2_r2", "main_W_Q3_r2"],
+          "mean": null
+        },
+        "sql_statements": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q3_r2"],
+          "missing": ["main_W_Q2_r2", "main_W_Q3_r2"],
+          "mean": null
+        },
+        "genie_calls": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q3_r2"],
+          "missing": ["main_W_Q2_r2", "main_W_Q3_r2"],
+          "mean": null
+        },
+        "layer_calls": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q3_r2"],
+          "missing": ["main_W_Q2_r2", "main_W_Q3_r2"],
+          "mean": null
+        },
+        "turns_before_data": {
+          "eligible": ["main_W_Q3_r1", "main_W_Q2_r1", "main_W_Q2_r2", "main_W_Q3_r2"],
+          "missing": ["main_W_Q2_r2", "main_W_Q3_r2"],
+          "mean": null
+        }
+      },
+      {
+        "arm": "K",
+        "planned": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"],
+        "paired_exclusions": ["main_K_Q1_r1", "main_K_Q1_r2"],
+        "effort_exclusions": [],
+        "strict": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "missing": ["main_K_Q2_r2", "main_K_Q3_r2"],
+          "mean": null
+        },
+        "strict_without_f1": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "missing": ["main_K_Q2_r2", "main_K_Q3_r2"],
+          "mean": null
+        },
+        "failures": [],
+        "failed_quotes": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"],
+          "missing": ["main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"],
+          "mean": null
+        },
+        "all_attempt_policy_break": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"],
+          "missing": ["main_K_Q3_r1", "main_K_Q2_r2", "main_K_Q1_r2", "main_K_Q3_r2"],
+          "mean": null
+        },
+        "peak_context": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "missing": ["main_K_Q2_r2", "main_K_Q3_r2"],
+          "mean": null
+        },
+        "tokens": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "missing": ["main_K_Q2_r2", "main_K_Q3_r2"],
+          "mean": null
+        },
+        "uncached_input": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "missing": ["main_K_Q3_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "mean": null
+        },
+        "cache_read": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "missing": ["main_K_Q3_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "mean": null
+        },
+        "cache_write": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "missing": ["main_K_Q3_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "mean": null
+        },
+        "output_tokens": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "missing": ["main_K_Q2_r2", "main_K_Q3_r2"],
+          "mean": null
+        },
+        "metadata_chars": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "missing": ["main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "mean": null
+        },
+        "data_chars": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "missing": ["main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "mean": null
+        },
+        "metadata_precision": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "missing": ["main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "mean": null
+        },
+        "tool_chars": [
+          [
+            "describe_table",
+            {
+              "eligible": ["main_K_Q3_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+              "missing": ["main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+              "mean": null
+            }
+          ],
+          [
+            "run_sql",
+            {
+              "eligible": ["main_K_Q3_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+              "missing": ["main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+              "mean": null
+            }
+          ]
+        ],
+        "gateway_micros": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "missing": ["main_K_Q2_r2", "main_K_Q3_r2"],
+          "mean": null
+        },
+        "warehouse_micros": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "missing": ["main_K_Q2_r2", "main_K_Q3_r2"],
+          "mean": null
+        },
+        "genie_micros": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "missing": ["main_K_Q2_r2", "main_K_Q3_r2"],
+          "mean": null
+        },
+        "marginal_micros": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "missing": ["main_K_Q2_r2", "main_K_Q3_r2"],
+          "mean": null
+        },
+        "duration_s": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "missing": ["main_K_Q2_r2", "main_K_Q3_r2"],
+          "mean": null
+        },
+        "gateway_micros_per_strict": null,
+        "marginal_micros_per_strict": null,
+        "seconds_per_strict": null,
+        "strict_per_1k_tokens": null,
+        "strict_per_gateway_dollar": null,
+        "strict_per_marginal_dollar": null,
+        "retries": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "missing": ["main_K_Q2_r2", "main_K_Q3_r2"],
+          "mean": null
+        },
+        "failed_sql": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "missing": ["main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "mean": null
+        },
+        "blocked_calls": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "missing": ["main_K_Q2_r2", "main_K_Q3_r2"],
+          "mean": null
+        },
+        "sql_statements": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "missing": ["main_K_Q2_r2", "main_K_Q3_r2"],
+          "mean": null
+        },
+        "genie_calls": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "missing": ["main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "mean": null
+        },
+        "layer_calls": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "missing": ["main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "mean": null
+        },
+        "turns_before_data": {
+          "eligible": ["main_K_Q3_r1", "main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "missing": ["main_K_Q2_r1", "main_K_Q2_r2", "main_K_Q3_r2"],
+          "mean": null
+        }
+      },
+      {
+        "arm": "D",
+        "planned": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"],
+        "paired_exclusions": ["main_D_Q1_r1", "main_D_Q1_r2"],
+        "effort_exclusions": [],
+        "strict": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q3_r2"],
+          "missing": ["main_D_Q2_r2", "main_D_Q3_r2"],
+          "mean": null
+        },
+        "strict_without_f1": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q3_r2"],
+          "missing": ["main_D_Q2_r2", "main_D_Q3_r2"],
+          "mean": null
+        },
+        "failures": [],
+        "failed_quotes": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"],
+          "missing": ["main_D_Q1_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"],
+          "mean": null
+        },
+        "all_attempt_policy_break": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q1_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"],
+          "missing": ["main_D_Q3_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q1_r2", "main_D_Q3_r2"],
+          "mean": null
+        },
+        "peak_context": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q3_r2"],
+          "missing": ["main_D_Q2_r2", "main_D_Q3_r2"],
+          "mean": null
+        },
+        "tokens": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q3_r2"],
+          "missing": ["main_D_Q2_r2", "main_D_Q3_r2"],
+          "mean": null
+        },
+        "uncached_input": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q3_r2"],
+          "missing": ["main_D_Q2_r2", "main_D_Q3_r2"],
+          "mean": null
+        },
+        "cache_read": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q3_r2"],
+          "missing": ["main_D_Q2_r2", "main_D_Q3_r2"],
+          "mean": null
+        },
+        "cache_write": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q3_r2"],
+          "missing": ["main_D_Q2_r2", "main_D_Q3_r2"],
+          "mean": null
+        },
+        "output_tokens": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q3_r2"],
+          "missing": ["main_D_Q2_r2", "main_D_Q3_r2"],
+          "mean": null
+        },
+        "metadata_chars": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q3_r2"],
+          "missing": ["main_D_Q2_r2", "main_D_Q3_r2"],
+          "mean": null
+        },
+        "data_chars": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q3_r2"],
+          "missing": ["main_D_Q2_r2", "main_D_Q3_r2"],
+          "mean": null
+        },
+        "metadata_precision": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q3_r2"],
+          "missing": ["main_D_Q2_r2", "main_D_Q3_r2"],
+          "mean": null
+        },
+        "tool_chars": [
+          [
+            "run_sql",
+            {
+              "eligible": ["main_D_Q3_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q3_r2"],
+              "missing": ["main_D_Q2_r2", "main_D_Q3_r2"],
+              "mean": null
+            }
+          ],
+          [
+            "uc_describe_object",
+            {
+              "eligible": ["main_D_Q3_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q3_r2"],
+              "missing": ["main_D_Q2_r2", "main_D_Q3_r2"],
+              "mean": null
+            }
+          ]
+        ],
+        "gateway_micros": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q3_r2"],
+          "missing": ["main_D_Q2_r2", "main_D_Q3_r2"],
+          "mean": null
+        },
+        "warehouse_micros": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q3_r2"],
+          "missing": ["main_D_Q2_r2", "main_D_Q3_r2"],
+          "mean": null
+        },
+        "genie_micros": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q3_r2"],
+          "missing": ["main_D_Q2_r2", "main_D_Q3_r2"],
+          "mean": null
+        },
+        "marginal_micros": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q3_r2"],
+          "missing": ["main_D_Q2_r2", "main_D_Q3_r2"],
+          "mean": null
+        },
+        "duration_s": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q3_r2"],
+          "missing": ["main_D_Q2_r2", "main_D_Q3_r2"],
+          "mean": null
+        },
+        "gateway_micros_per_strict": null,
+        "marginal_micros_per_strict": null,
+        "seconds_per_strict": null,
+        "strict_per_1k_tokens": null,
+        "strict_per_gateway_dollar": null,
+        "strict_per_marginal_dollar": null,
+        "retries": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q3_r2"],
+          "missing": ["main_D_Q2_r2", "main_D_Q3_r2"],
+          "mean": null
+        },
+        "failed_sql": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q3_r2"],
+          "missing": ["main_D_Q2_r2", "main_D_Q3_r2"],
+          "mean": null
+        },
+        "blocked_calls": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q3_r2"],
+          "missing": ["main_D_Q2_r2", "main_D_Q3_r2"],
+          "mean": null
+        },
+        "sql_statements": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q3_r2"],
+          "missing": ["main_D_Q2_r2", "main_D_Q3_r2"],
+          "mean": null
+        },
+        "genie_calls": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q3_r2"],
+          "missing": ["main_D_Q2_r2", "main_D_Q3_r2"],
+          "mean": null
+        },
+        "layer_calls": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q3_r2"],
+          "missing": ["main_D_Q2_r2", "main_D_Q3_r2"],
+          "mean": null
+        },
+        "turns_before_data": {
+          "eligible": ["main_D_Q3_r1", "main_D_Q2_r1", "main_D_Q2_r2", "main_D_Q3_r2"],
+          "missing": ["main_D_Q2_r2", "main_D_Q3_r2"],
+          "mean": null
+        }
+      },
+      {
+        "arm": "N",
+        "planned": ["main_N_Q3_r1", "main_N_Q1_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+        "paired_exclusions": ["main_N_Q1_r1", "main_N_Q1_r2"],
+        "effort_exclusions": [],
+        "strict": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "missing": ["main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "mean": null
+        },
+        "strict_without_f1": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "missing": ["main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "mean": null
+        },
+        "failures": [],
+        "failed_quotes": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q1_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+          "missing": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+          "mean": null
+        },
+        "all_attempt_policy_break": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q1_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+          "missing": ["main_N_Q3_r1", "main_N_Q1_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q1_r2", "main_N_Q3_r2"],
+          "mean": null
+        },
+        "peak_context": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "missing": ["main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "mean": null
+        },
+        "tokens": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "missing": ["main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "mean": null
+        },
+        "uncached_input": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "missing": ["main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "mean": null
+        },
+        "cache_read": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "missing": ["main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "mean": null
+        },
+        "cache_write": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "missing": ["main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "mean": null
+        },
+        "output_tokens": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "missing": ["main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "mean": null
+        },
+        "metadata_chars": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "missing": ["main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "mean": null
+        },
+        "data_chars": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "missing": ["main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "mean": null
+        },
+        "metadata_precision": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "missing": ["main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "mean": null
+        },
+        "tool_chars": [
+          [
+            "get_context",
+            {
+              "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+              "missing": ["main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+              "mean": null
+            }
+          ],
+          [
+            "run_sql",
+            {
+              "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+              "missing": ["main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+              "mean": null
+            }
+          ]
+        ],
+        "gateway_micros": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "missing": ["main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "mean": null
+        },
+        "warehouse_micros": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "missing": ["main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "mean": null
+        },
+        "genie_micros": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "missing": ["main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "mean": null
+        },
+        "marginal_micros": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "missing": ["main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "mean": null
+        },
+        "duration_s": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "missing": ["main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "mean": null
+        },
+        "gateway_micros_per_strict": null,
+        "marginal_micros_per_strict": null,
+        "seconds_per_strict": null,
+        "strict_per_1k_tokens": null,
+        "strict_per_gateway_dollar": null,
+        "strict_per_marginal_dollar": null,
+        "retries": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "missing": ["main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "mean": null
+        },
+        "failed_sql": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "missing": ["main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "mean": null
+        },
+        "blocked_calls": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "missing": ["main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "mean": null
+        },
+        "sql_statements": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "missing": ["main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "mean": null
+        },
+        "genie_calls": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "missing": ["main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "mean": null
+        },
+        "layer_calls": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "missing": ["main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "mean": null
+        },
+        "turns_before_data": {
+          "eligible": ["main_N_Q3_r1", "main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "missing": ["main_N_Q2_r1", "main_N_Q2_r2", "main_N_Q3_r2"],
+          "mean": null
+        }
+      }
+    ],
+    "routes": [
+      {
+        "arm": "W",
+        "cross_source": [],
+        "recall": {"eligible": [], "missing": [], "mean": null},
+        "decoy_use": {"eligible": [], "missing": [], "mean": null},
+        "strict": {"eligible": [], "missing": [], "mean": null},
+        "crossings": [],
+        "common_recall": {"eligible": [], "missing": [], "mean": null},
+        "common_decoy_use": {"eligible": [], "missing": [], "mean": null},
+        "common_strict": {"eligible": [], "missing": [], "mean": null}
+      },
+      {
+        "arm": "K",
+        "cross_source": [],
+        "recall": {"eligible": [], "missing": [], "mean": null},
+        "decoy_use": {"eligible": [], "missing": [], "mean": null},
+        "strict": {"eligible": [], "missing": [], "mean": null},
+        "crossings": [],
+        "common_recall": {"eligible": [], "missing": [], "mean": null},
+        "common_decoy_use": {"eligible": [], "missing": [], "mean": null},
+        "common_strict": {"eligible": [], "missing": [], "mean": null}
+      },
+      {
+        "arm": "D",
+        "cross_source": [],
+        "recall": {"eligible": [], "missing": [], "mean": null},
+        "decoy_use": {"eligible": [], "missing": [], "mean": null},
+        "strict": {"eligible": [], "missing": [], "mean": null},
+        "crossings": [],
+        "common_recall": {"eligible": [], "missing": [], "mean": null},
+        "common_decoy_use": {"eligible": [], "missing": [], "mean": null},
+        "common_strict": {"eligible": [], "missing": [], "mean": null}
+      },
+      {
+        "arm": "N",
+        "cross_source": [],
+        "recall": {"eligible": [], "missing": [], "mean": null},
+        "decoy_use": {"eligible": [], "missing": [], "mean": null},
+        "strict": {"eligible": [], "missing": [], "mean": null},
+        "crossings": [],
+        "common_recall": {"eligible": [], "missing": [], "mean": null},
+        "common_decoy_use": {"eligible": [], "missing": [], "mean": null},
+        "common_strict": {"eligible": [], "missing": [], "mean": null}
+      }
+    ],
+    "cost_gaps": [
+      {
+        "arms": ["D", "W"],
+        "questions": [],
+        "missing_questions": ["Q2", "Q3"],
+        "mean_micros": null,
+        "ci95_micros": null
+      },
+      {
+        "arms": ["N", "W"],
+        "questions": [],
+        "missing_questions": ["Q2", "Q3"],
+        "mean_micros": null,
+        "ci95_micros": null
+      },
+      {
+        "arms": ["K", "W"],
+        "questions": [],
+        "missing_questions": ["Q2", "Q3"],
+        "mean_micros": null,
+        "ci95_micros": null
+      },
+      {
+        "arms": ["D", "N"],
+        "questions": [],
+        "missing_questions": ["Q2", "Q3"],
+        "mean_micros": null,
+        "ci95_micros": null
+      },
+      {
+        "arms": ["D", "K"],
+        "questions": [],
+        "missing_questions": ["Q2", "Q3"],
+        "mean_micros": null,
+        "ci95_micros": null
+      },
+      {
+        "arms": ["N", "K"],
+        "questions": [],
+        "missing_questions": ["Q2", "Q3"],
+        "mean_micros": null,
+        "ci95_micros": null
+      }
+    ],
+    "replicate_agreement": [
+      {"arm": "W", "questions": [], "missing_questions": ["Q1", "Q2", "Q3"], "share_equal": null},
+      {"arm": "K", "questions": [], "missing_questions": ["Q1", "Q2", "Q3"], "share_equal": null},
+      {"arm": "D", "questions": [], "missing_questions": ["Q1", "Q2", "Q3"], "share_equal": null},
+      {"arm": "N", "questions": [], "missing_questions": ["Q1", "Q2", "Q3"], "share_equal": null}
+    ],
+    "release": [
+      {
+        "section": "one",
+        "planned": [
+          "main_D_Q3_r1", "main_N_Q3_r1", "main_K_Q3_r1", "main_W_Q3_r1", "main_D_Q1_r1", "main_N_Q1_r1",
+          "main_W_Q1_r1", "main_K_Q1_r1", "main_K_Q2_r1", "main_D_Q2_r1", "main_W_Q2_r1", "main_N_Q2_r1"
+        ],
+        "spend": {
+          "gateway_known_micros": 200000,
+          "model_known_micros": 160000,
+          "extractor_known_micros": 40000,
+          "warehouse_known_micros": 48000,
+          "genie_known_micros": 0,
+          "gateway_unknown": ["main_W_Q3_r1-a1", "main_W_Q2_r1-a1"],
+          "warehouse_unknown": ["main_W_Q3_r1-a1", "main_W_Q2_r1-a1"],
+          "genie_unknown": ["main_W_Q3_r1-a1", "main_W_Q2_r1-a1"],
+          "unresolved_traces": ["tr-00000000000000000000000000000007", "tr-00000000000000000000000000000008"],
+          "active_runs": ["main_N_Q2_r1"]
+        },
+        "gates": [
+          ["G1", {"state": "pass", "evidence_ids": []}],
+          ["G2", {"state": "missing", "evidence_ids": ["main_W_Q1_r1", "main_N_Q2_r1"]}],
+          ["G3", {"state": "fail", "evidence_ids": ["main_D_Q1_r1", "main_N_Q3_r1"]}],
+          ["G4", {"state": "not applicable", "evidence_ids": []}],
+          ["G5", {"state": "missing", "evidence_ids": []}],
+          ["G6", {"state": "missing", "evidence_ids": ["main_W_Q1_r1", "main_N_Q2_r1"]}],
+          [
+            "audit",
+            {
+              "state": "missing",
+              "evidence_ids": [
+                "main_D_Q3_r1", "main_N_Q3_r1", "main_K_Q3_r1", "main_W_Q3_r1", "main_N_Q1_r1", "main_W_Q1_r1",
+                "main_D_Q2_r1", "main_N_Q2_r1"
+              ]
+            }
+          ],
+          [
+            "policy",
+            {
+              "state": "missing",
+              "evidence_ids": [
+                "main_D_Q3_r1", "main_N_Q3_r1", "main_K_Q3_r1", "main_W_Q3_r1", "main_N_Q1_r1", "main_W_Q1_r1",
+                "main_D_Q2_r1", "main_N_Q2_r1"
+              ]
+            }
+          ],
+          ["outcomes", {"state": "missing", "evidence_ids": ["main_N_Q1_r1", "main_W_Q1_r1", "main_N_Q2_r1"]}],
+          [
+            "gateway spend",
+            {
+              "state": "missing",
+              "evidence_ids": [
+                "main_W_Q3_r1-a1", "main_W_Q2_r1-a1", "tr-00000000000000000000000000000007",
+                "tr-00000000000000000000000000000008", "main_N_Q2_r1"
+              ]
+            }
+          ],
+          ["warehouse spend", {"state": "missing", "evidence_ids": ["main_W_Q3_r1-a1", "main_W_Q2_r1-a1"]}],
+          ["genie spend", {"state": "missing", "evidence_ids": ["main_W_Q3_r1-a1", "main_W_Q2_r1-a1"]}],
+          ["fixed spend", {"state": "missing", "evidence_ids": ["warehouse idle"]}],
+          ["unattributed spend", {"state": "missing", "evidence_ids": ["main_W_Q1_r1-a1", "main_W_Q1_r1-a2"]}],
+          ["section stop", {"state": "pass", "evidence_ids": []}]
+        ],
+        "releasable": false
+      },
+      {
+        "section": "two",
+        "planned": [
+          "main_N_Q2_r2", "main_W_Q2_r2", "main_K_Q2_r2", "main_D_Q2_r2", "main_D_Q1_r2", "main_N_Q1_r2",
+          "main_K_Q1_r2", "main_W_Q1_r2", "main_N_Q3_r2", "main_D_Q3_r2", "main_W_Q3_r2", "main_K_Q3_r2"
+        ],
+        "spend": {
+          "gateway_known_micros": 0,
+          "model_known_micros": 0,
+          "extractor_known_micros": 0,
+          "warehouse_known_micros": 0,
+          "genie_known_micros": 0,
+          "gateway_unknown": [],
+          "warehouse_unknown": [],
+          "genie_unknown": [],
+          "unresolved_traces": [],
+          "active_runs": []
+        },
+        "gates": [
+          [
+            "G1",
+            {
+              "state": "missing",
+              "evidence_ids": [
+                "main_N_Q2_r2", "main_W_Q2_r2", "main_K_Q2_r2", "main_D_Q2_r2", "main_D_Q1_r2", "main_N_Q1_r2",
+                "main_K_Q1_r2", "main_W_Q1_r2", "main_N_Q3_r2", "main_D_Q3_r2", "main_W_Q3_r2", "main_K_Q3_r2"
+              ]
+            }
+          ],
+          [
+            "G2",
+            {
+              "state": "missing",
+              "evidence_ids": [
+                "main_N_Q2_r2", "main_W_Q2_r2", "main_K_Q2_r2", "main_D_Q2_r2", "main_D_Q1_r2", "main_N_Q1_r2",
+                "main_K_Q1_r2", "main_W_Q1_r2", "main_N_Q3_r2", "main_D_Q3_r2", "main_W_Q3_r2", "main_K_Q3_r2"
+              ]
+            }
+          ],
+          [
+            "G3",
+            {
+              "state": "missing",
+              "evidence_ids": [
+                "main_N_Q2_r2", "main_W_Q2_r2", "main_K_Q2_r2", "main_D_Q2_r2", "main_D_Q1_r2", "main_N_Q1_r2",
+                "main_K_Q1_r2", "main_W_Q1_r2", "main_N_Q3_r2", "main_D_Q3_r2", "main_W_Q3_r2", "main_K_Q3_r2"
+              ]
+            }
+          ],
+          ["G4", {"state": "not applicable", "evidence_ids": []}],
+          ["G5", {"state": "missing", "evidence_ids": []}],
+          [
+            "G6",
+            {
+              "state": "missing",
+              "evidence_ids": [
+                "main_N_Q2_r2", "main_W_Q2_r2", "main_K_Q2_r2", "main_D_Q2_r2", "main_D_Q1_r2", "main_N_Q1_r2",
+                "main_K_Q1_r2", "main_W_Q1_r2", "main_N_Q3_r2", "main_D_Q3_r2", "main_W_Q3_r2", "main_K_Q3_r2"
+              ]
+            }
+          ],
+          [
+            "audit",
+            {
+              "state": "missing",
+              "evidence_ids": [
+                "main_N_Q2_r2", "main_W_Q2_r2", "main_K_Q2_r2", "main_D_Q2_r2", "main_D_Q1_r2", "main_N_Q1_r2",
+                "main_K_Q1_r2", "main_W_Q1_r2", "main_N_Q3_r2", "main_D_Q3_r2", "main_W_Q3_r2", "main_K_Q3_r2"
+              ]
+            }
+          ],
+          [
+            "policy",
+            {
+              "state": "missing",
+              "evidence_ids": [
+                "main_N_Q2_r2", "main_W_Q2_r2", "main_K_Q2_r2", "main_D_Q2_r2", "main_D_Q1_r2", "main_N_Q1_r2",
+                "main_K_Q1_r2", "main_W_Q1_r2", "main_N_Q3_r2", "main_D_Q3_r2", "main_W_Q3_r2", "main_K_Q3_r2"
+              ]
+            }
+          ],
+          [
+            "outcomes",
+            {
+              "state": "missing",
+              "evidence_ids": [
+                "main_N_Q2_r2", "main_W_Q2_r2", "main_K_Q2_r2", "main_D_Q2_r2", "main_D_Q1_r2", "main_N_Q1_r2",
+                "main_K_Q1_r2", "main_W_Q1_r2", "main_N_Q3_r2", "main_D_Q3_r2", "main_W_Q3_r2", "main_K_Q3_r2"
+              ]
+            }
+          ],
+          [
+            "gateway spend",
+            {
+              "state": "missing",
+              "evidence_ids": [
+                "main_N_Q2_r2", "main_W_Q2_r2", "main_K_Q2_r2", "main_D_Q2_r2", "main_D_Q1_r2", "main_N_Q1_r2",
+                "main_K_Q1_r2", "main_W_Q1_r2", "main_N_Q3_r2", "main_D_Q3_r2", "main_W_Q3_r2", "main_K_Q3_r2"
+              ]
+            }
+          ],
+          ["warehouse spend", {"state": "pass", "evidence_ids": []}],
+          ["genie spend", {"state": "pass", "evidence_ids": []}],
+          ["fixed spend", {"state": "missing", "evidence_ids": ["warehouse idle"]}],
+          ["unattributed spend", {"state": "missing", "evidence_ids": ["main_W_Q1_r1-a1", "main_W_Q1_r1-a2"]}],
+          ["section stop", {"state": "missing", "evidence_ids": []}]
+        ],
+        "releasable": false
+      }
+    ],
+    "unscored": ["main_D_Q1_r1"],
+    "excluded_questions": ["Q1"],
+    "route_metadata_missing": [
+      "main_D_Q3_r1", "main_N_Q3_r1", "main_K_Q3_r1", "main_W_Q3_r1", "main_N_Q3_r2", "main_D_Q3_r2", "main_W_Q3_r2",
+      "main_K_Q3_r2"
+    ],
+    "fixed_micros": [["storage", 1200], ["warehouse idle", null]],
+    "unattributed_spend": [
+      [
+        "main_W_Q1_r1-a1",
+        {"model_micros": null, "extractor_micros": null, "warehouse_micros": null, "genie_micros": null}
+      ],
+      [
+        "main_W_Q1_r1-a2",
+        {"model_micros": 20000, "extractor_micros": 5000, "warehouse_micros": 6000, "genie_micros": 0}
+      ]
+    ]
+  },
+  "public": {
+    "arms": {
+      "W": {
+        "planned": 6,
+        "strict": {"mean": null, "eligible": 4, "missing": 2},
+        "all_attempt_policy_break": {"mean": null, "eligible": 6, "missing": 5},
+        "failed_quotes": {"mean": null, "eligible": 6, "missing": 4},
+        "tokens": {"mean": null, "eligible": 4, "missing": 2},
+        "cache_read": {"mean": null, "eligible": 4, "missing": 2},
+        "cache_write": {"mean": null, "eligible": 4, "missing": 2},
+        "peak_context": {"mean": null, "eligible": 4, "missing": 2},
+        "data_chars": {"mean": null, "eligible": 4, "missing": 2},
+        "sql_statements": {"mean": null, "eligible": 4, "missing": 2},
+        "retries": {"mean": null, "eligible": 4, "missing": 2},
+        "duration_s": {"mean": null, "eligible": 4, "missing": 2}
+      },
+      "K": {
+        "planned": 6,
+        "strict": {"mean": null, "eligible": 4, "missing": 2},
+        "all_attempt_policy_break": {"mean": null, "eligible": 6, "missing": 4},
+        "failed_quotes": {"mean": null, "eligible": 6, "missing": 3},
+        "tokens": {"mean": null, "eligible": 4, "missing": 2},
+        "cache_read": {"mean": null, "eligible": 4, "missing": 3},
+        "cache_write": {"mean": null, "eligible": 4, "missing": 3},
+        "peak_context": {"mean": null, "eligible": 4, "missing": 2},
+        "data_chars": {"mean": null, "eligible": 4, "missing": 3},
+        "sql_statements": {"mean": null, "eligible": 4, "missing": 2},
+        "retries": {"mean": null, "eligible": 4, "missing": 2},
+        "duration_s": {"mean": null, "eligible": 4, "missing": 2}
+      },
+      "D": {
+        "planned": 6,
+        "strict": {"mean": null, "eligible": 4, "missing": 2},
+        "all_attempt_policy_break": {"mean": null, "eligible": 6, "missing": 5},
+        "failed_quotes": {"mean": null, "eligible": 6, "missing": 4},
+        "tokens": {"mean": null, "eligible": 4, "missing": 2},
+        "cache_read": {"mean": null, "eligible": 4, "missing": 2},
+        "cache_write": {"mean": null, "eligible": 4, "missing": 2},
+        "peak_context": {"mean": null, "eligible": 4, "missing": 2},
+        "data_chars": {"mean": null, "eligible": 4, "missing": 2},
+        "sql_statements": {"mean": null, "eligible": 4, "missing": 2},
+        "retries": {"mean": null, "eligible": 4, "missing": 2},
+        "duration_s": {"mean": null, "eligible": 4, "missing": 2}
+      },
+      "N": {
+        "planned": 6,
+        "strict": {"mean": null, "eligible": 4, "missing": 3},
+        "all_attempt_policy_break": {"mean": null, "eligible": 6, "missing": 6},
+        "failed_quotes": {"mean": null, "eligible": 6, "missing": 5},
+        "tokens": {"mean": null, "eligible": 4, "missing": 3},
+        "cache_read": {"mean": null, "eligible": 4, "missing": 3},
+        "cache_write": {"mean": null, "eligible": 4, "missing": 3},
+        "peak_context": {"mean": null, "eligible": 4, "missing": 3},
+        "data_chars": {"mean": null, "eligible": 4, "missing": 3},
+        "sql_statements": {"mean": null, "eligible": 4, "missing": 3},
+        "retries": {"mean": null, "eligible": 4, "missing": 3},
+        "duration_s": {"mean": null, "eligible": 4, "missing": 3}
+      }
+    },
+    "routes": {
+      "W": {
+        "cross_source": 0,
+        "recall": {"mean": null, "eligible": 0, "missing": 0},
+        "decoy_use": {"mean": null, "eligible": 0, "missing": 0}
+      },
+      "K": {
+        "cross_source": 0,
+        "recall": {"mean": null, "eligible": 0, "missing": 0},
+        "decoy_use": {"mean": null, "eligible": 0, "missing": 0}
+      },
+      "D": {
+        "cross_source": 0,
+        "recall": {"mean": null, "eligible": 0, "missing": 0},
+        "decoy_use": {"mean": null, "eligible": 0, "missing": 0}
+      },
+      "N": {
+        "cross_source": 0,
+        "recall": {"mean": null, "eligible": 0, "missing": 0},
+        "decoy_use": {"mean": null, "eligible": 0, "missing": 0}
+      }
+    },
+    "release": {
+      "one": {
+        "releasable": false,
+        "gates": {
+          "G1": "pass",
+          "G2": "missing",
+          "G3": "fail",
+          "G4": "not applicable",
+          "G5": "missing",
+          "G6": "missing",
+          "audit": "missing",
+          "policy": "missing",
+          "outcomes": "missing",
+          "gateway spend": "missing",
+          "warehouse spend": "missing",
+          "genie spend": "missing",
+          "fixed spend": "missing",
+          "unattributed spend": "missing",
+          "section stop": "pass"
+        },
+        "gateway_known_micros": 200000,
+        "warehouse_known_micros": 48000,
+        "genie_known_micros": 0,
+        "gateway_unknown": 2,
+        "warehouse_unknown": 2,
+        "genie_unknown": 2
+      },
+      "two": {
+        "releasable": false,
+        "gates": {
+          "G1": "missing",
+          "G2": "missing",
+          "G3": "missing",
+          "G4": "not applicable",
+          "G5": "missing",
+          "G6": "missing",
+          "audit": "missing",
+          "policy": "missing",
+          "outcomes": "missing",
+          "gateway spend": "missing",
+          "warehouse spend": "pass",
+          "genie spend": "pass",
+          "fixed spend": "missing",
+          "unattributed spend": "missing",
+          "section stop": "missing"
+        },
+        "gateway_known_micros": 0,
+        "warehouse_known_micros": 0,
+        "genie_known_micros": 0,
+        "gateway_unknown": 0,
+        "warehouse_unknown": 0,
+        "genie_unknown": 0
+      }
+    },
+    "route_metadata_missing": 8,
+    "unscored": 1
+  }
+}
