@@ -431,7 +431,7 @@ The freeze and verify steps agree on these values. No earlier slice was availabl
 | Task | T-shirt size | % complete | Old ID | What | Status | Depends on |
 | --- | --- | ---: | --- | --- | --- | --- |
 | 5.1 | M | 100% | 4A | Check who owns a catalog, connection or credential before replacing it | Complete | 0.2 |
-| 5.2 | M | 90% | 4B | Check who owns a domain or Genie space before updating it | In review | 0.2 |
+| 5.2 | M | 80% | 4B | Check who owns a domain or Genie space before updating it | In progress. Review found two live scripts that change objects before the check can refuse. | 0.2 |
 | 5.3 | S | 0% | 4C | Make the smoke test teardown safe | Pending | 0.2 |
 | 5.4 | S | 0% | 4D | Save each Fabric secret as soon as it is issued | Pending | 0.2 |
 | 5.5 | XS | 0% | 4E | Correct the role in the virtual graph instructions | Pending | None |
