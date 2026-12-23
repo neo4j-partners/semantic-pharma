@@ -36,16 +36,16 @@ Task IDs stay stable for existing references. The stage headings give the order 
 - **% complete:** A task at 0% has not started, and 10% means that work has begun. It reaches 90% when it is built and in review, and 100% when it is merged. Supporting tasks can start above 0%, because some of their behavior already existed.
 - **Stage figures:** The size column counts the tasks of each size. The percentage is the average of those tasks, weighted by size. XS counts as 1, S as 3 and M as 4. [Remove the old assumptions](#remove-the-old-assumptions) and the supporting tasks have their own tables and are left out of these figures.
 
-| Milestone | Deliverable | T-shirt size | % complete | Starts after | Status |
-| --- | --- | --- | ---: | --- | --- |
-| [0. Capture current behavior](#stage-0-capture-current-behavior) | Recorded results and a repeatable test for every arm selection | 1 XS, 3 S, 2 M | 80% | Ready now | In progress |
-| [1. Agree on interfaces](#stage-1-contracts-and-clients) | Shared types, test doubles and tests for each boundary. The benchmark interfaces come first. | 7 M | 0% | Baseline recorded | Pending |
-| [2A. Run selected arms offline](#2a-run-selected-arms-offline) | One command takes W, K or both through scoring and replay. A new test arm runs alone. | 2 S, 6 M | 0% | Benchmark interfaces ready in 2.0 | Pending |
-| [2B. Add the D, N and G arms](#2b-add-the-d-n-and-g-arms) | Each arm runs alone or beside the others with today's checks | 5 M | 0% | 2A passes | Pending |
-| [2C. Connect both platforms](#2c-connect-both-platforms) | Databricks and Snowflake pass the same offline tests | 1 S, 3 M | 0% | 2B and 1.3a | Pending |
-| [3. Knowledge and deployment](#stage-3-knowledge-and-deployment) | Independent builds and verified releases for each selected target | 19 M | 0% | 2B and the relevant interfaces. Can overlap 2C. | Pending |
-| [4. Live execution](#stage-4-live-execution) | Readiness, recovery and cost checks pass in simulation. The plan has no paid run. | 4 M | 0% | Selected client and release available for integration | Pending |
-| [5. Cleanup](#stage-5-cleanup) | Installed commands work and reports match the baseline | 1 XS, 3 S, 11 M | 0% | Replacement passes offline for the affected path | Pending |
+| Milestone | T-shirt size | % complete | Deliverable | Starts after | Status |
+| --- | --- | ---: | --- | --- | --- |
+| [0. Capture current behavior](#stage-0-capture-current-behavior) | 1 XS, 3 S, 2 M | 98% | Recorded results and a repeatable test for every arm selection | Ready now | In progress |
+| [1. Agree on interfaces](#stage-1-contracts-and-clients) | 7 M | 3% | Shared types, test doubles and tests for each boundary. The benchmark interfaces come first. | Baseline recorded | In progress |
+| [2A. Run selected arms offline](#2a-run-selected-arms-offline) | 2 S, 6 M | 0% | One command takes W, K or both through scoring and replay. A new test arm runs alone. | Benchmark interfaces ready in 2.0 | Pending |
+| [2B. Add the D, N and G arms](#2b-add-the-d-n-and-g-arms) | 5 M | 0% | Each arm runs alone or beside the others with today's checks | 2A passes | Pending |
+| [2C. Connect both platforms](#2c-connect-both-platforms) | 1 S, 3 M | 0% | Databricks and Snowflake pass the same offline tests | 2B and 1.3a | Pending |
+| [3. Knowledge and deployment](#stage-3-knowledge-and-deployment) | 19 M | 0% | Independent builds and verified releases for each selected target | 2B and the relevant interfaces. Can overlap 2C. | Pending |
+| [4. Live execution](#stage-4-live-execution) | 4 M | 0% | Readiness, recovery and cost checks pass in simulation. The plan has no paid run. | Selected client and release available for integration | Pending |
+| [5. Cleanup](#stage-5-cleanup) | 1 XS, 3 S, 11 M | 0% | Installed commands work and reports match the baseline | Replacement passes offline for the affected path | Pending |
 
 **Status as of 2026-12-22.** The [review of `9b10972f`](target-architecture.md#what-was-verified) checked all 126 platform and arm combinations. All 28 focused offline tests passed. The [proposed command](target-architecture.md#how-a-run-should-work) and new interfaces still need implementation. The [existing demo and live Q1 check](../runbooks/run-eval.md) stay available.
 
@@ -72,7 +72,7 @@ Task IDs stay stable for existing references. The stage headings give the order 
 | 0.14 | S | 100% | Create the annotated tag `azure-q1-baseline-v1` once 0.11 and 0.13 pass and the baseline is reviewed. Record the commit SHA, lockfile, configuration and evidence references. | A separate clean worktree resolves the same commit and runs the [offline Q1 rehearsal](#offline-q1-rehearsal). Keep live approval separate. |
 | 0.9 | M | 100% | Save the schedule, manifest digest, prompt and tool order, attempt records, costs and scores from current fixtures. Include a paused section. | A second run gives the same schedule and scores. A paused run resumes without repeating finished work. |
 | 0.10 | S | 100% | Turn the [selection check](target-architecture.md#what-was-verified) into an automated test. Try all 63 nonempty subsets of the six current arms on each warehouse. | Databricks accepts 31 subsets of W, K, D, N and G. Snowflake accepts 7 subsets of W, K and S. The other 88 combinations fail. Each valid schedule contains exactly the requested jobs. |
-| 3.1 | M | 10% | Save the complete report for recorded runs before editing reporting code. | The reviewer can compare every field, including missing scores, omitted comparisons and unknown costs. |
+| 3.1 | M | 90% | Save the complete report for recorded runs before editing reporting code. | The reviewer can compare every field, including missing scores, omitted comparisons and unknown costs. |
 
 **Status by task:**
 
@@ -127,22 +127,24 @@ The freeze and verify steps agree on these values. No earlier slice was availabl
 
 **Publish the benchmark interfaces first.** Stage 2A needs arm and warehouse definitions, public plans, builders, execution, evidence and history checks. Agree on the read-only checks before 2B. Review each remaining interface before its first implementation.
 
-| Interface and proposed path under `src/` | Owner | Shared test |
-| --- | --- | --- |
-| `ArmSpec` in `pharma_eval/contracts/arms.py` | Benchmark interface owner | One definition lists required warehouse capabilities, services, ordered tools, access rules and limits on parallel work. The planner, gateway and manifest accept the same IDs. An unregistered ID fails before setup. |
-| Warehouse registration in `pharma_eval/contracts/warehouses.py` | Platform interface owner | Declare capabilities and supported tools as data. Command setup binds clients, readiness and history checks. A compatible warehouse can reuse W and K without editing either arm. |
-| `Phase` and `Manifest` in `pharma_eval/cases/plan.py` | Planner owner | The same inputs and seed give the same schedule. A changed selection changes the manifest digest. A manifest in any other format version is rejected. |
-| `ArmBuilder` in `pharma_eval/agent/arms/base.py` | Agent owner | Each arm and role gets the right prompt, identity and ordered tools. A builder receives only the service clients its `ArmSpec` names. A request for any other client fails, including deployment clients and database drivers. Building the inputs makes no network call. |
-| `Execute` in `pharma_eval/bench/execution.py` | Runner owner | Each dispatch returns a receipt for the same attempt. An uncertain charge stops further work for reconciliation. |
-| Evidence records in `pharma_eval/contracts/evidence.py` | Evidence owner | Save identity, call order and statement IDs. Keep missing evidence distinct from a successful empty result. |
-| History checks in `pharma_eval/scoring/history/base.py` | Scoring owner | Check the whole schedule. Flag missing or ambiguous queries before publishing scores. |
-| `SqlBackend` in `pharma_clients/sql/backend.py` | SQL interface owner | Bind parameters separately. Limit three ordered rows to two and flag truncation. Distinguish empty results, timeouts and failures. Keep statement IDs when supplied. |
-| `CatalogReader` and `KnowledgeBundle` in `pharma_semantic/shared/` | Knowledge owner | One frozen catalog and set of curated definitions reproduce the same logical IDs. Ambiguous names and mixed input versions fail. |
-| `LayerArtifact` in `pharma_contracts/deployment.py` | Compiler owners | Each target identifies its own output, required inputs and supported tools. A compiled artifact alone cannot mark a target ready. |
-| `DeploymentTarget` in `pharma_infra/deploy/base.py` | Deployment owner | Plan offline, apply only the approved steps and verify each target. Check every plan against a strict schema and a fixed list of step types before any step runs. Reject cycles, unknown steps, unknown fields and missing prerequisites. |
-| Requirements and `VerifiedRelease` in `pharma_contracts/deployment.py` | Release owner | Record the target, environment, dataset and independently versioned artifacts. Reject incompatible inputs across targets. An unrelated artifact change leaves selected dependencies valid. |
-| `ReadinessCheck` in `pharma_eval/cli/readiness.py` | Runner owner | Use benchmark roles to check current state before execution and resume. A missing mask, denied read or timeout blocks dispatch even with a verified release. |
-| Shared ledger in `pharma_budget/ledger.py` | Budget owner | Setup and execution share one ledger. Track each billable operation once. An unresolved charge survives a restart and blocks both callers. |
+**Read these two figures per interface.** The size covers the design, fake and shared tests. The work belongs to the stage 1 tasks and to later tasks, so the stage figures leave it out.
+
+| Interface and proposed path under `src/` | T-shirt size | % complete | Owner | Shared test |
+| --- | --- | ---: | --- | --- |
+| `ArmSpec` in `pharma_eval/contracts/arms.py` | S | 10% | Benchmark interface owner | One definition lists required warehouse capabilities, services, ordered tools, access rules and limits on parallel work. The planner, gateway and manifest accept the same IDs. An unregistered ID fails before setup. |
+| Warehouse registration in `pharma_eval/contracts/warehouses.py` | S | 10% | Platform interface owner | Declare capabilities and supported tools as data. Command setup binds clients, readiness and history checks. A compatible warehouse can reuse W and K without editing either arm. |
+| `Phase` and `Manifest` in `pharma_eval/cases/plan.py` | M | 10% | Planner owner | The same inputs and seed give the same schedule. A changed selection changes the manifest digest. A manifest in any other format version is rejected. |
+| `ArmBuilder` in `pharma_eval/agent/arms/base.py` | M | 10% | Agent owner | Each arm and role gets the right prompt, identity and ordered tools. A builder receives only the service clients its `ArmSpec` names. A request for any other client fails, including deployment clients and database drivers. Building the inputs makes no network call. |
+| `Execute` in `pharma_eval/bench/execution.py` | M | 10% | Runner owner | Each dispatch returns a receipt for the same attempt. An uncertain charge stops further work for reconciliation. |
+| Evidence records in `pharma_eval/contracts/evidence.py` | M | 10% | Evidence owner | Save identity, call order and statement IDs. Keep missing evidence distinct from a successful empty result. |
+| History checks in `pharma_eval/scoring/history/base.py` | M | 10% | Scoring owner | Check the whole schedule. Flag missing or ambiguous queries before publishing scores. |
+| `SqlBackend` in `pharma_clients/sql/backend.py` | M | 10% | SQL interface owner | Bind parameters separately. Limit three ordered rows to two and flag truncation. Distinguish empty results, timeouts and failures. Keep statement IDs when supplied. |
+| `CatalogReader` and `KnowledgeBundle` in `pharma_semantic/shared/` | M | 0% | Knowledge owner | One frozen catalog and set of curated definitions reproduce the same logical IDs. Ambiguous names and mixed input versions fail. |
+| `LayerArtifact` in `pharma_contracts/deployment.py` | S | 10% | Compiler owners | Each target identifies its own output, required inputs and supported tools. A compiled artifact alone cannot mark a target ready. |
+| `DeploymentTarget` in `pharma_infra/deploy/base.py` | M | 10% | Deployment owner | Plan offline, apply only the approved steps and verify each target. Check every plan against a strict schema and a fixed list of step types before any step runs. Reject cycles, unknown steps, unknown fields and missing prerequisites. |
+| Requirements and `VerifiedRelease` in `pharma_contracts/deployment.py` | M | 10% | Release owner | Record the target, environment, dataset and independently versioned artifacts. Reject incompatible inputs across targets. An unrelated artifact change leaves selected dependencies valid. |
+| `ReadinessCheck` in `pharma_eval/cli/readiness.py` | M | 0% | Runner owner | Use benchmark roles to check current state before execution and resume. A missing mask, denied read or timeout blocks dispatch even with a verified release. |
+| Shared ledger in `pharma_budget/ledger.py` | M | 0% | Budget owner | Setup and execution share one ledger. Track each billable operation once. An unresolved charge survives a restart and blocks both callers. |
 
 **Settle these four points in the signatures.** Each one is missing from today's types.
 
@@ -157,8 +159,8 @@ The freeze and verify steps agree on these values. No earlier slice was availabl
 
 | Task | T-shirt size | % complete | Work | Done when |
 | --- | --- | ---: | --- | --- |
-| 1.0-1 | M | 0% | Design the benchmark interfaces that 2A needs with their callers, as described at the start of this stage. Finish before 2.0-1. | Each of these interfaces has an owner, an exact Python signature and examples of success, an empty result and a failure. |
-| 1.0-2 | M | 0% | Design the remaining interfaces the same way. Finish the SQL interface before 1.3a-2, the deployment interfaces before 1.7 and each other interface before its first implementation. | The same evidence exists for every remaining interface. |
+| 1.0-1 | M | 10% | Design the benchmark interfaces that 2A needs with their callers, as described at the start of this stage. Finish before 2.0-1. | Each of these interfaces has an owner, an exact Python signature and examples of success, an empty result and a failure. |
+| 1.0-2 | M | 10% | Design the remaining interfaces the same way. Finish the SQL interface before 1.3a-2, the deployment interfaces before 1.7 and each other interface before its first implementation. | The same evidence exists for every remaining interface. |
 | 2.0-1 | M | 0% | Publish the public records, warehouse capabilities and builder signature. Keep registration in one place. Update package discovery and import rules for every new module. | The records hold no behavior. An unregistered arm or warehouse fails before setup. |
 | 2.0-2 | M | 0% | After 2.0-1, publish the fake builder, recorded evidence and test helpers. | The shared tests for the benchmark interfaces pass against the fakes. |
 | 1.3a-1 | M | 0% | Move only the shared types the SQL clients need into `pharma_contracts`. | The new package imports no cloud SDK. |
@@ -301,15 +303,17 @@ The freeze and verify steps agree on these values. No earlier slice was availabl
 
 **Record progress separately.** Attach test results to each completed cell. These checks use recorded responses. Live rollout has its own approval. Track the K prompt digest in K4 alongside its tests. K needs no deployment adapter of its own.
 
-| Target or capability | Adapter (D2) | Artifact evidence (K4) | Release (D4) | Readiness (D5) |
-| --- | --- | --- | --- | --- |
-| Databricks warehouse | Pending | Pending | Pending | Pending |
-| Unity Catalog tools for D | Pending | Pending | Pending | Pending |
-| Genie for G | Pending | Pending | Pending | Pending |
-| Fabric supply data and federation | Pending | Pending | Pending | Pending |
-| Neo4j graph for N | Pending | Pending | Pending | Pending |
-| Snowflake warehouse and supply copy | Pending | Pending | Pending | Pending |
-| Snowflake layer and reader for S | Pending | Pending | Pending | Pending |
+**Read the figures per row.** The size is the work that the row adds to the shared D2, K4, D4 and D5 tasks. Each of the last four columns shows how much of that check is complete, and % complete is their average. The stage figures leave this table out, because those tasks already count the work.
+
+| Target or capability | T-shirt size | % complete | Adapter (D2) | Artifact evidence (K4) | Release (D4) | Readiness (D5) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Databricks warehouse | M | 0% | 0% | 0% | 0% | 0% |
+| Unity Catalog tools for D | S | 0% | 0% | 0% | 0% | 0% |
+| Genie for G | S | 0% | 0% | 0% | 0% | 0% |
+| Fabric supply data and federation | M | 0% | 0% | 0% | 0% | 0% |
+| Neo4j graph for N | M | 0% | 0% | 0% | 0% | 0% |
+| Snowflake warehouse and supply copy | M | 0% | 0% | 0% | 0% | 0% |
+| Snowflake layer and reader for S | S | 0% | 0% | 0% | 0% | 0% |
 
 **Store release records privately.** Save local records in a git-ignored directory. Use a private Unity Catalog volume in the Azure Databricks workspace for shared runs, with one folder per release ID. Retrieve immutable records by digest. Commit schemas and sanitized fixtures. Test retrieval from a clean checkout, reject altered records and keep credentials and answer keys out of releases.
 
@@ -399,13 +403,13 @@ The freeze and verify steps agree on these values. No earlier slice was availabl
 
 **Build 4.2, 4.3 and 4.4 as part of [D2](#one-deployment-pipeline).** Task 4.2 belongs to D2-2, 4.3 to D2-5 and 4.4 to D2-4. The notes below are requirements for those tasks. Task 4.1 stays separate, because it moves code before the adapters use it.
 
-| Task | What | T-shirt size | % complete | Status | Depends on |
-|---|---|---|---:|---|---|
-| 4.1-1 | Move the Azure Stage B setup into `pharma_infra` | M | 0% | Pending | 2.14, 2.15-2 and 1.3e-1 |
-| 4.1-2 | Move the Snowflake Stage B setup into `pharma_infra` | M | 0% | Pending | 2.14, 2.15-3 and 1.3e-2 |
-| 4.2 | Call the loader through its API | S | 0% | Pending, part of D2-2 | 1.3e-1 |
-| 4.3 | Thin out the Databricks scripts | M | 0% | Pending, part of D2-5 | 4.1-1 and applicable ownership checks |
-| 4.4 | Thin out the Snowflake scripts using recordings | M | 0% | Pending, part of D2-4 | 4.1-2 and D3-1 |
+| Task | T-shirt size | % complete | What | Status | Depends on |
+| --- | --- | ---: | --- | --- | --- |
+| 4.1-1 | M | 0% | Move the Azure Stage B setup into `pharma_infra` | Pending | 2.14, 2.15-2 and 1.3e-1 |
+| 4.1-2 | M | 0% | Move the Snowflake Stage B setup into `pharma_infra` | Pending | 2.14, 2.15-3 and 1.3e-2 |
+| 4.2 | S | 0% | Call the loader through its API | Pending, part of D2-2 | 1.3e-1 |
+| 4.3 | M | 0% | Thin out the Databricks scripts | Pending, part of D2-5 | 4.1-1 and applicable ownership checks |
+| 4.4 | M | 0% | Thin out the Snowflake scripts using recordings | Pending, part of D2-4 | 4.1-2 and D3-1 |
 
 - **4.1 Stage B:** Two setup files leave the agent's SQL package. Nine files refer to them.
 - **4.2 Loader call:** The Fabric load step runs the loader's command-line function. It should call the loader directly.
@@ -424,14 +428,14 @@ The freeze and verify steps agree on these values. No earlier slice was availabl
 
 **Apply the checks to each affected target.** D2 and D4 must pass 5.1 for catalogs, connections and credentials, and 5.2 for domains and Genie spaces. Finish the corresponding teardown and secret checks before those operations go live.
 
-| Task | Old ID | What | T-shirt size | % complete | Status | Depends on |
-|---|---|---|---|---:|---|---|
-| 5.1 | 4A | Check who owns a catalog, connection or credential before replacing it | M | 90% | In review | 0.2 |
-| 5.2 | 4B | Check who owns a domain or Genie space before updating it | M | 50% | In progress | 0.2 |
-| 5.3 | 4C | Make the smoke test teardown safe | S | 0% | Pending | 0.2 |
-| 5.4 | 4D | Save each Fabric secret as soon as it is issued | S | 0% | Pending | 0.2 |
-| 5.5 | 4E | Correct the role in the virtual graph instructions | XS | 0% | Pending | None |
-| 5.6 | 4F | Clear the Fabric variables in tests | XS | 90% | In progress | None |
+| Task | T-shirt size | % complete | Old ID | What | Status | Depends on |
+| --- | --- | ---: | --- | --- | --- | --- |
+| 5.1 | M | 100% | 4A | Check who owns a catalog, connection or credential before replacing it | Complete | 0.2 |
+| 5.2 | M | 80% | 4B | Check who owns a domain or Genie space before updating it | In progress. Review found two live scripts that change objects before the check can refuse. | 0.2 |
+| 5.3 | S | 0% | 4C | Make the smoke test teardown safe | Pending | 0.2 |
+| 5.4 | S | 0% | 4D | Save each Fabric secret as soon as it is issued | Pending | 0.2 |
+| 5.5 | XS | 0% | 4E | Correct the role in the virtual graph instructions | Pending | None |
+| 5.6 | XS | 90% | 4F | Clear the Fabric variables in tests | In progress | None |
 
 - **5.1 Catalogs:** The delete step force-deletes a catalog by name after a prompt, without an ownership check. The storage credential is checked only for existence.
 - **5.2 Updates:** Any domain with the same ID is updated. The Genie space is checked only when its name differs from the default.
@@ -456,11 +460,11 @@ The freeze and verify steps agree on these values. No earlier slice was availabl
 
 **Build these as part of the [deployment pipeline](#one-deployment-pipeline).** Task 6.1 belongs to D1, 6.2 to D4-1 and 6.3 to D5. The notes and checks below are requirements for those tasks.
 
-| Task | Old ID | What | T-shirt size | % complete | Status | Depends on |
-|---|---|---|---|---:|---|---|
-| 6.1 | 5A | Reject deploy plans with unknown steps or fields | M | 40% | In progress, part of D1 | 0.2 |
-| 6.2 | 5B | Refuse to replace a released layer without a clear request | M | 10% | Pending, part of D4-1 | 6.1 |
-| 6.3 | 5C | Check the dataset on the live path | M | 60% | In progress, part of D5 | D4 and the relevant client |
+| Task | T-shirt size | % complete | Old ID | What | Status | Depends on |
+| --- | --- | ---: | --- | --- | --- | --- |
+| 6.1 | M | 40% | 5A | Reject deploy plans with unknown steps or fields | In progress, part of D1 | 0.2 |
+| 6.2 | M | 10% | 5B | Refuse to replace a released layer without a clear request | Pending, part of D4-1 | 6.1 |
+| 6.3 | M | 60% | 5C | Check the dataset on the live path | In progress, part of D5 | D4 and the relevant client |
 
 - **6.1 Deploy plans:** Any step that is not SQL is treated as an API call today. Check the plan against a strict schema and a fixed list of step types. Unknown kinds should fail when the plan loads. The metadata check should also run for the default catalog.
 - **6.2 Releases:** Nothing stops a deploy from replacing a frozen layer. Refuse the replacement before the first step unless the command has the replace option and the deploying principal is authorized for that target. The live guard checks for local changes only under `scripts/live`. It should cover all code that the deploy runs.
@@ -476,10 +480,10 @@ The freeze and verify steps agree on these values. No earlier slice was availabl
 
 **Outcome:** The golden answers match the questions as asked, and tied ranks have one correct order.
 
-| Task | Old ID | What | T-shirt size | % complete | Status | Depends on |
-|---|---|---|---|---:|---|---|
-| 7.1 | 6C | Keep one check text per question | S | 100% | Complete | 0.2 |
-| 7.2 | 6D | Give every ranking a tie rule and test it | S | 50% | In progress | 0.2 |
+| Task | T-shirt size | % complete | Old ID | What | Status | Depends on |
+| --- | --- | ---: | --- | --- | --- | --- |
+| 7.1 | S | 100% | 6C | Keep one check text per question | Complete | 0.2 |
+| 7.2 | S | 50% | 6D | Give every ranking a tie rule and test it | In progress | 0.2 |
 
 - **7.1 Wording:** The golden key now copies each check text from `questions.yaml`, so one copy is left. Ryan saw all 12 differences and approved the change on 2026-12-21. Only the check texts changed. Every answer and every SQL statement in the key is the same as before. The current benchmark does not read the check text, so no score changed.
 - **7.2 Ties:** Q1, both Q2 rankings, Q3, Q5 and the supply questions have no tie rule. No test covers a tie. A changed answer key changes scores, so do this between benchmark runs.
@@ -495,15 +499,15 @@ The freeze and verify steps agree on these values. No earlier slice was availabl
 
 These tasks are small gains. Start one when its condition is met, or when other work touches the same code.
 
-| Task | Old ID | What | T-shirt size | % complete | Status | Start when |
-|---|---|---|---|---:|---|---|
-| 8.1-1 | T2 | Give the dataset and loader one shared table description while keeping dataset manifests, deployment releases and run manifests distinct | M | 0% | Pending | The loader and compiler need the same schema change |
-| 8.1-2 | T2 | Move the compiler to the shared table description | M | 0% | Pending | After 8.1-1 |
-| 8.2 | T4 | One reader for question files | M | 60% | In progress | A question field changes |
-| 8.3 | T5 | Validate Neo4j tool requests with typed models | S | 0% | Pending | The service gets another outside caller |
-| 8.4 | T5 | One set of metric filters for both arms | M | 50% | In progress | A filter is added, dropped or changed |
-| 8.5 | D7 | Review duplicate metric SQL generation | M | 0% | Pending | K3 exposes a duplicated rule or a metric expression changes |
-| 8.6 | D10 | One preflight for all live scripts | M | 60% | In progress | Another live script copies a guard |
+| Task | T-shirt size | % complete | Old ID | What | Status | Start when |
+| --- | --- | ---: | --- | --- | --- | --- |
+| 8.1-1 | M | 0% | T2 | Give the dataset and loader one shared table description while keeping dataset manifests, deployment releases and run manifests distinct | Pending | The loader and compiler need the same schema change |
+| 8.1-2 | M | 0% | T2 | Move the compiler to the shared table description | Pending | After 8.1-1 |
+| 8.2 | M | 60% | T4 | One reader for question files | In progress | A question field changes |
+| 8.3 | S | 0% | T5 | Validate Neo4j tool requests with typed models | Pending | The service gets another outside caller |
+| 8.4 | M | 50% | T5 | One set of metric filters for both arms | In progress | A filter is added, dropped or changed |
+| 8.5 | M | 0% | D7 | Review duplicate metric SQL generation | Pending | K3 exposes a duplicated rule or a metric expression changes |
+| 8.6 | M | 60% | D10 | One preflight for all live scripts | In progress | Another live script copies a guard |
 
 - **8.1 Manifests:** Three modules describe the same tables with different classes. Task 1.1-2 only moves them. Each part of 8.1 deletes the copy that it replaces. The copy in `check_questions.py` stays separate on purpose.
 - **8.2 Questions:** Shared readers exist, but the Genie examples still use their own.
