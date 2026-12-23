@@ -79,6 +79,7 @@ packages = [
     "src/pharma_semantic",
     "src/pharma_eval",
     "src/pharma_infra",
+    "src/pharma_probe",
     "src/pharma_settings",
 ]
 
@@ -306,6 +307,7 @@ known_first_party = [
     "pharma_infra",
     "pharma_load",
     "pharma_semantic",
+    "pharma_probe",
     "pharma_settings",
 ]
 # deptry leaves out tests by default. The scripts run only with the dev group.
@@ -325,6 +327,7 @@ root_packages = [
     "pharma_infra",
     "pharma_load",
     "pharma_semantic",
+    "pharma_probe",
     "pharma_settings",
 ]
 # Lets the forbidden contracts name the platform SDKs.
@@ -341,6 +344,7 @@ layers = [
     "pharma_data",
     "pharma_load",
     "pharma_semantic",
+    "pharma_probe",
     "pharma_settings",
 ]
 
