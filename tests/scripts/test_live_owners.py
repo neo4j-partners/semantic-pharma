@@ -189,7 +189,7 @@ def _refused(rig: Rig, path: str) -> str:
     assert isinstance(message, str)  # Python prints it and exits 1.
     assert rig.phases == []
     assert rig.workspace.changes() == 0
-    assert "Nothing was changed." in message
+    assert message.count("Nothing was changed.") == 1
     return message
 
 
@@ -237,7 +237,6 @@ def test_every_refused_object_is_named_at_once(rig: Rig) -> None:
     message = _refused(rig, "arm D --live")
     for name in ("catalog pharma_demo", f"domain {DOMAIN}", f"Genie space {SPACE!r}"):
         assert message.count(name) == 1
-    assert message.count("Nothing was changed.") == 1
 
 
 @pytest.mark.parametrize("path", PATHS)
@@ -268,6 +267,28 @@ def test_a_client_that_cannot_be_set_up_is_named_without_the_raw_error(
     message = _refused(rig, "--databricks-only")
     assert "the Databricks client could not be configured (ValueError)" in message
     assert RAW not in message
+
+
+def test_a_new_workspace_without_a_deployment_id_is_refused(
+    monkeypatch: pytest.MonkeyPatch, rig: Rig
+) -> None:
+    """Nothing exists yet, so only the missing ID can stop the run."""
+    rig.workspace.catalogs.existing.clear()
+    rig.workspace.domains.existing.clear()
+    monkeypatch.delitem(ENV, "PHARMA_DEPLOYMENT_ID")
+    monkeypatch.delenv("PHARMA_DEPLOYMENT_ID")
+    message = _refused(rig, "--databricks-only")
+    assert "needs PHARMA_DEPLOYMENT_ID" in message
+
+
+def test_a_missing_deploy_input_stops_the_run_without_its_path(
+    monkeypatch: pytest.MonkeyPatch, rig: Rig, tmp_path: Path
+) -> None:
+    missing = tmp_path / "missing.json"
+    monkeypatch.setattr("deploy_layers.DEFAULT_MANIFEST", missing)
+    message = _refused(rig, "--databricks-only")
+    assert "the deploy inputs could not be read (FileNotFoundError)" in message
+    assert str(tmp_path) not in message
 
 
 @pytest.mark.parametrize("path", PATHS)

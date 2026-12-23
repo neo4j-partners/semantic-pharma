@@ -20,6 +20,8 @@ from pharma_semantic.databricks import cli
 from pharma_semantic.databricks.deploy_live import ClientConfigError
 from pharma_semantic.shared.errors import ConfigError
 
+NOTHING_CHANGED = "Nothing was changed."
+
 
 def check_deploy_owners(ctx: Context, calls: Sequence[Sequence[str]]) -> None:
     """Raise unless this deployment owns every object the run would change.
@@ -45,7 +47,7 @@ def check_deploy_owners(ctx: Context, calls: Sequence[Sequence[str]]) -> None:
     found = [_catalog_refusal(what, check) for what, check in catalogs]
     refusals = [text for text in (*found, *_deploy_refusals(calls)) if text]
     if refusals:
-        raise InfraError("\n".join([*refusals, "Nothing was changed."]))
+        raise InfraError("\n".join([*refusals, NOTHING_CHANGED]))
 
 
 def _catalog_refusal(what: str, check: Callable[[], CheckedTarget]) -> str:
@@ -64,6 +66,7 @@ def _deploy_refusals(calls: Sequence[Sequence[str]]) -> list[str]:
         reason = type(err.__cause__).__name__
         return [f"the Databricks client could not be configured ({reason})."]
     except ConfigError as err:
-        return [str(err)]
+        # The missing deployment ID error already ends with the closing line.
+        return [str(err).removesuffix(NOTHING_CHANGED).rstrip()]
     except OSError as err:
         return [f"the deploy inputs could not be read ({type(err).__name__})."]
