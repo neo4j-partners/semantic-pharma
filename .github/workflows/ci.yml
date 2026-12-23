@@ -1,13 +1,13 @@
-# Offline checks for every push and pull request.
+# Offline checks for pull requests and pushes to the working branch and main.
 #
 # The tests marked `docker` start a local Neo4j container. They are left out here
 # because the hosted runners have Docker and the job must not start containers.
-# No step needs a secret or reaches Databricks, Fabric, Aura or a model.
+# No cloud credentials are needed. Only project review reads GitHub PR metadata.
 name: CI
 
 on:
   push:
-    branches: [main, next, replacement/langgraph-mlflow]
+    branches: [main, replacement/langgraph-mlflow]
   pull_request:
   workflow_dispatch:
 
@@ -21,8 +21,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/replacement/langgraph-mlflow' }}
 
 jobs:
-  checks:
-    name: Offline checks
+  lint:
+    name: Lint and import contracts
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -48,20 +48,6 @@ jobs:
       - name: Import contracts
         run: uv run --no-sync lint-imports
 
-      # Checks every locked package, dev group included, against PyPI's
-      # advisory service. It is the one check that calls a network service, so
-      # it runs here and not in pre-commit.
-      # CVE-2026-137940 covers every pillow release and has no fix yet. Only
-      # mlflow's matplotlib needs pillow, and this repo never imports it. Remove
-      # the exception when a fixed pillow is out.
-      - name: Vulnerability audit
-        run: |
-          uv export --quiet --frozen --no-emit-project --format requirements-txt \
-            -o "$RUNNER_TEMP/requirements.txt"
-          uv run --no-sync pip-audit -r "$RUNNER_TEMP/requirements.txt" \
-            --require-hashes --disable-pip --strict --progress-spinner off \
-            --ignore-vuln CVE-2026-137940
-
       - name: Ruff lint
         run: uv run --no-sync ruff check
 
@@ -70,6 +56,27 @@ jobs:
 
       - name: Ruff format
         run: uv run --no-sync ruff format --check
+
+  types:
+    name: Type checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.9"
+
+      - name: Check the lockfile
+        run: uv lock --check
+
+      - name: Install
+        run: uv sync --locked
 
       - name: Mypy
         run: uv run --no-sync mypy
@@ -82,13 +89,156 @@ jobs:
           uv run --no-sync mypy --strict
           scripts/check_ruff_baseline.py scripts/check_mypy_overrides.py
 
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.9"
+
+      - name: Check the lockfile
+        run: uv lock --check
+
+      - name: Install
+        run: uv sync --locked
+
+      # Checks every locked package, dev group included, against PyPI's
+      # advisory service. Keep this network check out of pre-commit.
+      # CVE-2026-137940 covers every pillow release and has no fix yet. Only
+      # mlflow's matplotlib needs pillow, and this repo never imports it. Remove
+      # the exception when a fixed pillow is out.
+      - name: Vulnerability audit
+        run: |
+          uv export --quiet --frozen --no-emit-project --format requirements-txt \
+            -o "$RUNNER_TEMP/requirements.txt"
+          uv run --no-sync pip-audit -r "$RUNNER_TEMP/requirements.txt" \
+            --require-hashes --disable-pip --strict --progress-spinner off \
+            --ignore-vuln CVE-2026-137940
+
+  tests:
+    name: Tests (${{ matrix.group }})
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [evaluation, data, infrastructure, remaining]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.9"
+
+      - name: Check the lockfile
+        run: uv lock --check
+
+      - name: Install
+        run: uv sync --locked
+
       - name: Link the macOS timeout path
         run: |
           sudo mkdir -p /opt/homebrew/bin
           sudo ln -sf "$(command -v timeout)" /opt/homebrew/bin/timeout
 
-      # The same script runs the suite in a sandwright box, from orchestrator.toml.
-      - name: Tests
+      - name: Run one partition of the offline suite
         env:
           TMPDIR: ${{ runner.temp }}
-        run: bash scripts/box_pytest.sh -m "not docker"
+          GROUP: ${{ matrix.group }}
+        run: |
+          set -euo pipefail
+          case "$GROUP" in
+            evaluation) args=(tests/pharma_eval) ;;
+            data) args=(tests/pharma_data) ;;
+            infrastructure) args=(tests/pharma_infra tests/pharma_load) ;;
+            remaining) args=(tests --ignore=tests/pharma_eval --ignore=tests/pharma_data
+                             --ignore=tests/pharma_infra --ignore=tests/pharma_load) ;;
+            *) exit 1 ;;
+          esac
+          bash scripts/box_pytest.sh -m "not docker" "${args[@]}"
+
+  review:
+    name: Project configuration review
+    permissions:
+      contents: read
+      pull-requests: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      # Use only the base revision's policy and the standard library. Never
+      # install or run the PR's code in the job that checks review authority.
+      - name: Check changes against the reviewed base
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet "$BASE" HEAD -- pyproject.toml uv.lock; then
+            exit 0
+          fi
+          # When first enabling the policy, fall back to a maintainer review.
+          if git diff --quiet "$BASE" HEAD -- uv.lock &&
+             git cat-file -e "$BASE:scripts/dev/pyproject_review.py" &&
+             git cat-file -e "$BASE:pyproject.toml" && git cat-file -e HEAD:pyproject.toml; then
+            git show "$BASE:scripts/dev/pyproject_review.py" > "$RUNNER_TEMP/policy.py"
+            git show "$BASE:pyproject.toml" > "$RUNNER_TEMP/base.toml"
+            git show HEAD:pyproject.toml > "$RUNNER_TEMP/proposed.toml"
+            result=0
+            python3 -I "$RUNNER_TEMP/policy.py" "$RUNNER_TEMP/base.toml" "$RUNNER_TEMP/proposed.toml" || result=$?
+            if [[ "$result" == 0 ]]; then
+              echo "Within reviewer scope."
+              exit 0
+            fi
+            [[ "$result" == 3 ]] || exit "$result"
+          fi
+
+          # Count only the latest decision by each human on this exact head.
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" \
+            > "$RUNNER_TEMP/reviews.json"
+          jq -r --arg sha "$HEAD_SHA" '
+            add // [] | map(select(.user.type == "User" and .commit_id == $sha
+              and (.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED")))
+            | group_by(.user.login)[] | max_by(.id) | select(.state == "APPROVED") | .user.login
+          ' "$RUNNER_TEMP/reviews.json" > "$RUNNER_TEMP/approvers"
+          while read -r login; do
+            role=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$login/permission" --jq '.role_name')
+            if [[ "$role" == admin || "$role" == maintain ]]; then
+              echo "Maintainer approved the current head."
+              exit 0
+            fi
+          done < "$RUNNER_TEMP/approvers"
+          echo "::error::Request maintainer approval for this head, then rerun failed jobs."
+          exit 1
+
+  # Keep the required status name stable across both branch rulesets.
+  checks:
+    name: Offline checks
+    if: always()
+    needs: [lint, types, audit, tests, review]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require every job to pass
+        env:
+          JOBS: ${{ toJSON(needs) }}
+        run: jq -e 'all(.[]; .result == "success")' <<< "$JOBS"
