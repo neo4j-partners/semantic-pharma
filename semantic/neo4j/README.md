@@ -6,7 +6,7 @@ This folder holds the Cypher files of the arm N layer, all written by hand. `sch
 
 The graph holds metadata only: the catalog of tables and columns, the shared knowledge, the imported reference sets and the certified queries. The build reads no row from a Fabric or Databricks source table. Each file in `semantic/shared/certified/` is a `CertifiedQuery` node keyed by its file name, with its `description`, `text` and `inputs`, and a `READS` relationship to each `Table` its text reads. A warehouse reference set is a `ReferenceSet` node with its source table, key, fields and join, and no rows. Every build starts from empty: it deletes every node and relationship in the target database before the load, so no node from an earlier build stays.
 
-Arm N has these tools: `get_context`, `get_reference`, `check_policy`, `join_path`, `describe_object`, `trace_supply_exposure` and `shortest_bom_path`. `get_reference` returns an imported set's rows, and for a warehouse set the table to query. `join_path` applies the P4 rule of `docs/b3/tool-contract.md` to the `JoinPath` nodes. `describe_object` describes one `Table`, `Metric` or `CertifiedQuery` node. `trace_supply_exposure` and `shortest_bom_path` read their `CertifiedQuery` node's text and run it on the warehouse with the runner the harness passes in, so they run warehouse SQL, not graph walks. The text keeps its `:name` markers, and the inputs go to the runner as named parameters, never into the text.
+Arm N has these tools: `get_context`, `describe_object`, `query_metric`, `join_path`, `trace_supply_exposure`, `shortest_bom_path`, `get_reference` and `check_policy`. `get_reference` returns an imported set's rows from the graph, and runs the lookup for a warehouse set on the warehouse. `query_metric` builds SQL from a ratified metric's spec in the graph and runs it on the warehouse. `join_path` applies the P4 rule of `docs/b3/tool-contract.md` to the `JoinPath` nodes. `describe_object` describes one `Table`, `Metric` or `CertifiedQuery` node. `trace_supply_exposure` and `shortest_bom_path` read their `CertifiedQuery` node's text and run it on the warehouse with the runner the harness passes in, so they run warehouse SQL, not graph walks. The text keeps its `:name` markers, and the inputs go to the runner as named parameters, never into the text.
 
 ## What get_context reads from the graph
 
@@ -22,23 +22,13 @@ The load writes all of these from the shared knowledge.
 
 ## Keys and unique names
 
-- **Keys:** Concept and DataProduct nodes are keyed by their stable `id` from the shared knowledge. The load MERGEs on the id and sets the name. A rename therefore updates the node in place and keeps its relationships.
+- **Keys:** Concept and DataProduct nodes are keyed by their stable `id` from the shared knowledge. The load MERGEs on the id and sets the name.
 - **Unique names:** The schema also makes `name` unique on both labels. `pharma-knowledge validate` rejects two concepts or two data products that share a name.
 - **Older databases:** The schema step first drops the constraint names that earlier schemas created, then creates the current ones. A database built before the id keys therefore ends up with the current constraints.
 
-## Name swaps need a rebuild from empty
+## Every build starts from empty
 
-A rename is safe when the new name is free. A swap is different. Suppose two concepts trade names in the knowledge. The load sets the first concept's new name while the second concept still holds it. The unique name constraint then fails mid-load, and the build stops.
-
-The same failure can happen when one entry takes a name that another entry gives up in the same change. Whether it fails depends on the load order.
-
-## An id change that keeps its name needs one too
-
-The reverse case fails as well. Suppose a Concept or DataProduct gets a new `id` in the knowledge but keeps its `name`. The load MERGEs on the new id, so it creates a second node with the same name. The node with the old id still holds that name, because the prune step runs last. In `src/pharma_semantic/neo4j/build.py:124`, `load` calls `prune` only after every load batch. The `concept_name_unique` or `data_product_name_unique` constraint then fails, and the build stops before the prune can remove the old node.
-
-## Rebuild from empty
-
-`pharma-neo build` empties the graph before it loads, so every build is a rebuild from empty. A swap and an id change then load cleanly, and no old relationship or property stays behind. The build first reads the `db.info()` id and refuses before any write unless it equals `--expect-db-id`. The id check, the wipe and the load run on one connection. The wipe deletes every node and relationship. The constraints and indexes stay, and the build reuses them. `--dry-run` needs no id and never connects.
+`pharma-neo build` empties the graph before it loads. A renamed entry, a name swap or a changed id therefore loads cleanly, and no old relationship or property stays behind. The build first reads the `db.info()` id and refuses before any write unless it equals `--expect-db-id`. The id check, the wipe and the load run on one connection. The wipe deletes every node and relationship. The constraints and indexes stay, and the build reuses them. `--dry-run` needs no id and never connects.
 
 ### Neo4j Aura
 

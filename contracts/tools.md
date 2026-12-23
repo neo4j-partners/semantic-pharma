@@ -45,10 +45,10 @@ These limits apply to every SQL statement from every arm. That includes SQL that
 
 ## Tool errors and infrastructure failures
 
-`src/pharma_eval/agent/infra.py` holds the one rule that tells the two apart. The SQL backends, Genie and the arm N tools all use it.
+`is_infra_failure` in `src/pharma_eval/warehouse/errors.py` holds the one rule that tells the two apart. The SQL backends, Genie and the arm N tools all use it.
 
 - **Tool error:** A model mistake comes back as an envelope with `error` set, and the agent sees it. Examples are bad SQL, an unknown table, a permission denial, a read-only guard rejection, a tool input error and a statement that runs past `TIMEOUT_S`.
-- **Infrastructure failure:** A dropped connection, a timeout reaching the platform, an HTTP 5xx, or a 429 that is still there after the client's own retries ends the run. The run record carries `infra_error` with the error class and message, and scoring leaves it out. The harness runs it again with the same seed and replicate, up to `infra_retries` more times (`eval/config/harness.yaml`, default 2). Every attempt is recorded.
+- **Infrastructure failure:** A dropped connection, a timeout reaching the platform, an HTTP 5xx, or a 429 that is still there after the client's own retries ends the run. The run record carries `infra_error` with the error class and message, and scoring leaves it out. The benchmark harness runs it again, up to `infra_retries` more times. That field is one of the run rules in `src/pharma_eval/benchmark.py`. Every attempt is recorded.
 
 Platform dialect notes for the agent:
 
@@ -129,7 +129,7 @@ For arms W and N, run_sql refuses a statement that reaches the semantic layer. A
 
 ## Arm N tools
 
-Arm N adds eight tools, wired in `eval/config/arms.yaml` and paired with arm D in `docs/b3/tool-contract.md`. Three of them are described below. The graph holds metadata only: the catalog, the shared knowledge and the imported reference sets, with no row from a warehouse table. Their inputs and outputs follow the original `tools.yaml` tools as the original agent B saw them.
+Arm N adds eight tools, composed in `src/pharma_eval/arms.py` and paired with arm D in `docs/b3/tool-contract.md`. Three of them are described below. The graph holds metadata only: the catalog, the shared knowledge and the imported reference sets, with no row from a warehouse table. Their inputs and outputs follow the original `tools.yaml` tools as the original agent B saw them.
 
 ### get_context
 
@@ -193,7 +193,7 @@ The original agent B ran this check automatically inside `describe_table` and `r
 
 ## Arm S tools
 
-Arm S adds eight tools over the Snowflake semantic layer. It runs on Snowflake only, and `eval/config/arms.yaml` wires the tools. Each tool mirrors one contract pair of `docs/b3/tool-contract.md`. Its input schema equals the arm N tool's, and its result has the same shape.
+Arm S adds eight tools over the Snowflake semantic layer. It runs on Snowflake only, and `src/pharma_eval/arms.py` composes the tools. Each tool mirrors one contract pair of `docs/b3/tool-contract.md`. Its input schema equals the arm N tool's, and its result has the same shape.
 
 | Arm S tool | Arm N partner | Pair |
 |---|---|---|
@@ -252,7 +252,7 @@ A table in the read-only foreign catalog cannot hold UC comments. For such a tab
 
 ### UC function tools
 
-Arm D gets one tool per UC SQL function: `uc_trace_supply_exposure`, `uc_shortest_bom_path`, `uc_get_reference` and `uc_check_policy`. The first two run the certified queries in `semantic/shared/certified/`, one function per file. `uc_shortest_bom_path` takes `{"material_id": "RM-221", "finished_good": "FG-1001"}` and returns one row per stage of the shortest current BOM path, with the step, the material, its name and its type. `uc_trace_supply_exposure` takes the `trace_supply_exposure` input below. Each other tool takes the same input shape as its arm N counterpart. Every tool's output is the function's result rows. `eval/config/arms.yaml` wires them.
+Arm D gets one tool per UC SQL function: `uc_trace_supply_exposure`, `uc_shortest_bom_path`, `uc_get_reference` and `uc_check_policy`. The first two run the certified queries in `semantic/shared/certified/`, one function per file. `uc_shortest_bom_path` takes `{"material_id": "RM-221", "finished_good": "FG-1001"}` and returns one row per stage of the shortest current BOM path, with the step, the material, its name and its type. `uc_trace_supply_exposure` takes the `trace_supply_exposure` input below. Each other tool takes the same input shape as its arm N counterpart. Every tool's output is the function's result rows. `src/pharma_eval/arms.py` composes them.
 
 ### trace_supply_exposure
 

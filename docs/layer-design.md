@@ -4,15 +4,24 @@ This report compares two graph models. The first is the Neo4j semantic layer in 
 
 Paths in this repo are plain, such as `semantic/neo4j/load.cypher`. Paths in neocarta carry an `nc:` prefix and are relative to the neocarta repository root, such as `nc:neocarta/enums.py`. neocarta was read as text only. None of its code was run.
 
+## Refactor recommendation
+
+**Keep the manifest as the benchmark catalog.** Use the existing [catalog reader](../src/pharma_semantic/neo4j/catalog.py#L28) to read a frozen list of tables and columns. Keep definitions, policies, reference sets, transformed joins and metric approvals in the project's curated knowledge. Each platform builds from those inputs independently.
+
+- **Catalog imports:** If a live connector is useful, test it against recorded metadata first. Map each external name to one logical table or column. Reject ambiguous matches, disable value sampling and report additions, edits and removals before accepting a new snapshot.
+- **Search:** Keep the [shared matcher](../src/pharma_semantic/shared/concept_match.py#L113) as the baseline. Test another search method in a separately selected arm. Use the same graph, prompt, model and questions. Record the search configuration and index version separately from the graph snapshot.
+- **Graph ownership:** Give the project compiler sole responsibility for the benchmark graph. Write experimental indexes outside its exported properties. A repeated import must produce the same catalog and graph for the same inputs.
+- **Decision:** Keep neocarta optional. The comparison below records a source review of one revision. It establishes no measured search gain or live connector compatibility.
+
+See the [target architecture](design/target-architecture.md#knowledge-layers) and [implementation checks](design/architecture-refactor-plan.md#knowledge-layer-work). The [knowledge layers guide](knowledge-layers.md) covers the current platform builds.
+
 ## Summary
 
-**Would neocarta have helped?** It would have helped with the catalog half of the graph and with search. Its connectors read `information_schema` and other catalogs live, so they could replace the manifest-based harvest in `src/pharma_semantic/neo4j/catalog.py`. Its MCP server adds full-text, vector and hybrid search over table, column and metric descriptions. This repo's `get_context` uses word matching only. Its OSI connector reads the same OSI 0.1.1 format as `semantic/shared/knowledge/semantic_model.yaml`.
+**Potential uses:** The reviewed revision offers live catalog readers and full-text, vector and hybrid search over table, column and metric descriptions. Its OSI connector reads the same OSI 0.1.1 format as `semantic/shared/knowledge/semantic_model.yaml`. A connector could supply a draft catalog for validation before the project freezes its manifest.
 
-**What it would not have replaced:** neocarta has no node for concepts with typed links, standards, join paths with transforms, metric ratification, table lifecycle, access policies, business rules, data products, reports, reference rows or decision traces. Those labels are 20 of this repo's 27. Its `BusinessRule` model is documented as "Not Implemented" in `nc:neocarta/data_model/schema/rdbms/README.md:60`.
+**Project responsibilities:** The curated graph adds concepts with typed links, standards, join transformations, metric approvals, table lifecycle, access policies, business rules, data products, reports, reference rows and decision traces. These account for 20 of its 27 labels.
 
-**How the designs differ:** This repo compiles a curated knowledge base into a closed, deterministic graph. Every build prunes what the plan does not hold and hashes a sorted export. neocarta harvests whatever the sources expose into an open, additive graph. Its loader MERGEs with `ON CREATE` semantics and never deletes, so a re-ingest does not refresh edited comments or drop removed tables.
-
-**Net answer:** neocarta could have supplied about 7 of the 27 labels, and a better retrieval front end. The curated meaning, trust and governance layer, which is what arm N's tools mostly return, would still be this repo's own work.
+**How the designs differ:** This repo compiles a curated knowledge base into a closed, deterministic graph. Every build wipes the graph and loads the plan, and `pharma-neo snapshot` hashes a sorted export. neocarta harvests whatever the sources expose into an open, additive graph. Its loader MERGEs with `ON CREATE` semantics and never deletes, so a re-ingest does not refresh edited comments or drop removed tables.
 
 ## 1. This repo's layer
 
@@ -22,13 +31,13 @@ Paths in this repo are plain, such as `semantic/neo4j/load.cypher`. Paths in neo
 
 The model defines 27 node labels, each with one key property. The map is `NODE_KEYS` in `src/pharma_semantic/neo4j/model.py:23-55`. `semantic/neo4j/schema.cypher` gives each label a uniqueness constraint on that key.
 
-`build_plan` in `src/pharma_semantic/neo4j/build.py:68-84` fills a `LoadPlan` in three steps:
+`build_plan` in `src/pharma_semantic/neo4j/build.py:70-85` fills a `LoadPlan` in three steps:
 
 1. It adds one `Layer` node with the manifest's `asOf`, `manifestHash` and `seed`.
-2. `compile_catalog` in `src/pharma_semantic/neo4j/catalog.py:60-117` adds `Database`, `Schema`, `Table` and `Column`. It reads them from the C1 manifest through `ManifestCatalogReader`. The module docstring at `catalog.py:1-11` says a live `information_schema` reader "would implement the same interface once the platforms are loaded". No such reader exists today.
-3. `compile_semantics` in `src/pharma_semantic/neo4j/semantic.py:69` and `compile_reference` in `src/pharma_semantic/neo4j/reference.py:48` add the curated labels from `semantic/shared/knowledge/*.yaml`, `semantic/shared/certified/*.sql` and `semantic/shared/knowledge/reference/*.json`.
+2. `compile_catalog` in `src/pharma_semantic/neo4j/catalog.py:62-126` adds `Database`, `Schema`, `Table` and `Column`. It reads them from the C1 manifest through `ManifestCatalogReader`. The module docstring at `catalog.py:1-11` says a live `information_schema` reader "would implement the same interface once the platforms are loaded". No such reader exists today.
+3. `compile_semantics` in `src/pharma_semantic/neo4j/semantic.py:70` and `compile_reference` in `src/pharma_semantic/neo4j/reference.py:47` add the curated labels from `semantic/shared/knowledge/*.yaml`, `semantic/shared/certified/*.sql` and `semantic/shared/knowledge/reference/*.json`.
 
-`load` in `build.py:92-121` applies the schema, then runs the statements in `semantic/neo4j/load.cypher`. There is one node statement per key name, such as `node_fqName` at `load.cypher:19`. Each one runs `MERGE` on the key and `SET n += row.props`, so a rebuild overwrites changed properties. There is one relationship statement per key pair, such as `rel_fqName_fqName` at `load.cypher:73`. Concept-to-concept links use a dynamic type in `rel_concept_to_concept` at `load.cypher:131`. The prune statements at `load.cypher:139-173` run last, at `build.py:121`. They `DETACH DELETE` every node of a managed label whose key the plan does not hold.
+`pharma-neo build` wipes the graph. `load` in `build.py:95-124` then applies the schema and runs the statements in `semantic/neo4j/load.cypher`. There is one node statement per key name, such as `node_fqName` at `load.cypher:19`. Each one runs `MERGE` on the key and `SET n += row.props`, so a rebuild overwrites changed properties. There is one relationship statement per key pair, such as `rel_fqName_fqName` at `load.cypher:73`. Concept-to-concept links use a dynamic type in `rel_concept_to_concept` at `load.cypher:131`. The prune statements at `load.cypher:139-173` run last, from `prune` at `build.py:127`. They `DETACH DELETE` every node of a managed label whose key the plan does not hold.
 
 `semantic/neo4j/snapshot.cypher` reads every managed node and relationship. `src/pharma_semantic/neo4j/snapshot.py:121` turns the rows into a sorted Cypher export and hashes it with SHA-256. The same inputs always give the same hash.
 
@@ -40,26 +49,26 @@ The "Read" column says whether an arm N tool query in `semantic/neo4j/tools.cyph
 
 | Label | Key | Other properties | Relationships out | Source | Read |
 |---|---|---|---|---|---|
-| Layer | name | asOf, manifestHash, seed | none | `data/manifest.json` via `build.py:68-84` | no |
-| Database | name | platform | HAS_SCHEMA to Schema | `data/manifest.json` via `catalog.py:60-117` | no |
+| Layer | name | asOf, manifestHash, seed | none | `data/manifest.json` via `build.py:70-85` | no |
+| Database | name | platform | HAS_SCHEMA to Schema | `data/manifest.json` via `catalog.py:62-126` | yes |
 | Schema | fqName | name, database, platform | HAS_TABLE to Table | `data/manifest.json` via `catalog.py` | no |
 | Table | fqName | name, platform, namespace, federatedName, path, rowCount, contentHash, comment, description, status, statusReason, aliases | HAS_COLUMN to Column; REPLACED_BY to Table | manifest; comment from `warehouse_metadata.yaml`; description from `table_descriptions.yaml`; status and REPLACED_BY from `table_status.yaml` | yes |
 | Column | fqName | name, table, dataType, ordinal, comment, description, notNull | none | manifest; `table_descriptions.yaml`; notNull from `warehouse_metadata.yaml` | yes |
-| Team | name | description | OWNS_RULE, OWNS_POLICY, OWNS, PUBLISHES | `org.yaml` via `semantic.py:90` | no |
+| Team | name | description | OWNS_RULE, OWNS_POLICY, OWNS, PUBLISHES | `org.yaml` via `semantic.py:120` | yes |
 | Role | name | team, description | MEMBER_OF to Team | `org.yaml` | yes |
-| Standard | key | name, uri | none | `domain.yaml` via `semantic.py:100` | no |
-| StandardTerm | id | term, standard | IN_STANDARD to Standard | `domain.yaml` | no |
+| Standard | key | name, uri | none | `domain.yaml` via `semantic.py:130` | yes |
+| StandardTerm | id | term, standard | IN_STANDARD to Standard | `domain.yaml` | yes |
 | Concept | id | name, area, definition, synonyms, idPrefixes | MAPPED_TO to Table and Column; ALIGNED_WITH to StandardTerm; 33 typed links to Concept | `domain.yaml`, links at lines 217-249 | yes |
-| SemanticModel | name | description, instructions | HAS_DATASET to Table with fields, primaryKey, description; HAS_JOIN; HAS_METRIC | `semantic_model.yaml` via `semantic.py:137` | yes |
+| SemanticModel | name | description, instructions | HAS_DATASET to Table with fields, primaryKey, description; HAS_JOIN; HAS_METRIC | `semantic_model.yaml` via `semantic.py:167` | yes |
 | Join | id | name, model, fromDataset, toDataset, fromColumns, toColumns | HAS_SOURCE_TABLE, HAS_TARGET_TABLE to Table | `semantic_model.yaml` | no |
 | Metric | name | description, expression, model, status, ratifiedBy | MEASURES to Concept; RATIFIED_BY to Team; COMPUTED_FROM to Column; VARIANT_OF to Metric | `semantic_model.yaml` plus `metric_links.yaml` | yes |
-| JoinPath | name | description, platforms, transform, maxDepth, steps | FROM_CONCEPT, TO_CONCEPT to Concept; USES_COLUMN to Column with table | `join_paths.yaml` via `semantic.py:209` | yes |
-| BusinessRule | id | name, owner, text | APPLIES_TO to Concept | `business_rules.yaml` via `semantic.py:249` | yes |
+| JoinPath | name | description, platforms, transform, maxDepth, steps | FROM_CONCEPT, TO_CONCEPT to Concept; USES_COLUMN to Column with table | `join_paths.yaml` via `semantic.py:239` | yes |
+| BusinessRule | id | name, owner, text | APPLIES_TO to Concept | `business_rules.yaml` via `semantic.py:279` | yes |
 | Policy | id | name, sourceAgreement, effect, text, purposes, tableStatus, owner, alternative | RESTRICTS to Table and Column; APPLIES_TO, PERMITS to Role | `policies.yaml` | yes |
-| DataProduct | id | name, owner, status, description | INCLUDES to Table; REALIZES to Concept | `data_products.yaml` via `semantic.py:299` | yes |
+| DataProduct | id | name, owner, status, description | INCLUDES to Table; REALIZES to Concept | `data_products.yaml` via `semantic.py:329` | yes |
 | Report | name | owner, description | READS to Table; HAS_METRIC to Metric | `data_products.yaml` | yes |
-| CertifiedQuery | name | description, text, inputs | READS to Table | `semantic/shared/certified/*.sql` via `semantic.py:79`, parsed with sqlglot in `src/pharma_semantic/shared/certified.py` | yes |
-| ReferenceSet | name | kind, source, key, fields, rowCount, columns, join | GOVERNED_BY to BusinessRule; HAS_ROW to ReferenceRow; SOURCED_FROM to Table | `reference_sets.yaml` via `reference.py:48-108` | yes |
+| CertifiedQuery | name | description, text, inputs | READS to Table | `semantic/shared/certified/*.sql` via `semantic.py:99`, parsed with sqlglot in `src/pharma_semantic/shared/certified.py` | yes |
+| ReferenceSet | name | kind, source, key, fields, rowCount, columns, join | GOVERNED_BY to BusinessRule; HAS_ROW to ReferenceRow; SOURCED_FROM to Table | `reference_sets.yaml` via `reference.py:47-110` | yes |
 | ReferenceRow | id | set, ordinal, keyValues, data | none | `knowledge/reference/*.json` | yes |
 | SupplyContract | accountId | account, tier, expires | none | `knowledge/reference/*.json` via `reference.py:111` | no |
 | State | code | none | none | `reference.py:120` | no |
@@ -72,27 +81,20 @@ Team owns and publishes through these relationships: OWNS_RULE to BusinessRule, 
 
 ### What the agent reads at query time
 
-Arm N has three graph tools. `NeoTools.registry` in `src/pharma_semantic/neo4j/tools.py:97-101` returns `get_context`, `get_reference` and `check_policy`. `src/pharma_eval/agent/arm_adapters.py:85` wires them in.
+Arm N has eight graph tools: `get_context`, `describe_object`, `query_metric`, `join_path`, `trace_supply_exposure`, `shortest_bom_path`, `get_reference` and `check_policy`. `neo4j_tools` in `src/pharma_eval/tools/neo4j.py` builds them for a benchmark arm. `NeoTools` in `src/pharma_semantic/neo4j/tools.py` serves the same names to `pharma-neo serve`.
 
-- **get_context:** The tool first reads `context_terms` at `tools.cypher:5`. That query returns each concept's synonyms, id prefixes and the names of its metrics, tables, data products and reports. `rank_concepts` in `src/pharma_semantic/neo4j/tool_context.py:161` scores concepts by word match against those names. It keeps at most `CONTEXT_LIMIT = 8` concepts. It uses no embeddings.
-- **Concept detail:** `context_concepts` at `tools.cypher:23` returns each chosen concept's rules, metrics with status, instructions, variants and reports, its mapped tables and columns, its join paths and its concept links.
-- **Table detail:** `context_tables` at `tools.cypher:118` returns status, replacement, reason, description and comment. It lists columns only for ratified tables. It lists only the columns that a ratified metric is computed from or that a policy restricts.
+- **get_context:** The [arm N tool](../src/pharma_eval/tools/neo4j.py#L209) reads `context_terms` from the graph. It passes synonyms, ID prefixes, metric names, tables, products and reports to the shared `match_concepts` function. The function keeps up to eight matches and returns them in name order. The [Databricks tool](../src/pharma_semantic/databricks/tools.py#L785) uses the same matcher.
+- **Platforms and people:** `context_platforms`, `context_teams` and `context_roles` return the platforms, teams and roles.
+- **Concept detail:** `context_concepts` at `tools.cypher:24` returns each chosen concept's rules, metrics with status, instructions, variants and reports, its mapped tables and columns, its join paths, its concept links and its standard terms.
+- **Table detail:** `context_tables` at `tools.cypher:147` returns status, replacement, reason, description and comment. It lists columns only for ratified tables. It lists only the columns that a ratified metric is computed from or that a policy restricts.
 - **More context:** `context_products`, `context_decisions` and `context_certified` return data products, prior decisions with their SQL steps, and certified query text.
-- **get_reference:** The tool reads `reference_sets` and `reference_imported` at `tools.cypher:198-214`.
-- **check_policy:** The tool reads `policy_tables`, `policy_roles` and `policy_rules` at `tools.cypher:216-270`. Table names resolve through `Table.aliases`.
+- **Other tools:** `describe_object`, `metric_spec` and `join_paths` serve `describe_object`, `query_metric` and `join_path`. `certified_query` gives `trace_supply_exposure` and `shortest_bom_path` their SQL text.
+- **get_reference:** The tool reads `reference_imported` at `tools.cypher:286` for an imported set. It runs the lookup for a warehouse set on the warehouse.
+- **check_policy:** The tool reads `policy_tables`, `policy_roles` and `policy_rules`. Table names resolve through `Table.aliases`.
 
-Column data types do not come from the graph. The base tools `list_tables`, `describe_table` and `run_sql` in `src/pharma_eval/agent/base_tools.py:154-238` serve the frozen `contracts/tables.json`.
+Column data types do not come from the graph. The base tools `list_tables`, `describe_table` and `run_sql` in `src/pharma_eval/tools/warehouse.py` serve a table catalog built from `contracts/tables.json`.
 
-Eleven labels are stored but read by no arm N tool. They are Layer, Database, Schema, Team, Standard, StandardTerm, Join, SupplyContract, State, LeadTime and MedicinalProduct.
-
-### Documentation drift
-
-Some docs describe an older graph.
-
-- `docs/architecture.md:69` and `docs/architecture.md:148` say the graph has 39 node labels. `model.py:23-55` defines 27.
-- `docs/knowledge-layers.md:96` also says 39. `docs/knowledge-layers.md:106` describes `COMPONENT_OF` and `WAS_COMPONENT_OF` supply nodes that the build no longer writes.
-- `docs/architecture.md:172` lists four arm N graph tools, including `trace_supply_exposure` and `get_lead_times`. The code has three.
-- `docs/architecture.md:172` also says arm N's `list_tables` shows the graph's curated descriptions. `NeoTools.table_descriptions()` at `tools.py:187` has no caller outside `tests/pharma_semantic_neo4j/tools/test_context.py:454`.
+Seven labels are stored but read by no arm N tool. They are Layer, Schema, Join, SupplyContract, State, LeadTime and MedicinalProduct.
 
 ## 2. neocarta's model
 
@@ -183,7 +185,7 @@ A text search of `nc:neocarta/_mcp/cypher/` finds no match for GovernanceTag, Qu
 | Reference data | ReferenceSet and ReferenceRow, plus typed facts | None |
 | Decision memory | DecisionTrace and SqlStep | None |
 | Retrieval | Word match over concept names, synonyms and id prefixes | Full-text, vector and hybrid search over descriptions |
-| Refresh | Full rebuild. MERGE then SET overwrites properties, and prune deletes what the plan lacks. | Additive. Properties set on create only; nothing deleted. |
+| Refresh | Full rebuild. The build wipes the graph and loads the plan again. | Additive. Properties set on create only; nothing deleted. |
 | Provenance | Layer node with manifest hash; sorted export with SHA-256 | `__neocarta_graph__` with version and dates |
 
 ## 4. How neocarta would have helped
@@ -199,9 +201,9 @@ A text search of `nc:neocarta/_mcp/cypher/` finds no match for GovernanceTag, Qu
 
 The Python behind those rows is `compile_catalog` and `ManifestCatalogReader` in `catalog.py`. A neocarta Databricks harvest is the live `information_schema` reader that `catalog.py:5` says is missing.
 
-**In the semantic model:** neocarta's OSI connector could load `semantic_model.yaml` in place of `_models` in `semantic.py:137-208`. It would produce Domain, Join and Metric nodes and keep ordered join columns. It would also round-trip the file back to YAML.
+**In the semantic model:** neocarta's OSI connector could load `semantic_model.yaml` in place of `_models` in `semantic.py:167-238`. It would produce Domain, Join and Metric nodes and keep ordered join columns. It would also round-trip the file back to YAML.
 
-**At query time:** The search tools could add recall to `get_context`. Today a question that uses none of a concept's names, synonyms or id prefixes finds nothing in `rank_concepts`. A vector match on table, column and metric descriptions would still find candidates.
+**At query time:** Search could help when a question uses different words from the indexed terms. Measure whether a new method finds more relevant concepts and whether those matches improve the final answers.
 
 **Extra facts:** neocarta would add declared keys and value samples. The Databricks layer already writes informational PK and FK constraints from the join paths, at `src/pharma_semantic/databricks/uc_metadata.py:304-315`. A neocarta harvest after that deploy would read those keys back as REFERENCES, within one catalog only.
 
@@ -216,11 +218,11 @@ The Python behind those rows is `compile_catalog` and `ManifestCatalogReader` in
 - Table status, REPLACED_BY and aliases. `check_policy` resolves table names through aliases.
 - Policy, Role and Team, with deny, allow_only and mask effects.
 - BusinessRule, DataProduct, Report, CertifiedQuery, ReferenceSet, ReferenceRow, DecisionTrace and SqlStep.
-- The prune step, the Layer node and the snapshot hash.
+- The full rebuild, the Layer node and the snapshot hash.
 
 ### Fit problems
 
-- **Refresh:** neocarta's loader is additive. This repo's build needs the graph to equal the plan. A neocarta harvest would need a clear step before each ingest, or this repo's prune would have to cover neocarta's labels too.
+- **Refresh:** neocarta's loader is additive. This repo's build wipes the graph before it loads the plan. A neocarta harvest would have to run again after each build.
 - **Keys:** neocarta keys every node on `id`. This repo keys Table and Column on `fqName`. The two loaders would create separate Table nodes unless the ids match the fqNames.
 - **Metadata only:** Value sampling reads table rows. It would break the rule in `semantic/neo4j/README.md:7` unless `value_sample_limit=0` is set.
 - **Snapshot:** `snapshot_nodes` returns `properties(n)`. Embedding vectors written onto Table or Column nodes would enter the hash.
@@ -228,7 +230,7 @@ The Python behind those rows is `compile_catalog` and `ManifestCatalogReader` in
 
 ### Verdict
 
-neocarta would have saved the catalog harvest and given arm N a stronger search front end. It covers about 7 of the 27 labels: Database, Schema, Table, Column, SemanticModel, Join and Metric. It covers Metric without its trust fields. The labels arm N reads most, which are Concept, Metric trust, JoinPath, Policy, table status and reference data, have no neocarta equivalent. The best combined design would let neocarta own the harvested catalog and the search indexes. This repo's compiler would then attach the curated layer to neocarta's Table and Column nodes and keep the prune and the snapshot.
+The strongest candidates for a separate trial are catalog import and search. The overlap covers Database, Schema, Table, Column, SemanticModel, Join and part of Metric. The project still needs concept links, metric approval, transformed joins, policies, table status and reference data. Test each candidate independently so any improvement can be traced to one change.
 
 ## neocarta claims not verified
 

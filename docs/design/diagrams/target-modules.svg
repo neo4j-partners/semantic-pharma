@@ -1,0 +1,146 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="1102" viewBox="0 0 980 1102" role="img" aria-labelledby="title desc" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif">
+  <title id="title">Deployment and benchmark module layout</title>
+  <desc id="desc">The deployment pipeline runs the selected Databricks, Fabric, Snowflake and Neo4j steps. Each adapter supplies evidence for its target's verified release. The benchmark reads the releases it needs and checks selected arm requirements. The lower arrows point to shared contracts.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#667085"/>
+    </marker>
+    <style>
+      .heading { font-size: 21px; font-weight: 700; fill: #191919; }
+      .package { font-size: 16px; font-weight: 700; fill: #191919; }
+      .module { font-size: 15px; font-weight: 700; fill: #191919; }
+      .detail { font-size: 13px; fill: #344054; }
+      .muted { font-size: 12px; fill: #667085; }
+      .label { font-size: 12px; font-weight: 700; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .dependency { stroke: #667085; stroke-width: 1.5; fill: none; marker-end: url(#arrow); }
+    </style>
+  </defs>
+
+  <rect width="980" height="1102" fill="#ffffff"/>
+  <text class="heading" x="24" y="32">One deployment pipeline for all data sources</text>
+  <text class="detail" x="24" y="55">Prepare the required targets once. Each benchmark checks the releases it needs and runs only the selected arms.</text>
+  <rect x="24" y="76" width="932" height="214" rx="10" fill="#f5f2ff" stroke="#6a58a8" stroke-width="1.5"/>
+  <text class="package mono" x="40" y="103">pharma_infra/deploy/</text>
+  <text class="detail" x="940" y="102" text-anchor="end">Uses pharma_load, pharma_semantic and pharma_clients</text>
+  <rect x="40" y="116" width="900" height="52" rx="7" fill="#fff4d9" stroke="#b9851d" stroke-width="1.5"/>
+  <text class="module mono" x="54" y="147">DeploymentTarget</text>
+  <text class="detail" x="254" y="147">Plan dependencies offline   →   Apply approved steps   →   Verify each target</text>
+    <g transform="translate(40 0)">
+      <path class="dependency" d="M108 168 V188"/>
+      <rect y="190" width="216" height="82" rx="7" fill="white" stroke="#6a58a8"/>
+      <text class="module" x="14" y="214">Databricks</text>
+      <text class="detail" x="14" y="236">Warehouse tables</text>
+      <text class="detail" x="14" y="255">Governance · UC · Genie</text>
+      <path class="dependency" d="M108 272 V312"/>
+    </g>
+    <g transform="translate(268 0)">
+      <path class="dependency" d="M108 168 V188"/>
+      <rect y="190" width="216" height="82" rx="7" fill="white" stroke="#6a58a8"/>
+      <text class="module" x="14" y="214">Fabric / OneLake</text>
+      <text class="detail" x="14" y="236">Supply tables</text>
+      <text class="detail" x="14" y="255">Endpoint · federation</text>
+      <path class="dependency" d="M108 272 V312"/>
+    </g>
+    <g transform="translate(496 0)">
+      <path class="dependency" d="M108 168 V188"/>
+      <rect y="190" width="216" height="82" rx="7" fill="white" stroke="#6a58a8"/>
+      <text class="module" x="14" y="214">Snowflake</text>
+      <text class="detail" x="14" y="236">Loaded data · secure views</text>
+      <text class="detail" x="14" y="255">Frozen catalog · layer S</text>
+      <path class="dependency" d="M108 272 V312"/>
+    </g>
+    <g transform="translate(724 0)">
+      <path class="dependency" d="M108 168 V188"/>
+      <rect y="190" width="216" height="82" rx="7" fill="white" stroke="#6a58a8"/>
+      <text class="module" x="14" y="214">Neo4j</text>
+      <text class="detail" x="14" y="236">Metadata · references</text>
+      <text class="detail" x="14" y="255">Graph · snapshot</text>
+      <path class="dependency" d="M108 272 V312"/>
+    </g>
+  <rect x="40" y="314" width="900" height="52" rx="7" fill="#fff4d9" stroke="#b9851d" stroke-width="1.5"/>
+  <text class="module mono" x="54" y="344">pharma_contracts/ · VerifiedRelease</text>
+  <text class="detail" x="924" y="344" text-anchor="end">One per target · dataset · target ID · capabilities · verified versions</text>
+  <path class="dependency" d="M490 366 V400"/>
+  <text class="muted" x="506" y="386">Read only</text>
+
+  <g transform="translate(0 326)">
+  <!-- Evaluation package -->
+  <rect x="24" y="76" width="932" height="474" rx="10" fill="#fff5ef" stroke="#d76b31" stroke-width="1.5"/>
+  <text class="package mono" x="40" y="103">pharma_eval/</text>
+
+  <rect x="40" y="118" width="408" height="76" rx="7" fill="#ffffff" stroke="#d76b31"/>
+  <text class="module mono" x="54" y="140">cli/</text>
+  <text class="detail" x="54" y="160">Check the releases and open selected services.</text>
+  <text class="detail" x="54" y="179">Keep demo and Q1 settings separate.</text>
+  <path class="dependency" d="M448 156 H475"/>
+  <rect x="478" y="118" width="462" height="76" rx="7" fill="#ffffff" stroke="#d76b31"/>
+  <text class="module mono" x="492" y="140">bench/</text>
+  <text class="detail" x="492" y="160">Schedule public jobs, handle retries and resume saved runs.</text>
+  <text class="detail" x="492" y="179">Setup and execution share the ledger in pharma_budget.</text>
+
+  <!-- Public execution and private grading -->
+  <rect x="40" y="210" width="238" height="183" rx="7" fill="#ffffff" stroke="#d76b31"/>
+  <text class="module mono" x="54" y="236">cases/</text>
+  <text class="label" x="54" y="257" fill="#98521f">PUBLIC INPUTS</text>
+  <text class="detail" x="54" y="283">Question selection</text>
+  <text class="detail mono" x="54" y="305">Phase, Scenario</text>
+  <text class="detail mono" x="54" y="327">Manifest</text>
+  <text class="detail" x="54" y="349">Builds <tspan class="mono">PublicQuestion</tspan></text>
+
+  <rect x="292" y="210" width="376" height="183" rx="7" fill="#ffffff" stroke="#d76b31"/>
+  <text class="module mono" x="306" y="236">agent/</text>
+  <text class="detail" x="306" y="258">Model loop, gateway, prompts and tools</text>
+  <rect x="306" y="274" width="348" height="103" rx="5" fill="#fff5ef" stroke="#e8ab84"/>
+  <text class="module mono" x="318" y="297">arms/</text>
+  <text class="detail" x="318" y="317">One builder per arm</text>
+  <text class="mono detail" x="318" y="337">W · K · D · N · G · S</text>
+  <text class="detail" x="318" y="358">Each returns <tspan class="mono" font-weight="700">ArmInputs</tspan></text>
+
+  <rect x="682" y="210" width="258" height="183" rx="7" fill="#fff0f0" stroke="#bd5555" stroke-width="1.4"/>
+  <text class="module mono" x="696" y="236">scoring/</text>
+  <text class="label" x="696" y="257" fill="#9d3434">PRIVATE GRADING</text>
+  <text class="detail" x="696" y="283">Answer keys and datasets</text>
+  <text class="detail" x="696" y="305">Audit and replay</text>
+  <text class="detail" x="696" y="327">Extraction and scores</text>
+  <text class="detail" x="696" y="349">Comparisons and reports</text>
+
+  <path class="dependency" d="M159 393 V420"/>
+  <path class="dependency" d="M480 393 V420"/>
+  <path class="dependency" d="M811 393 V420"/>
+
+  <!-- Evaluation contracts shared by all benchmark components -->
+  <rect x="40" y="422" width="900" height="86" rx="7" fill="#fff4d9" stroke="#b9851d" stroke-width="1.5"/>
+  <text class="module mono" x="54" y="446">contracts/</text>
+  <text class="label" x="926" y="446" text-anchor="end" fill="#8a621a">SHARED BENCHMARK TYPES</text>
+  <text class="detail" x="54" y="467"><tspan class="mono">arms.py</tspan> · arm IDs, supported warehouses, services, ordered tools, access policy and parallelism limits</text>
+  <text class="detail" x="54" y="488"><tspan class="mono">PublicQuestion</tspan>, shared access rules and evidence types · no SDKs, live clients or answer keys</text>
+  <text class="muted" x="40" y="531">adapters/ converts messages and tracking data into evidence. Only scoring can read answer keys.</text>
+
+  </g>
+  <g transform="translate(0 326)">
+  <!-- Cloud clients and independent platform implementations -->
+  <rect x="24" y="562" width="932" height="197" rx="10" fill="#eff8f1" stroke="#419152" stroke-width="1.5"/>
+  <text class="package mono" x="40" y="588">pharma_clients/</text>
+  <rect x="40" y="601" width="300" height="56" rx="7" fill="#ffffff" stroke="#419152"/>
+  <text class="module mono" x="54" y="623">databricks/</text>
+  <text class="detail" x="54" y="642">Databricks sessions and SQL adapter</text>
+  <rect x="354" y="601" width="300" height="56" rx="7" fill="#ffffff" stroke="#419152"/>
+  <text class="module mono" x="368" y="623">snowflake/</text>
+  <text class="detail" x="368" y="642">Snowflake sessions and SQL adapter</text>
+
+  <rect x="668" y="601" width="272" height="142" rx="7" fill="#ffffff" stroke="#419152"/>
+  <text class="module mono" x="682" y="623">azure/ · fabric/</text>
+  <text class="module mono" x="682" y="645">neo4j/</text>
+  <text class="detail" x="682" y="671">Service-specific connections</text>
+  <text class="detail" x="682" y="693"><tspan class="mono">Graph</tspan> for Neo4j access</text>
+
+  <path class="dependency" d="M190 657 V679"/>
+  <path class="dependency" d="M504 657 V679"/>
+  <rect x="40" y="681" width="614" height="62" rx="7" fill="#fff4d9" stroke="#b9851d" stroke-width="1.5"/>
+  <text class="module mono" x="54" y="704">sql/</text>
+  <text class="detail" x="54" y="727"><tspan class="mono">SqlBackend, QueryResult, SqlEngine, Dialect</tspan> · SQL types and shared setup</text>
+
+  <text class="detail" x="940" y="588" text-anchor="end">Deployment and benchmark use separate sessions</text>
+  </g>
+</svg>

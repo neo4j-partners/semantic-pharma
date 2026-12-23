@@ -60,7 +60,7 @@ PHARMA_NEO4J_INSTANCE=dev uv run pharma-neo build --expect-db-id "$(cat "$SCRATC
 PHARMA_NEO4J_INSTANCE=dev uv run pharma-neo check
 ```
 
-Reset instance 1 to the frozen run commit. [run-eval.md](run-eval.md) owns this reset:
+Reset instance 1 to the frozen run commit, as [Reset instance 1](#reset-instance-1) explains:
 
 ```bash
 : "${SCRATCH:?set SCRATCH to your scratch folder}"
@@ -73,7 +73,7 @@ PHARMA_NEO4J_INSTANCE=scored uv run pharma-neo reset --expect-db-id "$(cat "$SCR
 - **Tools:** You need `uv` and the `neo4j-cli` binary on your `PATH`. `pharma-infra neo4j aura` stops with an error when `neo4j-cli` is missing. Each action acts on both instances at once. `--only scored` or `--only dev` picks one. Every action but `smoke` and `record-ids` refuses when the two instances share a name or a recorded id, also with `--only`. [local-dev.md](local-dev.md) sets up the Python environment.
 - **Aura login:** You need an Aura API client id and secret from the Aura console. `neo4j-cli` stores them as an `aura-client` credential. You also need your Aura organization id and project id.
 - **Data:** `data/manifest.json` and the parquet files under `data/` must exist. Step 6 writes them.
-- **Warehouse load:** The graph build does not need the Databricks and Fabric load. The eval run needs it, because arm N's `run_sql` queries both platforms. See [fabric-databricks.md](fabric-databricks.md).
+- **Warehouse load:** The graph build does not need the Databricks and Fabric load. The eval run needs it, because arm N runs warehouse SQL on both platforms. See [fabric-databricks.md](fabric-databricks.md).
 - **Scratch folder:** The id steps write files under `SCRATCH`. Set it to your scratch folder, outside the repository.
 - **TLS:** Python's default CA file lacks the SSL.com 2022 root, so the driver trusts the certifi bundle. Never use `neo4j+ssc`, and never turn off certificate checks. "TLS on macOS" in [local-dev.md](local-dev.md#tls-on-macos) explains the fix.
 - **Cost:** Step 4 creates a paid instance on the Professional tier. Steps 5 and 10 to 14 touch the live instance and cost nothing extra. The rates are in [Cost](#cost).
@@ -106,11 +106,11 @@ Every command reads the root `.env` when it starts. A variable set in the shell 
 - **Instance command:** `uv run pharma-infra neo4j aura` creates, shows, pauses, resumes, smoke-tests and deletes both Aura instances through `neo4j-cli`. It also records their database ids.
 - **Graph command:** `uv run pharma-neo` builds the graph, checks it, resets it, snapshots it and serves the tools.
 - **Graph source:** The graph comes from the shared knowledge in `semantic/shared/knowledge/` and the generated data in `data/`, read through `data/manifest.json`. `pharma-neo build` reads the local parquet files. It does not query Databricks or Fabric.
-- **Graph size:** The plan expects about 5,100 nodes and 20,300 relationships. This size fits Aura Free.
+- **Graph size:** The plan holds about 480 nodes and 800 relationships. This size fits Aura Free.
 - **Cypher files:** `semantic/neo4j/schema.cypher` and `semantic/neo4j/load.cypher` are written by hand and reviewed. The build fills only the label slots of `load.cypher`.
 - **Table metadata:** The Table and Column nodes come from `data/manifest.json`. A live reader over the warehouse `information_schema` is planned but not built.
-- **Tool data path:** The five arm N tools read only the graph. Each tool result has `meta.platform` set to `null` and an empty `meta.sql`.
-- **Warehouse access:** Arm N reaches the warehouses only through the base tools `list_tables`, `describe_table` and `run_sql`, which every arm gets. The harness replaces each table comment in arm N's `list_tables` and `describe_table` with the graph's description.
+- **Tool data path:** The `get_context`, `describe_object`, `join_path` and `check_policy` tools read only the graph. `query_metric`, `trace_supply_exposure` and `shortest_bom_path` also run SQL on the warehouse. `get_reference` reads the graph for an imported set and the warehouse for a warehouse set.
+- **Base tools:** Arm N also gets the base tools `list_tables`, `describe_table` and `run_sql`, which arm W has.
 - **Safe reruns:** Every load statement uses `MERGE` on a key. Running `build` twice gives the same graph.
 - **Every build starts from empty:** After the `db.info()` id check, each build deletes every node and relationship in the target database, whatever its label, then loads the plan. Nothing from an earlier build stays.
 
@@ -223,7 +223,7 @@ The build prints `build: instance unset, database id ...` first. The output name
 
 ### 12. Run the graph checks
 
-The checks compare every label and relationship count with the plan. They also compare the supply and reference nodes with the row counts of their source tables. The command prints `N of N count checks pass` and exits 0 when all pass.
+The checks compare every label and relationship count with the plan. They also compare the table and column nodes with the table catalog. The command prints `N of N count checks pass` and exits 0 when all pass.
 
 **Cost:** The checks only read the instance.
 
@@ -253,11 +253,27 @@ uv run pharma-neo snapshot
 
 ## Two instances
 
-- **Instance 1:** Instance 1 is in `NEO4J_*`. It holds the scored, frozen arm N layer. Only the arm N reset in [run-eval.md](run-eval.md) writes to it. That reset wipes the graph and builds it from the frozen run commit. One session owns each reset window.
+- **Instance 1:** Instance 1 is in `NEO4J_*`. It holds the scored, frozen arm N layer. Only the [reset](#reset-instance-1) writes to it.
 - **Instance 2:** Instance 2 is in `TWO_NEO4J_*`. It takes every dev, integration and test write. Set `PHARMA_NEO4J_INSTANCE=dev` in the shell to reach it. Never set `dev` for scored work.
 - **Docker tests:** The Docker tests keep their own throwaway container. They use neither instance.
 - **Tier:** The tier of both instances is unknown. When `AURA_TIER` is empty, the tier defaults to Professional. A Free instance can pause itself when idle.
-- **Paused instance:** A paused instance fails `pharma-neo check`. Run `uv run pharma-infra neo4j aura resume`. On instance 1, run the arm N reset again before the next scored phase.
+- **Paused instance:** A paused instance fails `pharma-neo check`. Run `uv run pharma-infra neo4j aura resume`. On instance 1, run the [reset](#reset-instance-1) again before the next scored phase.
+
+## Reset instance 1
+
+Run this reset before each scored phase. Only this reset writes to Aura instance 1, and one session owns each reset window. The reset refuses unless `db.info()` returns the id you recorded for instance 1. It then wipes the graph, builds it from the current commit and writes the snapshot, all on one connection. Record the id once, as [step 10](#10-record-the-instance-ids) shows. Aura bills the same whether or not you run this.
+
+```bash
+: "${SCRATCH:?set SCRATCH to your scratch folder}"
+git --no-pager log -1 --format=%H
+PHARMA_NEO4J_INSTANCE=scored uv run pharma-neo reset --expect-db-id "$(cat "$SCRATCH/aura-1.dbid")"
+uv run pharma-neo check
+```
+
+- **Output:** The reset prints `reset: instance scored, database id ...`, then `ran N statements`, then `<sha256>  semantic/neo4j/snapshot/layer.cypher`. The output names the database id, so keep it out of shared logs.
+- **N hash:** That sha256 is the hash of the arm N layer. Record it with your run notes. Every later reset in the same batch must print the same hash. A mismatch stops the batch.
+- **Selector:** `PHARMA_NEO4J_INSTANCE` must be set in the shell. `pharma-neo` refuses it from `.env`.
+- **Commit:** Run the reset from the frozen run commit.
 
 ## Rebuild on instance 2
 
@@ -312,7 +328,7 @@ These figures come from `pharma-infra neo4j aura --help`. Each rate applies per 
 | Tier | Rate | Notes |
 |---|---|---|
 | Aura Free | $0. | It pauses itself when idle. A pause during an eval batch causes infra failures. |
-| Aura Professional | Roughly $65 per GB per month while it runs. | The default 1GB instance costs roughly $65 per month. A paused instance can still bill at a reduced rate. |
+| Aura Professional | Roughly $65 per GB per month while it runs. | The default 4GB instance costs roughly $260 per month. A paused instance can still bill at a reduced rate. |
 
 The Aura cost runs while an instance runs. `pharma-infra neo4j aura pause` and `delete` stop it for one or both instances. Both ask first. List the Aura hours separately, as tier unknown.
 
@@ -349,12 +365,12 @@ uv run pharma-neo snapshot
 | `create` prints `... Aura instances are named ...` | Two or more instances have the name in `AURA_INSTANCE_NAME`. The command makes nothing and writes nothing. | Delete the extra instance in the Aura console, or set another `AURA_INSTANCE_NAME`. |
 | `create` prints `AURA_INSTANCE_ID is ...` or `TWO_AURA_INSTANCE_ID is ...` | `.env` records an instance id, and the named instance is missing or has another id. The command makes no second instance and writes nothing. | Check the recorded instance with `pharma-infra neo4j aura show`. Correct the id or the name setting, or empty the id setting to make a new instance. |
 | `aura smoke` fails | The instance paused itself, or its Bolt profile is missing. | Run `uv run pharma-infra neo4j aura resume`. Run `neo4j-cli credential dbms list` to see the stored profiles. Run `uv run pharma-infra neo4j aura create` again: it stores each profile from `.env` and creates nothing. |
-| `pharma-neo` exits 2 with a connection error | The instance paused itself, or the URI is wrong. | Run `uv run pharma-infra neo4j aura resume`, and check the URI in `.env`. On instance 1, run the arm N reset again before the next scored phase. |
-| `check` prints `MISMATCH` lines | The graph and the current plan differ. A build may have stopped midway, or `data/` changed after the build. | Run the build in step 11 again, then `uv run pharma-neo check`. On instance 1, use the arm N reset in [run-eval.md](run-eval.md) instead. |
+| `pharma-neo` exits 2 with a connection error | The instance paused itself, or the URI is wrong. | Run `uv run pharma-infra neo4j aura resume`, and check the URI in `.env`. On instance 1, run the [reset](#reset-instance-1) again before the next scored phase. |
+| `check` prints `MISMATCH` lines | The graph and the current plan differ. A build may have stopped midway, or `data/` changed after the build. | Run the build in step 11 again, then `uv run pharma-neo check`. On instance 1, use the [reset](#reset-instance-1) instead. |
 | A syntax error near `CYPHER 25` | The Neo4j server is older than Cypher 25 support. | Use Aura or a current Neo4j image. See [local-dev.md](local-dev.md) for the Docker test. |
 | The eval run cannot connect arm N | The harness reads `NEO4J_URI`, `NEO4J_USERNAME` and `NEO4J_PASSWORD` from `.env`, and a value set in the shell wins. | Check the `NEO4J_*` values in `.env`. Run `uv run pharma-infra env check` to list the names the shell overrides. |
 
 ## Notes
 
 - **Delete:** `pharma-infra neo4j aura delete` deletes both instances after one confirm. `--only dev` deletes instance 2 alone. `teardown all --delete-aura` deletes instance 1 only. [teardown.md](teardown.md) covers every other resource.
-- **Related docs:** [Architecture](../architecture.md), [pipeline](../pipeline.md), [knowledge layers](../knowledge-layers.md), [evaluation](../evaluation.md), [running-tests.md](running-tests.md) and [run-eval.md](run-eval.md).
+- **Related docs:** [Architecture](../architecture.md), [pipeline](../pipeline.md), [knowledge layers](../knowledge-layers.md), [evaluation](../evaluation.md), [running-tests.md](running-tests.md) and [the offline demo in README.md](../../README.md#the-offline-demo).

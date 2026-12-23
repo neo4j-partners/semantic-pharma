@@ -8,14 +8,10 @@ Write `${SNOWFLAKE_DATABASE}` for the database. The neutral files stay in
 Each metric spec and certified query has a `graph_mapping`. It states the same facts
 for the graph of arm N, and arm K never sees it.
 
-## UNTESTED
+## What has run on Snowflake
 
-Nothing here has run on a Snowflake account.
+The layer was deployed and passed its preflight on a live account on 2026-12-16. A tool check then ran each arm S tool pair there, and no call failed. Commit `8267b0a9` deleted the check script.
 
-- Semantic views built from the metric specs are UNTESTED.
-- Recursive SQL functions built from the certified queries are UNTESTED. This includes
-  the recursive CTEs, the `ARRAY_*` functions and `LATERAL FLATTEN`.
+The results were never checked against the golden answers. That check is step 9.3 of [`snowflake.md`](../../snowflake.md), and the Snowflake work is paused.
 
-The offline tests only parse the SQL in the Snowflake dialect and check its tables and
-columns against `eval/config/tables.snowflake.json`. The live proof against the golden
-answers is step 9.3.
+The offline tests only parse the SQL in the Snowflake dialect and check its tables and columns against `eval/config/tables.snowflake.json`.

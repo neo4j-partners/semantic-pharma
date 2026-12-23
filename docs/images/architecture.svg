@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1320" height="956" viewBox="0 0 1320 956" font-family="Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
 <title id="t">semantic-pharma architecture</title>
-<desc id="d">A data generator builds fake company data and the answer keys. A loader puts the data into Databricks and Microsoft Fabric. Databricks reads the Fabric tables in place without copying them. One set of shared business facts builds two knowledge layers. The Databricks layer holds table descriptions, fixed metric formulas, helper functions and a Genie space. The Neo4j layer is a graph of the tables and the business facts that describe them. A test runner asks every question in three arms. Arm W uses the raw warehouse only, arm D adds the Databricks layer and Genie, and arm N adds the Neo4j graph. A scorer then reads the SQL facts, grades answers and audits policy.</desc>
+<desc id="d">A data generator builds fake company data and the answer keys. A loader puts the data into Databricks and Microsoft Fabric. Databricks reads the Fabric tables in place without copying them. One set of shared business facts builds two knowledge layers. The Databricks layer holds table descriptions, fixed metric formulas, helper functions and a Genie space. The Neo4j layer is a graph of the tables and the business facts that describe them. Each test arm gives the agent a different set of tools. Arm W uses the raw warehouse only, arm K adds the knowledge files as text, arm D adds the Databricks layer tools, arm N adds the Neo4j graph tools and arm G asks Genie only. A scorer checks the answers against the answer keys and an audit reads the query log.</desc>
 <defs>
 <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker>
 <marker id="arrow-start" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker>
@@ -42,7 +42,7 @@
 <rect x="536" y="298" width="180" height="62" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.5"/>
 <text x="626" y="318" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Genie space</text>
 <text x="626" y="335" font-size="12" text-anchor="middle" fill="#475569">turns questions into SQL</text>
-<text x="626" y="351" font-size="12" text-anchor="middle" fill="#475569">for arm D</text>
+<text x="626" y="351" font-size="12" text-anchor="middle" fill="#475569">for arm G</text>
 <rect x="536" y="372" width="180" height="50" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.5"/>
 <text x="626" y="393.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">SQL warehouse</text>
 <text x="626" y="409.55" font-size="12" text-anchor="middle" fill="#475569">runs every query</text>
@@ -89,11 +89,11 @@
 <text x="1170" y="316" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Test runner</text>
 <text x="1170" y="333" font-size="12" text-anchor="middle" fill="#475569">asks each arm every question</text>
 <text x="1170" y="350" font-size="12" text-anchor="middle" fill="#475569">as the question's role</text>
-<text x="1170" y="367" font-size="12" text-anchor="middle" fill="#475569">with Claude Opus 5.5</text>
+<text x="1170" y="367" font-size="12" text-anchor="middle" fill="#475569">as a LangGraph agent</text>
 <text x="1178" y="415" font-size="12" text-anchor="start" fill="#475569">run records</text>
 <rect x="1054" y="440" width="232" height="60" rx="8" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
 <text x="1170" y="462" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Scorer</text>
-<text x="1170" y="479" font-size="12" text-anchor="middle" fill="#475569">reads SQL facts, grades answers</text>
+<text x="1170" y="479" font-size="12" text-anchor="middle" fill="#475569">extracts facts, checks answers</text>
 <text x="1170" y="494" font-size="12" text-anchor="middle" fill="#475569">and audits policy</text>
 <rect x="1054" y="560" width="110" height="50" rx="8" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
 <text x="1109" y="581" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Scores</text>
@@ -102,15 +102,15 @@
 <text x="1231" y="589.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Answer keys</text>
 <text x="1000" y="312" font-size="12" text-anchor="middle" fill="#475569">graph tools</text>
 <text x="878" y="418" font-size="12" text-anchor="middle" fill="#475569">SQL, Genie, helper functions</text>
-<text x="878" y="453" font-size="12" text-anchor="middle" fill="#475569">scorer reads the query log</text>
+<text x="878" y="453" font-size="12" text-anchor="middle" fill="#475569">audit reads the query log</text>
 <text x="851" y="664" font-size="12" text-anchor="middle" fill="#475569">SQL queries</text>
 <text x="480" y="776" font-size="12" text-anchor="start" fill="#475569">answer keys, built from the same data</text>
 <rect x="20" y="804" width="680" height="104" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
-<text x="34" y="826" font-size="13" font-weight="bold" text-anchor="start" fill="#1f2937">The three test arms</text>
-<text x="34" y="846" font-size="12" text-anchor="start" fill="#475569"><tspan font-weight="bold" fill="#1f2937">Arm W:</tspan> raw warehouse only.</text>
-<text x="34" y="863" font-size="12" text-anchor="start" fill="#475569"><tspan font-weight="bold" fill="#1f2937">Arm D:</tspan> adds the Databricks layer and asks Genie.</text>
-<text x="34" y="880" font-size="12" text-anchor="start" fill="#475569"><tspan font-weight="bold" fill="#1f2937">Arm N:</tspan> adds the Neo4j graph.</text>
-<text x="34" y="897" font-size="12" text-anchor="start" fill="#475569">Arms D and N also share four helper tools: supplier exposure, lead times, reference data, policy check.</text>
+<text x="34" y="826" font-size="13" font-weight="bold" text-anchor="start" fill="#1f2937">The test arms</text>
+<text x="34" y="846" font-size="12" text-anchor="start" fill="#475569"><tspan font-weight="bold" fill="#1f2937">Arm W:</tspan> raw warehouse only. <tspan font-weight="bold" fill="#1f2937">Arm K:</tspan> adds the knowledge files as text.</text>
+<text x="34" y="863" font-size="12" text-anchor="start" fill="#475569"><tspan font-weight="bold" fill="#1f2937">Arm D:</tspan> adds eight Databricks layer tools.</text>
+<text x="34" y="880" font-size="12" text-anchor="start" fill="#475569"><tspan font-weight="bold" fill="#1f2937">Arm N:</tspan> adds eight Neo4j graph tools that pair with arm D's.</text>
+<text x="34" y="897" font-size="12" text-anchor="start" fill="#475569"><tspan font-weight="bold" fill="#1f2937">Arm G:</tspan> asks Genie only.</text>
 <rect x="20" y="925" width="16" height="14" rx="3" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
 <text x="42" y="936" font-size="12" text-anchor="start" fill="#475569">Azure Databricks</text>
 <rect x="149.28" y="925" width="16" height="14" rx="3" fill="#dff3ee" stroke="#0f766e" stroke-width="1.5"/>

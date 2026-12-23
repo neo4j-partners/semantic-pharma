@@ -29,7 +29,7 @@ The default output is `data/semantic/databricks`. Use `--out semantic/databricks
 | `governance/41_governance_abac.sql` | Hand-written, with the default names. The ABAC variant of the same controls. |
 | `sql/40_governance.sql`, `sql/41_governance_abac.sql` | Compile output, not committed. The two governance files with the environment's catalog names, group names and ABAC tag key. |
 | `sql/50_reference_load*.sql` | Compile output, not committed. Reference sets, policies, table status and the prior decision memory. |
-| `sql/60_functions*.sql` | Compile output, not committed. The UC functions behind arm D's tools. Each certified query in `semantic/shared/certified/` becomes one function, named after its file, with a recursive CTE. |
+| `sql/60_functions*.sql` | Compile output, not committed. The UC functions behind arm D's tools. Each certified query in `semantic/shared/certified/` becomes one function, named after its file, with a recursive CTE. The other functions are `get_reference`, `check_policy`, `table_docs`, `join_paths` and `context_store`. |
 | `sql/70_metric_views*.sql` | Compile output, not committed. The metric views. Their YAML is also in `metric_views/`. |
 | `sql/80_domain_tags.sql` | Compile output, not committed. The tags that place tables and metric views in their domains. |
 | `genie/serialized_space.json` | The Genie Agent space. |
@@ -150,7 +150,7 @@ The snapshot hashes the Genie `serialized_space`, the UC metadata dump and the m
 
 ## Arm D tools
 
-`pharma_semantic.databricks.tools` holds `uc_describe` and the four UC function tools. Each one runs one `SELECT` as the question's principal and returns a C3 envelope. For an object in a foreign catalog, `uc_describe` runs a second `SELECT` that reads the table docs through `pharma_semantic.tools.table_docs`. When that statement fails, the result keeps the UC facts and names the failure in `docs_unavailable`.
+`pharma_semantic.databricks.tools` holds the SQL and the result shaping behind arm D's eight `uc_` tools: `uc_get_context`, `uc_describe_object`, `uc_query_metric`, `uc_join_path`, `uc_trace_supply_exposure`, `uc_shortest_bom_path`, `uc_get_reference` and `uc_check_policy`. `src/pharma_eval/tools/databricks.py` binds them as the agent's tools, and each statement runs as the question's principal.
 
 ## Preview features
 

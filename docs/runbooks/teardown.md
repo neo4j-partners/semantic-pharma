@@ -1,6 +1,6 @@
 # Stop paid resources and tear down the deployment
 
-This runbook stops the cloud bill at the end of each working day, and deletes every resource when the project ends. Run every command from the repository root. The evaluation itself is in [run-eval.md](run-eval.md).
+This runbook stops the cloud bill at the end of each working day, and deletes every resource when the project ends. Run every command from the repository root.
 
 ## Before you start
 
@@ -11,6 +11,18 @@ This runbook stops the cloud bill at the end of each working day, and deletes ev
 - **Aura:** Both Aura instances stay running. No step here touches Aura unless you pass `--delete-aura`. `pharma-infra neo4j aura pause` and `delete` exist and ask first.
 - **Shared warehouse:** No command stops or deletes the shared warehouse `1ad956697a680c71`.
 - **Cost:** The daily stop ends the hourly charges of the capacity and the warehouse. The full delete stops every charge. It resumes a paused capacity first, which bills for the few minutes the teardown takes.
+
+## Separate deployment targets
+
+Use a dedicated `PHARMA_ENV_FILE` for a deployment that writes to renamed resources. Before loading, deploying, changing grants or tearing down, compare the effective settings and CLI overrides with the deployment inventory.
+
+- **Databricks inventory:** Record the workspace and profile, the data, layer and foreign catalogs, the staging volume, the warehouse and Genie ids, the federation connection and credential, and the four principal and group names.
+- **Fabric inventory:** Record the workspace and Lakehouse names and ids, the capacity, the SQL endpoint and the role identities. The OneLake API loader checks both names against their ids before it writes, when `FABRIC_WORKSPACE_NAME` is set.
+- **Aura inventory:** Record the Aura instance id, URI, database and deployment identity.
+- **Overrides:** `pharma-infra env check` lists the shell overrides. Inspect the load manifest targets, the compiled deploy plan and its resource settings, and the grants and teardown dry runs where available.
+- **Shared resources:** When the capacity or another resource is shared, use the single delete commands for the resources this deployment owns. `teardown all` includes the configured Fabric capacity.
+- **Access:** Check that each identity reaches its own resources and lacks access to the main deployment. Keep the inventory with the run records.
+- **Shared pilot:** Run a pilot on shared resources without the load, deploy, grants or teardown commands.
 
 ## Daily stop checklist
 
@@ -143,7 +155,7 @@ After the daily stop, the portals show this:
 
 - **Azure portal:** The Fabric capacity shows the status Paused.
 - **Databricks workspace:** SQL Warehouses shows the warehouse in `DATABRICKS_WAREHOUSE_ID` as Stopped.
-- **Aura console:** Both Aura instances show Running. If one shows Paused, it paused itself or you paused it. Run `uv run pharma-infra neo4j aura resume`, and run the arm N reset in [run-eval.md](run-eval.md) before the next scored phase.
+- **Aura console:** Both Aura instances show Running. If one shows Paused, it paused itself or you paused it. Run `uv run pharma-infra neo4j aura resume`, and run the [arm N reset](neo4j-aura.md#reset-instance-1) before the next scored phase.
 
 After the full delete, the portals show this:
 
@@ -173,7 +185,7 @@ uv run pharma-infra env check
 | `WARN: Step skipped: Fabric capacity: the Fabric workspace was kept. ...` from `teardown all`, exit 1 | `FABRIC_WORKSPACE_ID` names a workspace with another name. The workspace step failed with `Get Fabric workspace for FABRIC_WORKSPACE_ID: expected displayName '...', got '...'`, and the capacity is kept. | Fix `FABRIC_WORKSPACE_ID` or `FABRIC_WORKSPACE_NAME`, then run `uv run pharma-infra teardown all` again. |
 | `warehouse stop` or `warehouse delete` refuses the warehouse | The warehouse is the shared `1ad956697a680c71`, or it lacks the tag `project=semantic-pharma`. | Leave it. The shared warehouse stops by its own auto-stop. |
 | `Confirmation needed and stdin is not a terminal` | A command needs a `yes` answer and has no terminal. | Run it from a terminal, or add `--yes`. |
-| An Aura instance shows Paused | It paused itself when idle. | Run `uv run pharma-infra neo4j aura resume`. Run the arm N reset in [run-eval.md](run-eval.md) before the next scored phase. |
+| An Aura instance shows Paused | It paused itself when idle. | Run `uv run pharma-infra neo4j aura resume`. Run the [arm N reset](neo4j-aura.md#reset-instance-1) before the next scored phase. |
 
 ## Notes
 

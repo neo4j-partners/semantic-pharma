@@ -4,10 +4,10 @@ This runbook shows how to run the test suite and the other offline checks on a l
 
 ## Key facts
 
-- **Size:** The suite holds about 4,540 tests. A full run takes 3 to 5 minutes on a laptop.
+- **Size:** The suite holds about 5,700 tests.
 - **Docker tests:** 13 tests start a local Neo4j container. A plain run leaves them out.
 - **No network:** pytest-socket blocks every connection except to `localhost`. A test cannot reach Azure, Databricks, Fabric, Aura or a model by mistake.
-- **No real settings:** `tests/conftest.py` gives every test an empty env file and removes the `AZURE_*`, `DATABRICKS_*`, `ARM_*`, `FAB_*`, `MSI_*` and `IDENTITY_*` variables. It also refuses to build a live AI Gateway client and refuses to fetch an Azure token.
+- **No real settings:** `tests/conftest.py` gives every test an empty env file. It removes the cloud sign-in variables such as `AZURE_*` and `DATABRICKS_*`, and service variables such as `SNOWFLAKE_*`, `NEO4J_*` and `PHARMA_*`. It also refuses live HTTP calls through `httpx2` and refuses to fetch an Azure token.
 - **Configuration:** `pyproject.toml` configures pytest, ruff and mypy, so the commands need no extra flags.
 
 ## Prerequisites
@@ -21,20 +21,20 @@ This runbook shows how to run the test suite and the other offline checks on a l
 uv run pytest
 ```
 
-The run ends with a line such as `4542 passed, 13 deselected`. The 13 deselected tests are the Docker tests.
+The last line gives the counts. A plain run reports 13 deselected tests, which are the Docker tests.
 
 Add `-q` for shorter output. Add `--durations=10` to list the ten slowest tests.
 
 ## Run part of the suite
 
-Run only what you changed while you work. Run the whole suite once, before you push.
+[Development workflow](../design/development-workflow.md#checks) says when to run which check.
 
 | What to run | Command |
 | --- | --- |
 | One folder | `uv run pytest tests/pharma_eval` |
-| One file | `uv run pytest tests/pharma_eval/test_plan.py` |
-| One test, by node id | `uv run pytest tests/pharma_eval/test_plan.py::test_committed_plans_name_no_absolute_path` |
-| One case of a parametrized test | `uv run pytest "tests/pharma_eval/test_arm_runtime_inputs.py::test_each_arm_reads_no_repo_file_outside_its_pins[N]"` |
+| One file | `uv run pytest tests/pharma_eval/test_sql_guard.py` |
+| One test, by node id | `uv run pytest tests/pharma_eval/test_sql_guard.py::test_strip_sql_removes_literals_and_comments` |
+| One case of a parametrized test | `uv run pytest "tests/pharma_eval/test_sql_guard.py::test_read_only_statements_pass[SELECT 1]"` |
 | Tests whose name matches a word | `uv run pytest -k genie` |
 | Only the tests that failed last time | `uv run pytest --lf` |
 | Stop at the first failure | `uv run pytest -x` |
@@ -52,7 +52,7 @@ Each folder under `tests/` matches a package or folder of the repo.
 | `tests/pharma_semantic_shared` | The shared knowledge and the checks that both layers carry the same facts |
 | `tests/pharma_semantic_databricks` | The Databricks layer and the arm D tools |
 | `tests/pharma_semantic_neo4j` | The Neo4j layer and the arm N tools |
-| `tests/pharma_eval` | The agent, the run plans and the scoring |
+| `tests/pharma_eval` | The arm tools, the candidate and benchmark code, the SQL guard and the Snowflake code |
 | `tests/pharma_infra` | The cloud setup commands, with fake shells and clients |
 | `tests/pharma_settings` | Settings and Databricks profiles |
 | `tests/scripts` | The scripts in `scripts/`, including the live scripts, with fakes |
@@ -97,7 +97,11 @@ uv run python scripts/dev/preflight.py
 
 ## Run the same checks as CI
 
-The "Offline checks" job in `.github/workflows/ci.yml` runs on every push to `main` and on every pull request. A pull request into `main` needs it to pass. This is the full list in CI order:
+**CI runs parallel jobs.** Every PR and every push to `main` or `replacement/langgraph-mlflow` runs lint and import contracts, types, the dependency audit and four test groups. PRs also check [configuration changes](../design/development-workflow.md#project-configuration-review). The required `Offline checks` result combines every job.
+
+**Partition the offline suite by directory.** Evaluation, data, and infrastructure with loading each have a job. A fourth job runs everything else, including new test folders. Keep Docker cases excluded. Compare collected test IDs after changing the split.
+
+**Use a single runner agent on this laptop.** Builders run individual tests. Queue expensive checks with the runner and execute one at a time. The commands below reproduce the offline checks locally.
 
 ```bash
 uv lock --check
@@ -118,7 +122,7 @@ uv run pytest -m "not docker"
 - **`check_ruff_baseline.py`:** This script fails when a per-file ignore in `pyproject.toml` no longer matches any finding.
 - **`check_mypy_overrides.py`:** This script checks the mypy overrides in `pyproject.toml` the same way.
 
-CI also runs `pip-audit` against PyPI's advisory service. It is the one step that needs the network, so it runs only in CI.
+CI also runs `pip-audit` against PyPI's advisory service. Keep that network call in its own CI job. A failed audit blocks the merge while other jobs finish.
 
 CI starts pytest through `scripts/box_pytest.sh`, and so do sandwright's boxes. The script runs `uv run pytest` from its own checkout with the arguments you pass, so either command works on the laptop.
 
@@ -138,7 +142,7 @@ uv run pre-commit run --all-files
 
 ## Known slow tests
 
-Two `lakehouse-get` cases of `tests/pharma_infra/test_fabric_workspace.py::test_a_failed_create_step_saves_only_what_exists` take about 30 seconds each. Every other test takes under 5 seconds.
+Two `lakehouse-get` cases of `tests/pharma_infra/test_fabric_workspace.py::test_a_failed_create_step_saves_only_what_exists` take about 30 seconds each.
 
 ## Troubleshooting
 
@@ -146,6 +150,6 @@ Two `lakehouse-get` cases of `tests/pharma_infra/test_fabric_workspace.py::test_
 | --- | --- | --- |
 | uv warns that `VIRTUAL_ENV` does not match the project environment | Another virtual environment is active in the shell. | Run `deactivate`, or `unset VIRTUAL_ENV`, then run the command again. |
 | A test fails with `SocketBlockedError` or `SocketConnectBlockedError` | The test, or the code it calls, opened a network connection. | Give the test a fake client. Do not widen `--allow-hosts`. |
-| A test fails with `LiveClientInTests` or `RealCredentialError` | The test reached a real client or asked for a real Azure token. The guard in `tests/conftest.py` stopped it. | Patch a fake client or credential into the test. |
+| A test fails with `LiveClientInTests` or `RealCredentialError` | The test made a live HTTP call or asked for a real Azure token. The guard in `tests/conftest.py` stopped it. | Patch a fake client or credential into the test. |
 | The Docker tests skip | No Docker daemon is running. | Start Docker, or leave them out with `-m "not docker"`. |
 | `zsh: no matches found` for a node id | zsh read the square brackets in the id as a file pattern. | Put the node id in quotes. |

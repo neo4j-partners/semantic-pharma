@@ -8,7 +8,7 @@ The data lives in two places. Databricks holds 29 tables in the Unity Catalog ca
 
 ![Setup order](../images/setup-order.svg)
 
-- **Other runbooks:** [local-dev.md](local-dev.md) sets up the machine. [neo4j-aura.md](neo4j-aura.md) stands up arm N. [run-eval.md](run-eval.md) runs the evaluation. [teardown.md](teardown.md) stops the bill each day and deletes everything at the end.
+- **Other runbooks:** [local-dev.md](local-dev.md) sets up the machine. [neo4j-aura.md](neo4j-aura.md) stands up arm N. [../evaluation.md](../evaluation.md) describes the evaluation. [teardown.md](teardown.md) stops the bill each day and deletes everything at the end.
 - **Design docs:** `../architecture.md` explains the three arms. `../pipeline.md` explains the data flow. `../knowledge-layers.md` explains what each layer holds. `../evaluation.md` explains the scoring.
 - **Full command list:** `infra/README.md` holds every command, the costs and the open decisions. `semantic/databricks/README.md` describes every deploy option and the idempotency rules.
 
@@ -31,7 +31,7 @@ Each step below that bills or touches a live service starts with a **Cost:** lin
 - **Fabric CLI:** `fab` 1.9.0 creates the workspace and the Lakehouse and sets workspace roles.
 - **Databricks CLI:** `databricks` v1.27.0 logs in the admin and account profiles. `pharma-infra` then uses those profiles through the Databricks SDK. `databricks-sdk` 0.170.0 is in the uv lock file.
 - **uv:** `uv` runs `pharma-infra`, `pharma-data`, `pharma-load` and `pharma-dbx` from the locked environment.
-- **OpenSSL on macOS:** The ODBC driver in `mssql-python` needs OpenSSL 3. Any command that opens the Fabric SQL endpoint needs the fix. That includes `smoke-tsql`, `smoke-federation`, `pharma-load verify` and the harness. The repo `.envrc` sets `DYLD_LIBRARY_PATH` when direnv is active. [local-dev.md, TLS on macOS](local-dev.md#tls-on-macos) has the lasting fix.
+- **OpenSSL on macOS:** The ODBC driver in `mssql-python` needs OpenSSL 3. Any command that opens the Fabric SQL endpoint needs the fix. That includes `smoke-tsql`, `smoke-federation` and `pharma-load verify`. The repo `.envrc` sets `DYLD_LIBRARY_PATH` when direnv is active. [local-dev.md, TLS on macOS](local-dev.md#tls-on-macos) has the lasting fix.
 
 [local-dev.md](local-dev.md) covers the install. Add the `az` extension, and set the OpenSSL variable when you do not use direnv:
 
@@ -69,7 +69,7 @@ Turn these on in the workspace **Previews** page, or ask the account admin to.
 | Feature | Used by | Needed for |
 |---|---|---|
 | OneLake catalog federation | `pharma-infra databricks federation` | The `supply_demo` foreign catalog |
-| Genie Agents API | `pharma-infra databricks smoke-genie`, the harness, `pharma-dbx deploy` | Arm D `genie_ask` and the space deploy |
+| Genie Agents API | `pharma-infra databricks smoke-genie`, the `genie_ask` tool, `pharma-dbx deploy` | Arm G `genie_ask` and the space deploy |
 | Metric view agent metadata | `70_metric_views*.sql` | Display names, synonyms and formats. It needs DBSQL on DBR 17.3 or later. |
 | UC Domains | `pharma-dbx deploy` knowledge phase | The 7 domains |
 | Pages | `pharma-dbx deploy` knowledge phase | The 28 knowledge pages |
@@ -123,7 +123,7 @@ Then fill in these values in `.env` and leave the others empty for now:
 - **Fabric:** `FABRIC_CAPACITY_NAME` with `pharmacap`, `FABRIC_CAPACITY_ADMINS` and `FABRIC_WORKSPACE_NAME` with `semantic-pharma`. `FABRIC_CAPACITY_ADMINS` takes comma-separated UPNs or object ids.
 - **Databricks:** `DATABRICKS_CONFIG_PROFILE` with `pharma-admin`, `DATABRICKS_HOST`, `DATABRICKS_WORKSPACE_ID` and `DATABRICKS_ACCOUNT_PROFILE` with `pharma-account`.
 
-The eval harness and the grader also sign in to the Databricks AI Gateway with the `DATABRICKS_CONFIG_PROFILE` profile. Only step 11 uses `DATABRICKS_ACCOUNT_PROFILE`.
+A live candidate run signs in to the Databricks AI Gateway with the Databricks CLI profile that its `--live-config` file names. Only step 11 uses `DATABRICKS_ACCOUNT_PROFILE`.
 
 ### 3. Create the Fabric capacity
 
@@ -231,7 +231,7 @@ uv run pharma-infra databricks catalogs show
 
 A Databricks account admin runs this step with the account profile. The command creates one account group and one service principal per role, named as in `eval/config/principals.yaml`. The roles are FIELD_SALES, COMP_ANALYST, MARKET_ACCESS and SUPPLY_PLANNER. It assigns each group to the workspace.
 
-- **Secrets:** The command creates one OAuth secret per role. The secrets expire after `DATABRICKS_SP_SECRET_LIFETIME_SECONDS`, which defaults to 90 days. The harness signs in as each role with OAuth M2M.
+- **Secrets:** The command creates one OAuth secret per role. The secrets expire after `DATABRICKS_SP_SECRET_LIFETIME_SECONDS`, which defaults to 90 days. The benchmark code signs in as each role with OAuth M2M.
 - **Adds to .env:** The command writes `PHARMA_DBX_<ROLE>_CLIENT_ID`, `PHARMA_DBX_<ROLE>_CLIENT_SECRET` and `PHARMA_DBX_<ROLE>_SECRET_EXPIRES` for each role. It also writes `DATABRICKS_HOST` when `.env` has none.
 - **Secret expiry:** The expiry is a `YYYY-MM-DD` date in UTC, or `never`. For a kept secret with an empty expiry key, the command reads the principal's secrets from the account and writes that expiry. With several active secrets, it writes the earliest one and prints a WARN.
 - **Duplicate names:** Every `principals` action stops when two groups or two principals share a role name. Delete or rename the extra ones by hand, then run the command again.
@@ -246,7 +246,7 @@ uv run pharma-infra databricks principals show
 
 ### 12. Create the Fabric role principals
 
-This step is optional. The eval harness reads the Fabric tables only through `supply_demo` on Databricks, so it does not use these apps. The Databricks principals from step 11 cannot sign in to Fabric. Each role needs its own Entra app to read the Fabric SQL endpoint directly.
+This step is optional. The benchmark arms read the Fabric tables only through `supply_demo` on Databricks, so they do not use these apps. The Databricks principals from step 11 cannot sign in to Fabric. Each role needs its own Entra app to read the Fabric SQL endpoint directly.
 
 - **Blocked for normal users:** The tenant's authorization policy sets `allowedToCreateApps` and `allowedToCreateSecurityGroups` to false. `principals create` then stops at `az ad group create` with "Insufficient privileges" and creates nothing.
 - **Fix:** An Entra admin creates the four apps and the group `pharma-fabric-sps` with you as owner. `principals create` then reuses those objects.
@@ -421,7 +421,7 @@ The Azure portal also shows the capacity, with Pause and Resume buttons. Search 
 
 ### Reload the data
 
-A reload replaces the `pharma_demo` tables and drops the deployed comments, tags, constraints, masks and row filters. The harness checks the masks and row filters before it runs arm D and refuses to start if they are missing. The metadata phase puts them back in one pass.
+A reload replaces the `pharma_demo` tables and drops the deployed comments, tags, constraints, masks and row filters. Before the benchmark code binds a Databricks arm, it compares the deployed masks and row filters with the deploy files and stops if they differ. The metadata phase puts them back in one pass.
 
 **Cost:** The loads use warehouse minutes and Fabric capacity.
 
@@ -507,19 +507,18 @@ Open **https://app.fabric.microsoft.com** and sign in with your neo4j account. T
 | Catalogs | `pharma_demo`, `pharma_semantic`, and the foreign catalog `supply_demo` |
 | Federation objects | `pharma-onelake-connector`, `onelake_supply_cred`, `onelake_supply_demo` |
 
-### Settings the harness reads
+### Settings for the role sign-ins
 
-The harness runs arm D as each role's service principal. It reads these names from the shell or the root `.env`:
+The benchmark code runs arm SQL as the service principal of the question's role. It reads these names from the environment:
 
 | Name | Value |
 |---|---|
 | `DATABRICKS_HOST` | The workspace URL |
-| `DATABRICKS_WAREHOUSE_ID` | From step 10 |
-| `DATABRICKS_HTTP_PATH` | Optional. The harness builds `/sql/1.0/warehouses/<id>` from the warehouse id when it is unset. |
-| `PHARMA_GENIE_SPACE_ID` | From step 18 |
 | `PHARMA_DBX_<ROLE>_CLIENT_ID`, `PHARMA_DBX_<ROLE>_CLIENT_SECRET` | From step 11 |
 
-[run-eval.md](run-eval.md) runs the evaluation.
+`pharma-candidate --live` does not load `.env`, so set these names in the shell that runs it. That run takes its warehouse id and its AI Gateway profile from the `--live-config` file. `eval/config/q1-live.example.json` shows the keys.
+
+`PHARMA_GENIE_SPACE_ID` comes from step 18. `pharma-infra databricks grants` and the scripts in `scripts/live/` read it.
 
 ## Check it worked
 
