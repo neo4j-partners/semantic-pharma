@@ -70,8 +70,8 @@ Task IDs stay stable for existing references. The stage headings give the order 
 
 - **0.10 is complete.** The [selection test](../../tests/pharma_eval/replacement/experiment/test_selection.py) tries all 126 combinations. Databricks accepts 31, Snowflake accepts 7 and the other 88 fail. Each valid schedule holds exactly the requested jobs. The test covers the manifest and the schedule. Stage 2A proves that the runner executes the same jobs.
 - **0.11 is complete.** A fresh clone at `c58d06d7` contains all four files, and every link between them works.
-- **0.13 is in progress.** GitHub [ruleset 30272891](https://github.com/neo4j-partners/semantic-pharma/rules/30272891) requires a PR and `Offline checks` on the working branch. Sandwright uses the same base. The [hosted run](https://github.com/neo4j-partners/semantic-pharma/actions/runs/51212847154) after PR 82 merged, at `c58d06d7`, passed all nine jobs and 5,765 tests. Two draft PRs test the rules. [PR 83](https://github.com/neo4j-partners/semantic-pharma/pull/83) must be blocked and [PR 84](https://github.com/neo4j-partners/semantic-pharma/pull/84) must pass. Close both unmerged.
-- **0.14 waits for 0.13.** The [offline Q1 rehearsal](#offline-q1-rehearsal) names its commands.
+- **0.13 is complete.** GitHub [ruleset 30272891](https://github.com/neo4j-partners/semantic-pharma/rules/30272891) requires a PR and `Offline checks` on the working branch. Sandwright uses the same base. The [hosted run](https://github.com/neo4j-partners/semantic-pharma/actions/runs/51212847154) after PR 82 merged, at `c58d06d7`, passed all nine jobs and 5,765 tests. [PR 83](https://github.com/neo4j-partners/semantic-pharma/pull/83) added a failing test and a mixed dependency change. Its [run](https://github.com/neo4j-partners/semantic-pharma/actions/runs/51214478859) failed the data tests, the configuration review and `Offline checks`, and GitHub blocked the merge. [PR 84](https://github.com/neo4j-partners/semantic-pharma/pull/84) added an allowed package. Its [run](https://github.com/neo4j-partners/semantic-pharma/actions/runs/51214488885) passed all nine jobs, and GitHub allowed the merge. Both PRs are closed unmerged. No test PR made the audit job fail. `Offline checks` requires that job in the same way as the others.
+- **0.14 is complete.** The tag [`azure-q1-baseline-v1`](https://github.com/neo4j-partners/semantic-pharma/releases/tag/azure-q1-baseline-v1) points to `c58d06d7c0f6e25b5566a9291733d28c7701f77b`. The tag message records the hashes of the lockfile and configuration, the review and the CI links. The [rehearsal](#offline-q1-rehearsal) passed in a separate clean worktree at that commit, and the [results](#rehearsal-results) are below. The tag approves no live run.
 
 Start with the existing [schedule tests](../../tests/pharma_eval/replacement/experiment/test_experiment.py), [mixed-arm setup](../../tests/pharma_eval/replacement/test_candidate.py) and [pause, resume and replay test](../../tests/pharma_eval/replacement/rehearsal/test_section_cli.py). Keep the six-arm test as a regression check. Add a test for each new supported combination as the list grows.
 
@@ -96,7 +96,21 @@ timeout 900 uv run pharma-candidate --output-dir <SECTION_FOLDER> --section resu
 timeout 900 uv run pharma-candidate --output-dir <SECTION_FOLDER> --section replay < /dev/null
 ```
 
-**Every command must exit 0.** The section commands can exit 0 with a wrong answer, so check their output too. The single run must print `"strict": 1`. The `init` step must print `"status": "paused"`. The `resume` and `replay` steps must print `"status": "complete"`.
+**Every command must exit 0.** The section commands can exit 0 with a wrong answer, so check their output too. The single run must print `"strict": 1`. The `init` step must print `"status": "paused"`. The `resume` and `replay` steps must print `"status": "complete"`. This shows that the section finished. It does not check its answers.
+
+#### Rehearsal results
+
+The rehearsal ran once at the tag on 2026-12-22. All 130 Q1 tests passed. Every command exited 0 and printed the required output, and the billed cost was zero. R8 and R11 compare their data with these values:
+
+| Item | Rows | SHA-256 |
+| --- | ---: | --- |
+| Q1 slice digest | | `fbbfff62b33bbcdc55f519a13b147c9cc272af563cb7c03fa7f99d36656bea1b` |
+| `pharma_demo.raw_3p.rxt_wkly` | 259,059 | `56de0a589bfe0d4dfe991afcb617074b1dc3b6caaa42ce787d2349854770aee3` |
+| `pharma_demo.biz.mkt_def_driver` | 12 | `417a9aab67e689eda13c93d514c16b0b703124a8a16cdc3eccacc1d98bd6e1ce` |
+| `pharma_demo.core.product` | 12 | `4454fe81f62dcd7ce6f202f55f9b520baea380f130c77e4836fb0e559e377579` |
+| `pharma_demo.ref.chnl` | 6 | `0b0d9293d3737ae2237f31c2a4c6f4f675249fe77e212a24b5247f724d517c29` |
+
+The freeze and verify steps agree on these values. No earlier slice was available for comparison.
 
 ## Stage 1: Contracts and clients
 
@@ -372,6 +386,8 @@ timeout 900 uv run pharma-candidate --output-dir <SECTION_FOLDER> --section repl
 - **5.6 Tests:** The shared test setup clears most variables but misses the `FABRIC_` ones.
 
 **Ownership:** Check the ownership record before changing a resource. This covers catalogs, storage credentials and Genie spaces in the deploy, update and teardown commands. If the record is missing or unclear, stop and ask.
+
+**Later ownership work:** Tasks 5.1 and 5.2 leave two groups of resources unchecked. Tag policies and pages are updated by key or ID. The access connector and the Fabric role are deleted by name. Add ownership checks for both groups before D2 moves their code into an adapter.
 
 **Done when:**
 
