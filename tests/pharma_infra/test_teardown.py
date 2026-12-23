@@ -780,6 +780,17 @@ def _owned_workspace() -> Any:
 
 OWNERSHIP_ENV = {**ENV, **CAPACITY_ENV}
 STOP = "^Teardown stopped before any delete. "
+FABRIC_DELETES = (
+    "pharma-infra fabric principals delete",
+    "pharma-infra fabric workspace delete",
+    "pharma-infra fabric capacity delete",
+)
+
+
+def _assert_names_fabric_deletes(message: str) -> None:
+    """The stop tells the operator how to delete the Fabric side alone, in order."""
+    places = [message.index(command) for command in FABRIC_DELETES]
+    assert places == sorted(places)
 
 
 def test_teardown_all_checks_the_owners_before_the_capacity(  # type: ignore[no-untyped-def]
@@ -821,8 +832,9 @@ def test_teardown_all_stops_on_one_object_that_is_not_ours(  # type: ignore[no-u
     }
     objects[name].comment = comment
     transport, ctx = over(make_ctx, [], env=OWNERSHIP_ENV, workspace=ws)
-    with pytest.raises(InfraError, match=f"{STOP}(.|\n)*{error}"):
+    with pytest.raises(InfraError, match=f"{STOP}(.|\n)*{error}") as raised:
         teardown.teardown_all(ctx)
+    _assert_names_fabric_deletes(str(raised.value))
     assert transport.received == []
     assert steps.calls == []
 
@@ -843,6 +855,7 @@ def test_teardown_all_names_every_object_without_an_id(  # type: ignore[no-untyp
         "foreign catalog supply_demo",
     ):
         assert f"Cannot tell whether {what} belongs" in str(raised.value)
+    _assert_names_fabric_deletes(str(raised.value))
     assert transport.received == []
     assert steps.calls == []
 
@@ -857,6 +870,7 @@ def test_teardown_all_stops_on_a_failed_ownership_read(  # type: ignore[no-untyp
     with pytest.raises(InfraError, match=f"{STOP}no access") as raised:
         teardown.teardown_all(ctx)
     assert isinstance(raised.value.__cause__, PermissionDenied)
+    _assert_names_fabric_deletes(str(raised.value))
     assert transport.received == []
     assert steps.calls == []
 
@@ -867,8 +881,11 @@ def test_teardown_all_with_a_malformed_id_is_a_settings_error(  # type: ignore[n
     monkeypatch.setattr(teardown, "_require_owned_targets", REAL_OWNERSHIP)
     env = {**OWNERSHIP_ENV, DEPLOYMENT_ID_VAR: "not-an-id"}
     _, ctx = over(make_ctx, [], env=env, workspace=_owned_workspace())
-    with pytest.raises(InfraConfigError, match=f"{STOP}.*{DEPLOYMENT_ID_VAR}"):
+    with pytest.raises(
+        InfraConfigError, match=f"{STOP}.*{DEPLOYMENT_ID_VAR}"
+    ) as raised:
         teardown.teardown_all(ctx)
+    _assert_names_fabric_deletes(str(raised.value))
     assert steps.calls == []
 
 

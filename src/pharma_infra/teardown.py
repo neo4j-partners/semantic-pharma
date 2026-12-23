@@ -124,7 +124,7 @@ The Aura instance is kept unless --delete-aura is passed.
 Before the capacity is resumed, every UC catalog, storage credential, connection
 and foreign catalog it would delete is checked for this deployment's marker. One
 that is not owned, or that it cannot read, stops the teardown and nothing is
-deleted.
+deleted. The error names the commands that delete the Fabric resources alone.
 Before the first delete, a set FABRIC_WORKSPACE_ID is checked against
 FABRIC_WORKSPACE_NAME and FABRIC_LAKEHOUSE_NAME. A missing
 FABRIC_WORKSPACE_NAME stops the teardown before the capacity is resumed. A
@@ -158,6 +158,12 @@ RESUME_STEP = "Resume Fabric capacity for teardown"
 TARGET_STEP = "Verify Fabric target"
 NO_LAKEHOUSE = "FABRIC_LAKEHOUSE_ID unset"
 STOPPED = "Teardown stopped before any delete."
+FABRIC_ALONE = (
+    "To delete only the Fabric resources, run these in order: "
+    "pharma-infra fabric capacity resume if the capacity is paused, "
+    "pharma-infra fabric principals delete, pharma-infra fabric workspace delete, "
+    "pharma-infra fabric capacity delete."
+)
 AURA_STEP = "Aura instance"
 WORKSPACE_STEP = "Fabric workspace and Lakehouse"
 CAPACITY_STEP = "Fabric capacity"
@@ -602,7 +608,8 @@ def _require_owned_targets(child: Context) -> None:
     """Check who owns each UC object that the steps delete, before any step.
 
     It runs outside the step handler, so a refusal or a failed read stops the
-    whole teardown. Each step's own delete checks its objects again.
+    whole teardown. The error names the commands that delete the Fabric side alone.
+    Each step's own delete checks its objects again.
     """
     try:
         data, semantic = catalogs.check_catalogs(child)
@@ -611,9 +618,9 @@ def _require_owned_targets(child: Context) -> None:
             data, semantic, objects.credential, objects.connection, objects.catalog
         )
     except (InfraConfigError, ConfigError, EnvFileError) as err:
-        raise InfraConfigError(f"{STOPPED} {err}") from err
+        raise InfraConfigError(f"{STOPPED} {err}\n{FABRIC_ALONE}") from err
     except (InfraError, DatabricksError) as err:
-        raise InfraError(f"{STOPPED} {err}") from err
+        raise InfraError(f"{STOPPED} {err}\n{FABRIC_ALONE}") from err
 
 
 def _require_aura_id(ctx: Context, *, delete_aura: bool) -> None:
