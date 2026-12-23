@@ -1,4 +1,8 @@
-"""``pharma-infra databricks grants`` with fake SDK clients."""
+"""``pharma-infra databricks grants`` with fake SDK clients.
+
+``grants`` changes nothing unless each catalog and the Genie space that would
+get a grant or a revoke carries this deployment's marker.
+"""
 
 from __future__ import annotations
 
@@ -11,6 +15,7 @@ from typing import Any
 
 import pytest
 from databricks.sdk.errors import NotFound, PermissionDenied
+from databricks.sdk.service.dashboards import GenieSpace
 from databricks.sdk.service.iam import PermissionLevel
 from databricks.sdk.service.sql import StatementState, WarehousePermissionLevel
 
@@ -22,9 +27,16 @@ from pharma_semantic.databricks import common, tools
 from pharma_semantic.databricks.compile import compile_all
 from pharma_semantic.databricks.context import load_context
 from pharma_semantic.shared.knowledge import DEFAULT_KNOWLEDGE_DIR
+from pharma_settings.ownership import DEPLOYMENT_ID_VAR, marker
 
 ROLES = ["FIELD_SALES", "COMP_ANALYST", "MARKET_ACCESS", "SUPPLY_PLANNER"]
-ENV = {"DATABRICKS_WAREHOUSE_ID": "wh-1"}
+OURS = "0123456789abcdef" * 2
+OTHER = "f" * 32
+ENV = {
+    "DATABRICKS_WAREHOUSE_ID": "wh-1",
+    DEPLOYMENT_ID_VAR: OURS,
+    "FABRIC_LAKEHOUSE_ID": "lh-guid",
+}
 BENCH = {
     **ENV,
     "PHARMA_DBX_DATA_CATALOG": "bench_data",
@@ -54,18 +66,48 @@ def _space(tables: list[str]) -> str:
 
 @dataclass
 class FakeDatabricks:
-    """UC objects that exist, SHOW GRANTS rows, and every statement and change."""
+    """UC objects that exist, SHOW GRANTS rows, and every statement and change.
+
+    Each catalog and the Genie space belong to this deployment. ``catalog_info``
+    replaces fields of one catalog. ``errors`` holds what a catalog read raises.
+    """
 
     existing: set[str] = field(default_factory=set)
     grant_rows: list[list[str]] = field(default_factory=list)
     statements: list[str] = field(default_factory=list)
     acl: list[Any] = field(default_factory=list)
     space_acl: list[tuple[str, str, Any]] = field(default_factory=list)
+    catalog_info: dict[str, dict[str, Any]] = field(default_factory=dict)
+    errors: dict[str, Exception] = field(default_factory=dict)
+    space: GenieSpace | Exception = field(
+        default_factory=lambda: GenieSpace(
+            space_id="s", title="T", description=marker(OURS)
+        )
+    )
 
     def _get(self, name: str) -> object:
         if name not in self.existing:
             raise NotFound(f"{name} does not exist")
         return object()
+
+    def _get_catalog(self, name: str) -> object:
+        if name in self.errors:
+            raise self.errors[name]
+        self._get(name)
+        owned = {
+            "comment": f"Text. {marker(OURS)}",
+            "connection_name": "onelake_supply_demo",
+            "options": {"data_item": "lh-guid"},
+        }
+        return SimpleNamespace(**owned | self.catalog_info.get(name, {}))
+
+    def _get_space(self, _: str) -> GenieSpace:
+        if isinstance(self.space, Exception):
+            raise self.space
+        return self.space
+
+    def assert_untouched(self) -> None:
+        assert self.statements == self.acl == self.space_acl == []
 
     def _execute(self, **kwargs: Any) -> Any:
         statement = kwargs["statement"]
@@ -92,7 +134,8 @@ class FakeDatabricks:
         return SimpleNamespace(
             config=SimpleNamespace(host="https://adb-1.azuredatabricks.net"),
             permissions=SimpleNamespace(update=self._update_object_permissions),
-            catalogs=SimpleNamespace(get=self._get),
+            catalogs=SimpleNamespace(get=self._get_catalog),
+            genie=SimpleNamespace(get_space=self._get_space),
             tables=SimpleNamespace(get=self._get),
             statement_execution=SimpleNamespace(execute_statement=self._execute),
             warehouses=SimpleNamespace(update_permissions=self._update_permissions),
@@ -125,7 +168,8 @@ def test_grants_every_role(make_ctx, dbx, space_files, env, semantic_only) -> No
     yes = not semantic_only  # semantic_only never prompts.
     ctx = make_ctx(env, workspace=dbx.client(), assume_yes=yes, interactive=yes)
     layer, foreign = ctx.resources.semantic_catalog, ctx.resources.foreign_catalog
-    dbx.existing = {foreign, *map(ctx.resources.physical, SPACE_TABLES)}
+    dbx.existing = {ctx.resources.data_catalog, layer, foreign}
+    dbx.existing |= set(map(ctx.resources.physical, SPACE_TABLES))
     assert grants.run(ctx, semantic_only=semantic_only) == 0
     want = [
         f"USE CATALOG, USE SCHEMA, SELECT ON CATALOG {ctx.resources.data_catalog}",
@@ -337,9 +381,8 @@ class RoleClients:
 def test_grants_reject_a_stale_genie_id(  # type: ignore[no-untyped-def]
     make_ctx, dbx, space_files, title, parent, mismatch
 ) -> None:
-    client = dbx.client()
-    client.genie = SimpleNamespace(
-        get_space=lambda _: SimpleNamespace(title=title, parent_path=parent)
+    dbx.space = GenieSpace(
+        space_id=SPACE_ID, title=title, parent_path=parent, description=marker(OURS)
     )
     env = {
         **_role_env(),
@@ -347,8 +390,10 @@ def test_grants_reject_a_stale_genie_id(  # type: ignore[no-untyped-def]
         "GENIE_PARENT_PATH": "/Shared/pilot",
     }
     with pytest.raises(InfraError, match=mismatch):
-        grants.run(make_ctx(env, workspace=client), make_role_client=RoleClients().make)
-    assert dbx.statements == dbx.acl == dbx.space_acl == []
+        grants.run(
+            make_ctx(env, workspace=dbx.client()), make_role_client=RoleClients().make
+        )
+    dbx.assert_untouched()
 
 
 def test_grants_reject_a_stale_named_warehouse_id(make_ctx, dbx, space_files) -> None:  # type: ignore[no-untyped-def]
@@ -363,10 +408,11 @@ def test_grants_reject_a_stale_named_warehouse_id(make_ctx, dbx, space_files) ->
 def test_grants_can_run_on_the_genie_space(make_ctx, dbx, space_files, capsys) -> None:  # type: ignore[no-untyped-def]
     roles = RoleClients()
     client = dbx.client()
-    client.genie = SimpleNamespace(
-        get_space=lambda _: SimpleNamespace(
-            title="Pilot", parent_path="/Workspace/Shared/pilot"
-        )
+    dbx.space = GenieSpace(
+        space_id=SPACE_ID,
+        title="Pilot",
+        parent_path="/Workspace/Shared/pilot",
+        description=marker(OURS),
     )
     client.warehouses.get = lambda _: SimpleNamespace(name="pilot", state=None)
     env = {
@@ -474,6 +520,196 @@ def test_dry_run_names_the_genie_steps(make_ctx, space_files, capsys) -> None:  
     err = capsys.readouterr().err
     assert "+ update permissions on the genie space: CAN_RUN for FIELD_SALES" in err
     assert f"+ genie get-space {SPACE_ID} as " in err
+
+
+# -------------------------------------------------------------- Ownership
+
+CATALOGS = ("pharma_demo", "pharma_semantic", "supply_demo")
+UNCLEAR = [
+    pytest.param(None, "no ownership marker", id="no comment"),
+    pytest.param("Text.", "no ownership marker", id="no marker"),
+    pytest.param("[semantic-pharma deployment=]", "malformed", id="malformed"),
+]
+NOT_OURS = [pytest.param(marker(OTHER), "does not belong", id="not owned"), *UNCLEAR]
+
+
+def _refused(ctx: Any, *, semantic_only: bool = False) -> str:
+    """The error of a refused run, which signs in as no role."""
+    roles = RoleClients()
+    with pytest.raises(InfraError) as caught:
+        grants.run(
+            ctx,
+            revoke_legacy=not semantic_only,
+            make_role_client=roles.make,
+            semantic_only=semantic_only,
+        )
+    assert roles.reads == []
+    return str(caught.value)
+
+
+@pytest.mark.parametrize("name", CATALOGS)
+@pytest.mark.parametrize(("comment", "reason"), NOT_OURS)
+def test_one_catalog_that_is_not_ours_stops_every_change(  # type: ignore[no-untyped-def]
+    make_ctx, dbx, space_files, name, comment, reason
+) -> None:
+    dbx.existing = {*CATALOGS, *SPACE_TABLES}
+    dbx.catalog_info[name] = {"comment": comment}
+    message = _refused(make_ctx(_role_env(), workspace=dbx.client()))
+    assert f"catalog {name}" in message
+    assert reason in message
+    assert "This command changed nothing." in message
+    dbx.assert_untouched()
+
+
+@pytest.mark.parametrize(("description", "reason"), NOT_OURS)
+def test_a_genie_space_that_is_not_ours_stops_every_change(  # type: ignore[no-untyped-def]
+    make_ctx, dbx, space_files, description, reason
+) -> None:
+    dbx.existing = {*CATALOGS, *SPACE_TABLES}
+    dbx.space = GenieSpace(space_id=SPACE_ID, title="T", description=description)
+    message = _refused(make_ctx(_role_env(), workspace=dbx.client()))
+    assert f"Genie space {SPACE_ID}" in message
+    assert reason in message
+    assert "This command changed nothing." in message
+    dbx.assert_untouched()
+
+
+def test_the_genie_refusal_names_the_description(make_ctx, dbx, space_files) -> None:  # type: ignore[no-untyped-def]
+    dbx.space = GenieSpace(space_id=SPACE_ID, title="T", description="Text.")
+    message = _refused(make_ctx(_role_env(), workspace=dbx.client()))
+    assert f"make sure its description holds exactly one marker: {marker(OURS)}" in (
+        message
+    )
+    assert "comment" not in message
+
+
+@pytest.mark.parametrize(
+    "info",
+    [{"connection_name": "another"}, {"options": {"data_item": "another"}}],
+    ids=["connection", "lakehouse"],
+)
+def test_a_foreign_catalog_with_another_target_stops_every_change(  # type: ignore[no-untyped-def]
+    make_ctx, dbx, space_files, info
+) -> None:
+    dbx.existing = set(CATALOGS)
+    dbx.catalog_info["supply_demo"] = info
+    message = _refused(make_ctx(ENV, workspace=dbx.client()))
+    assert "foreign catalog supply_demo" in message
+    dbx.assert_untouched()
+
+
+def test_grants_reports_every_refusal_at_once(make_ctx, dbx, space_files) -> None:  # type: ignore[no-untyped-def]
+    dbx.existing = set(CATALOGS)
+    dbx.catalog_info = {name: {"comment": marker(OTHER)} for name in CATALOGS}
+    dbx.space = GenieSpace(space_id=SPACE_ID, title="T", description=marker(OTHER))
+    message = _refused(make_ctx(_role_env(), workspace=dbx.client()))
+    assert message.count("does not belong") == len(CATALOGS) + 1
+    dbx.assert_untouched()
+
+
+def test_an_existing_foreign_catalog_needs_the_lakehouse_id(  # type: ignore[no-untyped-def]
+    make_ctx, dbx, space_files
+) -> None:
+    dbx.existing = set(CATALOGS)
+    env = {k: v for k, v in ENV.items() if k != "FABRIC_LAKEHOUSE_ID"}
+    message = _refused(make_ctx(env, workspace=dbx.client()))
+    assert "FABRIC_LAKEHOUSE_ID" in message
+    assert "This command changed nothing." in message
+    dbx.assert_untouched()
+
+
+def test_a_missing_foreign_catalog_needs_no_lakehouse_id(  # type: ignore[no-untyped-def]
+    make_ctx, dbx, space_files, capsys
+) -> None:
+    dbx.existing = {"pharma_demo", "pharma_semantic"}
+    env = {k: v for k, v in ENV.items() if k != "FABRIC_LAKEHOUSE_ID"}
+    assert grants.run(make_ctx(env, workspace=dbx.client())) == 0
+    assert dbx.statements
+    assert not any("supply_demo" in s for s in dbx.statements)
+    assert "Catalog supply_demo not found yet" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("name", CATALOGS)
+def test_a_failed_catalog_read_is_not_a_missing_catalog(  # type: ignore[no-untyped-def]
+    make_ctx, dbx, space_files, name
+) -> None:
+    dbx.existing = set(CATALOGS)
+    dbx.errors = {name: PermissionDenied("no access")}
+    with pytest.raises(PermissionDenied):
+        grants.run(make_ctx(ENV, workspace=dbx.client()))
+    dbx.assert_untouched()
+
+
+def test_a_failed_genie_read_stops_every_change(make_ctx, dbx, space_files) -> None:  # type: ignore[no-untyped-def]
+    dbx.space = PermissionDenied("no access")
+    with pytest.raises(PermissionDenied):
+        grants.run(make_ctx(_role_env(), workspace=dbx.client()))
+    dbx.assert_untouched()
+
+
+def test_a_missing_genie_space_stops_every_change(make_ctx, dbx, space_files) -> None:  # type: ignore[no-untyped-def]
+    dbx.space = NotFound("no such space")
+    message = _refused(make_ctx(_role_env(), workspace=dbx.client()))
+    assert f"Genie space {SPACE_ID} not found" in message
+    assert "This command changed nothing." in message
+    dbx.assert_untouched()
+
+
+@pytest.mark.parametrize("semantic_only", [False, True])
+def test_an_existing_catalog_needs_a_deployment_id(  # type: ignore[no-untyped-def]
+    make_ctx, dbx, space_files, semantic_only
+) -> None:
+    dbx.existing = {"pharma_semantic"}
+    env = {"DATABRICKS_WAREHOUSE_ID": "wh-1"}
+    ctx = make_ctx(env, workspace=dbx.client())
+    assert DEPLOYMENT_ID_VAR in _refused(ctx, semantic_only=semantic_only)
+    dbx.assert_untouched()
+
+
+@pytest.mark.parametrize(("comment", "reason"), NOT_OURS)
+def test_semantic_only_refuses_a_semantic_catalog_that_is_not_ours(  # type: ignore[no-untyped-def]
+    make_ctx, dbx, space_files, comment, reason
+) -> None:
+    dbx.existing = {*CATALOGS, *SPACE_TABLES}
+    dbx.catalog_info["pharma_semantic"] = {"comment": comment}
+    message = _refused(make_ctx(ENV, workspace=dbx.client()), semantic_only=True)
+    assert reason in message
+    assert "This command changed nothing." in message
+    dbx.assert_untouched()
+
+
+def test_semantic_only_raises_on_a_failed_read(make_ctx, dbx, space_files) -> None:  # type: ignore[no-untyped-def]
+    dbx.errors = {"pharma_semantic": PermissionDenied("no access")}
+    with pytest.raises(PermissionDenied):
+        grants.run(make_ctx(ENV, workspace=dbx.client()), semantic_only=True)
+    dbx.assert_untouched()
+
+
+def test_semantic_only_checks_only_the_catalog_it_changes(  # type: ignore[no-untyped-def]
+    make_ctx, dbx, space_files
+) -> None:
+    dbx.existing = {*CATALOGS, *SPACE_TABLES}
+    denied = PermissionDenied("no access")
+    dbx.errors = {"pharma_demo": denied, "supply_demo": denied}
+    dbx.space = denied
+    ctx = make_ctx(_role_env(), workspace=dbx.client())
+    assert grants.run(ctx, semantic_only=True) == 0
+    assert dbx.statements
+
+
+def test_a_dry_run_names_the_marker_of_each_target(  # type: ignore[no-untyped-def]
+    make_ctx, space_files, capsys
+) -> None:
+    env = {"DATABRICKS_WAREHOUSE_ID": "wh-1", "PHARMA_GENIE_SPACE_ID": SPACE_ID}
+    assert grants.run(make_ctx(env, dry_run=True)) == 0
+    err = capsys.readouterr().err
+    text = marker(f"<{DEPLOYMENT_ID_VAR}>")
+    for name in ("catalog pharma_demo", "catalog pharma_semantic"):
+        assert f"Ownership of {name} is not checked" in err
+    assert "Ownership of foreign catalog supply_demo is not checked" in err
+    assert err.count(f"requires {text} in its comment.") == len(CATALOGS)
+    assert f"Ownership of Genie space {SPACE_ID} is not checked" in err
+    assert err.count(f"requires {text} in its description.") == 1
 
 
 def test_every_object_d_reads_through_is_covered_by_a_schema_grant(  # type: ignore[no-untyped-def]

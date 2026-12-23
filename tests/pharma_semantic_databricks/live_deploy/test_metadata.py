@@ -14,8 +14,10 @@ from databricks.sdk.service.domains import Domain
 from databricks.sdk.service.tags import TagPolicy, Value
 
 from pharma_semantic.databricks import deploy
+from pharma_settings.ownership import with_marker
 
 from .conftest import (
+    OURS,
     PAGES,
     FakeApiClient,
     FakeDomains,
@@ -43,7 +45,8 @@ def test_domain_is_created_when_missing() -> None:
     [(domain_id, domain)] = ws.domains.created
     assert domain_id == "commercial-demand"
     assert domain == Domain(
-        tag_key="pharma_domain_commercial_demand", description="Weekly demand."
+        tag_key="pharma_domain_commercial_demand",
+        description=with_marker("Weekly demand.", OURS),
     )
     assert ws.domains.updated == []
 
@@ -51,7 +54,7 @@ def test_domain_is_created_when_missing() -> None:
 def test_domain_is_updated_with_a_mask_of_changed_fields() -> None:
     existing = Domain(
         tag_key="pharma_domain_commercial_demand",
-        description="Old text.",
+        description=with_marker("Old text.", OURS),
         name="domains/commercial-demand",
         domain_id="commercial-demand",
     )
@@ -62,13 +65,14 @@ def test_domain_is_updated_with_a_mask_of_changed_fields() -> None:
     assert ws.domains.created == []
     [(name, domain, mask)] = ws.domains.updated
     assert name == "domains/commercial-demand"
-    assert domain.description == "Weekly demand."
+    assert domain.description == with_marker("Weekly demand.", OURS)
     assert mask == ["description"]
 
 
 def test_domain_that_matches_is_left_alone() -> None:
     existing = Domain(
-        tag_key="pharma_domain_commercial_demand", description="Weekly demand."
+        tag_key="pharma_domain_commercial_demand",
+        description=with_marker("Weekly demand.", OURS),
     )
     ws = FakeWorkspace(
         domains=FakeDomains(existing={"domains/commercial-demand": existing})

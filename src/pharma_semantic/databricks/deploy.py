@@ -26,6 +26,13 @@ steps through a ``databricks.sdk.WorkspaceClient``:
 
 Deploy stops at the first failed step and raises ``DeployError``.
 
+A live deploy updates a Domain or the Genie space only when it belongs to this
+deployment. The proof is the marker in its description
+(``pharma_settings.ownership``), which deploy adds when it creates or updates
+the object. ``check_owners`` checks every selected Domain and the Genie space
+before the first step, and each step checks its own object again. The compiled
+files never hold the marker.
+
 Deploy never deletes. To tear the Domains down, delete each domain first with
 ``w.domains.delete_domain("domains/<domain_id>")``, then its governed tag with
 ``w.tag_policies.delete_tag_policy(<tag_key>)``. The deploy plan's
@@ -47,6 +54,12 @@ from pharma_semantic.databricks.common import CompileError
 from pharma_semantic.databricks.compile import METADATA_SECTIONS
 from pharma_semantic.databricks.deploy_scope import check_metadata_scope
 from pharma_semantic.shared.knowledge import REPO_KNOWLEDGE_DIR
+from pharma_settings.ownership import (
+    DEPLOYMENT_ID_VAR,
+    DeploymentIdError,
+    deployment_id,
+    marker,
+)
 
 from .deploy_live import (
     GENIE_SPACE_VAR,
@@ -55,6 +68,7 @@ from .deploy_live import (
     DeployError,
     LiveClient,
     domain_request,
+    has_owner,
     require_warehouse,
     tag_policy_request,
     workspace_client,
@@ -122,6 +136,12 @@ class DryRunClient:
             f" ({update_method} {update_path} when it exists)" if update_method else ""
         )
         print(f"# [{section}] {method} {path}{upsert}", file=self.out)
+        if has_owner(section, path):
+            print(
+                "# Its ownership is not checked. If it exists, a live deploy requires "
+                f"{marker(f'<{DEPLOYMENT_ID_VAR}>')} in its description.",
+                file=self.out,
+            )
 
 
 def substitute(value: Any, variables: dict[str, str]) -> Any:
@@ -161,6 +181,45 @@ def check_live(
     if missing:
         flags = " ".join(f"--var {name}=..." for name in sorted(missing))
         raise DeployConfigError(f"live deploy needs {flags}")
+
+
+def live_deployment_id(steps: list[tuple[int, dict[str, Any]]]) -> str | None:
+    """This deployment's ID from the settings. Steps that write a domain or the
+    Genie space need one, and without it a live run fails before any call."""
+    try:
+        own_id = deployment_id()
+    except DeploymentIdError as exc:
+        raise DeployConfigError(str(exc)) from exc
+    if own_id is None and any(
+        step["kind"] != "sql" and has_owner(step["section"], step["path"])
+        for _, step in steps
+    ):
+        raise DeployConfigError(
+            f"a live deploy of the domains or the Genie space needs {DEPLOYMENT_ID_VAR}"
+            ". On a new deployment, pharma-infra databricks catalogs create saves it "
+            "to .env. Nothing was changed."
+        )
+    return own_id
+
+
+def check_owners(
+    steps: list[tuple[int, dict[str, Any]]],
+    client: LiveClient,
+    variables: dict[str, str],
+) -> None:
+    """Fail before the first step when a selected domain or the Genie space is not
+    this deployment's, or cannot be read. The error lists every such object."""
+    problems = []
+    for index, raw in steps:
+        if raw["kind"] == "sql" or not has_owner(raw["section"], raw["path"]):
+            continue
+        item = substitute(raw, variables)
+        try:
+            client.check_target(item["section"], item["body"])
+        except DeployError as exc:
+            problems.append(f"step {index} [{item['section']}]: {exc}")
+    if problems:
+        raise DeployError("\n".join([*problems, "Nothing was changed."]))
 
 
 def select_steps(
@@ -284,8 +343,11 @@ __all__ = [
     "DryRunClient",
     "LiveClient",
     "check_live",
+    "check_owners",
     "describe",
     "domain_request",
+    "has_owner",
+    "live_deployment_id",
     "load_plan",
     "parse_vars",
     "require_warehouse",

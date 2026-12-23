@@ -362,6 +362,7 @@ The Pages API is gated at the account level, so a full deploy stops at the first
 - **Build first:** Stop if `--only build` fails, and do not run `--only metadata`. The metadata phase sets masks and row filters that call functions from the build phase.
 - **Genie space id:** Leave `PHARMA_GENIE_SPACE_ID` empty on the first deploy. Deploy then updates the one space with the same title and parent path, or creates one, and prints `Store PHARMA_GENIE_SPACE_ID=<id>`. Copy that id into `.env`. Later deploys pin that space. Arm D does not start without it.
 - **Governance:** The default `--governance direct` applies direct masks and row filters. `--governance abac` instead creates the governed tag `pharma_governance` and runs `CREATE POLICY ... MATCH COLUMNS has_tag_value('pharma_governance', ...)`. Apply only one variant to a workspace, because a direct mask and an ABAC mask on the same column conflict.
+- **Ownership check:** Before the first step, deploy reads the domains and the Genie space it would update. It stops with no change if one lacks this deployment's marker. Set `PHARMA_DEPLOYMENT_ID` first, and add the marker to the description of a space or domain that already exists. The same rule applies to a Genie redeploy with `scripts/live/redeploy_genie.py` or `scripts/live/redeploy_arm_d.py`. See [Mark an existing object](#mark-an-existing-object).
 - **Stop on error:** Deploy stops at the first failed step and names its index and section. Fix the cause and run it again. Deploy is safe to repeat.
 
 **Cost:** The deploy uses warehouse minutes.
@@ -383,6 +384,7 @@ Set `PHARMA_GENIE_SPACE_ID` from step 18 first.
 - **Table grants:** The second run adds SELECT on the `pharma_semantic` tables that the Genie space lists. It reads the list from `data/semantic/databricks/genie/serialized_space.json`, or from the committed copy when that file is missing. It skips any table that does not exist yet.
 - **Genie space access:** Deploy creates the space with no grants. `grants` gives each role group `CAN_RUN` on the space in `PHARMA_GENIE_SPACE_ID`.
 - **Genie space check:** `grants` then signs in as each role's service principal and reads the space. Each role gets a `PASS` or a `FAIL` line, and any `FAIL` exits 1. A role with no credentials in `.env` gets a `WARN`, and its check is skipped.
+- **Ownership check:** `grants` first checks the marker of each catalog and of the Genie space, and stops with no change if one is missing. It needs `FABRIC_LAKEHOUSE_ID` once `supply_demo` exists. See [Mark an existing object](#mark-an-existing-object).
 - **Snapshot:** `snapshot` prints the layer hash. The hash covers the Genie space, the UC metadata dump and the metric view YAML. The evaluation records it.
 
 **Cost:** The grants use a few warehouse minutes. The snapshot runs locally.
@@ -449,7 +451,7 @@ To renew a Databricks role secret, empty that role's `PHARMA_DBX_<ROLE>_CLIENT_S
 
 ### Mark an existing object
 
-The create commands mark each object they make. An object made before the marker existed has none, so the commands refuse to change or delete it. Someone must check the object and add the marker by hand. No command adds it to an existing object. `show` still works without the marker.
+The create commands and `pharma-dbx deploy` mark each object they make. An object made before the marker existed has none, so the commands refuse to change or delete it. Someone must check the object and add the marker by hand. No command adds it to an existing object. `show` still works without the marker.
 
 The marker is this exact text, with the value of `PHARMA_DEPLOYMENT_ID` from `.env`:
 
@@ -459,7 +461,7 @@ The marker is this exact text, with the value of `PHARMA_DEPLOYMENT_ID` from `.e
 
 1. Check in Databricks that the object belongs to this deployment. Do not mark an object that someone else uses.
 2. Look at `PHARMA_DEPLOYMENT_ID` in `.env`. If it is empty, run `openssl rand -hex 16` and set the result there. Use the same value for every object.
-3. Add the marker to the end of the object's comment with the command below for its type. The comment must hold exactly one marker.
+3. Add the marker to the end of the object's comment or description with the command below for its type. The text must hold exactly one marker.
 4. Run the command again. It checks the marker before it changes anything.
 
 | Object | Where the marker goes | What must also match `.env` |
@@ -468,10 +470,12 @@ The marker is this exact text, with the value of `PHARMA_DEPLOYMENT_ID` from `.e
 | Storage credential `onelake_supply_cred` | Credential comment | The Access Connector in `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP` and `AZURE_ACCESS_CONNECTOR_NAME` |
 | Connection `onelake_supply_demo` | Connection comment | `FABRIC_WORKSPACE_ID` and `DATABRICKS_ONELAKE_CREDENTIAL` |
 | Foreign catalog `supply_demo` | Catalog comment | `DATABRICKS_ONELAKE_CONNECTION` and `FABRIC_LAKEHOUSE_ID` |
+| The 7 domains | Domain description | Nothing else |
+| Genie space of arm D | Space description | `PHARMA_GENIE_SPACE_TITLE` and `GENIE_PARENT_PATH`, when they are set |
 
-**Not yet run live:** The commands below come from the Databricks docs. Nobody has run them on these objects yet. Read each comment again after you change it.
+**Not yet run live:** The commands below come from the Databricks docs and the help text of the Databricks CLI. Nobody has run them on these objects yet. Read each comment or description again after you change it.
 
-First read the current comment. Each command prints it in the `comment` field.
+First read the current comment of each catalog, connection and credential. Each command prints it in the `comment` field.
 
 ```bash
 databricks catalogs get pharma_demo --profile pharma-admin
@@ -500,7 +504,29 @@ databricks storage-credentials update onelake_supply_cred \
   --profile pharma-admin
 ```
 
-`teardown all` checks every object in this table before its first delete.
+A domain and a Genie space keep the marker in the description. Read it first. The first command also prints the `tag_key` that the domain update needs. The deploy dry run prints each domain as `domains/<domain id>`. The domain commands are in Public Preview.
+
+```bash
+databricks domains get-domain domains/<domain id> --profile pharma-admin
+databricks genie get-space <PHARMA_GENIE_SPACE_ID> --profile pharma-admin
+```
+
+A new description also replaces the whole old one. A domain description holds at most 4096 characters, and the marker counts. Each command changes only the description.
+
+```bash
+databricks domains update-domain domains/<domain id> description <tag_key> \
+  --description '<current description> [semantic-pharma deployment=<PHARMA_DEPLOYMENT_ID>]' \
+  --profile pharma-admin
+databricks genie update-space <PHARMA_GENIE_SPACE_ID> \
+  --description '<current description> [semantic-pharma deployment=<PHARMA_DEPLOYMENT_ID>]' \
+  --profile pharma-admin
+```
+
+Each command checks its own objects before its first change:
+
+- **`teardown all`:** It checks the catalogs, the credential and the connection.
+- **`databricks grants`:** It checks the three catalogs and the Genie space.
+- **`pharma-dbx deploy`:** It checks the domains and the Genie space in the steps you select. A deploy of the `build` or `metadata` phase alone checks none of them.
 
 ### Refresh the SQL endpoint metadata
 

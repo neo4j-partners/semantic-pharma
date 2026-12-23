@@ -216,7 +216,8 @@ def _live_deploy(
     applied, and arm D's run checks it. A record of another layer is dropped
     before any step runs. Only a whole deploy of a known layer writes one. A
     failed deploy of the recorded layer keeps its record: the steps can run
-    again, and a whole deploy of that layer already succeeded."""
+    again, and a whole deploy of that layer already succeeded. A refused
+    ownership check changes nothing live, so it keeps any record."""
     selection = _selection(args)
     folder = DEFAULT_OUT if args.plan is None else args.plan.parent
     if args.plan is not None:
@@ -226,12 +227,14 @@ def _live_deploy(
         text = DeployRecord(layer_snapshot=layer).model_dump_json() + "\n"
     steps = deploy.select_steps(plan, **selection)
     deploy.check_live(steps, variables)
+    own_id = deploy.live_deployment_id(steps)
     workspace = deploy.workspace_client(args.profile)
     default_names = DEFAULT_NAMES.compiled_settings()
     client = deploy.LiveClient(
         workspace,
         variables,
         strict_genie_target=plan.get("resource_names", default_names) != default_names,
+        deployment_id=own_id,
     )
     filters = "".join(
         f" {key}={selection[key]}"
@@ -244,6 +247,7 @@ def _live_deploy(
         f"steps={len(steps)}",
         flush=True,
     )
+    deploy.check_owners(steps, client, variables)
     if record.is_file() and record.read_text(encoding="utf-8") != text:
         record.unlink()
     count = deploy.run(

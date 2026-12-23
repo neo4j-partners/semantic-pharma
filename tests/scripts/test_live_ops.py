@@ -14,11 +14,17 @@ from pharma_infra.databricks.warehouse import SHARED_WAREHOUSE_ID
 from pharma_semantic.databricks import cli as dbx_cli
 from pharma_semantic.databricks import deploy
 from pharma_semantic.databricks.compile import METADATA_SECTIONS, BuiltLayer
+from pharma_settings.ownership import DEPLOYMENT_ID_VAR, marker
 
 _LIVE = Path(__file__).resolve().parents[2] / "scripts" / "live"
 _DATA = _LIVE.parents[1] / "data"
 _MANIFEST = _DATA / "manifest.json"
-_ENV = {"DATABRICKS_WAREHOUSE_ID": "wh-bench", "PHARMA_GENIE_SPACE_ID": "space-1"}
+_OWN_ID = "0123456789abcdef" * 2
+_ENV = {
+    "DATABRICKS_WAREHOUSE_ID": "wh-bench",
+    "PHARMA_GENIE_SPACE_ID": "space-1",
+    DEPLOYMENT_ID_VAR: _OWN_ID,
+}
 
 
 def _load(monkeypatch: pytest.MonkeyPatch, name: str) -> ModuleType:
@@ -38,7 +44,9 @@ def _workspace(space_warehouse: str, calls: list[str]) -> SimpleNamespace:
         calls.append(f"update {space_id} on {kw['warehouse_id']}")
 
     genie = SimpleNamespace(
-        get_space=lambda space_id: SimpleNamespace(warehouse_id=space_warehouse),
+        get_space=lambda space_id: SimpleNamespace(
+            warehouse_id=space_warehouse, title="T", description=marker(_OWN_ID)
+        ),
         update_space=update_space,
     )
     return SimpleNamespace(genie=genie, config=SimpleNamespace(host="https://dbx"))

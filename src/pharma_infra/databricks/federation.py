@@ -162,17 +162,15 @@ def _check_credential(ctx: Context) -> CheckedTarget:
     return check_owner(
         ctx,
         f"storage credential {name}",
+        compare(
+            "access connector",
+            identity.access_connector_id if identity else None,
+            _connector_id(ctx),
+            "the connector in AZURE_SUBSCRIPTION_ID, AZURE_RESOURCE_GROUP and "
+            "AZURE_ACCESS_CONNECTOR_NAME",
+        ),
         exists=info is not None,
         comment=info.comment if info else None,
-        targets=[
-            compare(
-                "access connector",
-                identity.access_connector_id if identity else None,
-                _connector_id(ctx),
-                "the connector in AZURE_SUBSCRIPTION_ID, AZURE_RESOURCE_GROUP and "
-                "AZURE_ACCESS_CONNECTOR_NAME",
-            )
-        ],
     )
 
 
@@ -187,26 +185,29 @@ def _check_connection(ctx: Context) -> CheckedTarget:
     return check_owner(
         ctx,
         f"connection {name}",
+        compare(
+            "Fabric workspace",
+            options.get("workspace"),
+            ctx.get("FABRIC_WORKSPACE_ID"),
+            "FABRIC_WORKSPACE_ID",
+        ),
+        compare(
+            "storage credential",
+            options.get("credential"),
+            ctx.get("DATABRICKS_ONELAKE_CREDENTIAL"),
+            "DATABRICKS_ONELAKE_CREDENTIAL",
+        ),
         exists=info is not None,
         comment=info.comment if info else None,
-        targets=[
-            compare(
-                "Fabric workspace",
-                options.get("workspace"),
-                ctx.get("FABRIC_WORKSPACE_ID"),
-                "FABRIC_WORKSPACE_ID",
-            ),
-            compare(
-                "storage credential",
-                options.get("credential"),
-                ctx.get("DATABRICKS_ONELAKE_CREDENTIAL"),
-                "DATABRICKS_ONELAKE_CREDENTIAL",
-            ),
-        ],
     )
 
 
-def _check_foreign_catalog(ctx: Context) -> CheckedTarget:
+def check_foreign_catalog(ctx: Context) -> CheckedTarget:
+    """Read the foreign catalog and check who owns it. A failed read raises.
+
+    An existing one needs FABRIC_LAKEHOUSE_ID, to compare the lakehouse it reads.
+    """
+    _set_defaults(ctx)
     name = ctx.resources.foreign_catalog
     info: CatalogInfo | None = _get(
         ctx,
@@ -217,22 +218,20 @@ def _check_foreign_catalog(ctx: Context) -> CheckedTarget:
     return check_owner(
         ctx,
         f"foreign catalog {name}",
+        compare(
+            "connection",
+            info.connection_name if info else None,
+            ctx.get("DATABRICKS_ONELAKE_CONNECTION"),
+            "DATABRICKS_ONELAKE_CONNECTION",
+        ),
+        compare(
+            "Fabric Lakehouse",
+            options.get("data_item"),
+            ctx.get("FABRIC_LAKEHOUSE_ID"),
+            "FABRIC_LAKEHOUSE_ID",
+        ),
         exists=info is not None,
         comment=info.comment if info else None,
-        targets=[
-            compare(
-                "connection",
-                info.connection_name if info else None,
-                ctx.get("DATABRICKS_ONELAKE_CONNECTION"),
-                "DATABRICKS_ONELAKE_CONNECTION",
-            ),
-            compare(
-                "Fabric Lakehouse",
-                options.get("data_item"),
-                ctx.get("FABRIC_LAKEHOUSE_ID"),
-                "FABRIC_LAKEHOUSE_ID",
-            ),
-        ],
     )
 
 
@@ -245,7 +244,7 @@ def check_objects(ctx: Context) -> CheckedObjects:
     return CheckedObjects(
         credential=_check_credential(ctx),
         connection=_check_connection(ctx),
-        catalog=_check_foreign_catalog(ctx),
+        catalog=check_foreign_catalog(ctx),
     )
 
 

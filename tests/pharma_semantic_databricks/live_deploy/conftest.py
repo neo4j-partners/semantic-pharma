@@ -22,8 +22,11 @@ from databricks.sdk.service.sql import (
 from databricks.sdk.service.tags import TagPolicy
 
 from pharma_semantic.databricks import deploy
+from pharma_settings.ownership import with_marker
 
 WH = "wh-123"
+OURS = "0123456789abcdef" * 2
+OTHER = "f" * 32
 PAGES = "/api/2.0/knowledge/pages"
 
 
@@ -113,8 +116,10 @@ class FakeDomains:
     existing: dict[str, Domain] = field(default_factory=dict)
     created: list[tuple[str | None, Domain]] = field(default_factory=list)
     updated: list[tuple[str, Domain, list[str]]] = field(default_factory=list)
+    fetched: list[str] = field(default_factory=list)
 
     def get_domain(self, name: str) -> Domain:
+        self.fetched.append(name)
         if name not in self.existing:
             raise NotFound(f"{name} not found", error_code="NOT_FOUND")
         return self.existing[name]
@@ -190,6 +195,7 @@ class FakeWorkspace:
             + len(self.genie.fetched)
             + len(self.genie.created)
             + len(self.genie.updated)
+            + len(self.domains.fetched)
             + len(self.domains.created)
             + len(self.domains.updated)
             + len(self.tag_policies.created)
@@ -220,6 +226,14 @@ def _client(
         {"WAREHOUSE_ID": WH} | variables,
         sleep=time.sleep,
         clock=time.clock,
+        deployment_id=OURS,
+    )
+
+
+def _space(space_id: str, title: str = "Pharma semantic layer") -> GenieSpace:
+    """A live Genie space that belongs to this deployment."""
+    return GenieSpace(
+        space_id=space_id, title=title, description=with_marker("old", OURS)
     )
 
 

@@ -19,6 +19,7 @@ from databricks.sdk.errors import (
     PermissionDenied,
     ResourceConflict,
 )
+from databricks.sdk.service.dashboards import GenieSpace
 from databricks.sdk.service.domains import Domain
 from databricks.sdk.service.sql import (
     ExecuteStatementRequestOnWaitTimeout,
@@ -27,8 +28,16 @@ from databricks.sdk.service.sql import (
 )
 from databricks.sdk.service.tags import TagPolicy, Value
 
-from pharma_semantic.databricks.pages import TAG_POLICY_PATH
+from pharma_semantic.databricks.pages import MAX_DOMAIN_DESCRIPTION, TAG_POLICY_PATH
 from pharma_semantic.shared.errors import ConfigError
+from pharma_settings.ownership import (
+    DEPLOYMENT_ID_VAR,
+    Ownership,
+    judge,
+    marker,
+    refusal,
+    with_marker,
+)
 from pharma_settings.resources import DEFAULT_NAMES, same_workspace_path
 
 log = logging.getLogger("pharma_semantic.databricks.deploy")
@@ -36,6 +45,8 @@ log = logging.getLogger("pharma_semantic.databricks.deploy")
 
 WAREHOUSE_VAR = "WAREHOUSE_ID"
 GENIE_SPACE_VAR = "GENIE_SPACE_ID"
+OWNED_SECTIONS = frozenset({"domains", "genie"})
+"""Sections whose objects carry the ownership marker in their description."""
 
 
 _WAITING = frozenset({StatementState.PENDING, StatementState.RUNNING})
@@ -90,6 +101,12 @@ def require_warehouse(variables: dict[str, str]) -> str:
     return warehouse
 
 
+def has_owner(section: str, path: str) -> bool:
+    """Whether an API step creates or updates an object that carries the
+    ownership marker: a domain or the Genie space."""
+    return section in OWNED_SECTIONS and path != TAG_POLICY_PATH
+
+
 def domain_request(body: dict[str, Any]) -> tuple[str, Domain]:
     """The domain id and the SDK ``Domain`` for a compiled domain body."""
     fields = dict(body)
@@ -139,6 +156,10 @@ class LiveClient:
     ``genie_action`` says whether the space was created or updated.
     ``running_statement`` holds the id of the statement ``execute_sql`` is
     polling, so a Ctrl-C handler can cancel it with ``cancel_running``.
+
+    ``deployment_id`` is this deployment's ID. A domain or a Genie space that
+    exists is updated only when the marker in its description holds that ID.
+    A new one gets the marker. Without the ID both steps fail.
     """
 
     workspace: WorkspaceClient
@@ -149,6 +170,7 @@ class LiveClient:
     poll_max: float = 10.0
     statement_timeout: float = 1800.0
     strict_genie_target: bool = False
+    deployment_id: str | None = None
     warehouse_id: str = field(init=False)
     genie_space_id: str | None = field(default=None, init=False)
     genie_action: str | None = field(default=None, init=False)
@@ -237,20 +259,65 @@ class LiveClient:
             case _:
                 self._rest(method, path, body, update_method, update_path)
 
-    def _upsert_domain(self, body: dict[str, Any]) -> None:
-        """Get the domain by id. Create it when it is missing, else update the
-        fields that differ. A domain that already matches is left alone."""
-        domain_id, domain = domain_request(body)
-        name = f"domains/{domain_id}"
-        api = self.workspace.domains
+    def check_target(self, section: str, body: dict[str, Any]) -> None:
+        """Raise unless this step may write its domain or Genie space. Only reads.
+
+        An object that is missing may be created. An object that exists must
+        carry this deployment's marker.
+        """
+        if section == "domains":
+            self._domain_target(body)
+        else:
+            self._genie_target(body)
+
+    def _own_id(self) -> str:
+        if self.deployment_id is None:
+            raise DeployConfigError(
+                f"deploying domains or the Genie space needs {DEPLOYMENT_ID_VAR}"
+            )
+        return self.deployment_id
+
+    def _require_owned(self, what: str, description: str | None) -> None:
+        own_id = self._own_id()
+        verdict = judge(description, own_id)
+        if verdict.ownership is not Ownership.OWNED:
+            raise DeployError(refusal(what, "description", verdict, own_id))
+
+    def _marked(self, description: str | None) -> str:
+        own_id = self._own_id()
+        return with_marker(description, own_id) if description else marker(own_id)
+
+    def _domain_target(self, body: dict[str, Any]) -> tuple[str, Domain, Domain | None]:
+        """The domain id, the marked domain to write, and the existing domain
+        when there is one. An existing domain that is not ours raises."""
+        domain_id, compiled = domain_request(body)
+        domain = dataclasses.replace(
+            compiled, description=self._marked(compiled.description)
+        )
+        if len(domain.description or "") > MAX_DOMAIN_DESCRIPTION:
+            raise DeployError(
+                f"domain {domain_id}: the description with the ownership marker is "
+                f"over {MAX_DOMAIN_DESCRIPTION} characters"
+            )
         try:
-            existing = api.get_domain(name)
+            existing = self.workspace.domains.get_domain(f"domains/{domain_id}")
         except NotFound:
+            return domain_id, domain, None
+        except DatabricksError as exc:
+            raise DeployError(_sdk_message(f"get domain {domain_id}", exc)) from exc
+        self._require_owned(f"domain {domain_id}", existing.description)
+        return domain_id, domain, existing
+
+    def _upsert_domain(self, body: dict[str, Any]) -> None:
+        """Get the domain by id and check its owner. Create it when it is missing,
+        else update the fields that differ. A domain that already matches is left
+        alone."""
+        domain_id, domain, existing = self._domain_target(body)
+        api = self.workspace.domains
+        if existing is None:
             with _sdk_errors(f"create domain {domain_id}"):
                 api.create_domain(domain, domain_id=domain_id)
             return
-        except DatabricksError as exc:
-            raise DeployError(_sdk_message(f"get domain {domain_id}", exc)) from exc
         changed = sorted(
             key
             for key in body
@@ -258,7 +325,7 @@ class LiveClient:
         )
         if changed:
             with _sdk_errors(f"update domain {domain_id}"):
-                api.update_domain(name, domain, FieldMask(changed))
+                api.update_domain(f"domains/{domain_id}", domain, FieldMask(changed))
 
     def _get_tag_policy(self, tag_key: str) -> TagPolicy | None:
         """The governed tag, or None when it does not exist."""
@@ -322,24 +389,43 @@ class LiveClient:
         except DatabricksError as exc:
             raise DeployError(_sdk_message(action, exc)) from exc
 
-    def _upsert_genie(self, body: dict[str, Any]) -> None:
-        """Update the space named by ``GENIE_SPACE_ID``, or the one space with the
-        same title and parent path. Create a space only when there is none."""
-        api = self.workspace.genie
-        title = body["title"]
-        parent_path = body.get("parent_path")
+    def _genie_parent(self, body: dict[str, Any]) -> str | None:
+        parent_path: str | None = body.get("parent_path")
         if parent_path == "{{PARENT_PATH}}":
-            parent_path = self.variables.get("PARENT_PATH")
+            return self.variables.get("PARENT_PATH")
+        return parent_path
+
+    def _genie_target(self, body: dict[str, Any]) -> str | None:
+        """The ID of the space to update, or None to create one.
+
+        The space is the one named by ``GENIE_SPACE_ID``, or the one space with
+        the same title and parent path. A space that is not ours raises, and so
+        does a ``GENIE_SPACE_ID`` that does not exist.
+        """
+        title, parent_path = body["title"], self._genie_parent(body)
         with _sdk_errors("genie space"):
             space_id = self.variables.get(GENIE_SPACE_VAR) or self._find_space(
                 title, parent_path
             )
+            if not space_id:
+                self._own_id()
+                return None
+            space = self.workspace.genie.get_space(space_id)
+        if self.strict_genie_target:
+            self._verify_genie_target(space, space_id, title, parent_path)
+        self._require_owned(f"Genie space {space_id!r}", space.description)
+        return space_id
+
+    def _upsert_genie(self, body: dict[str, Any]) -> None:
+        """Update this deployment's space, or create it when there is none."""
+        api = self.workspace.genie
+        space_id = self._genie_target(body)
+        description = self._marked(body.get("description"))
+        with _sdk_errors("genie space"):
             if space_id:
-                if self.strict_genie_target:
-                    self._verify_genie_target(space_id, title, parent_path)
                 api.update_space(
                     space_id,
-                    description=body.get("description"),
+                    description=description,
                     serialized_space=body["serialized_space"],
                     warehouse_id=body["warehouse_id"],
                 )
@@ -348,19 +434,19 @@ class LiveClient:
                 space = api.create_space(
                     body["warehouse_id"],
                     body["serialized_space"],
-                    title=title,
-                    description=body.get("description"),
-                    parent_path=parent_path,
+                    title=body["title"],
+                    description=description,
+                    parent_path=self._genie_parent(body),
                 )
                 space_id = space.space_id
                 self.genie_action = "created"
         self.genie_space_id = space_id
 
+    @staticmethod
     def _verify_genie_target(
-        self, space_id: str, title: str, parent_path: str | None
+        space: GenieSpace, space_id: str, title: str, parent_path: str | None
     ) -> None:
         """Check the selected space's metadata before updating it."""
-        space = self.workspace.genie.get_space(space_id)
         if space.space_id != space_id:
             raise DeployError(
                 f"Genie lookup for {space_id!r} returned ID {space.space_id!r}."
