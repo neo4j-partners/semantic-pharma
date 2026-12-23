@@ -32,19 +32,20 @@ Task IDs stay stable for existing references. The stage headings give the order 
 
 - **T-shirt size:** XS is a small edit. S covers a few files. M spans a module and its tests. L spans several modules. The sizes are estimates, so recheck them when work starts.
 - **Split tasks:** A task of size L or larger is split before work starts. Each part keeps the original ID and adds a number, such as 2.0-1 and 2.0-2. The original ID on its own means all of its parts.
+- **Tasks inside another task:** Tasks 4.2, 4.3, 4.4, 6.1, 6.2 and 6.3 are built as part of a D task. Each has its own row and size, and the size of the D task leaves it out.
 - **% complete:** A task at 0% has not started, and 10% means that work has begun. It reaches 90% when it is built and in review, and 100% when it is merged. Supporting tasks can start above 0%, because some of their behavior already existed.
 - **Stage figures:** The size column counts the tasks of each size. The percentage is the average of those tasks, weighted by size. XS counts as 1, S as 3 and M as 4. [Remove the old assumptions](#remove-the-old-assumptions) and the supporting tasks have their own tables and are left out of these figures.
 
 | Milestone | Deliverable | T-shirt size | % complete | Starts after | Status |
 | --- | --- | --- | ---: | --- | --- |
 | [0. Capture current behavior](#stage-0-capture-current-behavior) | Recorded results and a repeatable test for every arm selection | 1 XS, 3 S, 2 M | 80% | Ready now | In progress |
-| [1. Agree on interfaces](#stage-1-contracts-and-clients) | Shared types, test doubles and tests for each boundary. The benchmark interfaces come first. | 6 M | 0% | Baseline recorded | Pending |
+| [1. Agree on interfaces](#stage-1-contracts-and-clients) | Shared types, test doubles and tests for each boundary. The benchmark interfaces come first. | 7 M | 0% | Baseline recorded | Pending |
 | [2A. Run selected arms offline](#2a-run-selected-arms-offline) | One command takes W, K or both through scoring and replay. A new test arm runs alone. | 2 S, 6 M | 0% | Benchmark interfaces ready in 2.0 | Pending |
 | [2B. Add the D, N and G arms](#2b-add-the-d-n-and-g-arms) | Each arm runs alone or beside the others with today's checks | 5 M | 0% | 2A passes | Pending |
 | [2C. Connect both platforms](#2c-connect-both-platforms) | Databricks and Snowflake pass the same offline tests | 1 S, 3 M | 0% | 2B and 1.3a | Pending |
 | [3. Knowledge and deployment](#stage-3-knowledge-and-deployment) | Independent builds and verified releases for each selected target | 18 M | 0% | 2B and the relevant interfaces. Can overlap 2C. | Pending |
 | [4. Live execution](#stage-4-live-execution) | Readiness, recovery and cost checks pass in simulation. The plan has no paid run. | 4 M | 0% | Selected client and release available for integration | Pending |
-| [5. Cleanup](#stage-5-cleanup) | Installed commands work and reports match the baseline | 1 XS, 4 S, 10 M | 0% | Replacement passes offline for the affected path | Pending |
+| [5. Cleanup](#stage-5-cleanup) | Installed commands work and reports match the baseline | 1 XS, 3 S, 11 M | 0% | Replacement passes offline for the affected path | Pending |
 
 **Status as of 2026-12-22.** The [review of `9b10972f`](target-architecture.md#what-was-verified) checked all 126 platform and arm combinations. All 28 focused offline tests passed. The [proposed command](target-architecture.md#how-a-run-should-work) and new interfaces still need implementation. The [existing demo and live Q1 check](../runbooks/run-eval.md) stay available.
 
@@ -156,7 +157,8 @@ The freeze and verify steps agree on these values. No earlier slice was availabl
 
 | Task | T-shirt size | % complete | Work | Done when |
 | --- | --- | ---: | --- | --- |
-| 1.0 | M | 0% | Design each interface with its callers, as described at the start of this stage. | Each interface has an owner, an exact Python signature and examples of success, an empty result and a failure. |
+| 1.0-1 | M | 0% | Design the benchmark interfaces that 2A needs with their callers, as described at the start of this stage. Finish before 2.0-1. | Each of these interfaces has an owner, an exact Python signature and examples of success, an empty result and a failure. |
+| 1.0-2 | M | 0% | Design the remaining interfaces the same way. Finish the SQL interface before 1.3a-2, the deployment interfaces before 1.7 and each other interface before its first implementation. | The same evidence exists for every remaining interface. |
 | 2.0-1 | M | 0% | Publish the public records, warehouse capabilities and builder signature. Keep registration in one place. Update package discovery and import rules for every new module. | The records hold no behavior. An unregistered arm or warehouse fails before setup. |
 | 2.0-2 | M | 0% | After 2.0-1, publish the fake builder, recorded evidence and test helpers. | The shared tests for the benchmark interfaces pass against the fakes. |
 | 1.3a-1 | M | 0% | Move only the shared types the SQL clients need into `pharma_contracts`. | The new package imports no cloud SDK. |
@@ -239,16 +241,18 @@ The freeze and verify steps agree on these values. No earlier slice was availabl
 | --- | --- | ---: | --- | --- | --- |
 | 2.10-1 | M | 0% | Arm owner | Replace repeated arm lists in the gateway and scheduler. Read limits and tool behavior from the selected definitions. | 2A closes |
 | 2.10-2 | M | 0% | Arm owner | Replace repeated arm lists in the history checks and reporting. Save the evidence rules with each run so replay applies the same rules. Test the full report for X. | 2A closes |
-| 2.11 | M | 0% | Platform owners | Replace Databricks text substitutions with explicit platform prompt sections and logical table mappings. Preserve current prompt text. Test each compiler in isolation as part of K2 and D3-1. | Prompt checks before that client finishes 2C. Compiler checks before that platform's compiler task finishes. |
+| 2.11-1 | M | 0% | Platform owners | Replace Databricks text substitutions with explicit platform prompt sections and logical table mappings. Preserve current prompt text. | Each platform's client finishes 2C |
+| 2.11-2 | S | 0% | Platform owners | Test each compiler in isolation as part of K2 and D3-1. | That platform's compiler task finishes |
 | 2.12-1 | M | 0% | Runner owner | Move demo setup, pilot restrictions and command coordination to separate entry points under `pharma_eval/cli/`. | 2B closes |
 | 2.12-2 | M | 0% | Runner owner | Keep the scheduler independent of MLflow setup, answer keys and platform SDKs. | 2B closes |
 | 2.13-1 | M | 0% | Scoring owner | Convert framework messages to evidence in `pharma_eval/adapters/`. Keep the scoring calculation independent of MLflow. | 2B closes |
 | 2.13-2 | M | 0% | Scoring owner | Check access policy independently of the tools that executed each request. | 2B closes |
 | 1.3e-1 | M | 0% | Databricks client owner | Move each remaining client dependency needed by Azure setup or the Fabric loader. Keep role checks, session limits and file validation intact. | 4.1-1 and 4.2 |
-| 1.3e-2 | M | 0% | Snowflake client owner | Move each remaining client dependency needed by Snowflake setup. Keep role checks and session limits intact. | 4.1-2 |
+| 1.3e-2 | M | 0% | Snowflake client owner | Move each remaining client dependency needed by Snowflake setup. Keep role checks, session limits and file validation intact. | 4.1-2 |
 | 2.14 | M | 0% | Budget owner | Extract the shared ledger before moving Stage B. Preserve existing limits, outstanding charges and recovery behavior. Test that a pending charge blocks both callers. | The first 4.1 move |
-| 2.15-1 | M | 0% | Client and setup owners | Map the [Azure](../../src/pharma_eval/warehouse/stage_b_azure.py#L53) imports. Extract slice records into contracts, configuration and names into settings, credential handling, errors and session helpers into clients, and data checks into the loader. | 4.1-1. Verify setup can use its new dependencies without loading evaluation. |
-| 2.15-2 | M | 0% | Client and setup owners | Map the [Snowflake](../../src/pharma_eval/warehouse/stage_b_snowflake.py#L48) imports. Extract them the same way and reuse the shared parts from 2.15-1. | 4.1-2. Verify setup can use its new dependencies without loading evaluation. |
+| 2.15-1 | M | 0% | Client and setup owners | Map the [Azure](../../src/pharma_eval/warehouse/stage_b_azure.py#L53) imports. Extract slice records into contracts, and configuration and names into settings. | 2.15-2 |
+| 2.15-2 | M | 0% | Client and setup owners | After 2.15-1, extract the Azure credential handling, errors and session helpers into clients, and data checks into the loader. | 4.1-1. Verify setup can use its new dependencies without loading evaluation. |
+| 2.15-3 | M | 0% | Client and setup owners | After 2.15-2, map the [Snowflake](../../src/pharma_eval/warehouse/stage_b_snowflake.py#L48) imports. Extract them the same way and reuse the shared parts. | 4.1-2. Verify setup can use its new dependencies without loading evaluation. |
 
 ## Stage 3: Knowledge and deployment
 
@@ -264,7 +268,7 @@ The freeze and verify steps agree on these values. No earlier slice was availabl
 | K2-1 | M | 0% | Databricks owner, after K1. Build the Databricks output independently. Keep native SQL and naming maps explicit. | Build the output offline without importing another compiler. Check that changing a shared metric affects D. Flag conflicting definitions. |
 | K2-2 | M | 0% | Neo4j owner, after K1. Build the Neo4j output independently. Keep native queries and naming maps explicit. | Build the output offline without importing another compiler. Check that changing a shared metric affects N. Flag conflicting definitions. |
 | K3-1 | M | 0% | Independent test owner, after K2. Move the [existing D/N coverage checks](../../tests/pharma_semantic_databricks/knowledge_parity/test_item_parity.py) to a neutral suite. | Compare normalized IDs, values, policy outcomes and source provenance. A missing required fact blocks the affected comparison. A solo run stays available when its own requirements pass. |
-| K3-2 | M | 0% | Independent test owner, after K3-1. Cover P1 through P8 with fixed requests, roles, expected facts and refusal cases. Add S after D3-1 where evidence exists. | Every case from P1 through P8 has a result for D and N. List unsupported or unverified cases separately. |
+| K3-2 | M | 0% | Independent test owner, after K3-1. Cover P1 through P8 with fixed requests, roles, expected facts and refusal cases. Add S after D3-1 where evidence exists. | Compare the same fields as K3-1 for every case from P1 through P8. A missing required fact blocks the affected comparison. List unsupported or unverified cases separately. |
 | K4 | M | 0% | Release and runner owners. Record inputs, output digest, dependencies and verification evidence per artifact. Include only the data and features a run needs. | W needs no semantic build. K pins the approved prompt text. N checks the graph. A changed Genie configuration blocks G and leaves W, K and D usable. A stale graph blocks N alone. |
 
 **Optional retrieval trial.** Start only when a separate catalog or search experiment is requested. Use the [graph comparison](../layer-design.md#refactor-recommendation) to design it. Test a metadata import and a retrieval change separately. Keep the current graph and word matcher as the baseline. Run the search variant as its own arm and compare recall, answer quality, latency and cost on fixed questions. Keep neocarta out of the required build.
@@ -286,11 +290,11 @@ The freeze and verify steps agree on these values. No earlier slice was availabl
 | D2-2 | M | 0% | Same as D2-1 | Add the Fabric adapter under the same rules. Include 4.2. | Missing or mismatched ownership stops writes. Fabric verifies the SQL endpoint and federation. |
 | D2-3 | M | 0% | Same as D2-1 | Add the Neo4j adapter under the same rules. | Missing or mismatched ownership stops writes. Neo4j verifies the database ID before graph replacement. |
 | D2-4 | M | 0% | Same as D2-1 | Add the Snowflake adapter under the same rules. Include 4.4. | Missing or mismatched ownership stops writes. Snowflake uses its frozen catalog and loaded supply copy. |
-| D3-1 | M | 0% | K1 and 1.3a | Move catalog mapping and compilation from `pharma_eval/sf` to `pharma_semantic/snowflake`. Move the Snowflake logic out of [shared/native.py](../../src/pharma_semantic/shared/native.py). Move fingerprints to `pharma_load`. | Compare recorded plans and snapshot hashes. No platform compiler imports another. A Snowflake-only name change leaves D and N unchanged. |
-| D3-2 | M | 0% | D3-1 and 1.3c | Move the remaining connections from `pharma_eval/sf` to `pharma_clients/snowflake` and the deployment checks to the target adapter. | Preserve existing `pharma-sf` behavior through its entry point. |
-| D4-1 | M | 0% | D2, K4 and applicable ownership checks for this target | Apply the reviewed plan in dependency order. Read back each result. Enforce [6.2](#releases-and-dataset-identity). | Simulate a lost reply after a write. Block dependents until the state is checked again. A failed graph leaves the warehouse usable. A frozen resource requires the replace option and an authorized principal. |
+| D3-1 | M | 0% | K1 and 1.3a | Move catalog mapping and compilation from `pharma_eval/sf` to `pharma_semantic/snowflake`. Move the Snowflake logic out of [shared/native.py](../../src/pharma_semantic/shared/native.py). Move fingerprints to `pharma_load`. Keep native SQL and naming maps explicit. | Build the output offline without importing another compiler. Compare recorded plans and snapshot hashes. Flag conflicting definitions. A Snowflake-only name change leaves D and N unchanged. Preserve existing `pharma-sf` behavior through its entry point. |
+| D3-2 | M | 0% | D3-1, D2-4 and 1.3c | Move the remaining connections from `pharma_eval/sf` to `pharma_clients/snowflake` and the deployment checks to the target adapter. | Preserve existing `pharma-sf` behavior through its entry point. |
+| D4-1 | M | 0% | The D2 part, K4 and applicable ownership checks for this target | Apply the reviewed plan in dependency order. Read back each result. Enforce [6.2](#releases-and-dataset-identity). | Simulate a lost reply after a write. Block dependents until the state is checked again. A failed graph leaves the warehouse usable. A frozen resource requires the replace option and an authorized principal. |
 | D4-2 | M | 0% | D4-1 | Publish verified artifacts in an immutable private release. | Withhold evidence for any artifact whose state is unknown. Retrieve a release by digest and reject an altered record. |
-| D5 | M | 0% | D4 and the selected client for each required target | Pin release IDs, digests and selected artifacts. Check compatible data, environment and knowledge versions across targets. Add [6.3](#releases-and-dataset-identity) to the current read-only checks. Repeat them on resume. | Reject mixed versions, a removed mask, unreadable permissions or a stale required artifact before dispatch. A W run ignores graph outages. Replay uses saved evidence without deployment access. |
+| D5 | M | 0% | D4 for each required target and its selected client | Pin release IDs, digests and selected artifacts. Check compatible data, environment and knowledge versions across targets. Add [6.3](#releases-and-dataset-identity) to the current read-only checks. Repeat them on resume. | Reject mixed versions, a removed mask, unreadable permissions or a stale required artifact before dispatch. A W run ignores graph outages. Replay uses saved evidence without deployment access. |
 
 **Move the Databricks deploy code with D2-1.** [deploy.py](../../src/pharma_semantic/databricks/deploy.py) and [deploy_live.py](../../src/pharma_semantic/databricks/deploy_live.py) apply the deploy plan from inside the semantic package. Keep the code that writes the plan there. Move the code that applies it to `pharma_infra/deploy/targets/databricks.py`. The [validate](../../src/pharma_semantic/databricks/validate.py), [Genie export](../../src/pharma_semantic/databricks/genie_export.py) and [command](../../src/pharma_semantic/databricks/cli.py) modules import that code, so move their live parts in the same change. Preserve the `pharma-dbx` command through its entry point.
 
@@ -314,8 +318,8 @@ The freeze and verify steps agree on these values. No earlier slice was availabl
 
 | Task | T-shirt size | % complete | Work | Done when |
 | --- | --- | ---: | --- | --- |
-| 3.7-1 | M | 0% | Register the test warehouse and supply its client and history checks. | The preview, run and replay checks below pass on fixture data. |
-| 3.7-2 | M | 0% | After 3.7-1, supply its deployment and readiness implementations. | The deployment check and the final diff review below pass. |
+| 3.7-1 | M | 0% | Register the test warehouse and supply its client, history checks and readiness implementation. | The preview, run and replay checks below pass on fixture data. |
+| 3.7-2 | M | 0% | After 3.7-1, supply its deployment implementation. | The deployment check and the final diff review below pass. |
 
 - [ ] Preview W, K and W/K without opening connections. Reject an unsupported arm before setup.
 - [ ] Deploy fixture data through the common pipeline. Publish a test release. Reject a mismatched dataset and a failed permissions check.
@@ -348,9 +352,9 @@ The freeze and verify steps agree on these values. No earlier slice was availabl
 | 1.1-2 | M | 0% | Move the three manifest types and any other remaining cross-package types without changing them. | `pharma_data` imports only settings and contracts from the project. |
 | 1.2 | S | 0% | Load SDK errors on demand. | Importing the error classifier loads no cloud SDK. |
 | 1.4-1 | M | 0% | Build one typed reader for the principals file and move evaluation to it. | Existing authentication, roles and session limits match the baseline. |
-| 1.4-2 | M | 0% | Move infrastructure to the same reader and delete the second one. | Only one module parses the principals file. Loaders keep their file checks. |
+| 1.4-2 | M | 0% | Move infrastructure to the same reader and delete the second one. | Only one module parses the principals file. Loaders keep their file checks. Existing authentication, roles and session limits match the baseline. |
 | 1.5 | S | 0% | Break the infra context cycle. | Import checks pass without a function-level import that hides the cycle. |
-| 1.6 | S | 0% | Share the Databricks factory and repository root. | One factory creates every Databricks client. |
+| 1.6 | M | 0% | Share the Databricks factory and repository root. | One factory creates every Databricks client, including those in `scripts/`. Existing authentication, roles and session limits match the baseline. |
 | 2.7 | XS | 0% | Move table fingerprints to `pharma_load`. | Recorded fingerprints match. |
 | 2.1c | M | 0% | Finish moving the agent and demo files. Check the live Q1 entry point from 2.5c. | Commands retain their existing behavior and limits. |
 | 3.2 | M | 0% | Split reporting into modules without changing its logic. | Recorded reports match 3.1. |
@@ -396,11 +400,11 @@ The freeze and verify steps agree on these values. No earlier slice was availabl
 
 | Task | What | T-shirt size | % complete | Status | Depends on |
 |---|---|---|---:|---|---|
-| 4.1-1 | Move the Azure Stage B setup into `pharma_infra` | M | 0% | Pending | 2.14, 2.15-1 and 1.3e-1 |
-| 4.1-2 | Move the Snowflake Stage B setup into `pharma_infra` | M | 0% | Pending | 2.14, 2.15-2 and 1.3e-2 |
+| 4.1-1 | Move the Azure Stage B setup into `pharma_infra` | M | 0% | Pending | 2.14, 2.15-2 and 1.3e-1 |
+| 4.1-2 | Move the Snowflake Stage B setup into `pharma_infra` | M | 0% | Pending | 2.14, 2.15-3 and 1.3e-2 |
 | 4.2 | Call the loader through its API | S | 0% | Pending, part of D2-2 | 1.3e-1 |
 | 4.3 | Thin out the Databricks scripts | M | 0% | Pending, part of D2-1 | 4.1-1 and applicable ownership checks |
-| 4.4 | Thin out the Snowflake scripts using recordings | M | 0% | Pending, part of D2-4 | 4.1-2 and D3 |
+| 4.4 | Thin out the Snowflake scripts using recordings | M | 0% | Pending, part of D2-4 | 4.1-2 and D3-1 |
 
 - **4.1 Stage B:** Two setup files leave the agent's SQL package. Nine files refer to them.
 - **4.2 Loader call:** The Fabric load step runs the loader's command-line function. It should call the loader directly.
