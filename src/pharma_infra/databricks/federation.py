@@ -10,6 +10,11 @@
 4. A UC connection of TYPE onelake (SQL file, run on the warehouse).
 5. The read-only foreign catalog supply_demo (SQL file, run on the warehouse).
 
+``create`` marks objects 3 to 5 with this deployment's ID in their comments
+(``pharma_settings.ownership``). ``create`` and ``delete`` first check the
+marker and the target of each one that exists. One that is not owned, or whose
+owner is unclear, stops the command before it changes anything.
+
 Treat OneLake federation as preview until the release notes say otherwise.
 The connector and the UC objects are free. Queries on supply_demo run on the
 SQL warehouse and also draw Fabric capacity for the OneLake reads.
@@ -19,11 +24,17 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from databricks.sdk.errors import NotFound
-from databricks.sdk.service.catalog import AzureManagedIdentityRequest
+from databricks.sdk.service.catalog import (
+    AzureManagedIdentityRequest,
+    CatalogInfo,
+    ConnectionInfo,
+    StorageCredentialInfo,
+)
 
 from pharma_infra.core.cli import CommandGroup
 from pharma_infra.core.context import INFRA_DIR, REPO_DIR, Context, InfraError
@@ -31,6 +42,12 @@ from pharma_infra.core.databricks import run_sql
 from pharma_infra.core.templates import sql_statements
 from pharma_infra.databricks import access_connector
 from pharma_infra.databricks.access_connector import ConnectorTarget
+from pharma_infra.databricks.catalogs import (
+    CheckedTarget,
+    check_owner,
+    ensure_deployment_id,
+    require_owned,
+)
 from pharma_infra.fabric.workspace import (
     DEFAULT_LAKEHOUSE,
     find_workspace_id,
@@ -42,6 +59,7 @@ from pharma_infra.fabric.workspace_roles import (
     print_roles,
     remove_role,
 )
+from pharma_settings.ownership import DEPLOYMENT_ID_VAR, compare, marker, with_marker
 
 DEFAULT_CONNECTOR = "pharma-onelake-connector"
 DEFAULT_CREDENTIAL = "onelake_supply_cred"
@@ -50,8 +68,9 @@ SQL_DIR = INFRA_DIR / "databricks" / "sql"
 CONNECTION_SQL = SQL_DIR / "federation_connection.sql"
 CATALOG_SQL = SQL_DIR / "federation_catalog.sql"
 WORKSPACE_PLACEHOLDER = "<fabric-workspace-id>"
+ENV_NOTE = "Written by pharma-infra databricks federation create"
 
-EPILOG = """\
+EPILOG = f"""\
 actions:
   create  Create, in order: an Azure Databricks Access Connector with a
           system-assigned identity, a Contributor role for that identity on the
@@ -65,12 +84,20 @@ actions:
   delete  Delete the foreign catalog, the connection, the storage credential, the
           connector's workspace role and the access connector.
 
+create and delete change nothing when an existing credential, connection or
+foreign catalog does not carry this deployment's marker,
+"{marker(f"<{DEPLOYMENT_ID_VAR}>")}", in its comment,
+or points at a target other than the one in the settings. The first create
+writes {DEPLOYMENT_ID_VAR} to .env.
+
 Treat OneLake federation as preview until the release notes say otherwise.
 Do the Fabric tenant and workspace settings in infra/README.md by hand first.
 
 Needs: AZURE_SUBSCRIPTION_ID AZURE_RESOURCE_GROUP AZURE_LOCATION (create)
        AZURE_ACCESS_CONNECTOR_NAME (default pharma-onelake-connector)
-       FABRIC_WORKSPACE_NAME, FABRIC_WORKSPACE_ID FABRIC_LAKEHOUSE_ID (create)
+       FABRIC_WORKSPACE_NAME, FABRIC_WORKSPACE_ID FABRIC_LAKEHOUSE_ID (create,
+       and delete when the connection and the foreign catalog exist)
+       {DEPLOYMENT_ID_VAR} (delete, and create when an object exists)
        FABRIC_LAKEHOUSE_NAME (default SUPPLY_DEMO)
        DATABRICKS_CONFIG_PROFILE (metastore admin, or CREATE CONNECTION,
        CREATE STORAGE CREDENTIAL, CREATE CATALOG)
@@ -91,27 +118,6 @@ def _target(ctx: Context) -> ConnectorTarget:
     )
 
 
-def _exists(ctx: Context, label: str, get: Callable[[], Any]) -> bool:
-    """An existence check on a UC object. A dry run reports missing."""
-
-    def call() -> bool:
-        try:
-            get()
-        except NotFound:
-            return False
-        return True
-
-    return ctx.read(f"{label} # existence check", call, False)
-
-
-def _credential_exists(ctx: Context, name: str) -> bool:
-    return _exists(
-        ctx,
-        f"workspace storage-credentials get {name}",
-        lambda: ctx.workspace().storage_credentials.get(name),
-    )
-
-
 def _run_sql_file(ctx: Context, path: Path) -> None:
     ctx.log(f"Running SQL file {path.relative_to(REPO_DIR)}")
     warehouse = ctx.get("DATABRICKS_WAREHOUSE_ID")
@@ -119,47 +125,128 @@ def _run_sql_file(ctx: Context, path: Path) -> None:
         run_sql(ctx, statement, warehouse_id=warehouse)
 
 
-def _check_existing_targets(
-    ctx: Context, connection: str, credential: str
-) -> tuple[bool, bool]:
-    """Return whether the connection and catalog exist after checking supplied IDs."""
-    workspace_id = ctx.get("FABRIC_WORKSPACE_ID")
-    lakehouse_id = ctx.get("FABRIC_LAKEHOUSE_ID")
-    existing = _get(
-        ctx,
-        f"workspace connections get {connection}",
-        lambda: ctx.workspace().connections.get(connection),
-    )
-    if existing is not None and workspace_id:
-        options = existing.options or {}
-        actual = options.get("workspace") or ""
-        if (
-            actual.casefold() != workspace_id.casefold()
-            or options.get("credential") != credential
-        ):
-            raise InfraError(
-                f"Existing OneLake connection {connection!r} does not match the "
-                "configured Fabric workspace ID and storage credential."
-            )
+@dataclass(frozen=True, slots=True)
+class CheckedObjects:
+    """The UC federation objects after the ownership check."""
 
-    catalog = ctx.resources.foreign_catalog
-    existing_catalog = _get(
+    credential: CheckedTarget
+    connection: CheckedTarget
+    catalog: CheckedTarget
+
+    def require_owned(self) -> None:
+        """Stop when any object is refused. Call it before the first change."""
+        require_owned(self.credential, self.connection, self.catalog)
+
+
+def _set_defaults(ctx: Context) -> None:
+    ctx.default_env("AZURE_ACCESS_CONNECTOR_NAME", DEFAULT_CONNECTOR)
+    ctx.default_env("FABRIC_LAKEHOUSE_NAME", DEFAULT_LAKEHOUSE)
+    ctx.default_env("DATABRICKS_ONELAKE_CREDENTIAL", DEFAULT_CREDENTIAL)
+    ctx.default_env("DATABRICKS_ONELAKE_CONNECTION", DEFAULT_CONNECTION)
+
+
+def _connector_id(ctx: Context) -> str:
+    """The Azure ID of this deployment's connector. Empty when a name is unset."""
+    target = _target(ctx)
+    return target.path if target.subscription and target.group else ""
+
+
+def _check_credential(ctx: Context) -> CheckedTarget:
+    name = ctx.get("DATABRICKS_ONELAKE_CREDENTIAL")
+    info: StorageCredentialInfo | None = _get(
         ctx,
-        f"workspace catalogs get {catalog}",
-        lambda: ctx.workspace().catalogs.get(catalog),
+        f"workspace storage-credentials get {name}",
+        lambda: ctx.workspace().storage_credentials.get(name),
     )
-    if existing_catalog is not None and lakehouse_id:
-        options = existing_catalog.options or {}
-        actual = options.get("data_item") or ""
-        if (
-            existing_catalog.connection_name != connection
-            or actual.casefold() != lakehouse_id.casefold()
-        ):
-            raise InfraError(
-                f"Existing OneLake catalog {catalog!r} does not match the configured "
-                "connection and Fabric Lakehouse ID."
+    identity = info.azure_managed_identity if info else None
+    return check_owner(
+        ctx,
+        f"storage credential {name}",
+        exists=info is not None,
+        comment=info.comment if info else None,
+        targets=[
+            compare(
+                "access connector",
+                identity.access_connector_id if identity else None,
+                _connector_id(ctx),
+                "the connector in AZURE_SUBSCRIPTION_ID, AZURE_RESOURCE_GROUP and "
+                "AZURE_ACCESS_CONNECTOR_NAME",
             )
-    return existing is not None, existing_catalog is not None
+        ],
+    )
+
+
+def _check_connection(ctx: Context) -> CheckedTarget:
+    name = ctx.get("DATABRICKS_ONELAKE_CONNECTION")
+    info: ConnectionInfo | None = _get(
+        ctx,
+        f"workspace connections get {name}",
+        lambda: ctx.workspace().connections.get(name),
+    )
+    options = (info.options if info else None) or {}
+    return check_owner(
+        ctx,
+        f"connection {name}",
+        exists=info is not None,
+        comment=info.comment if info else None,
+        targets=[
+            compare(
+                "Fabric workspace",
+                options.get("workspace"),
+                ctx.get("FABRIC_WORKSPACE_ID"),
+                "FABRIC_WORKSPACE_ID",
+            ),
+            compare(
+                "storage credential",
+                options.get("credential"),
+                ctx.get("DATABRICKS_ONELAKE_CREDENTIAL"),
+                "DATABRICKS_ONELAKE_CREDENTIAL",
+            ),
+        ],
+    )
+
+
+def _check_foreign_catalog(ctx: Context) -> CheckedTarget:
+    name = ctx.resources.foreign_catalog
+    info: CatalogInfo | None = _get(
+        ctx,
+        f"workspace catalogs get {name}",
+        lambda: ctx.workspace().catalogs.get(name),
+    )
+    options = (info.options if info else None) or {}
+    return check_owner(
+        ctx,
+        f"foreign catalog {name}",
+        exists=info is not None,
+        comment=info.comment if info else None,
+        targets=[
+            compare(
+                "connection",
+                info.connection_name if info else None,
+                ctx.get("DATABRICKS_ONELAKE_CONNECTION"),
+                "DATABRICKS_ONELAKE_CONNECTION",
+            ),
+            compare(
+                "Fabric Lakehouse",
+                options.get("data_item"),
+                ctx.get("FABRIC_LAKEHOUSE_ID"),
+                "FABRIC_LAKEHOUSE_ID",
+            ),
+        ],
+    )
+
+
+def check_objects(ctx: Context) -> CheckedObjects:
+    """Read the UC federation objects and check who owns each one.
+
+    It changes nothing and refuses nothing itself. A failed read raises.
+    """
+    _set_defaults(ctx)
+    return CheckedObjects(
+        credential=_check_credential(ctx),
+        connection=_check_connection(ctx),
+        catalog=_check_foreign_catalog(ctx),
+    )
 
 
 def _create(ctx: Context) -> None:
@@ -180,7 +267,9 @@ def _create(ctx: Context) -> None:
     )
 
     verify_workspace_ids(ctx)
-    connection_exists, _ = _check_existing_targets(ctx, connection, credential)
+    checked = check_objects(ctx)
+    checked.require_owned()
+    own_id = ensure_deployment_id(ctx, ENV_NOTE)
 
     # 1. Access connector. A new one comes from the create's final result.
     target = _target(ctx)
@@ -198,12 +287,13 @@ def _create(ctx: Context) -> None:
 
     # 3. Storage credential. The SDK sends the name in the request body, which
     # keeps the fix for CLI 1.27, which rejected a positional name with --json.
-    if _credential_exists(ctx, credential):
+    if checked.credential.exists:
         ctx.log(f"Storage credential {credential} already exists.")
     else:
-        comment = (
+        comment = with_marker(
             "Access connector for OneLake federation to "
-            f"{ctx.get('FABRIC_LAKEHOUSE_NAME')}"
+            f"{ctx.get('FABRIC_LAKEHOUSE_NAME')}",
+            own_id,
         )
         ctx.change(
             f"workspace storage-credentials create {credential} "
@@ -219,7 +309,7 @@ def _create(ctx: Context) -> None:
 
     # 4. Connection. CREATE CONNECTION has no IF NOT EXISTS in the OneLake doc,
     # so check first.
-    if connection_exists:
+    if checked.connection.exists:
         ctx.log(f"Connection {connection} already exists.")
     else:
         _run_sql_file(ctx, CONNECTION_SQL)
@@ -315,10 +405,8 @@ def _delete(ctx: Context) -> None:
         f"Delete foreign catalog {ctx.resources.foreign_catalog}, connection, storage "
         "credential, the Fabric role and the access connector?"
     )
-    connection_exists, catalog_exists = _check_existing_targets(
-        ctx, connection, credential
-    )
-    credential_exists = _credential_exists(ctx, credential)
+    checked = check_objects(ctx)
+    checked.require_owned()
     target = _target(ctx)
     connector = access_connector.read(ctx, target, access_connector.PLACEHOLDER)
     workspace_id = (
@@ -327,19 +415,19 @@ def _delete(ctx: Context) -> None:
     if workspace_id is not None and ctx.get("FABRIC_WORKSPACE_ID"):
         verify_workspace_id(ctx)
 
-    if catalog_exists or ctx.dry_run:
+    if checked.catalog.exists or ctx.dry_run:
         ctx.change(
             f"workspace catalogs delete {ctx.resources.foreign_catalog} --force",
             lambda: ctx.workspace().catalogs.delete(
                 ctx.resources.foreign_catalog, force=True
             ),
         )
-    if connection_exists or ctx.dry_run:
+    if checked.connection.exists or ctx.dry_run:
         ctx.change(
             f"workspace connections delete {connection}",
             lambda: ctx.workspace().connections.delete(connection),
         )
-    if credential_exists or ctx.dry_run:
+    if checked.credential.exists or ctx.dry_run:
         ctx.change(
             f"workspace storage-credentials delete {credential} --force",
             lambda: ctx.workspace().storage_credentials.delete(credential, force=True),
@@ -354,10 +442,7 @@ def run(ctx: Context, action: str) -> int:
     """Create, show or delete the OneLake catalog federation objects."""
     ctx.require_env("AZURE_SUBSCRIPTION_ID", "AZURE_RESOURCE_GROUP",
                     "FABRIC_WORKSPACE_NAME")  # fmt: skip
-    ctx.default_env("AZURE_ACCESS_CONNECTOR_NAME", DEFAULT_CONNECTOR)
-    ctx.default_env("FABRIC_LAKEHOUSE_NAME", DEFAULT_LAKEHOUSE)
-    ctx.default_env("DATABRICKS_ONELAKE_CREDENTIAL", DEFAULT_CREDENTIAL)
-    ctx.default_env("DATABRICKS_ONELAKE_CONNECTION", DEFAULT_CONNECTION)
+    _set_defaults(ctx)
     match action:
         case "create":
             _create(ctx)

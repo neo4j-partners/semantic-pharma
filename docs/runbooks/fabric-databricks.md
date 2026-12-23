@@ -84,6 +84,7 @@ ABAC is not needed, because arm D uses the direct masks and row filters.
 - **Dry run:** Every `pharma-infra` command and `pharma-dbx deploy` take `--dry-run`. A dry run prints each command with a `+` prefix and runs nothing.
 - **Confirmation:** A command asks before it creates cost or deletes anything. `--yes` or `-y` answers for you. An agent or a script without a terminal must pass `--yes`.
 - **Safe to repeat:** Each create step checks first whether the object exists. Run a step again after a partial failure.
+- **Ownership check:** `databricks catalogs`, `databricks federation` and `teardown` change or delete an existing Unity Catalog object only when its comment holds this deployment's marker. [Mark an existing object](#mark-an-existing-object) shows the marker and how to add it.
 - **Exit codes:** `pharma-infra` and `pharma-dbx` exit 0 on success and 1 when a check or a cloud call fails. They exit 2 when a setting, a config file or an input is missing or malformed.
 - **Flag order:** Put the flags after the command, for example `uv run pharma-infra fabric capacity resume --dry-run`.
 - **Help:** Add `-h` to any command to see its settings and its cost.
@@ -212,7 +213,9 @@ A workspace admin with `CREATE CATALOG` on the metastore runs this step. `wareho
 - **Warehouse by name:** With no id, `create` looks for the warehouse named in `DATABRICKS_WAREHOUSE_NAME`, default `pharma-serverless`. It reuses a same-name warehouse only when it has the tag `project=semantic-pharma`. A same-name warehouse without the tag stops `create` with an error. A same-name warehouse in `DELETED` or `DELETING` state counts as missing.
 - **Size and auto-stop:** `DATABRICKS_WAREHOUSE_SIZE` defaults to 2X-Small. `DATABRICKS_WAREHOUSE_AUTO_STOP_MINS` defaults to 5.
 - **Shared warehouse:** `warehouse stop` and `warehouse delete` refuse the shared warehouse `1ad956697a680c71`. `warehouse show` still works on it.
-- **Adds to .env:** `warehouse create` writes `DATABRICKS_WAREHOUSE_ID`. `catalogs create` writes `PHARMA_STAGING_VOLUME_PATH`.
+- **Adds to .env:** `warehouse create` writes `DATABRICKS_WAREHOUSE_ID`. `catalogs create` writes `PHARMA_STAGING_VOLUME_PATH`. It also writes `PHARMA_DEPLOYMENT_ID` when that is empty.
+- **Deployment ID:** `PHARMA_DEPLOYMENT_ID` names this deployment. `catalogs create` puts it in the comment of each catalog it creates. Keep the value for as long as the resources exist.
+- **Existing catalogs:** `catalogs create` stops before any change when `pharma_demo` or `pharma_semantic` exists without this deployment's marker. [Mark an existing object](#mark-an-existing-object) has the fix.
 
 **Cost:** The warehouse bills about $3 per hour while it runs. It starts on create.
 
@@ -270,6 +273,8 @@ Steps 4 and 6 must be done, and the capacity must be active. You need Azure Cont
 
 - **Names:** The foreign catalog lowercases table names. `dbo.MATERIAL_NDC_XREF` in Fabric is `supply_demo.dbo.material_ndc_xref` in Unity Catalog.
 - **Settings:** `AZURE_ACCESS_CONNECTOR_NAME`, `DATABRICKS_ONELAKE_CREDENTIAL` and `DATABRICKS_ONELAKE_CONNECTION` override the three names.
+- **Adds to .env:** The command writes `PHARMA_DEPLOYMENT_ID` when it is empty.
+- **Existing objects:** The command puts the ownership marker in the comment of the credential, the connection and the foreign catalog. It stops before any change when one of them exists without this deployment's marker, or points at another target. [Mark an existing object](#mark-an-existing-object) has the fix.
 
 **Cost:** These objects cost nothing by themselves. Each federated read uses warehouse time and Fabric capacity.
 
@@ -442,6 +447,61 @@ uv run pharma-infra env check
 
 To renew a Databricks role secret, empty that role's `PHARMA_DBX_<ROLE>_CLIENT_SECRET` in `.env` and run step 11 again.
 
+### Mark an existing object
+
+The create commands mark each object they make. An object made before the marker existed has none, so the commands refuse to change or delete it. Someone must check the object and add the marker by hand. No command adds it to an existing object. `show` still works without the marker.
+
+The marker is this exact text, with the value of `PHARMA_DEPLOYMENT_ID` from `.env`:
+
+```text
+[semantic-pharma deployment=<PHARMA_DEPLOYMENT_ID>]
+```
+
+1. Check in Databricks that the object belongs to this deployment. Do not mark an object that someone else uses.
+2. Look at `PHARMA_DEPLOYMENT_ID` in `.env`. If it is empty, run `openssl rand -hex 16` and set the result there. Use the same value for every object.
+3. Add the marker to the end of the object's comment with the command below for its type. The comment must hold exactly one marker.
+4. Run the command again. It checks the marker before it changes anything.
+
+| Object | Where the marker goes | What must also match `.env` |
+|---|---|---|
+| Catalogs `pharma_demo` and `pharma_semantic` | Catalog comment | Nothing else |
+| Storage credential `onelake_supply_cred` | Credential comment | The Access Connector in `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP` and `AZURE_ACCESS_CONNECTOR_NAME` |
+| Connection `onelake_supply_demo` | Connection comment | `FABRIC_WORKSPACE_ID` and `DATABRICKS_ONELAKE_CREDENTIAL` |
+| Foreign catalog `supply_demo` | Catalog comment | `DATABRICKS_ONELAKE_CONNECTION` and `FABRIC_LAKEHOUSE_ID` |
+
+**Not yet run live:** The commands below come from the Databricks docs. Nobody has run them on these objects yet. Read each comment again after you change it.
+
+First read the current comment. Each command prints it in the `comment` field.
+
+```bash
+databricks catalogs get pharma_demo --profile pharma-admin
+databricks catalogs get pharma_semantic --profile pharma-admin
+databricks catalogs get supply_demo --profile pharma-admin
+databricks connections get onelake_supply_demo --profile pharma-admin
+databricks storage-credentials get onelake_supply_cred --profile pharma-admin
+```
+
+A new comment replaces the whole old one. Put the current text in place of `<current comment>`, so that it stays. Leave the placeholder out when the object has no comment. In the SQL statements, write a single quote in that text as `\'`.
+
+Run these statements in the SQL editor for the three catalogs and the connection. You must own the object or have `MANAGE` on it. The syntax is in [COMMENT ON](https://learn.microsoft.com/en-us/azure/databricks/sql/language-manual/sql-ref-syntax-ddl-comment). That page covers catalogs in general and does not name foreign catalogs separately.
+
+```sql
+COMMENT ON CATALOG pharma_demo IS '<current comment> [semantic-pharma deployment=<PHARMA_DEPLOYMENT_ID>]';
+COMMENT ON CATALOG pharma_semantic IS '<current comment> [semantic-pharma deployment=<PHARMA_DEPLOYMENT_ID>]';
+COMMENT ON CATALOG supply_demo IS '<current comment> [semantic-pharma deployment=<PHARMA_DEPLOYMENT_ID>]';
+COMMENT ON CONNECTION onelake_supply_demo IS '<current comment> [semantic-pharma deployment=<PHARMA_DEPLOYMENT_ID>]';
+```
+
+`COMMENT ON` has no form for a storage credential, so use the Databricks CLI for that one. You must own the credential. A metastore admin who does not own it can change only its owner. The options are in [the storage-credentials commands](https://learn.microsoft.com/en-us/azure/databricks/dev-tools/cli/reference/storage-credentials-commands).
+
+```bash
+databricks storage-credentials update onelake_supply_cred \
+  --comment '<current comment> [semantic-pharma deployment=<PHARMA_DEPLOYMENT_ID>]' \
+  --profile pharma-admin
+```
+
+`teardown all` checks every object in this table before its first delete.
+
 ### Refresh the SQL endpoint metadata
 
 A table can take several minutes to appear on the SQL analytics endpoint after a load. Until then, a query fails with "Invalid object name". `pharma-load fabric` and `smoke-load` run this refresh after every load. Set the workspace id at the top from `.env` or from `fabric workspace show`.
@@ -561,6 +621,9 @@ uv run pharma-infra databricks grants
 | `databricks principals create` fails on auth | The account profile is missing, or you are not an account admin. | Log in with the account profile and set `DATABRICKS_ACCOUNT_PROFILE`. |
 | A principals action stops on duplicate names | Two groups or two principals share a role name. | Delete or rename the extra ones by hand, then run the command again. |
 | `warehouse create` stops on a same-name warehouse | A warehouse named `DATABRICKS_WAREHOUSE_NAME` lacks the tag `project=semantic-pharma`. | Set `DATABRICKS_WAREHOUSE_ID` to reuse it, or pick another `DATABRICKS_WAREHOUSE_NAME`. |
+| "Cannot tell whether ... belongs to this deployment" | The object has no ownership marker, the marker is malformed, or a setting that the check needs is empty. The command changed nothing. | Check that the object is yours, then follow [Mark an existing object](#mark-an-existing-object). |
+| "... does not belong to this deployment" | The marker holds another ID, or the object points at another target. The command changed nothing. | Point the settings in `.env` at this deployment's own resources. Leave the object alone. |
+| `teardown all` prints "Teardown stopped before any delete." | An ownership check failed, or Databricks could not be read. | Fix the cause that the message names. To delete the Fabric resources alone, run the Fabric commands that the message lists. |
 | `catalogs create` fails on storage | The metastore has no default storage root. | Set `DATABRICKS_CATALOG_STORAGE_ROOT` and run it again. |
 | A role principal gets "permission denied" on `supply_demo` or `pharma_semantic` | The grants ran before the catalog or the layer existed. | Run `uv run pharma-infra databricks grants` again. |
 | `genie_ask` says "does not have read permission for node", or `grants` prints `RESULT FAIL: <ROLE> cannot open Genie space` | The role group has no `CAN_RUN` on the Genie space. | Set `PHARMA_GENIE_SPACE_ID` in `.env`, then run `uv run pharma-infra databricks grants` again. |

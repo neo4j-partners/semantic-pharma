@@ -7,6 +7,15 @@ Rules:
   ``verify_target``: GET the workspace, then GET the Lakehouse. A different
   displayName, a Lakehouse in another workspace or a failed GET raises, and
   nothing is deleted.
+- Before it asks or removes anything, ``teardown smoke`` also checks the marker
+  in the data catalog's comment and reads the smoke schema. A catalog that is
+  not owned, a missing or malformed marker, no PHARMA_DEPLOYMENT_ID and a failed
+  read of either one raise, and nothing is deleted. A missing catalog has no
+  smoke schema to delete, and the rest is removed.
+- ``teardown all`` checks the owner of both UC catalogs, the storage credential,
+  the connection and the foreign catalog before the capacity read, the resume
+  and every step. It names each refused object. A refusal or a failed read stops
+  it with nothing deleted. A dry run reads nothing and prints one line for each.
 - ``teardown smoke`` needs no ``fab`` CLI. For Files/smoke, then
   Tables/dbo/<t>, then Tables/<t>, it checks the path with ``OneLake.exists``
   and deletes it with ``OneLake.delete_directory``. A deleted table is
@@ -79,7 +88,18 @@ import pytest
 from azure.core.exceptions import ServiceResponseError
 from azure.core.pipeline.transport import HttpTransport
 from azure.core.rest import HttpRequest
-from databricks.sdk.errors import NotFound
+from databricks.sdk.errors import (
+    DatabricksError,
+    InternalError,
+    NotFound,
+    PermissionDenied,
+)
+from databricks.sdk.service.catalog import (
+    AzureManagedIdentityResponse,
+    CatalogInfo,
+    ConnectionInfo,
+    StorageCredentialInfo,
+)
 from databricks.sdk.service.dashboards import GenieListSpacesResponse, GenieSpace
 
 from pharma_infra import cli, teardown
@@ -91,6 +111,7 @@ from pharma_load.fabric_api import FabricApiError, FabricNotFoundError
 from pharma_load.report import LoadError
 from pharma_settings import read_env_file
 from pharma_settings.neo4j_instance import Neo4jInstance
+from pharma_settings.ownership import DEPLOYMENT_ID_VAR, marker
 
 from ..azure_replay import (
     Fixture,
@@ -103,7 +124,10 @@ from .conftest import ContextFactory
 from .test_fabric_smoke import BASE as FABRIC
 from .test_fabric_smoke import BLOB, DFS, LH, WS, dfs, fabric, sent
 
+OURS = "0123456789abcdef0123456789abcdef"
+THEIRS = "fedcba9876543210fedcba9876543210"
 ENV = {
+    DEPLOYMENT_ID_VAR: OURS,
     "FABRIC_WORKSPACE_NAME": "example-ws",
     "FABRIC_LAKEHOUSE_NAME": "example_lh",
     "FABRIC_WORKSPACE_ID": WS,
@@ -118,6 +142,7 @@ OPERATION = "55555555-5555-4555-8555-555555555555"
 REAL_SMOKE = teardown.smoke
 REAL_GENIE = teardown._remove_smoke_genie
 REAL_WORKSPACE_RUN = teardown.workspace.run
+REAL_OWNERSHIP = teardown._require_owned_targets
 
 
 @pytest.fixture
@@ -149,15 +174,33 @@ class FakeGenie:
 @dataclass
 class FakeSchemas:
     exists: bool = True
+    error: DatabricksError | None = None
     deleted: list[tuple[str, bool]] = field(default_factory=list)
 
     def get(self, full_name: str) -> Any:
+        if self.error is not None:
+            raise self.error
         if not self.exists:
             raise NotFound(f"Schema '{full_name}' does not exist.")
         return SimpleNamespace(full_name=full_name)
 
     def delete(self, full_name: str, *, force: bool) -> None:
         self.deleted.append((full_name, force))
+
+
+@dataclass
+class FakeCatalogs:
+    """The catalogs by name. One named in ``errors`` cannot be read."""
+
+    found: dict[str, CatalogInfo] = field(default_factory=dict)
+    errors: dict[str, DatabricksError] = field(default_factory=dict)
+
+    def get(self, name: str) -> CatalogInfo:
+        if name in self.errors:
+            raise self.errors[name]
+        if name not in self.found:
+            raise NotFound(f"Catalog '{name}' does not exist.")
+        return self.found[name]
 
 
 def _workspace(schema_exists: bool = True) -> Any:
@@ -176,7 +219,9 @@ def _workspace(schema_exists: bool = True) -> Any:
         GenieSpace(space_id="unknown", title="semantic-pharma P1 smoke"),
     ]
     return SimpleNamespace(
-        genie=FakeGenie(spaces=spaces), schemas=FakeSchemas(exists=schema_exists)
+        genie=FakeGenie(spaces=spaces),
+        schemas=FakeSchemas(exists=schema_exists),
+        catalogs=FakeCatalogs({"pharma_demo": CatalogInfo(comment=marker(OURS))}),
     )
 
 
@@ -311,6 +356,66 @@ def test_teardown_smoke_stops_when_refused(make_ctx, shell, asker) -> None:  # t
     assert sent(transport) == VERIFY_SENT
     assert shell.calls == []
     assert ws.genie.trashed == []
+
+
+@pytest.mark.parametrize(
+    ("comment", "own_id", "error"),
+    [
+        pytest.param(
+            marker(THEIRS), OURS, "catalog pharma_demo does not belong", id="not-owned"
+        ),
+        pytest.param(None, OURS, "Cannot tell whether catalog", id="no-marker"),
+        pytest.param(marker(OURS), "", "Cannot tell whether catalog", id="no-id"),
+    ],
+)
+def test_teardown_smoke_keeps_a_catalog_that_is_not_ours(  # type: ignore[no-untyped-def]  # noqa: PLR0913, PLR0917
+    make_ctx, shell, asker, comment, own_id, error
+) -> None:
+    ws = _workspace()
+    ws.catalogs.found["pharma_demo"] = CatalogInfo(comment=comment)
+    env = {**ENV, DEPLOYMENT_ID_VAR: own_id}
+    transport, ctx = over(make_ctx, VERIFY, env=env, workspace=ws, assume_yes=False)
+    with pytest.raises(InfraError, match=error):
+        teardown.smoke(ctx, keep_fabric_table=False)
+    assert asker.prompts == []
+    assert sent(transport) == VERIFY_SENT
+    assert ws.genie.trashed == []
+    assert ws.schemas.deleted == []
+    assert shell.calls == []
+
+
+@pytest.mark.parametrize("what", ["catalog", "schema"])
+def test_teardown_smoke_failed_read_is_not_a_missing_object(  # type: ignore[no-untyped-def]
+    make_ctx, shell, what
+) -> None:
+    ws = _workspace()
+    denied = PermissionDenied(f"no access to the {what}")
+    if what == "catalog":
+        ws.catalogs.errors["pharma_demo"] = denied
+    else:
+        ws.schemas.error = denied
+    transport, ctx = over(make_ctx, VERIFY, workspace=ws)
+    with pytest.raises(PermissionDenied, match=what):
+        teardown.smoke(ctx, keep_fabric_table=False)
+    assert sent(transport) == VERIFY_SENT
+    assert ws.genie.trashed == []
+    assert ws.schemas.deleted == []
+    assert shell.calls == []
+
+
+def test_teardown_smoke_without_a_data_catalog_removes_the_rest(  # type: ignore[no-untyped-def]
+    make_ctx, shell, work_dir
+) -> None:
+    ws = _workspace()
+    ws.catalogs.found.clear()
+    ws.schemas.error = InternalError("the schema must not be read")
+    env = {**ENV, DEPLOYMENT_ID_VAR: ""}
+    fixtures = [*VERIFY, dfs("head_404", "Files/smoke")]
+    _, ctx = over(make_ctx, fixtures, env=env, workspace=ws)
+    assert teardown.smoke(ctx, keep_fabric_table=True) == 0
+    assert ws.genie.trashed == ["a"]
+    assert ws.schemas.deleted == []
+    assert shell.ran("rm", "-rf", work_dir)
 
 
 def test_teardown_smoke_does_not_trash_without_a_parent(make_ctx, capsys) -> None:  # type: ignore[no-untyped-def]
@@ -635,7 +740,165 @@ def steps(monkeypatch) -> Steps:  # type: ignore[no-untyped-def]
         recorded.calls.append("smoke genie")
 
     monkeypatch.setattr(teardown, "_remove_smoke_genie", fake_genie)
+    # The ownership tests below put the real check back.
+    monkeypatch.setattr(teardown, "_require_owned_targets", lambda _child: None)
     return recorded
+
+
+CONNECTOR = "pharma-onelake-connector"
+
+
+def _owned_workspace() -> Any:
+    """Every UC object that ``teardown all`` deletes, as ``create`` makes it."""
+    ours = marker(OURS)
+    group = (
+        f"/subscriptions/{CAPACITY_ENV['AZURE_SUBSCRIPTION_ID']}/resourceGroups/"
+        f"{CAPACITY_ENV['AZURE_RESOURCE_GROUP']}"
+    )
+    credential = StorageCredentialInfo(
+        comment=ours,
+        azure_managed_identity=AzureManagedIdentityResponse(
+            f"{group}/providers/Microsoft.Databricks/accessConnectors/{CONNECTOR}"
+        ),
+    )
+    connection = ConnectionInfo(
+        comment=ours, options={"workspace": WS, "credential": "onelake_supply_cred"}
+    )
+    ws = _workspace()
+    ws.catalogs.found |= {
+        "pharma_semantic": CatalogInfo(comment=ours),
+        "supply_demo": CatalogInfo(
+            comment=ours,
+            connection_name="onelake_supply_demo",
+            options={"data_item": LH},
+        ),
+    }
+    ws.storage_credentials = SimpleNamespace(get=lambda _name: credential)
+    ws.connections = SimpleNamespace(get=lambda _name: connection)
+    return ws
+
+
+OWNERSHIP_ENV = {**ENV, **CAPACITY_ENV}
+STOP = "^Teardown stopped before any delete. "
+FABRIC_DELETES = (
+    "pharma-infra fabric principals delete",
+    "pharma-infra fabric workspace delete",
+    "pharma-infra fabric capacity delete",
+)
+
+
+def _assert_names_fabric_deletes(message: str) -> None:
+    """The stop tells the operator how to delete the Fabric side alone, in order."""
+    places = [message.index(command) for command in FABRIC_DELETES]
+    assert places == sorted(places)
+
+
+def test_teardown_all_checks_the_owners_before_the_capacity(  # type: ignore[no-untyped-def]
+    make_ctx, steps, monkeypatch
+) -> None:
+    # Everything is ours, so the capacity is read, resumed and every step runs.
+    monkeypatch.setattr(teardown, "_require_owned_targets", REAL_OWNERSHIP)
+    transport, ctx = over(
+        make_ctx,
+        [*capacity("capacity_get_paused"), *VERIFY],
+        env=OWNERSHIP_ENV,
+        workspace=_owned_workspace(),
+    )
+    assert teardown.teardown_all(ctx) == 0
+    transport.assert_all_used()
+    assert steps.calls == ["capacity resume", *NO_AURA_ORDER]
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["pharma_demo", "pharma_semantic", "supply_demo", "credential", "connection"],
+)
+@pytest.mark.parametrize(
+    ("comment", "error"),
+    [
+        pytest.param(marker(THEIRS), "does not belong", id="not-owned"),
+        pytest.param("a hand-made object", "Cannot tell whether", id="cannot-tell"),
+    ],
+)
+def test_teardown_all_stops_on_one_object_that_is_not_ours(  # type: ignore[no-untyped-def]  # noqa: PLR0913, PLR0917
+    make_ctx, steps, monkeypatch, name, comment, error
+) -> None:
+    monkeypatch.setattr(teardown, "_require_owned_targets", REAL_OWNERSHIP)
+    ws = _owned_workspace()
+    objects = {
+        **ws.catalogs.found,
+        "credential": ws.storage_credentials.get(name),
+        "connection": ws.connections.get(name),
+    }
+    objects[name].comment = comment
+    transport, ctx = over(make_ctx, [], env=OWNERSHIP_ENV, workspace=ws)
+    with pytest.raises(InfraError, match=f"{STOP}(.|\n)*{error}") as raised:
+        teardown.teardown_all(ctx)
+    _assert_names_fabric_deletes(str(raised.value))
+    assert transport.received == []
+    assert steps.calls == []
+
+
+def test_teardown_all_names_every_object_without_an_id(  # type: ignore[no-untyped-def]
+    make_ctx, steps, monkeypatch
+) -> None:
+    monkeypatch.setattr(teardown, "_require_owned_targets", REAL_OWNERSHIP)
+    env = {**OWNERSHIP_ENV, DEPLOYMENT_ID_VAR: ""}
+    transport, ctx = over(make_ctx, [], env=env, workspace=_owned_workspace())
+    with pytest.raises(InfraError, match=STOP) as raised:
+        teardown.teardown_all(ctx)
+    for what in (
+        "catalog pharma_demo",
+        "catalog pharma_semantic",
+        "storage credential onelake_supply_cred",
+        "connection onelake_supply_demo",
+        "foreign catalog supply_demo",
+    ):
+        assert f"Cannot tell whether {what} belongs" in str(raised.value)
+    _assert_names_fabric_deletes(str(raised.value))
+    assert transport.received == []
+    assert steps.calls == []
+
+
+def test_teardown_all_stops_on_a_failed_ownership_read(  # type: ignore[no-untyped-def]
+    make_ctx, steps, monkeypatch
+) -> None:
+    monkeypatch.setattr(teardown, "_require_owned_targets", REAL_OWNERSHIP)
+    ws = _owned_workspace()
+    ws.catalogs.errors["supply_demo"] = PermissionDenied("no access")
+    transport, ctx = over(make_ctx, [], env=OWNERSHIP_ENV, workspace=ws)
+    with pytest.raises(InfraError, match=f"{STOP}no access") as raised:
+        teardown.teardown_all(ctx)
+    assert isinstance(raised.value.__cause__, PermissionDenied)
+    _assert_names_fabric_deletes(str(raised.value))
+    assert transport.received == []
+    assert steps.calls == []
+
+
+def test_teardown_all_with_a_malformed_id_is_a_settings_error(  # type: ignore[no-untyped-def]
+    make_ctx, steps, monkeypatch
+) -> None:
+    monkeypatch.setattr(teardown, "_require_owned_targets", REAL_OWNERSHIP)
+    env = {**OWNERSHIP_ENV, DEPLOYMENT_ID_VAR: "not-an-id"}
+    _, ctx = over(make_ctx, [], env=env, workspace=_owned_workspace())
+    with pytest.raises(
+        InfraConfigError, match=f"{STOP}.*{DEPLOYMENT_ID_VAR}"
+    ) as raised:
+        teardown.teardown_all(ctx)
+    _assert_names_fabric_deletes(str(raised.value))
+    assert steps.calls == []
+
+
+def test_teardown_all_dry_run_says_no_owner_is_checked(  # type: ignore[no-untyped-def]
+    make_ctx, steps, monkeypatch, capsys
+) -> None:
+    monkeypatch.setattr(teardown, "_require_owned_targets", REAL_OWNERSHIP)
+    ctx = make_ctx(dry_run=True)
+    assert teardown.teardown_all(ctx) == 0
+    assert steps.calls == NO_AURA_ORDER
+    err = capsys.readouterr().err
+    assert err.count("[dry-run] Ownership of ") == 5
+    assert err.index("[dry-run] Ownership of ") < err.index("=== Smoke objects")
 
 
 AURA_KEPT = (

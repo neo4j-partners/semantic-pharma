@@ -20,10 +20,10 @@ P1 depends on the owner's cost approval and on Open 1, 2, 6 and 9 in `docs/seman
 | `pharma-infra fabric principals` | Creates, shows or deletes one Entra app and service principal per role for the Fabric SQL analytics endpoint. Writes the tenant id, the client ids and the secrets to `.env`. |
 | `fabric/sql/` | The T-SQL files that `smoke-tsql` runs. |
 | `pharma-infra databricks warehouse` | Creates, shows, stops or deletes the serverless SQL warehouse. When `DATABRICKS_WAREHOUSE_ID` is set, every action uses that warehouse. With no id, `create` reuses a same-name warehouse only when it has the tag `project=semantic-pharma`. A same-name warehouse without the tag is an error. A same-name warehouse in `DELETED` or `DELETING` state counts as missing. `create` writes `DATABRICKS_WAREHOUSE_ID` to `.env`. `show` and `stop` print the warehouse state. `delete` deletes only a warehouse with the tag `project=semantic-pharma`. `delete` empties `DATABRICKS_WAREHOUSE_ID` in `.env` when the `.env` value is the warehouse it deleted. A different id in `.env` stays, with a WARN. When the warehouse is not found, `delete` keeps the id with a WARN that names the id and the host, and exits 0. `stop` and `delete` refuse the shared warehouse `1ad956697a680c71`. `show` still works on it. |
-| `pharma-infra databricks catalogs` | Creates, shows or deletes the catalogs `pharma_demo` and `pharma_semantic` with their schemas, and the staging volume. `create` writes `PHARMA_STAGING_VOLUME_PATH` to `.env`. `show` marks each catalog, schema and the volume present or missing, and exits 1 if any is missing. `delete` empties `PHARMA_STAGING_VOLUME_PATH` in `.env` when the `.env` value is the staging volume path. A different path in `.env` stays, with a WARN. |
+| `pharma-infra databricks catalogs` | Creates, shows or deletes the catalogs `pharma_demo` and `pharma_semantic` with their schemas, and the staging volume. `create` writes `PHARMA_STAGING_VOLUME_PATH` to `.env`, and `PHARMA_DEPLOYMENT_ID` when it is empty. `create` and `delete` stop before any change when an existing catalog lacks this deployment's marker, as "Ownership marker" below explains. `show` marks each catalog, schema and the volume present or missing, and exits 1 if any is missing. `delete` empties `PHARMA_STAGING_VOLUME_PATH` in `.env` when the `.env` value is the staging volume path. A different path in `.env` stays, with a WARN. |
 | `pharma-infra databricks principals` | Creates, shows or deletes one account group and one service principal per role. `create` writes each principal's `PHARMA_DBX_<ROLE>_CLIENT_ID`, `PHARMA_DBX_<ROLE>_CLIENT_SECRET` and `PHARMA_DBX_<ROLE>_SECRET_EXPIRES` to `.env`. The expiry is a `YYYY-MM-DD` date in UTC, or `never`. `delete` deletes a principal only when its application id matches `PHARMA_DBX_<ROLE>_CLIENT_ID`. It deletes a group only when the group is empty or holds only principals being deleted. `delete` empties a role's three keys right after it deletes that role. A kept principal, its group and its keys stay, with a WARN. Every action stops when two groups or principals share a role name. |
 | `pharma-infra databricks grants` | Grants each role group read access to `pharma_demo`, the parts of `pharma_semantic` that arm D needs (`databricks/sql/grants_pharma.sql`), the `pharma_semantic` tables the Genie space lists, and `supply_demo` once it exists. Also grants `CAN_USE` on the warehouse, and `CAN_RUN` on the Genie space in `PHARMA_GENIE_SPACE_ID` once it is set. It then checks that each role can open the Genie space, and exits 1 when one cannot. Run it again after `federation create` and after `pharma-dbx deploy`. It warns about legacy catalog-level `USE SCHEMA`, `SELECT` and `EXECUTE` grants on `pharma_semantic`. `--revoke-legacy` revokes them. |
-| `pharma-infra databricks federation` | Creates, shows or deletes the Access Connector, the storage credential, the OneLake connection and the `supply_demo` foreign catalog. |
+| `pharma-infra databricks federation` | Creates, shows or deletes the Access Connector, the storage credential, the OneLake connection and the `supply_demo` foreign catalog. `create` writes `PHARMA_DEPLOYMENT_ID` to `.env` when it is empty. `create` and `delete` stop before any change when an existing credential, connection or foreign catalog lacks this deployment's marker, or points at another target. |
 | `pharma-infra databricks smoke-federation` | Smoke test. Counts rows in the federated table and compares the count with the Lakehouse. |
 | `pharma-infra databricks smoke-cte` | Smoke test. Runs a recursive CTE on the warehouse. A `PARSE_SYNTAX_ERROR` or `UNSUPPORTED_FEATURE` error records the limit. Any other error writes a `RESULT FAIL` line and exits 1. |
 | `pharma-infra databricks smoke-genie` | Smoke test. A Genie space answers one question over one UC table and one federated table, called as a role principal. |
@@ -31,8 +31,8 @@ P1 depends on the owner's cost approval and on Open 1, 2, 6 and 9 in `docs/seman
 | `pharma-infra neo4j aura` | Creates, shows, pauses, resumes, smoke-tests or deletes both Aura instances in parallel, and records their database ids with `record-ids`. `stop` is the same as `pause`. `--only scored` or `--only dev` picks one. Pause, resume and delete ask once for both. `create` writes `AURA_INSTANCE_ID` and the `NEO4J_*` login of instance 1 to `.env`, and the `TWO_` names for instance 2. Only `create` requires `AURA_ORGANIZATION_ID` and `AURA_PROJECT_ID`. When `create` cannot write its output to `.env`, it saves the output to a mode 600 `.aura-create-*.json` file. |
 | `pharma-infra neo4j local` | Starts, stops or shows a local Neo4j in Docker. |
 | `smoke/make_smoke_parquet.py` | Writes the 5-row smoke parquet file when P0 data is not there yet. |
-| `pharma-infra teardown smoke` | Removes every smoke-test object and keeps the infrastructure. |
-| `pharma-infra teardown all` | Deletes every resource in reverse order. It keeps Aura unless `--delete-aura` is passed, and then it deletes instance 1 only. |
+| `pharma-infra teardown smoke` | Removes every smoke-test object and keeps the infrastructure. It removes nothing when the data catalog lacks this deployment's marker. |
+| `pharma-infra teardown all` | Deletes every resource in reverse order. It keeps Aura unless `--delete-aura` is passed, and then it deletes instance 1 only. It first checks the marker on both catalogs and the federation objects. It deletes nothing when one check fails or Databricks cannot be read. |
 | `pharma-infra env check` | Reports problems with `.env` by name. Warns when a Databricks role secret expires in 1 to 14 days. Fails when it expires today or has expired. |
 | `pharma-infra env migrate` | Copies the old credential files into `.env`. |
 | `smoke/logs/` | Each smoke test writes one log here. |
@@ -111,9 +111,9 @@ Run `cp .env.sample .env` at the repo root and fill in the account settings. The
 | 4 | Fabric admin enables the workspace setting above | |
 | 5 | `uv run pharma-infra fabric smoke-load` | |
 | 6 | `uv run pharma-infra fabric smoke-tsql` | |
-| 7 | `uv run pharma-infra databricks warehouse create`, then `uv run pharma-infra databricks catalogs create` | `DATABRICKS_WAREHOUSE_ID`, `PHARMA_STAGING_VOLUME_PATH` |
+| 7 | `uv run pharma-infra databricks warehouse create`, then `uv run pharma-infra databricks catalogs create` | `DATABRICKS_WAREHOUSE_ID`, `PHARMA_STAGING_VOLUME_PATH`, `PHARMA_DEPLOYMENT_ID` when empty |
 | 8 | `uv run pharma-infra databricks principals create`, then `uv run pharma-infra fabric principals create` | `PHARMA_DBX_<ROLE>_CLIENT_ID`, `PHARMA_DBX_<ROLE>_CLIENT_SECRET`, `PHARMA_DBX_<ROLE>_SECRET_EXPIRES`, `DATABRICKS_HOST` when empty, `AZURE_TENANT_ID`, `PHARMA_FABRIC_<ROLE>_CLIENT_ID`, `PHARMA_FABRIC_<ROLE>_CLIENT_SECRET` |
-| 9 | `uv run pharma-infra databricks federation create` | |
+| 9 | `uv run pharma-infra databricks federation create` | `PHARMA_DEPLOYMENT_ID` when empty |
 | 10 | `uv run pharma-infra databricks grants` | |
 | 11 | `uv run pharma-infra databricks smoke-federation` | |
 | 12 | `uv run pharma-infra databricks smoke-cte` | |
@@ -127,6 +127,18 @@ Run `pharma-infra databricks grants` after `federation create`. It grants on `su
 Once `data/` exists, `uv run pharma-infra fabric load` loads every Fabric table in `data/manifest.json` and verifies the row counts.
 
 Run `uv run pharma-infra teardown smoke --keep-fabric-table` once P2 has loaded the real `MATERIAL_NDC_XREF`, so the real table is kept.
+
+### Ownership marker
+
+`PHARMA_DEPLOYMENT_ID` names this deployment. It is 32 lowercase hex characters. The first `databricks catalogs create` or `databricks federation create` makes a random one and writes it to `.env`. A set value is never replaced. Keep it for as long as the resources exist.
+
+The same commands put a marker at the end of the comment of each object they create:
+
+```text
+[semantic-pharma deployment=<PHARMA_DEPLOYMENT_ID>]
+```
+
+The marker goes in the comment of both catalogs, the storage credential, the OneLake connection and the foreign catalog. `catalogs`, `federation` and `teardown` change or delete an existing object only when its marker holds this deployment's ID. An existing object without the marker is refused until someone adds the marker by hand. `docs/runbooks/fabric-databricks.md` has the steps under "Mark an existing object".
 
 ## Cost per step and how to stop it
 
@@ -144,7 +156,7 @@ All figures are rough. Check current pricing for the chosen region before step 1
 | Aura Free | Nothing | $0. It pauses when idle. | `pharma-infra neo4j aura pause` or `delete` stops it after a confirm. |
 | Aura Professional | Instance while running | About $65 per GB per month. 4GB is the default, about $260 per month. | `pharma-infra neo4j aura pause` or `delete` stops it after a confirm. List the Aura hours separately, as tier unknown. |
 
-The largest risk is a resource left running. `uv run pharma-infra teardown all` deletes everything except Aura, unless `--delete-aura` is passed. That flag deletes instance 1 only. It asks you to type `delete everything` unless `--yes` is passed. It resumes a suspended capacity first, so the Fabric workspace can be deleted. A capacity it resumed and then kept is suspended again. Check the Azure portal, the Databricks account console and the Aura console afterwards.
+The largest risk is a resource left running. `uv run pharma-infra teardown all` deletes everything except Aura, unless `--delete-aura` is passed. That flag deletes instance 1 only. It asks you to type `delete everything` unless `--yes` is passed. It resumes a suspended capacity first, so the Fabric workspace can be deleted. A capacity it resumed and then kept is suspended again. It deletes nothing when Databricks cannot be read or an ownership check fails. The error then names the commands that delete the Fabric resources alone. Check the Azure portal, the Databricks account console and the Aura console afterwards.
 
 ## Open decisions each command depends on
 
