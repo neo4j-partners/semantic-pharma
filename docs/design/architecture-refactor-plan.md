@@ -61,14 +61,42 @@ Task IDs stay stable for existing references. The stage headings give the order 
 | --- | --- | --- |
 | 0.11 | Include the plan, target architecture, development workflow and module diagram in the baseline commit. | A fresh clone contains all four files and the links between them work. |
 | 0.13 | Switch task PRs to `replacement/langgraph-mlflow`. Verify its GitHub rules, Sandwright profile and [CI checks](development-workflow.md#checks). Keep the old branch intact for the inventory. | A test PR targets the working branch. A failed partition, audit or required review blocks the aggregate. An allowed package addition passes with independent review. A mixed dependency change still needs maintainer approval. |
-| 0.14 | Create the annotated tag `azure-q1-baseline-v1` once 0.11 and 0.13 pass and the baseline is reviewed. Record the commit SHA, lockfile, configuration and evidence references. | A separate clean worktree resolves the same commit and runs the offline Q1 rehearsal. Keep live approval separate. |
+| 0.14 | Create the annotated tag `azure-q1-baseline-v1` once 0.11 and 0.13 pass and the baseline is reviewed. Record the commit SHA, lockfile, configuration and evidence references. | A separate clean worktree resolves the same commit and runs the [offline Q1 rehearsal](#offline-q1-rehearsal). Keep live approval separate. |
 | 0.9 | Save the schedule, manifest digest, prompt and tool order, attempt records, costs and scores from current fixtures. Include a paused section. | A second run gives the same schedule and scores. A paused run resumes without repeating finished work. |
 | 0.10 | Turn the [selection check](target-architecture.md#what-was-verified) into an automated test. Try all 63 nonempty subsets of the six current arms on each warehouse. | Databricks accepts 31 subsets of W, K, D, N and G. Snowflake accepts 7 subsets of W, K and S. The other 88 combinations fail. Each valid schedule contains exactly the requested jobs. |
 | 3.1 | Save the complete report for recorded runs before editing reporting code. | The reviewer can compare every field, including missing scores, omitted comparisons and unknown costs. |
 
-**0.13 is in progress.** GitHub [ruleset 30272891](https://github.com/neo4j-partners/semantic-pharma/rules/30272891) requires a PR and `Offline checks` on the working branch. Sandwright accepted the new base locally. The runner verified all 5,717 offline test IDs appear exactly once across the four groups. All 10 import contracts and 48 [local check](../../tests/scripts/test_changed_checks.py) and [review policy](../../tests/scripts/test_pyproject_review.py) tests passed. Verify the hosted workflow on the first PR before tagging the baseline.
+**Status by task:**
+
+- **0.10 is complete.** The [selection test](../../tests/pharma_eval/replacement/experiment/test_selection.py) tries all 126 combinations. Databricks accepts 31, Snowflake accepts 7 and the other 88 fail. Each valid schedule holds exactly the requested jobs. The test covers the manifest and the schedule. Stage 2A proves that the runner executes the same jobs.
+- **0.11 is complete.** A fresh clone at `c58d06d7` contains all four files, and every link between them works.
+- **0.13 is in progress.** GitHub [ruleset 30272891](https://github.com/neo4j-partners/semantic-pharma/rules/30272891) requires a PR and `Offline checks` on the working branch. Sandwright uses the same base. The [hosted run](https://github.com/neo4j-partners/semantic-pharma/actions/runs/51212847154) after PR 82 merged, at `c58d06d7`, passed all nine jobs and 5,765 tests. Two draft PRs test the rules. [PR 83](https://github.com/neo4j-partners/semantic-pharma/pull/83) must be blocked and [PR 84](https://github.com/neo4j-partners/semantic-pharma/pull/84) must pass. Close both unmerged.
+- **0.14 waits for 0.13.** The [offline Q1 rehearsal](#offline-q1-rehearsal) names its commands.
 
 Start with the existing [schedule tests](../../tests/pharma_eval/replacement/experiment/test_experiment.py), [mixed-arm setup](../../tests/pharma_eval/replacement/test_candidate.py) and [pause, resume and replay test](../../tests/pharma_eval/replacement/rehearsal/test_section_cli.py). Keep the six-arm test as a regression check. Add a test for each new supported combination as the list grows.
+
+### Offline Q1 rehearsal
+
+Task 0.14 runs these three parts in order from a clean worktree at the tag. They need no login and make no paid call. Choose output folders outside the worktree that do not exist yet. Their parent folder must exist.
+
+1. **Q1 tests:** The tests run Q1 on simulated services.
+2. **Q1 data check:** The commands generate the dataset with seed 42, freeze the four Q1 tables and verify them. Record the slice digest and the four table hashes for R8 and R11.
+3. **Offline demo:** The commands run once, then pause, resume and replay a section. The demo uses made-up questions, so it checks the run process only.
+
+```bash
+timeout 900 uv run pytest tests/pharma_eval/test_q1_slice.py tests/pharma_eval/replacement/test_live_q1.py tests/pharma_eval/replacement/test_live_q1_backends.py tests/pharma_eval/replacement/test_candidate_live.py tests/pharma_eval/replacement/gateway/test_q1.py < /dev/null
+
+timeout 900 uv run pharma-data generate --seed 42 --out <DATA_FOLDER> < /dev/null
+timeout 900 uv run python -m pharma_eval.q1_slice freeze --data <DATA_FOLDER> --out <SLICE_FOLDER> < /dev/null
+timeout 900 uv run python -m pharma_eval.q1_slice verify <SLICE_FOLDER> < /dev/null
+
+timeout 900 uv run pharma-candidate --output-dir <RUN_FOLDER> < /dev/null
+timeout 900 uv run pharma-candidate --output-dir <SECTION_FOLDER> --section init < /dev/null
+timeout 900 uv run pharma-candidate --output-dir <SECTION_FOLDER> --section resume < /dev/null
+timeout 900 uv run pharma-candidate --output-dir <SECTION_FOLDER> --section replay < /dev/null
+```
+
+**Every command must exit 0.** The section commands can exit 0 with a wrong answer, so check their output too. The single run must print `"strict": 1`. The `init` step must print `"status": "paused"`. The `resume` and `replay` steps must print `"status": "complete"`.
 
 ## Stage 1: Contracts and clients
 
