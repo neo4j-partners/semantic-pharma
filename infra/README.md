@@ -138,7 +138,7 @@ The same commands put a marker at the end of the comment of each object they cre
 [semantic-pharma deployment=<PHARMA_DEPLOYMENT_ID>]
 ```
 
-The marker goes in the comment of both catalogs, the storage credential, the OneLake connection and the foreign catalog. `catalogs`, `federation` and `teardown` change or delete an existing object only when its marker holds this deployment's ID. An existing object without the marker is refused until someone adds the marker by hand. `docs/runbooks/fabric-databricks.md` has the steps under "Mark an existing object".
+The marker goes in the comment of both catalogs, the storage credential, the OneLake connection and the foreign catalog. `catalogs`, `federation` and `teardown` change or delete an existing object only when its marker holds this deployment's ID. An existing object without the marker is refused until someone adds the marker by hand. `pharma-dbx deploy` puts the same marker in the description of each domain and of the Genie space, and checks it there before an update. `databricks grants` checks the marker of each existing catalog and of the Genie space before it grants or revokes anything. `docs/runbooks/fabric-databricks.md` has the steps under "Mark an existing object".
 
 ## Cost per step and how to stop it
 
