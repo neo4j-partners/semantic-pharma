@@ -200,7 +200,7 @@ def test_docs_and_csv_changes_run_no_steps_and_exit_0(
     assert "no code checks" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("rel", ["pyproject.toml", "uv.lock", "tests/conftest.py"])
+@pytest.mark.parametrize("rel", ["uv.lock", "tests/conftest.py"])
 def test_a_full_suite_trigger_exits_3_and_runs_nothing(
     cc: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str], rel: str
 ) -> None:
@@ -212,6 +212,43 @@ def test_a_full_suite_trigger_exits_3_and_runs_nothing(
     out = capsys.readouterr().out
     assert "full suite needed: run in CI" in out
     assert rel in out
+
+
+def test_pyproject_with_source_checks_locally_then_requests_ci(
+    cc: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _write(repo, "pyproject.toml", FILES["pyproject.toml"] + "# moved\n")
+    _write(repo, "src/ccpkg/a.py", "VALUE = 2\n")
+    runner = FakeRunner()
+    assert _main(cc, repo, runner) == 3
+    assert runner.names == [
+        "ruff check",
+        "ruff format",
+        "lint-imports",
+        "pytest",
+        "mypy",
+    ]
+    assert runner.args("pytest") == [TEST_A, TEST_B]
+    assert "full suite needed: run in CI" in capsys.readouterr().out
+
+
+def test_pyproject_alone_checks_lint_and_contracts_without_unfiltered_pytest(
+    cc: ModuleType, repo: Path
+) -> None:
+    _write(repo, "pyproject.toml", FILES["pyproject.toml"] + "# contracts\n")
+    runner = FakeRunner()
+    assert _main(cc, repo, runner) == 3
+    assert runner.names == ["ruff check", "ruff format", "lint-imports"]
+    failed = FakeRunner({"lint-imports": 1})
+    assert _main(cc, repo, failed) == 1
+
+
+def test_a_lockfile_change_still_defers_to_ci(cc: ModuleType, repo: Path) -> None:
+    _write(repo, "pyproject.toml", FILES["pyproject.toml"] + "# dependencies\n")
+    _write(repo, "uv.lock", "# changed\n")
+    runner = FakeRunner()
+    assert _main(cc, repo, runner) == 3
+    assert not runner.ran
 
 
 def test_a_folder_conftest_selects_every_test_under_it_and_none_outside(

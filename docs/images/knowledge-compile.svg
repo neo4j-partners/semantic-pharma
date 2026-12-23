@@ -17,20 +17,21 @@
 <text x="130.0" y="235.55" font-size="12" text-anchor="middle" fill="#475569">validate vs manifest</text>
 <rect x="20" y="290" width="220" height="284" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
 <text x="130" y="312" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">semantic/shared/knowledge/</text>
-<text x="130" y="330" font-size="12" text-anchor="middle" fill="#475569">13 YAML files</text>
-<text x="40" y="354.0" font-size="12" text-anchor="start" fill="#1f2937">business_rules.yaml</text>
-<text x="40" y="370.5" font-size="12" text-anchor="start" fill="#1f2937">data_products.yaml</text>
-<text x="40" y="387.0" font-size="12" text-anchor="start" fill="#1f2937">domain.yaml</text>
-<text x="40" y="403.5" font-size="12" text-anchor="start" fill="#1f2937">join_paths.yaml</text>
-<text x="40" y="420.0" font-size="12" text-anchor="start" fill="#1f2937">metric_links.yaml</text>
-<text x="40" y="436.5" font-size="12" text-anchor="start" fill="#1f2937">org.yaml</text>
-<text x="40" y="453.0" font-size="12" text-anchor="start" fill="#1f2937">platforms.yaml</text>
-<text x="40" y="469.5" font-size="12" text-anchor="start" fill="#1f2937">policies.yaml</text>
-<text x="40" y="486.0" font-size="12" text-anchor="start" fill="#1f2937">reference_sets.yaml</text>
-<text x="40" y="502.5" font-size="12" text-anchor="start" fill="#1f2937">semantic_model.yaml</text>
-<text x="40" y="519.0" font-size="12" text-anchor="start" fill="#1f2937">table_descriptions.yaml</text>
-<text x="40" y="535.5" font-size="12" text-anchor="start" fill="#1f2937">table_status.yaml</text>
-<text x="40" y="552.0" font-size="12" text-anchor="start" fill="#1f2937">warehouse_metadata.yaml</text>
+<text x="130" y="330" font-size="12" text-anchor="middle" fill="#475569">14 YAML files</text>
+<text x="40" y="352.0" font-size="12" text-anchor="start" fill="#1f2937">business_rules.yaml</text>
+<text x="40" y="367.6" font-size="12" text-anchor="start" fill="#1f2937">data_products.yaml</text>
+<text x="40" y="383.2" font-size="12" text-anchor="start" fill="#1f2937">domain.yaml</text>
+<text x="40" y="398.8" font-size="12" text-anchor="start" fill="#1f2937">join_paths.yaml</text>
+<text x="40" y="414.4" font-size="12" text-anchor="start" fill="#1f2937">metric_links.yaml</text>
+<text x="40" y="430.0" font-size="12" text-anchor="start" fill="#1f2937">metric_specs.yaml</text>
+<text x="40" y="445.6" font-size="12" text-anchor="start" fill="#1f2937">org.yaml</text>
+<text x="40" y="461.2" font-size="12" text-anchor="start" fill="#1f2937">platforms.yaml</text>
+<text x="40" y="476.8" font-size="12" text-anchor="start" fill="#1f2937">policies.yaml</text>
+<text x="40" y="492.4" font-size="12" text-anchor="start" fill="#1f2937">reference_sets.yaml</text>
+<text x="40" y="508.0" font-size="12" text-anchor="start" fill="#1f2937">semantic_model.yaml</text>
+<text x="40" y="523.6" font-size="12" text-anchor="start" fill="#1f2937">table_descriptions.yaml</text>
+<text x="40" y="539.2" font-size="12" text-anchor="start" fill="#1f2937">table_status.yaml</text>
+<text x="40" y="554.8" font-size="12" text-anchor="start" fill="#1f2937">warehouse_metadata.yaml</text>
 <rect x="280" y="150" width="120" height="70" rx="8" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
 <text x="340.0" y="180.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">pharma-dbx</text>
 <text x="340.0" y="198.55" font-size="12" text-anchor="middle" fill="#475569">compile</text>
@@ -39,7 +40,7 @@
 <text x="456" y="126.0" font-size="12" text-anchor="start" fill="#475569">deploy_plan.json</text>
 <text x="456" y="144.5" font-size="12" text-anchor="start" fill="#475569">uc_metadata.json</text>
 <text x="456" y="163.0" font-size="12" text-anchor="start" fill="#475569">metric_views/ · 11 YAML</text>
-<text x="456" y="181.5" font-size="12" text-anchor="start" fill="#475569">sql/ · 11 SQL files</text>
+<text x="456" y="181.5" font-size="12" text-anchor="start" fill="#475569">sql/ · 13 SQL files</text>
 <text x="456" y="200.0" font-size="12" text-anchor="start" fill="#475569">genie/serialized_space.json</text>
 <text x="456" y="218.5" font-size="12" text-anchor="start" fill="#475569">knowledge/ pages, domains</text>
 <text x="456" y="237.0" font-size="12" text-anchor="start" fill="#475569">compile_report.md</text>
@@ -69,42 +70,50 @@
 <text x="545.0" y="392.05" font-size="12" text-anchor="middle" fill="#475569">uc_metadata</text>
 <rect x="440" y="480" width="210" height="136" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
 <text x="545.0" y="514.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Freeze</text>
-<text x="545.0" y="533.55" font-size="12" text-anchor="middle" fill="#475569">layer_snapshot in</text>
-<text x="545.0" y="552.55" font-size="12" text-anchor="middle" fill="#475569">every run record,</text>
-<text x="545.0" y="571.55" font-size="12" text-anchor="middle" fill="#475569">beside manifest_hash,</text>
-<text x="545.0" y="590.55" font-size="12" text-anchor="middle" fill="#475569">fixed before full runs</text>
+<text x="545.0" y="533.55" font-size="12" text-anchor="middle" fill="#475569">the experiment</text>
+<text x="545.0" y="552.55" font-size="12" text-anchor="middle" fill="#475569">manifest pins the</text>
+<text x="545.0" y="571.55" font-size="12" text-anchor="middle" fill="#475569">layer and graph</text>
+<text x="545.0" y="590.55" font-size="12" text-anchor="middle" fill="#475569">hashes of a phase</text>
 <rect x="830" y="566" width="350" height="60" rx="8" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5"/>
 <text x="1005.0" y="590.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">pharma-neo snapshot</text>
 <text x="1005.0" y="610.55" font-size="12" text-anchor="middle" fill="#475569">Cypher export of the graph · sha256</text>
 <rect x="690" y="316" width="490" height="236" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
 <text x="704" y="338" font-size="14" font-weight="bold" text-anchor="start" fill="#1f2937">Mirrored tool sets</text>
-<text x="704" y="356" font-size="12" text-anchor="start" fill="#475569">same input shapes, wired in eval/config/arms.yaml</text>
-<text x="814" y="386" font-size="12" font-weight="bold" text-anchor="middle" fill="#1f2937">Arm N · tools.cypher</text>
-<text x="1061" y="386" font-size="12" font-weight="bold" text-anchor="middle" fill="#1f2937">Arm D · pharma_semantic.tools</text>
-<rect x="704" y="398" width="220" height="22" rx="8" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5"/>
-<text x="814.0" y="413.2" font-size="12" text-anchor="middle" fill="#1f2937">trace_supply_exposure</text>
-<rect x="956" y="398" width="210" height="22" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.5"/>
-<text x="1061.0" y="413.2" font-size="12" text-anchor="middle" fill="#1f2937">uc_trace_supply_exposure</text>
-<rect x="704" y="426" width="220" height="22" rx="8" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5"/>
-<text x="814.0" y="441.2" font-size="12" text-anchor="middle" fill="#1f2937">get_lead_times</text>
-<rect x="956" y="426" width="210" height="22" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.5"/>
-<text x="1061.0" y="441.2" font-size="12" text-anchor="middle" fill="#1f2937">uc_get_lead_times</text>
-<rect x="704" y="454" width="220" height="22" rx="8" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5"/>
-<text x="814.0" y="469.2" font-size="12" text-anchor="middle" fill="#1f2937">get_reference</text>
-<rect x="956" y="454" width="210" height="22" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.5"/>
-<text x="1061.0" y="469.2" font-size="12" text-anchor="middle" fill="#1f2937">uc_get_reference</text>
-<rect x="704" y="482" width="220" height="22" rx="8" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5"/>
-<text x="814.0" y="497.2" font-size="12" text-anchor="middle" fill="#1f2937">check_policy</text>
-<rect x="956" y="482" width="210" height="22" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.5"/>
-<text x="1061.0" y="497.2" font-size="12" text-anchor="middle" fill="#1f2937">uc_check_policy</text>
-<rect x="704" y="510" width="220" height="22" rx="8" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5" stroke-dasharray="5 4"/>
-<text x="814.0" y="525.2" font-size="12" text-anchor="middle" fill="#1f2937">get_context · N only</text>
-<rect x="956" y="510" width="210" height="22" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.5" stroke-dasharray="5 4"/>
-<text x="1061.0" y="525.2" font-size="12" text-anchor="middle" fill="#1f2937">genie_ask · uc_describe · D only</text>
-<rect x="280" y="705" width="120" height="70" rx="8" fill="#e0ecfb" stroke="#1d4ed8" stroke-width="1.5"/>
-<text x="340.0" y="727.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">pharma-neo</text>
-<text x="340.0" y="744.55" font-size="12" text-anchor="middle" fill="#475569">render</text>
-<text x="340.0" y="761.55" font-size="12" text-anchor="middle" fill="#475569">graph model</text>
+<text x="704" y="356" font-size="12" text-anchor="start" fill="#475569">same input shapes, paired in tool_contract.TOOL_PAIRS</text>
+<text x="814" y="374" font-size="12" font-weight="bold" text-anchor="middle" fill="#1f2937">Arm N graph tools</text>
+<text x="1061" y="374" font-size="12" font-weight="bold" text-anchor="middle" fill="#1f2937">Arm D layer tools</text>
+<rect x="704" y="382" width="220" height="17" rx="6" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5"/>
+<text x="814" y="394.8" font-size="12" text-anchor="middle" fill="#1f2937">get_context</text>
+<rect x="956" y="382" width="210" height="17" rx="6" fill="#ffffff" stroke="#c2410c" stroke-width="1.5"/>
+<text x="1061" y="394.8" font-size="12" text-anchor="middle" fill="#1f2937">uc_get_context</text>
+<rect x="704" y="402" width="220" height="17" rx="6" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5"/>
+<text x="814" y="414.8" font-size="12" text-anchor="middle" fill="#1f2937">describe_object</text>
+<rect x="956" y="402" width="210" height="17" rx="6" fill="#ffffff" stroke="#c2410c" stroke-width="1.5"/>
+<text x="1061" y="414.8" font-size="12" text-anchor="middle" fill="#1f2937">uc_describe_object</text>
+<rect x="704" y="422" width="220" height="17" rx="6" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5"/>
+<text x="814" y="434.8" font-size="12" text-anchor="middle" fill="#1f2937">query_metric</text>
+<rect x="956" y="422" width="210" height="17" rx="6" fill="#ffffff" stroke="#c2410c" stroke-width="1.5"/>
+<text x="1061" y="434.8" font-size="12" text-anchor="middle" fill="#1f2937">uc_query_metric</text>
+<rect x="704" y="442" width="220" height="17" rx="6" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5"/>
+<text x="814" y="454.8" font-size="12" text-anchor="middle" fill="#1f2937">join_path</text>
+<rect x="956" y="442" width="210" height="17" rx="6" fill="#ffffff" stroke="#c2410c" stroke-width="1.5"/>
+<text x="1061" y="454.8" font-size="12" text-anchor="middle" fill="#1f2937">uc_join_path</text>
+<rect x="704" y="462" width="220" height="17" rx="6" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5"/>
+<text x="814" y="474.8" font-size="12" text-anchor="middle" fill="#1f2937">trace_supply_exposure</text>
+<rect x="956" y="462" width="210" height="17" rx="6" fill="#ffffff" stroke="#c2410c" stroke-width="1.5"/>
+<text x="1061" y="474.8" font-size="12" text-anchor="middle" fill="#1f2937">uc_trace_supply_exposure</text>
+<rect x="704" y="482" width="220" height="17" rx="6" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5"/>
+<text x="814" y="494.8" font-size="12" text-anchor="middle" fill="#1f2937">shortest_bom_path</text>
+<rect x="956" y="482" width="210" height="17" rx="6" fill="#ffffff" stroke="#c2410c" stroke-width="1.5"/>
+<text x="1061" y="494.8" font-size="12" text-anchor="middle" fill="#1f2937">uc_shortest_bom_path</text>
+<rect x="704" y="502" width="220" height="17" rx="6" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5"/>
+<text x="814" y="514.8" font-size="12" text-anchor="middle" fill="#1f2937">get_reference</text>
+<rect x="956" y="502" width="210" height="17" rx="6" fill="#ffffff" stroke="#c2410c" stroke-width="1.5"/>
+<text x="1061" y="514.8" font-size="12" text-anchor="middle" fill="#1f2937">uc_get_reference</text>
+<rect x="704" y="522" width="220" height="17" rx="6" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5"/>
+<text x="814" y="534.8" font-size="12" text-anchor="middle" fill="#1f2937">check_policy</text>
+<rect x="956" y="522" width="210" height="17" rx="6" fill="#ffffff" stroke="#c2410c" stroke-width="1.5"/>
+<text x="1061" y="534.8" font-size="12" text-anchor="middle" fill="#1f2937">uc_check_policy</text>
 <rect x="440" y="660" width="210" height="146" rx="8" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5"/>
 <text x="456" y="682" font-size="13" font-weight="bold" text-anchor="start" fill="#1f2937">semantic/neo4j/</text>
 <text x="456" y="706.0" font-size="12" text-anchor="start" fill="#475569">schema.cypher</text>
@@ -112,6 +121,7 @@
 <text x="456" y="743.0" font-size="12" text-anchor="start" fill="#475569">tools.cypher</text>
 <text x="456" y="761.5" font-size="12" text-anchor="start" fill="#475569">checks.cypher</text>
 <text x="456" y="780.0" font-size="12" text-anchor="start" fill="#475569">snapshot.cypher</text>
+<text x="456" y="798.0" font-size="12" text-anchor="start" fill="#475569">all written by hand</text>
 <rect x="690" y="705" width="100" height="70" rx="8" fill="#e0ecfb" stroke="#1d4ed8" stroke-width="1.5"/>
 <text x="740.0" y="735.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">pharma-neo</text>
 <text x="740.0" y="753.55" font-size="12" text-anchor="middle" fill="#475569">build</text>
@@ -139,11 +149,14 @@
 <path d="M545,280 L545,320" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
 <path d="M545,404 L545,480" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
 <path d="M830,596 L650,596" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
-<path d="M924,409 L956,409" fill="none" stroke="#334155" stroke-width="1.6" marker-start="url(#arrow-start)" marker-end="url(#arrow)"/>
-<path d="M924,437 L956,437" fill="none" stroke="#334155" stroke-width="1.6" marker-start="url(#arrow-start)" marker-end="url(#arrow)"/>
-<path d="M924,465 L956,465" fill="none" stroke="#334155" stroke-width="1.6" marker-start="url(#arrow-start)" marker-end="url(#arrow)"/>
-<path d="M924,493 L956,493" fill="none" stroke="#334155" stroke-width="1.6" marker-start="url(#arrow-start)" marker-end="url(#arrow)"/>
-<path d="M400,740 L440,740" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M924,390.5 L956,390.5" fill="none" stroke="#334155" stroke-width="1.6" marker-start="url(#arrow-start)" marker-end="url(#arrow)"/>
+<path d="M924,410.5 L956,410.5" fill="none" stroke="#334155" stroke-width="1.6" marker-start="url(#arrow-start)" marker-end="url(#arrow)"/>
+<path d="M924,430.5 L956,430.5" fill="none" stroke="#334155" stroke-width="1.6" marker-start="url(#arrow-start)" marker-end="url(#arrow)"/>
+<path d="M924,450.5 L956,450.5" fill="none" stroke="#334155" stroke-width="1.6" marker-start="url(#arrow-start)" marker-end="url(#arrow)"/>
+<path d="M924,470.5 L956,470.5" fill="none" stroke="#334155" stroke-width="1.6" marker-start="url(#arrow-start)" marker-end="url(#arrow)"/>
+<path d="M924,490.5 L956,490.5" fill="none" stroke="#334155" stroke-width="1.6" marker-start="url(#arrow-start)" marker-end="url(#arrow)"/>
+<path d="M924,510.5 L956,510.5" fill="none" stroke="#334155" stroke-width="1.6" marker-start="url(#arrow-start)" marker-end="url(#arrow)"/>
+<path d="M924,530.5 L956,530.5" fill="none" stroke="#334155" stroke-width="1.6" marker-start="url(#arrow-start)" marker-end="url(#arrow)"/>
 <path d="M650,740 L690,740" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
 <path d="M790,740 L830,740" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
 <path d="M1005,660 L1005,626" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1340" height="910" viewBox="0 0 1340 910" font-family="Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
 <title id="t">Data split and federation</title>
-<desc id="d">The project uses 43 fictional tables. Azure Databricks holds the 29 commercial tables, such as sales, claims and market data. Microsoft Fabric holds the 14 supply chain tables. Databricks shows the Fabric tables in place, read only, without copying them. It signs in to Fabric's storage through a connection, a storage credential and an Azure identity called an Access Connector. All three agent arms query each platform with SQL. Arms W and N query each platform separately and combine the results. Arm D can also read the Fabric data through Databricks, with SQL, Genie or its helper functions.</desc>
+<desc id="d">The project uses 43 fictional tables. Azure Databricks holds the 29 commercial tables, such as sales, claims and market data. Microsoft Fabric holds the 14 supply chain tables. Databricks shows the Fabric tables in place, read only, without copying them. It signs in to Fabric's storage through a connection, a storage credential and an Azure identity called an Access Connector. Every arm reads the Fabric tables through the supply_demo catalog in Databricks, and one query can join both.</desc>
 <defs>
 <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker>
 <marker id="arrow-start" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker>
@@ -8,7 +8,7 @@
 <rect x="0" y="0" width="1340" height="910" fill="#ffffff"/>
 <text x="20" y="34" font-size="16" font-weight="bold" text-anchor="start" fill="#1f2937">Data split, and how Databricks reads the Fabric data</text>
 <text x="20" y="54" font-size="13" text-anchor="start" fill="#475569">43 fictional tables: 29 in Databricks, 14 in Microsoft Fabric. Databricks shows the Fabric tables in place, without copying them.</text>
-<text x="20" y="72" font-size="13" text-anchor="start" fill="#475569">Arms W and N query each platform separately and combine the results. Arm D can also read the Fabric data through Databricks.</text>
+<text x="20" y="72" font-size="13" text-anchor="start" fill="#475569">Every arm reads the Fabric tables through the supply_demo catalog in Databricks, and one query can join both.</text>
 <g transform="translate(0,18)">
 <!-- Databricks panel -->
 <rect x="20" y="72" width="544" height="648" rx="8" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>

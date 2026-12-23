@@ -1,0 +1,188 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='980' height='1172' viewBox='0 0 980 1172' font-family='-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif' role='img' aria-label='Import arrows between today packages, with problem imports in red'><title>Imports between packages today</title><defs><marker id='arrow' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'><path d='M0,0 L10,5 L0,10 z' fill='#9c9c9c'/></marker><marker id='arrowdark' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'><path d='M0,0 L10,5 L0,10 z' fill='#666666'/></marker><marker id='arrowred' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='6' markerHeight='6' orient='auto-start-reverse'><path d='M0,0 L10,5 L0,10 z' fill='#d92d2d'/></marker><marker id='arroworange' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='6' markerHeight='6' orient='auto-start-reverse'><path d='M0,0 L10,5 L0,10 z' fill='#f47230'/></marker><marker id='hollow' viewBox='0 0 12 12' refX='11' refY='6' markerWidth='9' markerHeight='9' orient='auto-start-reverse'><path d='M1,1 L11,6 L1,11 z' fill='#ffffff' stroke='#9c9c9c' stroke-width='1.3'/></marker></defs><rect width='100%' height='100%' fill='#ffffff'/><text x='24' y='36' font-size='20' font-weight='700' fill='#191919'>Imports between packages today</text><text x='24' y='58' font-size='13' fill='#666666'>Every arrow points down the stack. The mixing is in what sits where. Counts are import statements at HEAD 8267b0a9.</text><rect x='160' y='84' width='520' height='58' rx='8' fill='#d9eddc' stroke='#008a17' stroke-width='1.5'/>
+<text x='172' y='106' font-size='14' font-weight='700' fill='#191919' text-anchor='start'>pharma_infra</text>
+<text x='172' y='122' font-size='12' font-weight='normal' fill='#666666' text-anchor='start'>8,700 lines, 36 files</text>
+<rect x='160' y='190' width='520' height='140' rx='8' fill='#fdeae0' stroke='#f47230' stroke-width='1.5'/>
+<text x='172' y='212' font-size='14' font-weight='700' fill='#191919' text-anchor='start'>pharma_eval</text>
+<text x='172' y='228' font-size='12' font-weight='normal' fill='#666666' text-anchor='start'>20,118 lines, 54 files</text>
+<rect x='520' y='392' width='160' height='54' rx='8' fill='#deecfa' stroke='#257de0' stroke-width='1.5'/>
+<text x='532' y='414' font-size='14' font-weight='700' fill='#191919' text-anchor='start'>pharma_data</text>
+<text x='532' y='430' font-size='12' font-weight='normal' fill='#666666' text-anchor='start'>5,615 lines, 25 files</text>
+<rect x='520' y='496' width='160' height='70' rx='8' fill='#d9f4ef' stroke='#00b894' stroke-width='1.5'/>
+<text x='532' y='518' font-size='14' font-weight='700' fill='#191919' text-anchor='start'>pharma_load</text>
+<text x='532' y='534' font-size='12' font-weight='normal' fill='#666666' text-anchor='start'>3,322 lines, 21 files</text>
+<rect x='160' y='632' width='520' height='248' rx='8' fill='#e9e4fb' stroke='#6a4ce2' stroke-width='1.5'/>
+<text x='668' y='654' font-size='14' font-weight='700' fill='#191919' text-anchor='end'>pharma_semantic</text>
+<text x='668' y='670' font-size='12' font-weight='normal' fill='#666666' text-anchor='end'>14,810 lines, 72 files</text>
+<rect x='160' y='932' width='520' height='48' rx='8' fill='#fdf2d9' stroke='#f2a600' stroke-width='1.5'/>
+<text x='172' y='954' font-size='14' font-weight='700' fill='#191919' text-anchor='start'>pharma_settings</text>
+<text x='172' y='970' font-size='12' font-weight='normal' fill='#666666' text-anchor='start'>550 lines, 5 files</text>
+<rect x='169' y='242' width='125' height='62' rx='6' fill='#ffffff' stroke='#f47230' stroke-width='1.5'/>
+<text x='177' y='259' font-size='12' font-weight='700' fill='#191919' text-anchor='start'>eval/sf</text>
+<text x='177' y='273' font-size='11' font-weight='normal' fill='#555555' text-anchor='start'>Snowflake layer</text>
+<text x='177' y='286' font-size='11' font-weight='normal' fill='#555555' text-anchor='start'>builder</text>
+<rect x='302' y='242' width='152' height='62' rx='6' fill='#ffffff' stroke='#f47230' stroke-width='1.5'/>
+<text x='310' y='259' font-size='12' font-weight='700' fill='#191919' text-anchor='start'>eval/tools</text>
+<text x='310' y='273' font-size='11' font-weight='normal' fill='#555555' text-anchor='start'>LangChain tool wrappers</text>
+<rect x='462' y='242' width='98' height='62' rx='6' fill='#ffffff' stroke='#f47230' stroke-width='1.5'/>
+<text x='470' y='259' font-size='11' font-weight='700' fill='#191919' text-anchor='start'>eval/evaluation</text>
+<text x='470' y='273' font-size='11' font-weight='normal' fill='#555555' text-anchor='start'>scoring and</text>
+<text x='470' y='286' font-size='11' font-weight='normal' fill='#555555' text-anchor='start'>audit</text>
+<rect x='568' y='242' width='103' height='62' rx='6' fill='#ffffff' stroke='#f47230' stroke-width='1.5'/>
+<text x='576' y='259' font-size='11' font-weight='700' fill='#191919' text-anchor='start'>eval/warehouse</text>
+<text x='576' y='273' font-size='11' font-weight='normal' fill='#555555' text-anchor='start'>SQL backend,</text>
+<text x='576' y='286' font-size='11' font-weight='normal' fill='#555555' text-anchor='start'>guard, Stage B</text>
+<text x='576' y='299' font-size='11' font-weight='normal' fill='#555555' text-anchor='start'>ops</text>
+<rect x='169' y='682' width='172' height='50' rx='6' fill='#ffffff' stroke='#6a4ce2' stroke-width='1.5'/>
+<text x='177' y='699' font-size='12' font-weight='700' fill='#191919' text-anchor='start'>semantic/databricks</text>
+<text x='177' y='713' font-size='11' font-weight='normal' fill='#555555' text-anchor='start'>UC layer, tools</text>
+<rect x='365' y='682' width='306' height='50' rx='6' fill='#ffffff' stroke='#6a4ce2' stroke-width='1.5'/>
+<text x='373' y='699' font-size='12' font-weight='700' fill='#191919' text-anchor='start'>semantic/neo4j</text>
+<text x='373' y='713' font-size='11' font-weight='normal' fill='#555555' text-anchor='start'>graph layer, tools</text>
+<rect x='169' y='760' width='502' height='108' rx='6' fill='#f4f1fd' stroke='#6a4ce2' stroke-width='1.5'/>
+<text x='181' y='782' font-size='12' font-weight='700' fill='#191919' text-anchor='start'>semantic/shared</text>
+<text x='181' y='797' font-size='11' font-weight='normal' fill='#555555' text-anchor='start'>knowledge + misc</text>
+<rect x='400' y='768' width='261' height='54' rx='6' fill='#ffffff' stroke='#d92d2d' stroke-width='2'/>
+<text x='408' y='785' font-size='12' font-weight='700' fill='#191919' text-anchor='start'>shared/tool_contract</text>
+<text x='408' y='799' font-size='11' font-weight='normal' fill='#555555' text-anchor='start'>Platform, ToolResult, tool schemas (59</text>
+<text x='408' y='812' font-size='11' font-weight='normal' fill='#555555' text-anchor='start'>importers)</text>
+<rect x='400' y='828' width='261' height='32' rx='6' fill='#ffffff' stroke='#d92d2d' stroke-width='2'/>
+<text x='408' y='848' font-size='12' font-weight='700' fill='#191919' text-anchor='start'>shared/cli_common</text>
+<text x='653' y='848' font-size='11' font-weight='normal' fill='#555555' text-anchor='end'>CLI helpers</text>
+<rect x='810' y='84' width='150' height='336' rx='8' fill='#fce3e3' stroke='#ec4647' stroke-width='1.5'/>
+<text x='822' y='106' font-size='14' font-weight='700' fill='#191919' text-anchor='start'>scripts/</text>
+<text x='822' y='122' font-size='12' font-weight='normal' fill='#666666' text-anchor='start'>5,728 lines, 40+ files</text>
+<rect x='820' y='136' width='130' height='46' rx='6' fill='#ffffff' stroke='#ec4647' stroke-width='1.5'/>
+<text x='828' y='155' font-size='11' font-weight='700' fill='#191919' text-anchor='start'>live/deploy_layers.py</text>
+<text x='828' y='170' font-size='11' font-weight='normal' fill='#555555' text-anchor='start'>(357)</text>
+<rect x='820' y='192' width='130' height='46' rx='6' fill='#ffffff' stroke='#ec4647' stroke-width='1.5'/>
+<text x='828' y='211' font-size='11' font-weight='700' fill='#191919' text-anchor='start'>live/fresh_genie.py</text>
+<rect x='820' y='248' width='130' height='46' rx='6' fill='#ffffff' stroke='#ec4647' stroke-width='1.5'/>
+<text x='828' y='267' font-size='11' font-weight='700' fill='#191919' text-anchor='start'>live/reset_aura.py</text>
+<rect x='820' y='304' width='130' height='46' rx='6' fill='#ffffff' stroke='#ec4647' stroke-width='1.5'/>
+<text x='828' y='323' font-size='11' font-weight='700' fill='#191919' text-anchor='start'>live/stage_b_*.py</text>
+<rect x='820' y='360' width='130' height='46' rx='6' fill='#ffffff' stroke='#ec4647' stroke-width='1.5'/>
+<text x='828' y='379' font-size='11' font-weight='700' fill='#191919' text-anchor='start'>snowflake_setup.py</text>
+<text x='828' y='394' font-size='11' font-weight='normal' fill='#555555' text-anchor='start'>(528)</text>
+<path d='M160,94 L34,94 Q26,94 26,102 L26,954 Q26,962 34,962 L160,962' fill='none' stroke='#9c9c9c' stroke-width='1.4' marker-end='url(#arrow)'/>
+<rect x='13.6394' y='461' width='24.7213' height='18' rx='9.0' fill='#ffffff' stroke='#cccccc' stroke-width='1'/>
+<text x='26' y='473.85' font-size='11' font-weight='normal' fill='#666666' text-anchor='middle'>23</text>
+<path d='M160,106 L52,106 Q44,106 44,114 L44,692 Q44,700 52,700 L160,700' fill='none' stroke='#9c9c9c' stroke-width='1.4' marker-end='url(#arrow)'/>
+<rect x='34.8197' y='321' width='18.3606' height='18' rx='9.0' fill='#ffffff' stroke='#cccccc' stroke-width='1'/>
+<text x='44' y='333.85' font-size='11' font-weight='normal' fill='#666666' text-anchor='middle'>8</text>
+<path d='M160,214 L70,214 Q62,214 62,222 L62,944 Q62,952 70,952 L160,952' fill='none' stroke='#9c9c9c' stroke-width='1.4' marker-end='url(#arrow)'/>
+<rect x='49.6394' y='771' width='24.7213' height='18' rx='9.0' fill='#ffffff' stroke='#cccccc' stroke-width='1'/>
+<text x='62' y='783.85' font-size='11' font-weight='normal' fill='#666666' text-anchor='middle'>40</text>
+<path d='M462,330 L462,632' fill='none' stroke='#9c9c9c' stroke-width='1.4' marker-end='url(#arrow)'/>
+<rect x='449.639' y='551' width='24.7213' height='18' rx='9.0' fill='#ffffff' stroke='#cccccc' stroke-width='1'/>
+<text x='462' y='563.85' font-size='11' font-weight='normal' fill='#666666' text-anchor='middle'>77</text>
+<path d='M484,330 L484,510 Q484,516 490,516 L520,516' fill='none' stroke='#9c9c9c' stroke-width='1.4' marker-end='url(#arrow)'/>
+<rect x='474.82' y='411' width='18.3606' height='18' rx='9.0' fill='#ffffff' stroke='#cccccc' stroke-width='1'/>
+<text x='484' y='423.85' font-size='11' font-weight='normal' fill='#666666' text-anchor='middle'>9</text>
+<path d='M600,330 L600,392' fill='none' stroke='#9c9c9c' stroke-width='1.4' marker-end='url(#arrow)'/>
+<rect x='590.82' y='352' width='18.3606' height='18' rx='9.0' fill='#ffffff' stroke='#cccccc' stroke-width='1'/>
+<text x='600' y='364.85' font-size='11' font-weight='normal' fill='#666666' text-anchor='middle'>1</text>
+<path d='M520,412 L512,412 Q506,412 506,418 L506,632' fill='none' stroke='#9c9c9c' stroke-width='1.4' marker-end='url(#arrow)'/>
+<rect x='496.82' y='591' width='18.3606' height='18' rx='9.0' fill='#ffffff' stroke='#cccccc' stroke-width='1'/>
+<text x='506' y='603.85' font-size='11' font-weight='normal' fill='#666666' text-anchor='middle'>6</text>
+<path d='M630,566 L630,632' fill='none' stroke='#9c9c9c' stroke-width='1.4' marker-end='url(#arrow)'/>
+<rect x='620.82' y='590' width='18.3606' height='18' rx='9.0' fill='#ffffff' stroke='#cccccc' stroke-width='1'/>
+<text x='630' y='602.85' font-size='11' font-weight='normal' fill='#666666' text-anchor='middle'>9</text>
+<path d='M600,880 L600,932' fill='none' stroke='#9c9c9c' stroke-width='1.4' marker-end='url(#arrow)'/>
+<rect x='587.639' y='897' width='24.7213' height='18' rx='9.0' fill='#ffffff' stroke='#cccccc' stroke-width='1'/>
+<text x='600' y='909.85' font-size='11' font-weight='normal' fill='#666666' text-anchor='middle'>21</text>
+<path d='M680,556 L716,556 Q724,556 724,564 L724,942 Q724,950 716,950 L680,950' fill='none' stroke='#9c9c9c' stroke-width='1.4' marker-end='url(#arrow)'/>
+<rect x='714.82' y='791' width='18.3606' height='18' rx='9.0' fill='#ffffff' stroke='#cccccc' stroke-width='1'/>
+<text x='724' y='803.85' font-size='11' font-weight='normal' fill='#666666' text-anchor='middle'>4</text>
+<path d='M810,96 L680,96' fill='none' stroke='#9c9c9c' stroke-width='1.4' marker-end='url(#arrow)'/>
+<path d='M768,96 L768,966' fill='none' stroke='#9c9c9c' stroke-width='1.4'/>
+<rect x='733.639' y='87' width='24.7213' height='18' rx='9.0' fill='#ffffff' stroke='#cccccc' stroke-width='1'/>
+<text x='746' y='99.85' font-size='11' font-weight='normal' fill='#666666' text-anchor='middle'>23</text>
+<path d='M768,246 L680,246' fill='none' stroke='#9c9c9c' stroke-width='1.4' marker-end='url(#arrow)'/>
+<rect x='733.639' y='237' width='24.7213' height='18' rx='9.0' fill='#ffffff' stroke='#cccccc' stroke-width='1'/>
+<text x='746' y='249.85' font-size='11' font-weight='normal' fill='#666666' text-anchor='middle'>15</text>
+<path d='M768,404 L680,404' fill='none' stroke='#9c9c9c' stroke-width='1.4' marker-end='url(#arrow)'/>
+<rect x='736.82' y='395' width='18.3606' height='18' rx='9.0' fill='#ffffff' stroke='#cccccc' stroke-width='1'/>
+<text x='746' y='407.85' font-size='11' font-weight='normal' fill='#666666' text-anchor='middle'>4</text>
+<path d='M768,520 L680,520' fill='none' stroke='#9c9c9c' stroke-width='1.4' marker-end='url(#arrow)'/>
+<rect x='736.82' y='511' width='18.3606' height='18' rx='9.0' fill='#ffffff' stroke='#cccccc' stroke-width='1'/>
+<text x='746' y='523.85' font-size='11' font-weight='normal' fill='#666666' text-anchor='middle'>5</text>
+<path d='M768,700 L680,700' fill='none' stroke='#9c9c9c' stroke-width='1.4' marker-end='url(#arrow)'/>
+<rect x='733.639' y='691' width='24.7213' height='18' rx='9.0' fill='#ffffff' stroke='#cccccc' stroke-width='1'/>
+<text x='746' y='703.85' font-size='11' font-weight='normal' fill='#666666' text-anchor='middle'>29</text>
+<path d='M768,966 L680,966' fill='none' stroke='#9c9c9c' stroke-width='1.4' marker-end='url(#arrow)'/>
+<rect x='733.639' y='957' width='24.7213' height='18' rx='9.0' fill='#ffffff' stroke='#cccccc' stroke-width='1'/>
+<text x='746' y='969.85' font-size='11' font-weight='normal' fill='#666666' text-anchor='middle'>10</text>
+<path d='M680,122 L689,122 Q694,122 694,127 L694,501 Q694,506 689,506 L680,506' fill='none' stroke='#d92d2d' stroke-width='2.25' stroke-dasharray='6 4' marker-end='url(#arrowred)'/>
+<circle cx='694' cy='340' r='9' fill='#d92d2d' stroke='#ffffff' stroke-width='1.5'/>
+<text x='694' y='344' font-size='11' font-weight='700' fill='#ffffff' text-anchor='middle'>2</text>
+<rect x='681.639' y='363' width='24.7213' height='18' rx='9.0' fill='#ffffff' stroke='#d92d2d' stroke-width='1'/>
+<text x='694' y='375.85' font-size='11' font-weight='700' fill='#d92d2d' text-anchor='middle'>29</text>
+<path d='M600,446 L600,496' fill='none' stroke='#d92d2d' stroke-width='2.25' stroke-dasharray='6 4' marker-end='url(#arrowred)'/>
+<circle cx='584' cy='471' r='9' fill='#d92d2d' stroke='#ffffff' stroke-width='1.5'/>
+<text x='584' y='475' font-size='11' font-weight='700' fill='#ffffff' text-anchor='middle'>2</text>
+<rect x='610.82' y='462' width='18.3606' height='18' rx='9.0' fill='#ffffff' stroke='#d92d2d' stroke-width='1'/>
+<text x='620' y='474.85' font-size='11' font-weight='700' fill='#d92d2d' text-anchor='middle'>4</text>
+<path d='M680,108 L702,108 Q708,108 708,114 L708,838 Q708,844 702,844 L661,844' fill='none' stroke='#d92d2d' stroke-width='2.25' stroke-dasharray='6 4' marker-end='url(#arrowred)'/>
+<path d='M680,420 L708,420' fill='none' stroke='#d92d2d' stroke-width='2.25' stroke-dasharray='6 4'/>
+<path d='M680,534 L708,534' fill='none' stroke='#d92d2d' stroke-width='2.25' stroke-dasharray='6 4'/>
+<path d='M708,795 L661,795' fill='none' stroke='#d92d2d' stroke-width='2.25' stroke-dasharray='6 4' marker-end='url(#arrowred)'/>
+<circle cx='708' cy='640' r='9' fill='#d92d2d' stroke='#ffffff' stroke-width='1.5'/>
+<text x='708' y='644' font-size='11' font-weight='700' fill='#ffffff' text-anchor='middle'>1</text>
+<path d='M160,120 L146,120 Q140,120 140,126 L140,838 Q140,844 146,844 L400,844' fill='none' stroke='#d92d2d' stroke-width='2.25' stroke-dasharray='6 4' marker-end='url(#arrowred)'/>
+<path d='M169,273 L140,273' fill='none' stroke='#d92d2d' stroke-width='2.25' stroke-dasharray='6 4'/>
+<circle cx='140' cy='590' r='9' fill='#d92d2d' stroke='#ffffff' stroke-width='1.5'/>
+<text x='140' y='594' font-size='11' font-weight='700' fill='#ffffff' text-anchor='middle'>1</text>
+<path d='M215,304 L215,682' fill='none' stroke='#d92d2d' stroke-width='2.25' stroke-dasharray='6 4' marker-end='url(#arrowred)'/>
+<path d='M330,304 L330,682' fill='none' stroke='#d92d2d' stroke-width='2.25' stroke-dasharray='6 4' marker-end='url(#arrowred)'/>
+<path d='M440,304 L440,682' fill='none' stroke='#d92d2d' stroke-width='2.25' stroke-dasharray='6 4' marker-end='url(#arrowred)'/>
+<circle cx='215' cy='480' r='9' fill='#d92d2d' stroke='#ffffff' stroke-width='1.5'/>
+<text x='215' y='484' font-size='11' font-weight='700' fill='#ffffff' text-anchor='middle'>3</text>
+<circle cx='330' cy='480' r='9' fill='#d92d2d' stroke='#ffffff' stroke-width='1.5'/>
+<text x='330' y='484' font-size='11' font-weight='700' fill='#ffffff' text-anchor='middle'>3</text>
+<circle cx='440' cy='480' r='9' fill='#d92d2d' stroke='#ffffff' stroke-width='1.5'/>
+<text x='440' y='484' font-size='11' font-weight='700' fill='#ffffff' text-anchor='middle'>4</text>
+<path d='M612,304 C606,326 652,326 646,306' fill='none' stroke='#d92d2d' stroke-width='2.25' stroke-dasharray='6 4' marker-end='url(#arrowred)'/>
+<circle cx='662' cy='318' r='9' fill='#d92d2d' stroke='#ffffff' stroke-width='1.5'/>
+<text x='662' y='322' font-size='11' font-weight='700' fill='#ffffff' text-anchor='middle'>6</text>
+<text x='632' y='117' font-size='11' font-weight='normal' fill='#d92d2d' text-anchor='end'>cycle: core/context &lt;-&gt; core/databricks</text>
+<path d='M655.8,108.5 A9,9 0 1 0 655.8,117.5' fill='none' stroke='#d92d2d' stroke-width='2.25' marker-end='url(#arrowred)'/>
+<circle cx='670' cy='100' r='9' fill='#d92d2d' stroke='#ffffff' stroke-width='1.5'/>
+<text x='670' y='104' font-size='11' font-weight='700' fill='#ffffff' text-anchor='middle'>7</text>
+<path d='M810,380 L790,380' fill='none' stroke='#d92d2d' stroke-width='2.25' stroke-dasharray='6 4'/>
+<path d='M790,275 L790,748' fill='none' stroke='#d92d2d' stroke-width='2.25' stroke-dasharray='6 4'/>
+<path d='M790,275 L671,275' fill='none' stroke='#d92d2d' stroke-width='2.25' stroke-dasharray='6 4' marker-end='url(#arrowred)'/>
+<path d='M790,748 L261,748 Q255,748 255,742 L255,732' fill='none' stroke='#d92d2d' stroke-width='2.25' stroke-dasharray='6 4' marker-end='url(#arrowred)'/>
+<path d='M520,748 L520,732' fill='none' stroke='#d92d2d' stroke-width='2.25' stroke-dasharray='6 4' marker-end='url(#arrowred)'/>
+<circle cx='790' cy='520' r='9' fill='#d92d2d' stroke='#ffffff' stroke-width='1.5'/>
+<text x='790' y='524' font-size='11' font-weight='700' fill='#ffffff' text-anchor='middle'>8</text>
+<path d='M30,1004 L66,1004' fill='none' stroke='#9c9c9c' stroke-width='1.4' marker-end='url(#arrow)'/>
+<text x='74' y='1008' font-size='12' font-weight='normal' fill='#444444' text-anchor='start'>allowed import (number = import statements)</text>
+<path d='M380,1004 L416,1004' fill='none' stroke='#d92d2d' stroke-width='2.25' stroke-dasharray='6 4' marker-end='url(#arrowred)'/>
+<text x='424' y='1008' font-size='12' font-weight='normal' fill='#444444' text-anchor='start'>problem import, numbered to match the list below</text>
+<text x='24' y='1034' font-size='13' font-weight='700' fill='#191919' text-anchor='start'>What the red numbers mean</text>
+<circle cx='33' cy='1054' r='9' fill='#d92d2d' stroke='#ffffff' stroke-width='1.5'/>
+<text x='33' y='1058' font-size='11' font-weight='700' fill='#ffffff' text-anchor='middle'>1</text>
+<text x='48' y='1058' font-size='11.5' font-weight='normal' fill='#333333' text-anchor='start'>semantic/shared holds the tool contract and CLI helpers. load, data, infra and</text>
+<text x='48' y='1072' font-size='11.5' font-weight='normal' fill='#333333' text-anchor='start'>eval/sf import them.</text>
+<circle cx='33' cy='1090' r='9' fill='#d92d2d' stroke='#ffffff' stroke-width='1.5'/>
+<text x='33' y='1094' font-size='11' font-weight='700' fill='#ffffff' text-anchor='middle'>2</text>
+<text x='48' y='1094' font-size='11.5' font-weight='normal' fill='#333333' text-anchor='start'>infra imports load 29 times (cloud clients live in load). data imports load 4</text>
+<text x='48' y='1108' font-size='11.5' font-weight='normal' fill='#333333' text-anchor='start'>times (hash and type helpers only).</text>
+<circle cx='33' cy='1126' r='9' fill='#d92d2d' stroke='#ffffff' stroke-width='1.5'/>
+<text x='33' y='1130' font-size='11' font-weight='700' fill='#ffffff' text-anchor='middle'>3</text>
+<text x='48' y='1130' font-size='11.5' font-weight='normal' fill='#333333' text-anchor='start'>eval/sf (Snowflake builder) and eval/tools import Databricks internals.</text>
+<circle cx='33' cy='1148' r='9' fill='#d92d2d' stroke='#ffffff' stroke-width='1.5'/>
+<text x='33' y='1152' font-size='11' font-weight='700' fill='#ffffff' text-anchor='middle'>4</text>
+<text x='48' y='1152' font-size='11.5' font-weight='normal' fill='#333333' text-anchor='start'>eval/tools wraps tool logic that sits in semantic/neo4j.</text>
+<circle cx='509' cy='1054' r='9' fill='#d92d2d' stroke='#ffffff' stroke-width='1.5'/>
+<text x='509' y='1058' font-size='11' font-weight='700' fill='#ffffff' text-anchor='middle'>6</text>
+<text x='524' y='1058' font-size='11.5' font-weight='normal' fill='#333333' text-anchor='start'>Stage B ops sit inside the agent SQL package (eval/warehouse).</text>
+<circle cx='509' cy='1076' r='9' fill='#d92d2d' stroke='#ffffff' stroke-width='1.5'/>
+<text x='509' y='1080' font-size='11' font-weight='700' fill='#ffffff' text-anchor='middle'>7</text>
+<text x='524' y='1080' font-size='11.5' font-weight='normal' fill='#333333' text-anchor='start'>core/context and core/databricks import each other inside infra.</text>
+<circle cx='509' cy='1098' r='9' fill='#d92d2d' stroke='#ffffff' stroke-width='1.5'/>
+<text x='509' y='1102' font-size='11' font-weight='700' fill='#ffffff' text-anchor='middle'>8</text>
+<text x='524' y='1102' font-size='11.5' font-weight='normal' fill='#333333' text-anchor='start'>scripts call databricks, neo4j and warehouse internals directly.</text>
+<rect x='500' y='1108' width='456' height='38' rx='6' fill='#fff7e6' stroke='#f2a600' stroke-width='1.2'/>
+<text x='510' y='1124' font-size='11.5' font-weight='normal' fill='#444444' text-anchor='start'>Red = import that points the right way but crosses a concept boundary.</text>
+<text x='510' y='1138' font-size='11.5' font-weight='normal' fill='#444444' text-anchor='start'>No arrow points up.</text></svg>

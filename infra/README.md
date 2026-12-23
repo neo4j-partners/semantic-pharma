@@ -63,7 +63,7 @@ These versions were installed on the machine where the commands were written. Ot
 | Azure CLI `az` | 2.93.0 | Fabric capacity, Access Connector, OneLake token | |
 | `az` extension `microsoft-fabric` | 1.0.0b1 | `pharma-infra fabric capacity` | Preview. Install with `az extension add --name microsoft-fabric`. |
 | Fabric CLI `fab` | 1.9.0 | Workspace, Lakehouse, file upload, table load, workspace role | |
-| Databricks CLI | v1.27.0 | `databricks auth login` for the admin and account profiles, and the AI Gateway token for the eval model calls | |
+| Databricks CLI | v1.27.0 | `databricks auth login` for the admin and account profiles, and the AI Gateway token for the live eval model calls | |
 | neo4j-cli | v1.19.0 | `pharma-infra neo4j aura` | |
 | Docker | any | `pharma-infra neo4j local` | |
 | `uv` | any | `pharma-infra`, `smoke/make_smoke_parquet.py` | Uses the project's locked environment. |
@@ -72,7 +72,7 @@ These versions were installed on the machine where the commands were written. Ot
 
 1. `az login`, then `az account set --subscription <id>`.
 2. `fab auth login`.
-3. `databricks auth login --host <workspace URL> --profile <name>`. Put that name in `DATABRICKS_CONFIG_PROFILE`. The eval harness and the grader also sign in to the Databricks AI Gateway with this profile. It must be a `databricks auth login` profile for the `DATABRICKS_HOST` workspace.
+3. `databricks auth login --host <workspace URL> --profile <name>`. Put that name in `DATABRICKS_CONFIG_PROFILE`. A live candidate run also signs in to the Databricks AI Gateway with the profile that its `--live-config` file names. It must be a `databricks auth login` profile for the `DATABRICKS_HOST` workspace.
 4. For `pharma-infra databricks principals`, an account-level profile: `databricks auth login --host https://accounts.azuredatabricks.net --account-id <id> --profile <name>`. Put that name in `DATABRICKS_ACCOUNT_PROFILE`. The user must be a Databricks account admin.
 5. For `pharma-infra neo4j aura`, either log in interactively or store an Aura API client: `neo4j-cli credential aura-client add --name <name> --client-id <id> --client-secret <secret> --rw`. Put that name in `AURA_CLIENT_CREDENTIAL`.
 
@@ -142,7 +142,7 @@ All figures are rough. Check current pricing for the chosen region before step 1
 | Access Connector, credential, connection, foreign catalog | Nothing by themselves | $0 | `pharma-infra databricks federation delete` |
 | Federation, recursive CTE and Genie smoke tests | Warehouse minutes. Federated reads also draw Fabric capacity. | A few dollars | Warehouse auto-stop. Suspend the capacity. |
 | Aura Free | Nothing | $0. It pauses when idle. | `pharma-infra neo4j aura pause` or `delete` stops it after a confirm. |
-| Aura Professional | Instance while running | About $65 per GB per month. 1GB is the default. | `pharma-infra neo4j aura pause` or `delete` stops it after a confirm. List the Aura hours separately, as tier unknown. |
+| Aura Professional | Instance while running | About $65 per GB per month. 4GB is the default, about $260 per month. | `pharma-infra neo4j aura pause` or `delete` stops it after a confirm. List the Aura hours separately, as tier unknown. |
 
 The largest risk is a resource left running. `uv run pharma-infra teardown all` deletes everything except Aura, unless `--delete-aura` is passed. That flag deletes instance 1 only. It asks you to type `delete everything` unless `--yes` is passed. It resumes a suspended capacity first, so the Fabric workspace can be deleted. A capacity it resumed and then kept is suspended again. Check the Azure portal, the Databricks account console and the Aura console afterwards.
 
@@ -154,7 +154,7 @@ The largest risk is a resource left running. `uv run pharma-infra teardown all` 
 | `pharma-infra databricks federation`, `smoke-federation`, `smoke-genie` | Open 2: OneLake federation | The fallback copies the 14 supply tables into UC. `federation create` is then not run, and the smoke tests point at the copied tables. |
 | `pharma-infra databricks smoke-genie` | Open 3: Genie One or the Genie Agent | The command tests the Genie Agents API directly. Genie One through its MCP server is not tested here. The grant and principal checks hold for both. |
 | `pharma-infra databricks smoke-cte` | Open 4: UC functions, including the BOM trace | The test shows whether a recursive CTE can implement the trace. |
-| `pharma-infra databricks principals`, `grants`, `smoke-genie` | Open 5: one service principal per role | A harness gate instead would make the principals and per-role grants unnecessary. |
+| `pharma-infra databricks principals`, `grants`, `smoke-genie` | Open 5: one service principal per role | A gate in the eval code instead would make the principals and per-role grants unnecessary. |
 | `pharma-infra neo4j aura` | Open 6: Aura tier | `AURA_TIER` picks Free or Professional. Professional needs `AURA_REGION`. |
 | `pharma-infra fabric capacity` | Open 9: Azure region | `AZURE_LOCATION` must match the Databricks workspace region. |
 

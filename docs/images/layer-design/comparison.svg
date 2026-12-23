@@ -34,8 +34,8 @@
 <text x="36" y="437" class="d">DataProduct, Report, INCLUDES, REALIZES, READS</text>
 <text x="36" y="460" class="m">Reference rows and prior decisions</text>
 <text x="36" y="475" class="d">ReferenceSet, ReferenceRow, DecisionTrace, SqlStep</text>
-<text x="36" y="498" class="m">Exact rebuild: prune, then a snapshot hash</text>
-<text x="36" y="513" class="d">Layer, prune_&lt;key&gt; in load.cypher, snapshot.cypher SHA-256</text>
+<text x="36" y="498" class="m">Full rebuild, then a snapshot hash</text>
+<text x="36" y="513" class="d">Layer, the wipe in pharma-neo build, snapshot.cypher SHA-256</text>
 
 <!-- Both -->
 <rect x="480" y="80" width="440" height="490" rx="10" fill="#f8fafc" stroke="#475569" stroke-width="1.5"/>

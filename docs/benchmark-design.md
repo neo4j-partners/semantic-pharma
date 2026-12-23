@@ -2,6 +2,15 @@
 
 This page gives the fixed rules of a benchmark run: how a run is scored, what happens when a run fails, when a phase stops, which go rules a phase must pass and how the report compares the arms. [evaluation.md](evaluation.md) describes the arms and the questions. [pipeline.md](pipeline.md) gives the commands.
 
+**Status:** These rules were written for the earlier harness, which commit `8267b0a9` removed. The current code carries only part of them, as the table shows. A new run plan must say which of the rules it keeps.
+
+| Sections | State in the current code |
+| --- | --- |
+| 1. Scoring | The modules under `src/pharma_eval/evaluation/` carry it. They add a support check for each extracted value, and the audit decides a forbidden read. |
+| 2 to 4. Failed runs, stops and go rules | They describe the removed harness. `src/pharma_eval/benchmark.py` has its own retry and stop handling. |
+| 5. Statistics | `src/pharma_eval/analysis.py` carries the bootstrap, Holm's method and the equivalence margin. |
+| 6. Run rules | A phase may use one to three workers. The holdout text rule still applies. |
+
 ## 1. Scoring
 
 ### 1.1 Extraction
@@ -27,7 +36,7 @@ This page gives the fixed rules of a benchmark run: how a run is scored, what ha
 
 ## 2. Failed runs
 
-No run is dropped silently. Every attempt stays in the run records, and the report counts failed runs per arm. The infra rule in `src/pharma_eval/agent/infra.py` decides the class.
+No run is dropped silently. Every attempt stays in the run records, and the report counts failed runs per arm. The infra rule of the removed harness decided the class.
 
 | Class | What it covers | Retried | Score after the last attempt |
 |---|---|---|---|
@@ -48,24 +57,24 @@ Extraction failures follow their own rules:
 
 ## 3. Phase stops
 
-`cap_stop` and `infra_stop` in `src/pharma_eval/agent/plan.py` apply these rules.
+The removed harness applied these rules.
 
 - **Infra limit:** The runner stops a section when its infra attempts reach a tenth of its planned runs, rounded down, with a minimum of 2. It also stops when 3 runs in a row end with an infra error after all their attempts.
 - **Resume keeps the count:** The infra count keeps every earlier attempt of the section's runs, so a resume that would pass the limit stops at the same check.
-- **Cap stop:** Each phase has a `cap_usd` in its plan file under `eval/plans/`. The cap holds per section. The runner refuses to start a section over its cap and stops a running section when the cap is reached.
+- **Cap stop:** Each phase had a `cap_usd` in its plan file. The cap holds per section. The runner refuses to start a section over its cap and stops a running section when the cap is reached.
 - **Manifest stop:** The runner stops when the tree or the settings no longer match the run manifest.
 - **No silent stop:** Every runner stop exits nonzero with its reason as the last log line.
 - **Resume:** Each run has a fixed id. A resume runs only the ids with no finished record.
 
 ## 4. Go rules
 
-`pharma-score report` checks the go rules after it writes the report and exits 1 when one fails.
+The removed `pharma-score report` command checked the go rules after it wrote the report, and it exited 1 when one failed.
 
 - **G1:** No infra-limit stop.
 - **G2:** Every planned run has a finished record.
 - **G3:** The scorer extracted every run that needs an extraction.
 - **G4:** The mean cost per run of the `p0` smoke phase stays within $0.37, extraction included. Only `p0` has this rule. The cap stop bounds the spend of every other phase.
-- **G5:** The leak scan, `scripts/questions/leak_scan.py`, finds no scored question text or key in the layers or the agent prompts. It runs once before the scored phases.
+- **G5:** A leak scan finds no scored question text or key in the layers or the agent prompts. It ran once before the scored phases, and its script has been removed.
 - **G6:** Every run record matches the run manifest's hash.
 
 ## 5. Statistics

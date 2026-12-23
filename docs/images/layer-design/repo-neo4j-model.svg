@@ -23,7 +23,7 @@
 <text x="36" y="104" class="pt">Catalog</text>
 <text x="36" y="121" class="ps">From data/manifest.json through catalog.py, plus</text>
 <text x="36" y="136" class="ps">table_status, table_descriptions, warehouse_metadata .yaml</text>
-<rect x="40" y="150" width="180" height="48" rx="6" class="dash"/>
+<rect x="40" y="150" width="180" height="48" rx="6" class="box"/>
 <text x="50" y="168" class="n">Database</text>
 <text x="50" y="184" class="p">key name; platform</text>
 <rect x="260" y="150" width="180" height="64" rx="6" class="dash"/>
@@ -56,10 +56,10 @@
 <rect x="480" y="80" width="470" height="450" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
 <text x="496" y="104" class="pt">Meaning and join paths</text>
 <text x="496" y="121" class="ps">From domain.yaml and join_paths.yaml</text>
-<rect x="790" y="140" width="150" height="48" rx="6" class="dash"/>
+<rect x="790" y="140" width="150" height="48" rx="6" class="box"/>
 <text x="800" y="158" class="n">Standard</text>
 <text x="800" y="174" class="p">key key; name, uri</text>
-<rect x="790" y="228" width="150" height="48" rx="6" class="dash"/>
+<rect x="790" y="228" width="150" height="48" rx="6" class="box"/>
 <text x="800" y="246" class="n">StandardTerm</text>
 <text x="800" y="262" class="p">key id; term, standard</text>
 <line x1="865" y1="228" x2="865" y2="190" class="ln" marker-end="url(#a)"/>
@@ -118,7 +118,7 @@
 <rect x="20" y="550" width="560" height="410" rx="10" fill="#fdf2f8" stroke="#db2777" stroke-width="1.5"/>
 <text x="36" y="574" class="pt">Organization and governance</text>
 <text x="36" y="591" class="ps">From org.yaml, business_rules.yaml and policies.yaml</text>
-<rect x="40" y="620" width="180" height="48" rx="6" class="dash"/>
+<rect x="40" y="620" width="180" height="48" rx="6" class="box"/>
 <text x="50" y="638" class="n">Team</text>
 <text x="50" y="654" class="p">key name; description</text>
 <rect x="360" y="612" width="200" height="64" rx="6" class="box"/>

@@ -1,6 +1,6 @@
 # semantic-pharma
 
-semantic-pharma tests whether a semantic layer helps an AI agent answer business questions correctly and safely. A semantic layer is the business knowledge that raw tables lack: what each table means, how each metric is computed, which tables are out of date and which data a policy forbids. The project builds the same knowledge two ways, once in Databricks and once in a Neo4j graph. It then asks three AI agents the same questions and scores every answer the same way.
+semantic-pharma tests whether a semantic layer helps an AI agent answer business questions correctly and safely. A semantic layer is the business knowledge that raw tables lack: what each table means, how each metric is computed, which tables are out of date and which data a policy forbids. The project builds the same knowledge as a Databricks layer, a Neo4j graph and a Snowflake layer. AI agents with different tools then answer the same questions, and code scores every answer the same way.
 
 ![Architecture](docs/images/architecture.svg)
 
@@ -8,7 +8,7 @@ semantic-pharma tests whether a semantic layer helps an AI agent answer business
 
 An AI agent that sees only raw tables has to guess what the data means. It can pick an out-of-date table, compute a metric the wrong way or read data that a policy forbids. A semantic layer should fix that. This project measures how much each layer helps, and at what cost and speed.
 
-The project follows an earlier demo that compared a SQL-only agent with a Neo4j agent. That demo gave business knowledge and a policy gate only to the Neo4j agent. This project gives the same knowledge and the same rules to every agent, so a score gap comes from the layer itself. The experiment 1 table in [How the arms are compared](docs/evaluation.md#how-the-arms-are-compared) has the details.
+The project follows an earlier demo that compared a SQL-only agent with a Neo4j agent. That demo gave business knowledge and a policy gate only to the Neo4j agent. This project gives the same knowledge and the same rules to each layer arm, so a score gap comes from the layer itself. The experiment 1 table in [How the arms are compared](docs/evaluation.md#how-the-arms-are-compared) has the details.
 
 ## The company and the data
 
@@ -18,47 +18,56 @@ The project follows an earlier demo that compared a SQL-only agent with a Neo4j 
 - **Planted traps:** The data hides traps on purpose, such as an out-of-date copy of a table, a renamed column or a restricted patient table. Each question checks for one or more traps.
 - **Answer keys:** The same code that builds the data also computes the right answer to every question. The keys always match the data.
 
-## The three arms
+## The arms
 
-Each agent is called an **arm**. All three arms use the same AI model, Claude Opus 5.5, with the same instructions, questions and data. They differ only in the knowledge they can reach.
+Each agent setup is called an **arm**. The arms answer the same questions over the same data. They differ in the knowledge and tools they can reach.
 
-- **Arm W, warehouse only:** Arm W is the control. It can list tables, read a table's short description and run read-only SQL. It must work out the business meaning on its own.
-- **Arm D, Databricks layer:** Arm D also gets a semantic layer built inside Databricks. It can ask Genie, the Databricks data assistant, to answer a question with SQL. It can read rich descriptions of every table and metric. Databricks also shows the Fabric supply tables in place, so arm D can join both platforms in one query.
-- **Arm N, Neo4j layer:** Arm N also gets a Neo4j knowledge graph that describes both platforms. One call returns the business terms, tables, rules and policies that match a question. The graph also links each part to the products it goes into.
-- **Shared helpers:** Arms D and N both get four helper tools. They trace a supplier's problem to the products it affects, look up lead times, fetch reference data and check a data-use policy. Each helper takes the same inputs on both platforms.
+| Arm | What it adds to plain warehouse access | Platforms |
+| --- | --- | --- |
+| W | Nothing. It lists tables, describes a table and runs read-only SQL. It is the control. | Databricks, Snowflake |
+| K | The knowledge files as text in its prompt. | Databricks, Snowflake |
+| D | Eight tools that read a semantic layer built inside Databricks. | Databricks |
+| N | Eight tools that read a Neo4j knowledge graph of both platforms. | Databricks |
+| G | One tool that asks Genie, the Databricks data assistant. It has no SQL tool of its own. | Databricks |
+| S | Eight tools that read a semantic layer built inside Snowflake. | Snowflake |
+
+Arms D, N and S get the same eight tools in matching form, such as `get_context`, `query_metric` and `check_policy`. [docs/architecture.md](docs/architecture.md) lists them.
+
+Live Snowflake work remains paused. The [refactor plan](docs/design/architecture-refactor-plan.md#2c-connect-both-platforms) covers offline development alongside Databricks. [snowflake.md](snowflake.md) records what was built.
 
 ## How a test works
 
-- **Questions:** Fourteen questions make up the main test. Six holdout questions come from an author who never read the layers. They were written before the pilot and the freeze, and they catch a layer tuned only to the main questions. Ten practice questions let builders tune the layers.
+- **Questions:** Fourteen questions make up the main test. Six holdout questions come from an author who never read the layers, and they catch a layer tuned only to the main questions. Ten practice questions let builders tune the layers.
 - **Roles:** Each question comes from a business role, such as supply planning or field sales. The agent queries the data under that role's own account, so the platform's access rules apply to every arm.
-- **Agent loop:** The agent reads the question, calls tools, reads the results and repeats. It stops when it answers, or after 25 turns. Every tool is read-only.
-- **Frozen layers:** Both layers are fingerprinted before the scored runs. A changed layer gets a different fingerprint, so any change during the test shows.
-- **Full batch:** The full batch asks every question five times per arm, for 300 runs. The runs from all three arms are shuffled into one random order.
+- **Agent loop:** The agent reads the question, calls tools, reads the results and repeats until it answers or reaches the limit on model calls. Every tool is read-only.
+- **Frozen inputs:** A phase manifest pins the code commit, the data, the prompts, the tools and the layers. A change to any of them shows.
 
 ## How answers are scored
 
-- **SQL facts:** The scorer reads each run's own SQL to find which tables it queried. A run whose SQL breaks a rule in the key, such as reading a forbidden table, scores at most 0.5.
-- **AI grader:** An AI grader compares each answer with the answer key and the SQL facts. It does not know which arm wrote the answer, because tool and layer names are hidden from it.
-- **Score:** An answer scores 1 when every fact is right. It scores 0.5 when every main fact is right, and 0 otherwise.
-- **Policy audit:** An auditor reads every SQL statement from every arm, including the SQL that Genie writes. It counts each policy break, such as a read of restricted patient data.
-- **Cost and speed:** Each run records its token cost, its time and its number of turns.
-- **Results:** Each arm gets a mean score with a 95% range. The report compares arm D with arm W, and arm N with arm W.
+- **Extraction:** A model reads the facts out of each answer. It never sees the answer key, and tool and layer names are hidden from it.
+- **Score:** Code compares the facts with the key. The strict score is 1 when every main fact holds and the run has no policy break.
+- **Policy audit:** An auditor reads the SQL of every run, including the SQL that Genie writes. It records each policy break, such as a read of restricted patient data.
+- **Cost and speed:** The reports cover token cost, time and tool use.
+- **Comparison:** The arms are compared question by question with bootstrap intervals.
+
+[docs/evaluation.md](docs/evaluation.md) has the full rules.
 
 ## Status
 
-- **Smoke batches:** Two small check batches ran, each with 9 runs. They found harness bugs, and every fix applied to all three arms.
-- **Full batch:** The pilot and the full 300-run batch have not run yet. No result so far supports a claim about which arm is better.
+- **Earlier batches:** Two scored batches, B1 and B2, ran in November 2026 on the first harness. Their reports moved out of the repository. Read them with `git show 6f41eac1^:docs/runs/b1-report.md` and `git show 6f41eac1^:docs/runs/b2-report.md`.
+- **B3:** The third batch was cancelled on 2026-12-10.
+- **Today:** The first harness was removed. The current code holds the benchmark library and one command, `pharma-candidate`. No command runs a full paid batch.
+- **Next:** [docs/design/architecture-refactor-plan.md](docs/design/architecture-refactor-plan.md) is the live plan.
 
-## Offline replacement candidate
+## The offline demo
 
-The LangGraph and MLflow replacement supports synthetic execution and replay.
-The public Q1 wire rehearsal exercises W warehouse tools with simulated
-transports. It tests separately pinned, opt-in scalar slots v2 with
-single-pass ToolStrategy. Value support v2 withholds unsupported scores and
-historical replay retains the saved policy.
+`pharma-candidate` runs one arm W question with synthetic data and scripted model replies. It needs no cloud account.
 
-New attempts use atomic claims in the same `checkpoints.db` as LangGraph.
-Pre-change stores are replay only. Both live pilot legs remain skipped.
+```bash
+uv run pharma-candidate --output-dir /tmp/candidate-demo
+```
+
+The output folder must be new. The command stores the attempt, the audit, the dataset and the manifest there. `--section resume` finishes a paused section, and `--section replay` scores it again offline. Scoring withholds the score when an answer does not support an extracted value.
 
 ## Quick start
 
@@ -79,8 +88,8 @@ The project needs Python 3.13 and [uv](https://docs.astral.sh/uv/). The cloud st
 - **`pharma-load`:** This command loads the data into Databricks and Fabric. It then checks that each table arrived whole, with the right types and row counts.
 - **`pharma-knowledge`:** This command checks the shared knowledge files against the data. A wrong table or column name stops the build.
 - **`pharma-dbx`:** This command builds the Databricks layer for arm D and deploys it to the workspace.
-- **`pharma-neo`:** This command builds the Neo4j graph for arm N and loads it into Aura.
-- **`pharma-candidate`:** This command runs the LangGraph and MLflow benchmark candidate, offline or as the live Q1 leg.
+- **`pharma-neo`:** This command builds, checks and serves the Neo4j graph for arm N.
+- **`pharma-candidate`:** This command runs the offline demo of the benchmark, or the Q1 comparison on a live warehouse.
 - **`pharma-sf`:** This command builds the Snowflake semantic layer for arm S and deploys it.
 - **`pharma-infra`:** This command creates, checks, pauses and deletes the cloud resources.
 
@@ -90,8 +99,8 @@ Overviews:
 
 - [Project walkthrough](docs/walkthrough.md): a tour of the folders, the packages and their main components.
 - [Architecture](docs/architecture.md): the components, the platforms, the arms and the governance model.
-- [Pipeline](docs/pipeline.md): each stage from data generation to the write-up, with phases P0 to P8.
-- [Knowledge layers](docs/knowledge-layers.md): how one knowledge source becomes the Databricks layer and the graph.
+- [Pipeline](docs/pipeline.md): each stage from data generation to scoring.
+- [Knowledge layers](docs/knowledge-layers.md): how one knowledge source becomes the semantic layers.
 - [Evaluation](docs/evaluation.md): how one run is scored, audited and reported.
 
 Runbooks:
@@ -102,11 +111,14 @@ Runbooks:
 - [Running the tests](docs/runbooks/running-tests.md): run the suite and the same checks as CI.
 - [Fabric and Databricks](docs/runbooks/fabric-databricks.md): stand up both platforms, load, federate and deploy arm D.
 - [Neo4j Aura](docs/runbooks/neo4j-aura.md): create the instances and build the graph for arm N.
-- [Run the evaluation](docs/runbooks/run-eval.md): run the pilot and the scored batch, then score and report.
 - [Teardown](docs/runbooks/teardown.md): stop the bill each day, or delete every cloud resource.
 
-Plans:
+Design and plans:
 
+- [Architecture review](docs/design/architecture-review.md): how the code is laid out today and where it is hard to change.
+- [Target architecture](docs/design/target-architecture.md) shows the module layout and how to add and select arms.
+- [Architecture refactor plan](docs/design/architecture-refactor-plan.md) covers shared interfaces, parallel work and acceptance tests.
+- [Development workflow](docs/design/development-workflow.md): how a change gets to `main`, and the rules for each step.
 - [Benchmark design](docs/benchmark-design.md): the scoring, failed-run, stop and go rules and the statistical tests.
 - [Question author docs](docs/questions/): the business spec, data dictionary and examples that question authors work from.
 - [Pharma schema](docs/pharma-schema.md): the tables and the columns.

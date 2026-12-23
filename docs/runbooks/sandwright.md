@@ -1,6 +1,6 @@
 # Run sandwright on this repo
 
-sandwright runs headless Claude Code agents in boxes, one task each, and opens a PR per task. Green PRs merge into `next`, and `next` fast-forwards into the round's working branch. Only the maintainer merges into `main`. [sandwright-lessons.md](../sandwright-lessons.md) says why the steps are shaped this way.
+sandwright runs headless Claude Code agents in boxes, one task each, and opens a PR per task. Reviewed task PRs merge directly into `replacement/langgraph-mlflow` after CI passes. Only the maintainer merges into `main`. [Development workflow](../design/development-workflow.md#briefing-agents) holds the rules behind these steps.
 
 Each block stands alone and sets its own values at the top. Steps marked **Costs money** use the Claude subscription, EC2 hours or both. sandwright has no dollar cap of its own.
 
@@ -35,24 +35,23 @@ The new test passes, and only the allowed path changed.
 EOF
 ```
 
-## 2. Commit the tasks and cut `next`
+## 2. Prepare the working branch
 
-Run this on the round's working branch, not `main`, since a ruleset refuses a direct push to `main`. init needs a clean checkout, and `next` must exist before init. `git status --short` must print nothing before the pushes.
+Submit the task files through a reviewed PR to `replacement/langgraph-mlflow`. After it merges, update a clean checkout. Verify that the commit has green CI and that the working branch requires the `Offline checks` result. Sandwright reads its base from the committed `orchestrator.toml`.
 
 ```bash
 set -euo pipefail
 cd ~/projects/neo4j-field/semantic-pharma
-WORK=$(git branch --show-current)
-git add tasks
-git commit -m "Tasks for sandwright"
-git status --short
-git push origin "$WORK"
-git push origin "$WORK:refs/heads/next"
+test -z "$(git status --porcelain)"
+git fetch origin
+git switch replacement/langgraph-mlflow
+git merge --ff-only origin/replacement/langgraph-mlflow
+test "$(git rev-parse HEAD)" = "$(git rev-parse origin/replacement/langgraph-mlflow)"
 ```
 
 ## 3. Preview init
 
-The dry run prints every answer and the plan, then stops. The plan must show `ok` for `orchestrator.toml` and for branch `next`.
+The dry run prints every answer and the plan, then stops. The plan must show `ok` for `orchestrator.toml` and for branch `replacement/langgraph-mlflow`. Confirm that the profile targets this branch before launching tasks.
 
 ```bash
 cd ~/projects/personal/sandwright
@@ -149,7 +148,7 @@ ls -l "$RUN/events.jsonl"
 ps -o pid,etime,stat,command -ax | grep "[o]rchestrator"
 ```
 
-## 12. Review and merge into `next`
+## 12. Review and merge the task PR
 
 Merge a PR only after CI's Offline checks job is green and the reviewer has read it, its open questions included. A PR that touches a `[merge] sensitive_paths` entry needs a person's GitHub approval at its head commit first. `merge --check` says what would block the merge.
 
@@ -161,26 +160,18 @@ uv run orchestrator merge "$TASK" --check < /dev/null
 uv run orchestrator merge "$TASK" < /dev/null
 ```
 
-## 13. Bring `next` into the working branch
+## 13. Verify the integration commit
 
-Wait for CI on the tip of `next` to go green, then fast-forward. The full offline checks then run once on the working branch's tip.
+Check that the PR merged into `replacement/langgraph-mlflow` and the combined commit passed CI. Use that commit for the next tasks. Only the maintainer opens the promotion to `main`.
 
-```bash
-set -euo pipefail
-cd ~/projects/neo4j-field/semantic-pharma
-WORK=$(git branch --show-current)
-git fetch origin
-git merge --ff-only origin/next
-git push origin "$WORK"
-```
+## 14. Know where approvals sit
 
-## 14. Know where approvals and caps sit
+Follow the [project configuration review](../design/development-workflow.md#project-configuration-review) for changes to `pyproject.toml`. The aggregate CI result includes that decision. Recheck the PR head after a push.
 
-Each live phase's dollar cap is `cap_usd` in its plan under `eval/plans/`. That folder and `scripts/live/` are sensitive paths, so a change to a cap or a live script needs a person's approval. Every live script calls `scripts/live/guard.py` first, and the guard refuses a checkout with local changes under `scripts/live/`.
+`scripts/live/` and `eval/config/` are sensitive paths, so a change to a live script or a run setting needs a person's approval. The `[merge]` table in `orchestrator.toml` lists every sensitive path. The deploy and reset scripts in `scripts/live/` call `scripts/live/guard.py` first, and the guard refuses a checkout with local changes under `scripts/live/`.
 
 ```bash
 cd ~/projects/neo4j-field/semantic-pharma
-grep -rn "cap_usd" eval/plans
 grep -n -A9 '^\[merge\]' orchestrator.toml
 ```
 

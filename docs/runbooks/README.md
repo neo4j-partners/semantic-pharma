@@ -10,7 +10,7 @@ Each runbook is a list of numbered steps. Every step has one code block that you
 | [running-tests.md](running-tests.md) | Run the test suite, the lint, format and type checks, and the same checks CI runs. | No |
 | [fabric-databricks.md](fabric-databricks.md) | Stand up Fabric and Databricks, load and federate the data, and deploy the arm D layer. | Yes |
 | [neo4j-aura.md](neo4j-aura.md) | Create the Aura instances and build the arm N graph. | Yes |
-| [run-eval.md](run-eval.md) | Run the pilot and the scored batch, then score and report. | Yes |
+| [run-eval.md](run-eval.md) | Run the offline demo and the live Q1 check. | Yes, for the live check |
 | [teardown.md](teardown.md) | Stop the bill at the end of a day, or delete every cloud resource. | Stops cost |
 | [sandwright.md](sandwright.md) | Run coding tasks in parallel agent boxes with sandwright, from task file to merge. | Yes |
 

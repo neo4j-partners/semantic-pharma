@@ -1,8 +1,6 @@
 # Local development runbook
 
-This runbook builds everything that runs on your laptop. You generate the data set and the golden answers, compile the Databricks and Neo4j layers, preview the cloud steps as dry runs and run a fake eval.
-
-![Pipeline](../images/pipeline.svg)
+This runbook builds everything that runs on your laptop. You generate the data set and the golden answers, compile the Databricks and Neo4j layers, preview the cloud steps as dry runs and run the offline demo.
 
 For the design, read `../architecture.md` and `../pipeline.md`. For the two layers, read `../knowledge-layers.md`. For scoring, read `../evaluation.md`.
 
@@ -18,7 +16,6 @@ The cloud work lives in other runbooks:
 
 - Fabric and Databricks setup, loads and deploys: `fabric-databricks.md`.
 - The Neo4j Aura graph: `neo4j-aura.md`.
-- The real eval runs and scoring: `run-eval.md`.
 
 ## Steps
 
@@ -39,7 +36,7 @@ uv run pharma-data -h
 uv run pharma-data generate
 ```
 
-The command prints the output folder and the `manifest_hash`. The same seed always writes the same bytes and the same hash. Keep the default seed. The eval refuses to run when the golden answers come from another manifest. `data/` is gitignored.
+The command prints the output folder and the `manifest_hash`. The same seed always writes the same bytes and the same hash. Keep the default seed, because the committed golden answers and reference sets were built with it. `data/` is gitignored.
 
 ### 3. Compute the golden answers
 
@@ -129,19 +126,19 @@ uv run pharma-infra databricks smoke-federation --dry-run
 
 `pharma-infra` reads the root `.env` when that file exists, so the printed commands show your real names and ids. To see placeholders instead, put `PHARMA_ENV_FILE=.env.sample` in front of a command, for example `PHARMA_ENV_FILE=.env.sample uv run pharma-infra fabric capacity show --dry-run`. A `PHARMA_ENV_FILE` that names a missing file stops the command with an error. The real commands are in `fabric-databricks.md`.
 
-### 11. Run the fake eval
+### 11. Run the offline demo
 
-`pharma-eval dry-run` runs arms W, D and N on one dev question from `eval/questions/dev.yaml`. It uses fake SQL backends, a fake Genie client and a fake model, then validates the run records. `--results-dir` is required.
+`pharma-candidate` runs one arm W question with synthetic data and scripted model replies. `--output-dir` is required, and the folder must be new.
 
 ```bash
-uv run pharma-eval dry-run --results-dir /tmp/dry
+uv run pharma-candidate --output-dir /tmp/candidate-demo
 ```
 
-The command writes `runs.jsonl`, `raw/` and `transcripts/` under the results folder. The cost on each line comes from fake token counts. No API call happens. `--arms` picks other arms from W, D, N, K and G.
+The command writes the attempts, the audits, the dataset, the manifest and three SQLite files to that folder. It prints one line of JSON with the run id and the score. No API call happens. Never add `--live` here, because a live run spends money.
 
 ### 12. Run the tests
 
-A plain run leaves out the Docker tests and takes 3 to 5 minutes. `running-tests.md` covers the Docker tests, single tests, lint, type checks and the CI list.
+A plain run leaves out the Docker tests and takes several minutes. `running-tests.md` covers the Docker tests, single tests, lint, type checks and the CI list.
 
 ```bash
 uv run pytest
@@ -156,7 +153,7 @@ uv run pytest
 | `pharma-knowledge import-reference` | `semantic/shared/knowledge/reference/` | Yes |
 | `pharma-knowledge contracts` | `contracts/tables.json` | Yes |
 | `pharma-dbx compile --out data/semantic/databricks` | `data/semantic/databricks/` | No |
-| `pharma-eval dry-run` | The `--results-dir` folder | No |
+| `pharma-candidate --output-dir <folder>` | The `--output-dir` folder | No |
 | `pharma-dbx deploy --dry-run`, `pharma-neo build --dry-run`, `pharma-infra ... --dry-run` | The terminal, or the file you redirect to | No |
 
 ## Check it worked

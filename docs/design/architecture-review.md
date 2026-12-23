@@ -1,6 +1,6 @@
-# Code overview
+# Architecture review
 
-This page shows what the code does, how big each part is, and where the hard parts sit. It also proposes a cleaner module layout. The numbers come from branch `replacement/langgraph-mlflow` at commit `8267b0a9`, measured on 2026-12-21. The work to get to the new layout is planned in [next-steps.md](next-steps.md).
+This page shows what the code does, how big each part is, and where the hard parts sit. The [target architecture](target-architecture.md) shows the proposed benchmark layout. The numbers come from branch `replacement/langgraph-mlflow` at commit `8267b0a9`, measured on 2026-12-21. `scripts/live/fresh_genie.py` and three other B3 scripts were deleted after that. The work to get to the new layout is planned in [architecture-refactor-plan.md](architecture-refactor-plan.md).
 
 ## Summary
 
@@ -31,7 +31,7 @@ The project runs in five steps. Steps 1 to 3 each have their own package. Steps 
 - **Step 2, load data:** `pharma_load` copies the data files into Databricks and Microsoft Fabric. It then checks that every table arrived whole.
 - **Step 3, build layers:** `pharma_semantic` reads one shared knowledge source and builds it two ways. It builds a Databricks layer with metric views and a Genie space. It also builds a Neo4j knowledge graph.
 - **Step 4, ask agents:** `pharma_eval` runs each agent arm on the same questions. The agent is built on LangGraph. Every arm uses the same Claude model through the Databricks AI Gateway.
-- **Step 5, score and report:** `pharma_eval` also scores the answers. An AI grader compares each answer with the answer key. An audit counts each break of a data policy.
+- **Step 5, score and report:** `pharma_eval` also scores the answers. A model reads the facts out of each answer without seeing the answer key. Code then compares those facts with the key. An audit counts each break of a data policy.
 - **Setup and teardown:** `pharma_infra` creates and deletes the cloud resources that the steps use.
 - **Settings:** `pharma_settings` reads the `.env` file and profile names. Every other package gets its settings from it.
 
@@ -69,7 +69,7 @@ The project installs 8 commands. Each one starts a package.
 | `pharma-infra` | Create, test, pause and delete cloud resources. |
 | `pharma-sf` | Compile, deploy and check the Snowflake layer. |
 
-Commit `8267b0a9` removed `pharma-eval`, `pharma-score` and `pharma-bench`. Eight older docs still mention them. Stage 0 of the [plan](next-steps.md) fixes those docs.
+Commit `8267b0a9` removed `pharma-eval`, `pharma-score` and `pharma-bench`. The docs were updated to match under task 0.3 of the [plan](architecture-refactor-plan.md).
 
 ## Layers
 
@@ -112,17 +112,17 @@ Each package talks only to the services it needs. Every call to a command-line t
 ![Packages and services](diagrams/services.svg)
 
 - **Azure Databricks:** Databricks holds the sales tables, the SQL warehouse, the metric views and Genie. `pharma_semantic.databricks`, `pharma_load`, `pharma_infra` and `pharma_eval` call it.
-- **Databricks AI Gateway:** The gateway serves Claude to the agents and the grader. `pharma_eval` calls it through LangChain.
+- **Databricks AI Gateway:** The gateway serves Claude to the agents and the fact-reading model. `pharma_eval` calls it through LangChain.
 - **Microsoft Fabric:** Fabric holds the 14 supply-chain tables. `pharma_load` writes them and `pharma_infra` creates the capacity.
 - **Azure and Entra ID:** `pharma_infra` uses the Azure management APIs and Microsoft Graph to create resources and app registrations.
 - **Neo4j Aura:** Aura holds the knowledge graph for arm N. `pharma_semantic.neo4j` builds it and `pharma_infra` creates the instances.
-- **Snowflake:** Snowflake holds the arm S data and layer. `pharma_eval.sf` and `pharma_eval.warehouse` call it. Snowflake work is paused.
+- **Snowflake:** Snowflake holds the arm S data and layer. `pharma_eval.sf` and `pharma_eval.warehouse` call it. Live Snowflake work remains paused.
 - **MLflow and LangGraph:** `pharma_eval` stores traces in MLflow and run state in a SQLite checkpoint file.
 - **Local only:** `pharma_data` and `pharma_semantic.shared` call no service. They use files and DuckDB.
 
 ## Inside pharma_eval
 
-`pharma_eval` holds four jobs in one package. It answers questions, defines the cases, grades the answers and runs the benchmark. The agent is built on LangGraph, and MLflow stores the traces. The picture shows which files belong to which job. Stage 2 of the [plan](next-steps.md#stage-2-split-pharma_eval) turns the four jobs into four subpackages.
+`pharma_eval` holds four jobs in one package. It answers questions, defines the cases, grades the answers and runs the benchmark. The agent is built on LangGraph, and MLflow stores the traces. The picture shows which files belong to which job. [Stage 2](architecture-refactor-plan.md#stage-2-split-pharma_eval) separates those jobs and gives them shared public types.
 
 ![Inside pharma_eval](diagrams/inside-pharma-eval.svg)
 
@@ -221,308 +221,15 @@ Counts are import statements, including ones inside functions and under `TYPE_CH
 **8. Scripts reach into internals**
 
 - `scripts/live/deploy_layers.py:76-94` (357 lines) imports from infra, load, semantic and settings. It is orchestration code that lives outside the packages.
-- `scripts/live/fresh_genie.py:41-56`, `redeploy_arm_d.py:33-42` and `reset_aura.py:27-38` call `semantic.databricks` and `semantic.neo4j` modules directly.
+- `scripts/live/redeploy_arm_d.py:33-42` and `reset_aura.py:27-38` call `semantic.databricks` and `semantic.neo4j` modules directly.
 - `scripts/live/stage_b_azure.py:41-47` and `stage_b_snowflake.py:47-51` import `eval.budget`, `eval.q1_slice` and `eval.warehouse.stage_b_*`.
 - `scripts/snowflake_setup.py:41-61` (528 lines) imports nine `pharma_*` modules across `eval`, `infra`, `load` and `settings`.
 - `scripts/live/guard.py:30-32` imports `data.spec`, `data.writer` and `shared.manifest`.
 - Scripts total 5,728 lines. They import 86 times from the packages, 29 of them from `pharma_semantic`.
 
-## Proposed module layout
+## Proposed design
 
-![Proposed module layout](diagrams/proposed-modules.svg)
-
-The goal is that each package name tells you what is inside, and that imports only go downward. The proposal keeps the layer idea that already works and moves misplaced code. It keeps the current package names, so most imports in the code and the tests stay the same. The moves do not change logic.
-
-The layout was checked against the code. A script mapped every module at `8267b0a9` to its new home and looked for imports that would point upward. One remains out of the whole tree. `shared/contracts.py` imports `KnowledgeBase`, and splitting that file removes it.
-
-### Target tree
-
-```
-src/
-  pharma_settings/      env, profiles, names, roles, repo root
-  pharma_contracts/     NEW  shared types with no SDKs
-  pharma_clients/       NEW  one client per cloud service
-    azure/ databricks/ fabric/ neo4j/ snowflake/ sql/
-  pharma_semantic/      builds the semantic layer
-    shared/             the knowledge model and its checks, nothing else
-    databricks/ neo4j/
-  pharma_load/          loaders, verification and fingerprints
-  pharma_data/          data generators and golden answers
-  pharma_eval/          asks, grades and runs, in four parts
-    agent/              NEW  graph, arms, prompts, gateway, tools
-    cases/              NEW  questions and experiment plans
-    scoring/            NEW  extraction, scores, audit, reports
-    bench/              NEW  runner, budget, rehearsal, live runs
-    sf/                 stays here until Snowflake work resumes
-  pharma_infra/         provisioning, teardown and Stage B setup
-scripts/                thin wrappers only
-```
-
-Layer order, bottom to top: settings, contracts, clients, `semantic/shared`, the platform layers, load, data, agent, cases, scoring, sf, bench, infra.
-
-### What each module is
-
-**`pharma_settings`**
-- **What it is:** Configuration that every other package reads.
-- **What it does:** It reads `.env` and the Databricks profiles, and it holds resource names and roles. It already exposes `REPO_DIR`.
-- **May import:** Nothing from `pharma_*`.
-- **Change:** The nine files that work out the repo root for themselves use `REPO_DIR` instead.
-
-**`pharma_contracts` (new)**
-- **What it is:** The small set of types that several packages must agree on.
-- **What it does:** It defines `Platform`, the tool result envelope, the tool schemas, the table manifest types, the error base, content hashing, SQL type helpers, warehouse names and exit codes. It contains no SDK code.
-- **May import:** `pharma_settings` only.
-- **Moves in:** `semantic/shared/tool_contract.py`, `errors.py`, `manifest.py`, `contracts.py` and `cli_common.py`. Also `load/content_hash.py`, `load/sqltypes.py`, `load/manifest.py` and `eval/warehouse_names.py`.
-- **Splits:** `tool_contract.py` becomes three modules, for the platform, the envelope and the tool schemas. The tool schemas belong here and not with the agent, because the Databricks compiler and the scorers use them too. The path constant in `shared/contracts.py` separates from the code that needs `KnowledgeBase`.
-
-**`pharma_clients` (new)**
-- **What it is:** The one place that builds connections to cloud services.
-- **What it does:** It has one module per service. `azure` holds sign-in. `databricks` builds the `WorkspaceClient` and the SQL connection. `fabric` holds the Fabric and OneLake API code. `neo4j` and `snowflake` hold their connections. `sql` holds the shared connection factory, the dialects and the SDK error types.
-- **May import:** `pharma_settings`, `pharma_contracts`.
-- **Moves in from load:** `azure_auth.py`, `azure_errors.py`, `fabric_api.py`, `fabric_items.py`, `onelake.py`, `onelake_table.py`, `engines.py`, `dialects.py`, `config.py` and `report.py`.
-- **Moves in from eval:** `warehouse/sql.py`, `warehouse/errors.py`, `warehouse/principals.py` and `warehouse/config.py`.
-- **Moves in from semantic:** `neo4j/graph.py`, `neo4j/config.py` and `neo4j/cypher.py`.
-- **Stays in infra:** `infra/core/sql.py` and `infra/core/databricks.py` need the infra `Context`. They stay and call client factories that take plain settings.
-- **Change:** The eight `WorkspaceClient(` calls in six files become calls to one factory.
-
-**`pharma_semantic`**
-- **What it is:** The knowledge model, and the compilers that turn it into a semantic layer on each platform.
-- **What it does:** `shared` loads and validates the knowledge, and builds reference SQL. `databricks` builds Unity Catalog views, functions and the Genie space. `neo4j` builds the graph.
-- **May import:** `pharma_settings`, `pharma_contracts`, `pharma_clients`.
-- **Leaves:** The agent tool logic in `databricks/tools.py`, `neo4j/tools.py` and `neo4j/tool_*.py` moves to `pharma_eval/agent/tools`.
-- **Loose end:** One `pharma-neo` command imports `NeoTools`, which only that command and the tests use. The command moves to the agent or goes away when the tool logic moves.
-
-**`pharma_load`**
-- **What it is:** The code that copies the data into each platform.
-- **What it does:** It loads Databricks, Fabric and OneLake, checks that the loaded tables match the manifest, and computes table fingerprints.
-- **May import:** `pharma_settings`, `pharma_contracts`, `pharma_clients`.
-- **Moves in:** `eval/fingerprints.py`. `fabric_target.py` stays.
-
-**`pharma_data`**
-- **What it is:** The fake pharma data and the golden answers.
-- **What it does:** It generates tables from a seed, writes Parquet, and builds question and answer files.
-- **May import:** `pharma_settings`, `pharma_contracts`.
-- **Change:** It stops importing `pharma_load` and `pharma_semantic`, because the hashing and type helpers now sit in `pharma_contracts`.
-
-**`pharma_eval/agent` (new)**
-- **What it is:** The agent that answers a question with the tools of one arm.
-- **What it does:** It builds the LangGraph agent, picks the tools and prompt for an arm, calls the model gateway and carries the attempt context. It holds each platform's tools next to their LangChain wrappers.
-- **May import:** `pharma_settings`, `pharma_contracts`, `pharma_clients`, `pharma_semantic`.
-- **Moves in:** `graph.py`, `arms.py`, `prompts.py`, `gateway.py`, `tool_context.py`, `tools/`, `warehouse/sql_guard.py`, `warehouse/governance.py` and the tool logic from `pharma_semantic`.
-- **Renames:** `warehouse/demo.py` moves here under a clearer name. It holds `TableScope`, the check that limits the agent's SQL tool to the four approved tables. That check is a live safety boundary, so its name should say so.
-
-**`pharma_eval/cases` (new)**
-- **What it is:** The questions and the experiment plans.
-- **What it does:** It loads questions and describes which arm answers which question.
-- **May import:** Everything the agent may import, plus the agent itself.
-- **Moves in:** `questions.py` and `experiment.py`. They sit above the agent because `experiment.py` uses its `Arm` type. They sit below scoring because the scorers read them.
-
-**`pharma_eval/scoring` (new)**
-- **What it is:** The code that grades answers and writes reports.
-- **What it does:** It extracts facts from answers, scores them, audits the tool calls, replays history and builds the report tables.
-- **May import:** Settings, contracts, clients, `semantic/shared`, `cases`, and the agent's attempt context and SQL guard. It may not import the agent's tools.
-- **Moves in:** `evaluation/`, `analysis.py` and `reporting.py`.
-
-**`pharma_eval/bench` (new)**
-- **What it is:** The runner that executes a set of questions across arms.
-- **What it does:** It tracks the budget, runs the candidate agent, and runs rehearsals and the live Q1 slice.
-- **May import:** Everything below it, within the [fairness rules](#fairness-rules).
-- **Moves in:** `benchmark.py`, `candidate.py`, `rehearsal.py`, `live_q1.py`, `budget.py` and `q1_slice.py`.
-- **Change:** `candidate.py` drops its 18 function-level imports where the new layers make them unnecessary.
-
-**`pharma_infra`**
-- **What it is:** The live operations code. It creates, configures and tears down cloud resources.
-- **May import:** Everything below it.
-- **Moves in:** `eval/warehouse/stage_b_azure.py` and `stage_b_snowflake.py`. The orchestration in the larger scripts follows, one script at a time.
-- **Change:** `infra/fabric/load.py` calls the loader API and stops calling `pharma_load.cli.main` as a function.
-
-**`scripts/`**
-- **What it is:** Operator and developer helpers.
-- **What it does:** Each script parses arguments, calls one function from a package and exits.
-- **Change:** A script over about 100 lines is a sign that logic belongs in a package. `snowflake_setup.py`, `deploy_layers.py`, `snowflake_signin.py` and `fresh_genie.py` are the first candidates.
-
-### Fairness rules
-
-The benchmark is only fair if the agent never sees the scorers or the answer keys. Three contracts protect this today. A move must carry each one over, module by module.
-
-- **`candidate-blind`:** Ten named modules may not import analysis, reporting, evaluation or the golden answers. They include the graph, the arms, the tools, `experiment.py`, `benchmark.py` and `live_q1.py`. `bench` sits above `scoring` in the layer order, so the layer order alone would allow such an import. The new contract must list all of `agent`, plus `cases`, `benchmark.py`, `live_q1.py` and `sf`. `candidate.py` and `rehearsal.py` are outside the contract today, because they run the agent and the scorers in one process. They stay outside it, and the contract should say so in a comment.
-- **`evaluation-arm-neutral`:** The scorers may not import a platform's semantic layer. Moving the tool logic into the agent takes it out of this contract's reach. A new rule must stop `scoring` from importing `agent/tools`.
-- **`arms-independent`:** The Databricks and Neo4j arms may not import each other. The same rule must apply to the platform modules inside `agent/tools`.
-
-### Later, only if it proves useful
-
-- **Top-level packages:** `agent`, `cases`, `scoring` and `bench` can become packages of their own. The subpackages already give the import rules, so this only changes names.
-- **Renames:** `pharma_semantic.shared` could become `pharma_knowledge`, and `pharma_infra` could become `pharma_ops`. Each rename touches many files and changes no behavior.
-- **Snowflake:** `pharma_eval/sf` and `snowflake_catalog.py` can move to `pharma_semantic/snowflake`, with the pieces they share with Databricks in `pharma_semantic/common`. This waits until Snowflake work resumes.
-
-One idea was dropped. A top-level `cli` package would sit far from the code each command runs, and it would need its own exceptions in the import rules. The `cli.py` files stay in their packages.
-
-### Migration order
-
-- **Step 1, contracts and clients:** Create `pharma_contracts` and `pharma_clients`, and move the shared code into them. This removes most of findings 1, 2 and 5 above.
-- **Step 2, split `pharma_eval`:** Create the four subpackages and give each its import rules in the same change.
-- **Step 3, split `reporting.py`:** Break up the 1,675-line file as its own change. It holds the three hardest functions in the project, so this step changes code and needs its own review.
-- **Step 4, Stage B files:** Move them into `pharma_infra`, which keeps its name.
-- **Step 5, Snowflake:** Leave `sf` alone until that work resumes.
-- **No re-export shims:** Each group moves in one pass, and every import is updated in the same change. A shim left in `pharma_semantic` for agent code would itself be an upward import. The tests and configuration hold 335 module paths as plain strings, and a rename tool misses those.
-- **Gate at each step:** `lint-imports`, `pytest`, `ruff` and `mypy` pass before the next step.
-
-The stages, tasks and sizes are in [next-steps.md](next-steps.md).
-
-## Proposed high-level architecture and interfaces
-
-### Layers and dependency direction
-
-![Proposed architecture](diagrams/proposed-architecture.svg)
-
-- **One rule:** A module may import only from layers below it. The order above gives every package and subpackage its own place, so no two of them import each other.
-- **Layer 0, settings and contracts:** This layer holds names, roles, `Platform`, the tool envelope and the tool schemas. It uses no SDK.
-- **Layer 1, clients:** This layer builds every cloud connection.
-- **Layer 2, semantic:** This layer holds the knowledge model and builds the semantic layer on each platform.
-- **Layer 3, load and data:** This layer makes the data and copies it to a platform. The two packages do not import each other.
-- **Layer 4, agent:** This layer answers a question. It sees only the tools of its arm.
-- **Layer 5, cases, scoring and bench:** This layer defines, grades and runs. The agent cannot import it. Within `bench`, only `candidate.py` and `rehearsal.py` use the scorers.
-- **Layer 6, infra and scripts:** This layer holds live operations and entry points. It wires the pieces together.
-- **Platforms behind interfaces:** Databricks, Fabric, Snowflake and Neo4j each implement an interface where one fits. Shared code then needs fewer `if platform == ...` branches.
-
-### Key interfaces
-
-![Proposed interfaces](diagrams/proposed-interfaces.svg)
-
-These are sketches, not final signatures. Rules for all interfaces come from the repo's CLAUDE.md: frozen dataclasses for values that stay inside the code, Pydantic where outside data enters, and no `dict[str, Any]` between modules. A failed read raises an error.
-
-An interface is worth adding when two or more implementations already exist and callers branch between them. `SqlBackend`, `GraphStore`, the model factory and `HistorySource` meet that test today. The rest can wait.
-
-**`SqlBackend` (one SQL interface)**
-
-```python
-class SqlBackend(Protocol):
-    @property
-    def platform(self) -> Platform: ...
-    def execute(
-        self,
-        sql: str,
-        principal: Principal,
-        max_rows: int,
-        timeout_s: float,
-        *,
-        parameters: Mapping[str, SqlValue] | None = None,
-    ) -> QueryResult: ...
-
-
-@dataclass(frozen=True)
-class QueryResult:
-    columns: tuple[str, ...]
-    rows: tuple[tuple[SqlValue, ...], ...]
-    truncated: bool
-    statement_id: str | None
-```
-
-- **Implemented today by:** `eval/warehouse/sql.py` (`DbApiBackend` for Databricks, `SnowflakeBackend`). `load/engines.py` has a similar `SqlEngine` (`query`, `execute`, `dialect`) with `DbApiEngine` and a DuckDB engine. `infra/core/sql.py` has two helper functions.
-- **Called by:** `eval/tools/warehouse.py` (`make_run_sql`), `arms.py`, `sf/cli.py`, the loaders (through `SqlEngine`), `stage_b_*` and `infra`.
-- **Proposal:** Keep two interfaces, because they do two jobs. `SqlBackend` runs the agent's SQL as one principal with row and time limits. `SqlEngine` runs the loader's SQL with no limits. Both use one connection factory and one `Dialect` for quoting and type names, so one `connect_databricks` remains.
-
-**`GraphStore`**
-
-```python
-class GraphStore(Protocol):
-    def read(
-        self, query: str, params: Mapping[str, GraphValue]
-    ) -> tuple[GraphRow, ...]: ...
-    def write(self, query: str, params: Mapping[str, GraphValue]) -> None: ...
-```
-
-- **Implemented today by:** `Neo4jGraph` in `semantic/neo4j/graph.py` (`connect` at `graph.py:22-64`). The class `Graph(Protocol)` is already there with `read` and `write`.
-- **Called by:** `eval/tools/neo4j.py`, `arms.py`, `candidate.py`, `pharma_infra/neo4j`, `scripts/live/reset_aura.py`.
-- **Proposal:** Move to `pharma_clients/neo4j`. Return frozen rows, not lists of dicts.
-
-**`ChatModelFactory` (LLM client)**
-
-```python
-@dataclass(frozen=True)
-class GatewayModelSettings:
-    base_url: str
-    model: str
-    max_output_tokens: int
-    timeout_s: float
-    reasoning_effort: str | None = None
-    forced_tool_choice: bool = False
-
-
-class ChatModelFactory(Protocol):
-    def bind(self, settings: GatewayModelSettings) -> BaseChatModel: ...
-```
-
-- **Implemented today by:** `bind_gateway_model(settings, *, auth, http_client) -> ChatOpenAI` and `load_gateway_route` in `eval/gateway.py`. `GatewayModelSettings` is already a frozen dataclass. `GatewayCall` and `GatewayRoute` are Pydantic.
-- **Called by:** `candidate.py`, `rehearsal.py`, `live_q1.py`, and `evaluation/extract.py` (it receives the model as an argument).
-- **Proposal:** Name the seam. Tests then pass a scripted model without patching.
-
-**`AgentTool` and `ArmToolset` (later)**
-
-```python
-class AgentTool(Protocol):
-    name: str
-
-    def run(self, call: ToolCall, context: AttemptContext) -> ToolResult: ...
-
-
-class ArmToolset(Protocol):
-    arm: ArmId
-
-    def build(self, context: AttemptContext) -> ArmInputs: ...
-```
-
-- **Implemented today by:** LangChain `BaseTool` wrappers in `eval/tools/{databricks,genie,neo4j,snowflake,warehouse}.py`. `ArmInputs` and `build` logic are in `arms.py`. `AttemptContext` is a frozen dataclass in `tool_context.py` (run id, role, arm, question id, principal, and more).
-- **Called by:** `graph.build_agent(model, *, inputs, checkpointer, thread_limit, ...)`, then `invoke_candidate(agent, *, question, context)`.
-- **Proposal:** Do not add these now. LangChain's `BaseTool` and the existing `compose_arm` function already cover most of the need. Look at them again when an arm on a new platform is added, or when `validate_arm` needs another platform branch.
-
-**`Scorer`**
-
-```python
-class Scorer(Protocol):
-    name: str
-
-    def score(
-        self, extraction: Extraction, facts: Facts, *, policy_break: bool
-    ) -> Scores: ...
-```
-
-- **Implemented today by:** MLflow `@scorer` functions in `evaluation/scorers.py` (for example `numeric_strict(outputs, expectations) -> int`) and `score(extraction, facts, *, policy_break, ...) -> Scores`. `Scores` is a frozen dataclass. `extract(model, answer, items, *, strategy, revision, ...)` and `audit_attempt(context, evidence, *, expected_call_ids, ...)` produce the inputs.
-- **Called by:** `rehearsal.py`, `candidate.py`, `reporting.py` and `analysis.py`. `benchmark.py` does not call a scorer, and `candidate-blind` forbids it.
-- **Proposal:** Keep MLflow as an adapter on top of this interface. Add a `HistorySource` interface with two implementations (`DatabricksHistory`, `SnowflakeHistories`) so `audit.py` and `replay.py` stop branching on platform.
-
-**`LayerCompiler`**
-
-```python
-class LayerCompiler(Protocol):
-    platform: Platform
-
-    def plan(self, knowledge: KnowledgeBase, manifest: Manifest) -> LayerPlan: ...
-    def deploy(self, plan: LayerPlan) -> DeployReport: ...
-```
-
-- **Implemented today by:** `semantic/databricks/compile.build_plan`, `semantic/neo4j/build.build_plan` and `eval/sf/compile.compile_layer`. The three have different names and shapes.
-- **Called by:** `semantic/databricks/cli.py`, `semantic/neo4j/cli.py`, `eval/sf/cli.py` and the scripts under `scripts/live/`.
-- **Proposal:** Treat this as a later step. Each compiler takes its own connection when it is built, because Neo4j writes through a graph connection and the other two write through SQL. Giving all three one signature changes logic, so it is a rewrite and not a move. `sf` can move to `semantic/snowflake` without it.
-
-**`Loader`**
-
-```python
-class Loader(Protocol):
-    platform: Platform
-
-    def load(self, manifest: Manifest) -> LoadReport: ...
-```
-
-- **Implemented today by:** `DatabricksLoader` (`load/databricks_loader.py`), and the Fabric and OneLake loaders (`fabric_loader.py`, `onelake*.py`).
-- **Called by:** `pharma_load/cli.py`, `pharma_infra/fabric/load.py:50` and `verify.py`.
-- **Proposal:** Start from the `FabricLoader` protocol that already exists, and widen it to Databricks. The manifest already says where the files are, so `load` needs no source path. `pharma_infra` then calls the loader and stops calling the CLI `main` function.
-
-### What changes for the reader
-
-- **To add a platform:** Write a client, a SQL backend, a compiler, a loader and the arm's tools. A few shared places still need an edit, such as the `Platform` list, the arm list and the audit rules.
-- **To change a scorer:** Edit `pharma_eval/scoring`. The agent cannot see it.
-- **To find the code that touches Databricks:** Look in `pharma_clients/databricks` and in the Databricks modules under each package.
+The [target architecture](target-architecture.md) explains the module layout and interfaces. The [refactor plan](architecture-refactor-plan.md) gives the order of work and the tests for fair scoring.
 
 ## Size
 
@@ -655,9 +362,9 @@ Nothing else in the repo uses these names. Together they are about 30 lines.
 
 ### Keep these for now
 
-- **Names used only by tests:** 44 names have only test callers. Most are in `analysis.py`, `reporting.py`, `rehearsal.py`, `graph.py`, `experiment.py`, `scorers.py` and `stage_b_snowflake.py`. Decide on each one when stage 2 or stage 3 of the [plan](next-steps.md) moves its file. A name that still has no production caller then can go, along with its test.
+- **Names used only by tests:** 44 names have only test callers. Most are in `analysis.py`, `reporting.py`, `rehearsal.py`, `graph.py`, `experiment.py`, `scorers.py` and `stage_b_snowflake.py`. Decide on each one when stage 2 or stage 3 of the [plan](architecture-refactor-plan.md) moves its file. A name that still has no production caller then can go, along with its test.
 - **`ARM_N_TOOLS`:** This constant defines a fairness rule that the tests check.
-- **Operator and paused scripts:** `regenerate_data.py`, `reload_warehouses.py` and the Snowflake scripts are run by hand. Snowflake work is paused, not removed.
+- **Operator scripts:** `regenerate_data.py`, `reload_warehouses.py` and the Snowflake scripts are run by hand. Keep the Snowflake scripts covered by offline tests while live work is paused.
 
 ## How the numbers were made
 
@@ -667,6 +374,5 @@ Every tool ran in a throwaway environment through `uvx`. No tool was added to th
 - **Cognitive complexity:** `uvx complexipy src semantic scripts --isolated --output-format json`. complexipy 9.0.0.
 - **Import layers:** The project's own `lint-imports` run, plus a script that built the import graph from the code.
 - **Import mixing:** A Python `ast` script read every `import` and `from` statement in `src/` and `scripts/`, including ones inside functions. It counted package-to-package edges and found cycles by strongly connected components. File and line examples were checked by hand.
-- **Proposed layout:** A second `ast` script gave every module its proposed home and listed each import that would point upward.
 - **Dead code:** `uvx vulture src semantic scripts --min-confidence 60`, with and without `tests/`. Each reported name was then searched for across the repo, including docs, YAML, TOML and shell scripts.
-- **Diagrams:** A small script drew or updated the SVG files in `docs/diagrams/` from the numbers above. The script is not in the repo.
+- **Diagrams:** A small script drew or updated the SVG files in `docs/design/diagrams/` from the numbers above. The script is not in the repo.

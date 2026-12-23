@@ -21,8 +21,9 @@ A run waits for it and exits 124 when the wait passes --lock-timeout. SIGTERM,
 as from the outer timeout, and SIGHUP end the running step's process group
 before the lock is released.
 
-A change to pyproject.toml, uv.lock or tests/conftest.py can affect every test.
-Then it prints "full suite needed: run in CI", runs nothing and exits 3.
+For pyproject.toml changes, run Ruff, import checks and affected tests, then
+exit 3 to require full CI if local checks passed. A change to uv.lock or
+tests/conftest.py goes directly to CI, even when pyproject.toml also changed.
 --list prints the changed files, the affected modules and the selected tests,
 and exits 0 without running anything.
 
@@ -375,7 +376,8 @@ def steps(selection: Selection) -> list[dev_steps.Step]:
     suite. lint-imports takes no file arguments: it always reads the whole graph."""
     lint = selection.lint_files
     plan = []
-    if lint:
+    config_changed = "pyproject.toml" in selection.triggers
+    if lint or config_changed:
         plan.append(
             dev_steps.Step(
                 "ruff check",
@@ -390,7 +392,7 @@ def steps(selection: Selection) -> list[dev_steps.Step]:
                 RUFF_TIMEOUT,
             )
         )
-    if _src_python_changed(selection):
+    if config_changed or _src_python_changed(selection):
         plan.append(
             dev_steps.Step(
                 "lint-imports", ("uv", "run", "lint-imports"), LINT_IMPORTS_TIMEOUT
@@ -536,7 +538,7 @@ def main(
                 print(_full_suite_line(selection.triggers))
             return 0
         triggers = tuple(sorted(frozenset(changed) & FULL_SUITE_TRIGGERS))
-        if triggers:
+        if triggers and triggers != ("pyproject.toml",):
             print(_full_suite_line(triggers))
             return FULL_SUITE_CODE
         selection = select(root, changed)
@@ -561,6 +563,9 @@ def main(
         log_dir = scratch_dir(os.environ) / "dev-changed-checks"
         code: int = dev_steps.run_steps(plan, log_dir, _deselected_is_ok(runner))
     print("changed_checks: passed" if code == 0 else f"changed_checks: exit {code}")
+    if not code and selection.triggers:
+        print(_full_suite_line(selection.triggers))
+        code = FULL_SUITE_CODE
     return code
 
 
