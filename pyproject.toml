@@ -32,7 +32,7 @@ dependencies = [
     # Snowflake checks its PyArrow compatibility at import time when pandas is installed.
     "pyarrow; python_version < '3.14'",
     "pyarrow<24; python_version >= '3.14'",
-    "pydantic>=2.14",
+    "pydantic>=2.14.4",
     "python-dotenv>=1.2.4",
     "pyyaml",
     "requests>=2.34.2",
@@ -356,6 +356,13 @@ forbidden_modules = [
     "pharma_load",
     "pharma_semantic",
 ]
+
+[[tool.importlinter.contracts]]
+id = "ci-probe"
+name = "CI probe: pharma_load does not import pharma_eval"
+type = "forbidden"
+source_modules = ["pharma_load"]
+forbidden_modules = ["pharma_eval"]
 
 [[tool.importlinter.contracts]]
 id = "arms-independent"

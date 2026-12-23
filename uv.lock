@@ -3696,7 +3696,7 @@ requires-dist = [
     { name = "numpy" },
     { name = "pyarrow", marker = "python_full_version < '3.14'" },
     { name = "pyarrow", marker = "python_full_version >= '3.14'", specifier = "<24" },
-    { name = "pydantic", specifier = ">=2.14" },
+    { name = "pydantic", specifier = ">=2.14.4" },
     { name = "python-dotenv", specifier = ">=1.2.4" },
     { name = "pyyaml" },
     { name = "requests", specifier = ">=2.34.2" },
