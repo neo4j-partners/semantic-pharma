@@ -43,7 +43,7 @@ Task IDs stay stable for existing references. The stage headings give the order 
 | [2A. Run selected arms offline](#2a-run-selected-arms-offline) | One command takes W, K or both through scoring and replay. A new test arm runs alone. | 2 S, 6 M | 0% | Benchmark interfaces ready in 2.0 | Pending |
 | [2B. Add the D, N and G arms](#2b-add-the-d-n-and-g-arms) | Each arm runs alone or beside the others with today's checks | 5 M | 0% | 2A passes | Pending |
 | [2C. Connect both platforms](#2c-connect-both-platforms) | Databricks and Snowflake pass the same offline tests | 1 S, 3 M | 0% | 2B and 1.3a | Pending |
-| [3. Knowledge and deployment](#stage-3-knowledge-and-deployment) | Independent builds and verified releases for each selected target | 18 M | 0% | 2B and the relevant interfaces. Can overlap 2C. | Pending |
+| [3. Knowledge and deployment](#stage-3-knowledge-and-deployment) | Independent builds and verified releases for each selected target | 19 M | 0% | 2B and the relevant interfaces. Can overlap 2C. | Pending |
 | [4. Live execution](#stage-4-live-execution) | Readiness, recovery and cost checks pass in simulation. The plan has no paid run. | 4 M | 0% | Selected client and release available for integration | Pending |
 | [5. Cleanup](#stage-5-cleanup) | Installed commands work and reports match the baseline | 1 XS, 3 S, 11 M | 0% | Replacement passes offline for the affected path | Pending |
 
@@ -286,17 +286,18 @@ The freeze and verify steps agree on these values. No earlier slice was availabl
 | Task | T-shirt size | % complete | Depends on | Implementation | Acceptance test |
 | --- | --- | ---: | --- | --- | --- |
 | D1 | M | 0% | 1.7 | Resolve targets from a request or benchmark preview. Combine shared prerequisites and show why each step is needed. Check each plan's schema and step types in `pharma_infra/deploy/base.py`, as [6.1](#releases-and-dataset-identity) describes. | W/N prepares a warehouse once and adds the graph. Choosing a supply question follows the correct data path. Preview makes zero service calls. A plan with an unknown kind or field fails offline, before any step runs. |
-| D2-1 | M | 0% | D1, applicable [ownership checks](#protect-shared-resources) and that adapter's [script prerequisites](#deployment-scripts-and-stage-b) | Put the Databricks adapter in `pharma_infra/deploy/targets/`. Call typed loaders and compilers. Include 4.3. Check ownership before each update or delete, including teardown. | Missing or mismatched ownership stops writes. Databricks restores governance after reload. |
-| D2-2 | M | 0% | Same as D2-1 | Add the Fabric adapter under the same rules. Include 4.2. | Missing or mismatched ownership stops writes. Fabric verifies the SQL endpoint and federation. |
-| D2-3 | M | 0% | Same as D2-1 | Add the Neo4j adapter under the same rules. | Missing or mismatched ownership stops writes. Neo4j verifies the database ID before graph replacement. |
-| D2-4 | M | 0% | Same as D2-1 | Add the Snowflake adapter under the same rules. Include 4.4. | Missing or mismatched ownership stops writes. Snowflake uses its frozen catalog and loaded supply copy. |
+| D2-1 | M | 0% | D1, applicable [ownership checks](#protect-shared-resources) and that adapter's [script prerequisites](#deployment-scripts-and-stage-b) | Move the code that applies the Databricks deploy plan into `pharma_infra/deploy/targets/`, as described below this table. | The `pharma-dbx` command behaves as before. The semantic package no longer applies a deploy plan. |
+| D2-5 | M | 0% | D2-1 | Build the Databricks adapter on the moved code. Call typed loaders and compilers. Include 4.3. Check ownership before each update or delete, including teardown. | Missing or mismatched ownership stops writes. Databricks restores governance after reload. |
+| D2-2 | M | 0% | Same as D2-1 | Add the Fabric adapter under the same rules as D2-5. Include 4.2. | Missing or mismatched ownership stops writes. Fabric verifies the SQL endpoint and federation. |
+| D2-3 | M | 0% | Same as D2-1 | Add the Neo4j adapter under the same rules as D2-5. | Missing or mismatched ownership stops writes. Neo4j verifies the database ID before graph replacement. |
+| D2-4 | M | 0% | Same as D2-1 | Add the Snowflake adapter under the same rules as D2-5. Include 4.4. | Missing or mismatched ownership stops writes. Snowflake uses its frozen catalog and loaded supply copy. |
 | D3-1 | M | 0% | K1 and 1.3a | Move catalog mapping and compilation from `pharma_eval/sf` to `pharma_semantic/snowflake`. Move the Snowflake logic out of [shared/native.py](../../src/pharma_semantic/shared/native.py). Move fingerprints to `pharma_load`. Keep native SQL and naming maps explicit. | Build the output offline without importing another compiler. Compare recorded plans and snapshot hashes. Flag conflicting definitions. A Snowflake-only name change leaves D and N unchanged. Preserve existing `pharma-sf` behavior through its entry point. |
 | D3-2 | M | 0% | D3-1, D2-4 and 1.3c | Move the remaining connections from `pharma_eval/sf` to `pharma_clients/snowflake` and the deployment checks to the target adapter. | Preserve existing `pharma-sf` behavior through its entry point. |
-| D4-1 | M | 0% | The D2 part, K4 and applicable ownership checks for this target | Apply the reviewed plan in dependency order. Read back each result. Enforce [6.2](#releases-and-dataset-identity). | Simulate a lost reply after a write. Block dependents until the state is checked again. A failed graph leaves the warehouse usable. A frozen resource requires the replace option and an authorized principal. |
+| D4-1 | M | 0% | The D2 parts, K4 and applicable ownership checks for this target. Snowflake also needs D3-2. | Apply the reviewed plan in dependency order. Read back each result. Enforce [6.2](#releases-and-dataset-identity). | Simulate a lost reply after a write. Block dependents until the state is checked again. A failed graph leaves the warehouse usable. A frozen resource requires the replace option and an authorized principal. |
 | D4-2 | M | 0% | D4-1 | Publish verified artifacts in an immutable private release. | Withhold evidence for any artifact whose state is unknown. Retrieve a release by digest and reject an altered record. |
 | D5 | M | 0% | D4 for each required target and its selected client | Pin release IDs, digests and selected artifacts. Check compatible data, environment and knowledge versions across targets. Add [6.3](#releases-and-dataset-identity) to the current read-only checks. Repeat them on resume. | Reject mixed versions, a removed mask, unreadable permissions or a stale required artifact before dispatch. A W run ignores graph outages. Replay uses saved evidence without deployment access. |
 
-**Move the Databricks deploy code with D2-1.** [deploy.py](../../src/pharma_semantic/databricks/deploy.py) and [deploy_live.py](../../src/pharma_semantic/databricks/deploy_live.py) apply the deploy plan from inside the semantic package. Keep the code that writes the plan there. Move the code that applies it to `pharma_infra/deploy/targets/databricks.py`. The [validate](../../src/pharma_semantic/databricks/validate.py), [Genie export](../../src/pharma_semantic/databricks/genie_export.py) and [command](../../src/pharma_semantic/databricks/cli.py) modules import that code, so move their live parts in the same change. Preserve the `pharma-dbx` command through its entry point.
+**Move the Databricks deploy code in D2-1.** [deploy.py](../../src/pharma_semantic/databricks/deploy.py) and [deploy_live.py](../../src/pharma_semantic/databricks/deploy_live.py) apply the deploy plan from inside the semantic package. Keep the code that writes the plan there. Move the code that applies it to `pharma_infra/deploy/targets/databricks.py`. The [validate](../../src/pharma_semantic/databricks/validate.py), [Genie export](../../src/pharma_semantic/databricks/genie_export.py) and [command](../../src/pharma_semantic/databricks/cli.py) modules import that code, so move their live parts in the same change. Preserve the `pharma-dbx` command through its entry point.
 
 **Record progress separately.** Attach test results to each completed cell. These checks use recorded responses. Live rollout has its own approval. Track the K prompt digest in K4 alongside its tests. K needs no deployment adapter of its own.
 
@@ -377,7 +378,7 @@ The freeze and verify steps agree on these values. No earlier slice was availabl
 **Keep the original task IDs.** Mark a task complete with a link to a test or commit.
 
 - **Start resource protection early.** Finish the ownership checks for each resource before its adapter can modify it. Keep ranking changes between benchmark runs.
-- **Move setup one platform at a time.** Complete 2.14, 2.15 and the relevant part of 1.3e before that platform's 4.1. Build each script with its D2 adapter.
+- **Move setup one platform at a time.** Complete 2.14 and the relevant parts of 2.15 and 1.3e before that platform's 4.1. Build each script with its D2 adapter.
 
 ### Earlier work and remaining cleanup
 
@@ -396,14 +397,14 @@ The freeze and verify steps agree on these values. No earlier slice was availabl
 
 **Outcome:** `pharma_infra` holds all live setup and teardown code. Each script only parses arguments and makes one call.
 
-**Build 4.2, 4.3 and 4.4 as part of [D2](#one-deployment-pipeline).** Task 4.2 belongs to D2-2, 4.3 to D2-1 and 4.4 to D2-4. The notes below are requirements for those tasks. Task 4.1 stays separate, because it moves code before the adapters use it.
+**Build 4.2, 4.3 and 4.4 as part of [D2](#one-deployment-pipeline).** Task 4.2 belongs to D2-2, 4.3 to D2-5 and 4.4 to D2-4. The notes below are requirements for those tasks. Task 4.1 stays separate, because it moves code before the adapters use it.
 
 | Task | What | T-shirt size | % complete | Status | Depends on |
 |---|---|---|---:|---|---|
 | 4.1-1 | Move the Azure Stage B setup into `pharma_infra` | M | 0% | Pending | 2.14, 2.15-2 and 1.3e-1 |
 | 4.1-2 | Move the Snowflake Stage B setup into `pharma_infra` | M | 0% | Pending | 2.14, 2.15-3 and 1.3e-2 |
 | 4.2 | Call the loader through its API | S | 0% | Pending, part of D2-2 | 1.3e-1 |
-| 4.3 | Thin out the Databricks scripts | M | 0% | Pending, part of D2-1 | 4.1-1 and applicable ownership checks |
+| 4.3 | Thin out the Databricks scripts | M | 0% | Pending, part of D2-5 | 4.1-1 and applicable ownership checks |
 | 4.4 | Thin out the Snowflake scripts using recordings | M | 0% | Pending, part of D2-4 | 4.1-2 and D3-1 |
 
 - **4.1 Stage B:** Two setup files leave the agent's SQL package. Nine files refer to them.
