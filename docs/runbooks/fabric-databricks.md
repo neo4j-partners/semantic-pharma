@@ -84,7 +84,7 @@ ABAC is not needed, because arm D uses the direct masks and row filters.
 - **Dry run:** Every `pharma-infra` command and `pharma-dbx deploy` take `--dry-run`. A dry run prints each command with a `+` prefix and runs nothing.
 - **Confirmation:** A command asks before it creates cost or deletes anything. `--yes` or `-y` answers for you. An agent or a script without a terminal must pass `--yes`.
 - **Safe to repeat:** Each create step checks first whether the object exists. Run a step again after a partial failure.
-- **Ownership check:** `databricks catalogs`, `databricks federation` and `teardown` change or delete an existing Unity Catalog object only when its comment holds this deployment's marker. [Mark an existing object](#mark-an-existing-object) shows the marker and how to add it.
+- **Ownership check:** `databricks catalogs`, `databricks federation`, `databricks grants` and `teardown` change or delete an existing Unity Catalog object only when its comment holds this deployment's marker. `pharma-dbx deploy` applies the same rule to each domain and Genie space it selects, and `databricks grants` applies it to the Genie space. Domains and Genie spaces hold the marker in their description. [Mark an existing object](#mark-an-existing-object) shows the marker and how to add it.
 - **Exit codes:** `pharma-infra` and `pharma-dbx` exit 0 on success and 1 when a check or a cloud call fails. They exit 2 when a setting, a config file or an input is missing or malformed.
 - **Flag order:** Put the flags after the command, for example `uv run pharma-infra fabric capacity resume --dry-run`.
 - **Help:** Add `-h` to any command to see its settings and its cost.
@@ -362,10 +362,13 @@ The Pages API is gated at the account level, so a full deploy stops at the first
 - **Build first:** Stop if `--only build` fails, and do not run `--only metadata`. The metadata phase sets masks and row filters that call functions from the build phase.
 - **Genie space id:** Leave `PHARMA_GENIE_SPACE_ID` empty on the first deploy. Deploy then updates the one space with the same title and parent path, or creates one, and prints `Store PHARMA_GENIE_SPACE_ID=<id>`. Copy that id into `.env`. Later deploys pin that space. Arm D does not start without it.
 - **Governance:** The default `--governance direct` applies direct masks and row filters. `--governance abac` instead creates the governed tag `pharma_governance` and runs `CREATE POLICY ... MATCH COLUMNS has_tag_value('pharma_governance', ...)`. Apply only one variant to a workspace, because a direct mask and an ABAC mask on the same column conflict.
-- **Ownership check:** Before the first step, deploy reads the domains and the Genie space it would update. It stops with no change if one lacks this deployment's marker. Set `PHARMA_DEPLOYMENT_ID` first, and add the marker to the description of a space or domain that already exists. The same rule applies to a Genie redeploy with `scripts/live/redeploy_genie.py` or `scripts/live/redeploy_arm_d.py`. See [Mark an existing object](#mark-an-existing-object).
+- **Ownership check for one command:** Before its first step, `pharma-dbx deploy` reads the domains and the Genie space that this one command selects. It stops with no change if one lacks this deployment's marker. `--only build` and `--only metadata` select neither, so they check no owner. Set `PHARMA_DEPLOYMENT_ID` first, and add the marker to the description of a space or domain that already exists. See [Mark an existing object](#mark-an-existing-object).
+- **Ownership check for a whole run:** `scripts/live/deploy_layers.py` and `scripts/live/redeploy_arm_d.py --live` run several deploy commands. Each script first checks the three catalogs, the domains and any Genie space that its run would change. If a check fails, the script names each object with the reason and stops with no change. The check needs `FABRIC_LAKEHOUSE_ID` once `supply_demo` exists. Tag policies hold no marker, so no command checks them. `scripts/live/redeploy_genie.py` runs one deploy command and needs no extra check.
 - **Stop on error:** Deploy stops at the first failed step and names its index and section. Fix the cause and run it again. Deploy is safe to repeat.
 
 **Cost:** The deploy uses warehouse minutes.
+
+**Before you type these commands:** Check that the three catalogs, the domains and the Genie space hold this deployment's marker if they already exist. The first two commands check no owner, so a refusal at `domains` or `genie` comes after they have changed the workspace. The scripts above check everything first.
 
 ```bash
 P=data/semantic/databricks/deploy_plan.json
@@ -394,7 +397,7 @@ uv run pharma-infra databricks grants
 uv run pharma-dbx snapshot --dir data/semantic/databricks
 ```
 
-The script `scripts/live/redeploy_arm_d.py` runs steps 17 to 19 in one run. Without `--live` it compiles, validates and prints the dry run, then stops. With `--live` it goes on with build, metadata, domains, genie, grants and the snapshot, and stops at the first step that fails. It runs the guard checks of `deploy_layers.py --databricks-only` first, so it needs the live env file. The validate step uses warehouse minutes, so a plain run is not offline.
+The script `scripts/live/redeploy_arm_d.py` runs steps 17 to 19 in one run. Without `--live` it compiles, validates and prints the dry run, then stops. With `--live` it checks the owners right after the compile. It then validates, prints the dry run and goes on with build, metadata, domains, genie, grants and the snapshot. It stops at the first step that fails. It runs the guard checks of `deploy_layers.py --databricks-only` first, so it needs the live env file. The validate step uses warehouse minutes, so a plain run is not offline.
 
 ```bash
 uv run python scripts/live/redeploy_arm_d.py

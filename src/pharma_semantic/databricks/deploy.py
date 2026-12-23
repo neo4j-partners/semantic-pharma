@@ -202,6 +202,51 @@ def live_deployment_id(steps: list[tuple[int, dict[str, Any]]]) -> str | None:
     return own_id
 
 
+@dataclass(frozen=True)
+class OwnerRefusal:
+    """A domain or a Genie space that a deploy may not write, and why."""
+
+    step: int
+    section: str
+    what: str
+    error: DeployError | OSError
+
+    @property
+    def public_text(self) -> str:
+        """The refusal without the platform's own error text, which can name a
+        host. A failed read gives only the type of its error, and every SDK
+        error is an ``OSError``."""
+        for error in (self.error, self.error.__cause__):
+            if isinstance(error, OSError):
+                return f"{self.what} could not be read ({type(error).__name__})."
+        return str(self.error)
+
+
+def owner_refusals(
+    steps: list[tuple[int, dict[str, Any]]],
+    client: LiveClient,
+    variables: dict[str, str],
+) -> list[OwnerRefusal]:
+    """Every selected domain, and the Genie space, that is not this deployment's
+    or cannot be read. An object that does not exist is no refusal."""
+    refusals = []
+    for index, raw in steps:
+        if raw["kind"] == "sql" or not has_owner(raw["section"], raw["path"]):
+            continue
+        item = substitute(raw, variables)
+        section, body = item["section"], item["body"]
+        try:
+            client.check_target(section, body)
+        except (DeployError, OSError) as exc:
+            what = (
+                f"domain {body.get('domain_id')}"
+                if section == "domains"
+                else f"Genie space titled {body['title']!r}"
+            )
+            refusals.append(OwnerRefusal(index, section, what, exc))
+    return refusals
+
+
 def check_owners(
     steps: list[tuple[int, dict[str, Any]]],
     client: LiveClient,
@@ -209,15 +254,10 @@ def check_owners(
 ) -> None:
     """Fail before the first step when a selected domain or the Genie space is not
     this deployment's, or cannot be read. The error lists every such object."""
-    problems = []
-    for index, raw in steps:
-        if raw["kind"] == "sql" or not has_owner(raw["section"], raw["path"]):
-            continue
-        item = substitute(raw, variables)
-        try:
-            client.check_target(item["section"], item["body"])
-        except DeployError as exc:
-            problems.append(f"step {index} [{item['section']}]: {exc}")
+    problems = [
+        f"step {refusal.step} [{refusal.section}]: {refusal.error}"
+        for refusal in owner_refusals(steps, client, variables)
+    ]
     if problems:
         raise DeployError("\n".join([*problems, "Nothing was changed."]))
 

@@ -148,6 +148,7 @@ def test_guard_refusals_and_a_failed_deploy_stop_before_the_key_check(  # noqa: 
     monkeypatch.setattr(script.guard, "require_ready", _check(calls, "guard", refused))
     monkeypatch.setattr(script.guard, "require_data", _check(calls, "data", refused))
     monkeypatch.setattr(script.Context, "create", create)
+    monkeypatch.setattr(script, "check_deploy_owners", lambda ctx, calls: None)
     monkeypatch.setattr(script.cli, "main", deploy)
     monkeypatch.setattr(script, "key_check", key_check)
     with pytest.raises(SystemExit) as stop:
@@ -377,7 +378,8 @@ def test_key_check_fails_when_it_checks_no_question(
 BENCH_ENV = _ENV | {"PHARMA_DBX_SEMANTIC_CATALOG": "pharma_semantic_b2"}
 # The live env file names no catalog, so the bench catalogs are the defaults.
 LIVE_ENV = {k: v for k, v in _ENV.items() if "CATALOG" not in k}
-READY, LINES = ["guard", "data"], ["checks passed", "deploy build: ok"]
+READY = ["guard", "data"]
+LINES = ["checks passed", "owners: ok", "deploy build: ok"]
 DEPLOYED = [*READY, "settings", *["deploy"] * 3]
 DONE = [*LINES, "deploy metadata: ok", "deploy domains: ok"]
 
@@ -458,6 +460,7 @@ def test_databricks_only_deploys_three_sections_then_grants(
     monkeypatch.setattr(script.guard, "require_ready", lambda: calls.append("guard"))
     monkeypatch.setattr(script.guard, "require_data", fake.data)
     monkeypatch.setattr(script.Context, "create", fake.create)
+    monkeypatch.setattr(script, "check_deploy_owners", lambda ctx, calls: None)
     monkeypatch.setattr(script.cli, "main", fake.deploy)
     monkeypatch.setattr(script.grants, "run", fake.grant)
     monkeypatch.setattr(script, "key_check", lambda ctx: calls.append("key check"))

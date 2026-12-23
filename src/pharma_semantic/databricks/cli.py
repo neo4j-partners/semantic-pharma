@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -204,6 +205,42 @@ def _selection(args: argparse.Namespace) -> dict[str, Any]:
     return {k: getattr(args, k) for k in ("governance", "only", "section", "step")}
 
 
+def _live_client(
+    args: argparse.Namespace,
+    plan: dict[str, Any],
+    steps: list[tuple[int, dict[str, Any]]],
+    variables: dict[str, str],
+) -> deploy.LiveClient:
+    """The client that runs ``steps``, after the checks that need no call."""
+    deploy.check_live(steps, variables)
+    own_id = deploy.live_deployment_id(steps)
+    default_names = DEFAULT_NAMES.compiled_settings()
+    return deploy.LiveClient(
+        deploy.workspace_client(args.profile),
+        variables,
+        strict_genie_target=plan.get("resource_names", default_names) != default_names,
+        deployment_id=own_id,
+    )
+
+
+def owner_refusals(calls: Sequence[Sequence[str]]) -> list[deploy.OwnerRefusal]:
+    """The owner check of several live ``deploy`` calls, before the first one runs.
+
+    ``calls`` holds the arguments of each call, as ``main`` takes them. It only
+    reads. A call that could not start raises here.
+    """
+    load_settings("pharma-dbx")
+    refusals = []
+    for call in calls:
+        args = _parser().parse_args(call)
+        plan, _ = _target_plan(args)
+        variables = _deployment_vars(args.var)
+        steps = deploy.select_steps(plan, **_selection(args))
+        client = _live_client(args, plan, steps, variables)
+        refusals += deploy.owner_refusals(steps, client, variables)
+    return refusals
+
+
 def _live_deploy(
     args: argparse.Namespace,
     plan: dict[str, Any],
@@ -226,23 +263,14 @@ def _live_deploy(
     if layer is not None:
         text = DeployRecord(layer_snapshot=layer).model_dump_json() + "\n"
     steps = deploy.select_steps(plan, **selection)
-    deploy.check_live(steps, variables)
-    own_id = deploy.live_deployment_id(steps)
-    workspace = deploy.workspace_client(args.profile)
-    default_names = DEFAULT_NAMES.compiled_settings()
-    client = deploy.LiveClient(
-        workspace,
-        variables,
-        strict_genie_target=plan.get("resource_names", default_names) != default_names,
-        deployment_id=own_id,
-    )
+    client = _live_client(args, plan, steps, variables)
     filters = "".join(
         f" {key}={selection[key]}"
         for key in ("section", "step")
         if selection[key] is not None
     )
     print(
-        f"deploy host={workspace.config.host} warehouse={client.warehouse_id} "
+        f"deploy host={client.workspace.config.host} warehouse={client.warehouse_id} "
         f"governance={args.governance} phase={args.only or 'all'}{filters} "
         f"steps={len(steps)}",
         flush=True,

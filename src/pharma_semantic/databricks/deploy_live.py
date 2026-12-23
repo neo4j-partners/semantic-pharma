@@ -73,6 +73,10 @@ class DeployConfigError(DeployError, ConfigError):
     """The deploy cannot start: a variable or the client config is missing."""
 
 
+class ClientConfigError(DeployConfigError):
+    """The SDK client cannot be set up. The text holds the SDK's own message."""
+
+
 def _sdk_message(action: str, exc: DatabricksError) -> str:
     code = f" [{exc.error_code}]" if exc.error_code else ""
     return f"{action} failed: {type(exc).__name__}{code}: {exc}"
@@ -536,6 +540,6 @@ def workspace_client(profile: str | None) -> WorkspaceClient:
     try:
         return WorkspaceClient(profile=profile)
     except ValueError as exc:
-        raise DeployConfigError(
+        raise ClientConfigError(
             f"cannot configure the Databricks client: {exc}"
         ) from exc

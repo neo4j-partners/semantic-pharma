@@ -54,6 +54,7 @@ class Fake:
         self.env = ENV if env is None else env
         self.calls: list[str] = []
         self.argv: list[list[str]] = []
+        self.owner_calls: list[list[str]] = []
         self.space_warehouse = "wh-bench"
 
     def guard(self) -> None:
@@ -66,6 +67,9 @@ class Fake:
         if self.fail == "checks":
             sys.exit("deploy refused")
         return Context(env=dict(self.env), make_workspace=self.sign_in)
+
+    def owners(self, ctx: Context, calls: list[list[str]]) -> None:
+        self.owner_calls = calls
 
     def sign_in(self, env: object) -> SimpleNamespace:
         self.calls.append("sign in")
@@ -101,6 +105,7 @@ def fake(monkeypatch: pytest.MonkeyPatch, script: ModuleType) -> Fake:
 def _wire(monkeypatch: pytest.MonkeyPatch, script: ModuleType, fake: Fake) -> Fake:
     monkeypatch.setattr(script.guard, "require_ready", fake.guard)
     monkeypatch.setattr(script.deploy_layers, "live_context", fake.checks)
+    monkeypatch.setattr(script.deploy_layers, "check_deploy_owners", fake.owners)
     monkeypatch.setattr(script.cli, "main", fake.dbx)
     monkeypatch.setattr(script.grants, "run", fake.grant)
     return fake
@@ -111,6 +116,7 @@ def test_a_plain_run_stops_after_the_dry_run(
 ) -> None:
     script.main([])
     assert fake.calls == BEFORE_LIVE
+    assert fake.owner_calls == []
     assert capsys.readouterr().out.splitlines() == [
         "checks passed",
         "compile: ok",
@@ -183,6 +189,7 @@ def test_validate_dry_run_and_every_deploy_use_the_compiled_plan(
         script.guard.ROOT / "data" / "semantic" / "databricks" / "deploy_plan.json"
     )
     later = fake.argv[1:]
+    assert fake.owner_calls == later[2:-1]
     assert [args[0] for args in later] == ["validate", *["deploy"] * 5, "snapshot"]
     for args in later[:-1]:
         assert args[1:3] == ["--plan", plan]

@@ -14,7 +14,8 @@ from databricks.sdk.service.domains import Domain
 
 from pharma_semantic.databricks import deploy
 from pharma_semantic.databricks.cli import main
-from pharma_semantic.databricks.pages import MAX_DOMAIN_DESCRIPTION
+from pharma_semantic.databricks.deploy_live import has_owner
+from pharma_semantic.databricks.pages import MAX_DOMAIN_DESCRIPTION, TAG_POLICY_PATH
 from pharma_settings.ownership import DEPLOYMENT_ID_VAR, marker, with_marker
 
 from .conftest import (
@@ -173,6 +174,31 @@ def test_every_compiled_domain_has_room_for_the_marker(plan: dict[str, Any]) -> 
     deploy.check_owners(steps, _client(ws), {})
     assert len(ws.domains.fetched) == len(steps) == 7
     assert _writes(ws) == 0
+
+
+def test_a_tag_policy_has_no_marker_in_any_section() -> None:
+    assert has_owner("domains", "/api/2.0/domains")
+    assert not has_owner("domains", TAG_POLICY_PATH)
+
+
+def test_the_first_check_reads_the_target_with_its_variables_filled() -> None:
+    ws = FakeWorkspace()
+    ws.domains.existing["domains/demand"] = _domain("Text.")
+    step = {
+        "kind": "api",
+        "section": "domains",
+        "path": "/api/2.0/domains",
+        "body": DOMAIN | {"domain_id": "{{WHICH}}"},
+    }
+    with pytest.raises(deploy.DeployError, match="domain demand"):
+        deploy.check_owners([(0, step)], _client(ws), {"WHICH": "demand"})
+
+
+def test_a_new_genie_space_is_refused_at_the_first_check_without_an_id() -> None:
+    client = _client(FakeWorkspace())
+    client.deployment_id = None
+    with pytest.raises(deploy.DeployConfigError, match=DEPLOYMENT_ID_VAR):
+        client.check_target("genie", _genie_body())
 
 
 # The whole command

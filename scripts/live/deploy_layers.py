@@ -3,23 +3,27 @@
 With no argument it deploys and then runs the key check. After
 guard.require_ready() and guard.require_data() it refuses the shared
 warehouse, as the configured warehouse or as the Genie space's, before any
-write. It then runs the
-Databricks deploy as four calls, with every input path absolute under the
-repository root: the build phase, the metadata phase, the domains and the Genie
-space. The knowledge pages stay out. A failed call exits nonzero before any
-later call and the key check. With --key-check-only it skips the four deploy
-calls and the data check, since the key check writes nothing, but keeps every
-other refusal before the key check.
+write. It also checks who owns the catalogs, the domains and the Genie space that
+the four calls below would change, and refuses with the reason when one is not
+this deployment's or cannot be read. It then runs the Databricks deploy as four
+calls, with every input path absolute under the repository root: the build phase,
+the metadata phase, the domains and the Genie space. The knowledge pages stay
+out. A failed call exits nonzero before any later call and the key check. With
+--key-check-only it skips the four deploy calls, the data check and the owner
+check, since the key check writes nothing, but keeps every other refusal before
+the key check.
 
 With --databricks-only it redeploys arm D's layer and grants it, never touching
 Genie or running the key check. After guard.require_ready() it calls
 guard.require_data(). It then refuses, before any call, when PHARMA_ENV_FILE is
 not guard.LIVE_ENV_FILE and when the warehouse is the shared one.
 Arm D and the deploy read the same live env file, so their catalogs match by
-construction, default names included. It runs the build phase, the metadata
+construction, default names included. It makes the same owner check for the
+catalogs and the domains, before any change. It runs the build phase, the metadata
 phase and the domains with the same absolute paths, then grants each role group
 the semantic-catalog statements of grants.py. Each step prints one line and
-nothing it logs, and a failed step exits nonzero before any later one.
+nothing it logs, an owner refusal names each object and its reason, and a failed
+step exits nonzero before any later one.
 
 The live key check reads each question under the sealed question-author/ and
 codex/ folders and skips a dropped one. It runs each sql fact's query, as
@@ -77,6 +81,7 @@ from pharma_infra.core.context import Context, InfraError
 from pharma_infra.core.openssl import require_openssl3
 from pharma_infra.core.sql import databricks_sql, fabric_sql
 from pharma_infra.databricks import grants
+from pharma_infra.databricks.deploy_owners import check_deploy_owners
 from pharma_infra.databricks.warehouse import (
     SHARED_WAREHOUSE_ID,
     verify_named_warehouse,
@@ -279,6 +284,17 @@ def step(name: str, call: Callable[[], object], script: str = "databricks-only")
     return held.getvalue()
 
 
+def check_owners(ctx: Context, calls: list[list[str]], script: str) -> None:
+    """Refuse the run, with the reason, unless this deployment owns every object
+    the deploy ``calls`` and the grants would change. It only reads."""
+    try:
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            check_deploy_owners(ctx, calls)
+    except InfraError as err:
+        sys.exit(f"{script} refused:\n{err}")
+    print("owners: ok")
+
+
 def live_context() -> Context:
     """The context of a Databricks-only live run, after the refusals. It refuses
     a data folder that differs from its pin, an env file other than the live one,
@@ -307,9 +323,20 @@ def databricks_only() -> None:
     Arm D reads the same file, so their catalogs match by construction."""
     ctx = live_context()
     print("checks passed")
-    for call in deploy_argv(DATABRICKS_ONLY):
+    calls = deploy_argv(DATABRICKS_ONLY)
+    check_owners(ctx, calls, "databricks-only")
+    for call in calls:
         step(f"deploy {call[-1]}", partial(cli.main, call))
     step("grants", partial(grants.run, ctx, semantic_only=True))
+
+
+def deploy_all(ctx: Context) -> None:
+    """Check the owners for the whole run, then make every deploy call."""
+    calls = deploy_argv()
+    check_owners(ctx, calls, "deploy")
+    for call in calls:
+        if code := cli.main(call):
+            sys.exit(f"deploy failed with exit code {code}")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -344,9 +371,8 @@ def main(argv: list[str] | None = None) -> None:
             f"deploy refused: Genie space {space_id} runs on {space_warehouse}, "
             "the shared warehouse"
         )
-    for call in [] if args.key_check_only else deploy_argv():
-        if code := cli.main(call):
-            sys.exit(f"deploy failed with exit code {code}")
+    if not args.key_check_only:
+        deploy_all(ctx)
     try:
         sys.exit(key_check(ctx))
     except InfraError as err:
