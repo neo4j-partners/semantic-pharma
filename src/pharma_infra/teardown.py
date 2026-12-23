@@ -4,7 +4,10 @@
 infrastructure in place. Before it asks or removes anything, it checks
 FABRIC_WORKSPACE_NAME and FABRIC_LAKEHOUSE_NAME against FABRIC_WORKSPACE_ID and
 FABRIC_LAKEHOUSE_ID with ``verify_target``, so a stale id cannot point the
-deletes at another Lakehouse. A mismatch raises and removes nothing.
+deletes at another Lakehouse. A mismatch raises and removes nothing. It also
+checks who owns the data catalog that holds the smoke schema, and reads whether
+that schema exists. A catalog that is not owned, or whose owner is unclear, and
+a failed read each remove nothing.
 
 - Fabric: Files/smoke in the Lakehouse, and the smoke table dbo.<FABRIC_SMOKE_TABLE>,
   through the OneLake API. A deleted table is followed by a SQL endpoint
@@ -22,8 +25,11 @@ and the rest still run. When the workspace step keeps a workspace because its
 name differs, the capacity step is skipped and the capacity is kept. A capacity
 this teardown resumed is suspended again. Before any capacity resume it reads
 the Fabric target settings, and a missing FABRIC_WORKSPACE_NAME stops it with
-nothing sent. After the resume and before the first delete, it checks the Fabric
-target the same way. A mismatch stops the whole teardown and deletes nothing. A
+nothing sent. Then it checks who owns the UC catalogs and the OneLake federation
+objects, all of them before the resume. One that is not owned, or whose owner is
+unclear, or a failed read stops the teardown, and no step runs. After the resume
+and before the first delete, it checks the Fabric target the same way as
+``smoke``. A mismatch stops the whole teardown and deletes nothing. A
 failed read is a failed step. When FABRIC_LAKEHOUSE_ID is unset, the setup is
 half built: only the workspace is checked, and the smoke step is skipped, since
 the workspace step deletes what is left. A "Smoke Genie space" step still
@@ -88,6 +94,8 @@ Removes every object the P1 smoke tests create. Infrastructure stays in place.
   Local:      the generated smoke parquet file.
 The smoke logs in infra/smoke/logs are kept as evidence.
 The Aura smoke test runs RETURN 1 only, so it leaves nothing behind.
+Removes nothing when the data catalog exists without this deployment's marker in
+its comment.
 
   --keep-fabric-table  Leave dbo.<FABRIC_SMOKE_TABLE> in place. Use this after the
                        P2 loader has loaded the real table under the same name.
@@ -95,6 +103,7 @@ The Aura smoke test runs RETURN 1 only, so it leaves nothing behind.
 Needs: FABRIC_WORKSPACE_NAME FABRIC_LAKEHOUSE_NAME (default SUPPLY_DEMO)
        FABRIC_WORKSPACE_ID FABRIC_LAKEHOUSE_ID, "az login" for the token
        DATABRICKS_CONFIG_PROFILE or DATABRICKS_HOST
+       PHARMA_DEPLOYMENT_ID when the data catalog exists
        FABRIC_SMOKE_TABLE (default MATERIAL_NDC_XREF)
        GENIE_PARENT_PATH for automatic deletion of a unique smoke Genie space
 Cost: none. The warehouse is not needed. Fabric calls need the capacity active.
@@ -112,6 +121,10 @@ differs, the capacity step is skipped and the capacity is kept. A capacity this
 teardown resumed is suspended again. Data in the catalogs and the Lakehouse is
 lost.
 The Aura instance is kept unless --delete-aura is passed.
+Before the capacity is resumed, every UC catalog, storage credential, connection
+and foreign catalog it would delete is checked for this deployment's marker. One
+that is not owned, or that it cannot read, stops the teardown and nothing is
+deleted.
 Before the first delete, a set FABRIC_WORKSPACE_ID is checked against
 FABRIC_WORKSPACE_NAME and FABRIC_LAKEHOUSE_NAME. A missing
 FABRIC_WORKSPACE_NAME stops the teardown before the capacity is resumed. A
@@ -126,7 +139,8 @@ ask again.
                  It needs AURA_INSTANCE_ID, and stops before the confirm and
                  any delete when it is unset.
 
-Needs: the settings of each command it runs. A step whose settings are missing
+Needs: Databricks access and PHARMA_DEPLOYMENT_ID for the ownership check, and
+       the settings of each command it runs. A step whose settings are missing
        fails and is reported at the end. --delete-aura needs AURA_INSTANCE_ID.
 Cost: stops every charge. A paused capacity is resumed first so the Fabric
       workspace can be deleted. That bills for the few minutes the teardown takes.
@@ -189,16 +203,9 @@ class FabricTarget:
 
 def _schema_exists(ctx: Context, full_name: str) -> bool:
     """True when the schema exists. A dry run reports missing."""
-
-    def call() -> bool:
-        try:
-            ctx.workspace().schemas.get(full_name)
-        except DatabricksError as err:
-            ctx.log(f"{full_name} is not readable: {err}")
-            return False
-        return True
-
-    return ctx.read(f"schemas get {full_name} # existence check", call, False)
+    return catalogs.exists(
+        ctx, f"schemas get {full_name}", lambda: ctx.workspace().schemas.get(full_name)
+    )
 
 
 def _trash_space(ctx: Context, space_id: str) -> None:
@@ -276,7 +283,8 @@ def smoke(ctx: Context, keep_fabric_table: bool) -> int:
     P2 loader has loaded the real table under the same name.
 
     The names are checked against the ids first, so a stale id raises
-    ``LoadError`` before anything is removed.
+    ``LoadError`` before anything is removed. The owner of the data catalog is
+    checked next, since the smoke schema is deleted by name with all it holds.
     """
     ctx.require_env(
         "FABRIC_WORKSPACE_NAME", "FABRIC_WORKSPACE_ID", "FABRIC_LAKEHOUSE_ID"
@@ -296,7 +304,10 @@ def smoke(ctx: Context, keep_fabric_table: bool) -> int:
         None,
     )
     table = ctx.default_env("FABRIC_SMOKE_TABLE", SMOKE_TABLE)
+    data_catalog = catalogs.check_catalog(ctx, ctx.resources.data_catalog)
+    catalogs.require_owned(data_catalog)
     schema = f"{ctx.resources.data_catalog}.{SMOKE_SCHEMA}"
+    schema_found = (data_catalog.exists or ctx.dry_run) and _schema_exists(ctx, schema)
 
     parent_path = ctx.get("GENIE_PARENT_PATH")
     genie_target = f", the smoke Genie space in {parent_path}" if parent_path else ""
@@ -318,7 +329,7 @@ def smoke(ctx: Context, keep_fabric_table: bool) -> int:
     _remove_smoke_genie(ctx)
 
     # Databricks smoke schema
-    if _schema_exists(ctx, schema) or ctx.dry_run:
+    if schema_found or ctx.dry_run:
         ctx.change(
             f"schemas delete {schema} --force",
             lambda: ctx.workspace().schemas.delete(schema, force=True),
@@ -587,6 +598,24 @@ def _settings_target(child: Context) -> FabricTarget | None:
         ) from err
 
 
+def _require_owned_targets(child: Context) -> None:
+    """Check who owns each UC object that the steps delete, before any step.
+
+    It runs outside the step handler, so a refusal or a failed read stops the
+    whole teardown. Each step's own delete checks its objects again.
+    """
+    try:
+        data, semantic = catalogs.check_catalogs(child)
+        objects = federation.check_objects(child)
+        catalogs.require_owned(
+            data, semantic, objects.credential, objects.connection, objects.catalog
+        )
+    except (InfraConfigError, ConfigError, EnvFileError) as err:
+        raise InfraConfigError(f"{STOPPED} {err}") from err
+    except (InfraError, DatabricksError) as err:
+        raise InfraError(f"{STOPPED} {err}") from err
+
+
 def _require_aura_id(ctx: Context, *, delete_aura: bool) -> None:
     """Stop when --delete-aura is passed without AURA_INSTANCE_ID.
 
@@ -633,9 +662,10 @@ def teardown_all(ctx: Context, *, delete_aura: bool = False) -> int:
     """Delete every resource. Returns 1 when any step failed.
 
     A skipped step is listed at the end and never counts as a failure. The
-    target settings are read before any resume, and the target is checked after
-    it and before any delete. Aura is kept unless ``delete_aura`` is True,
-    which needs AURA_INSTANCE_ID and is checked before anything else.
+    target settings are read and the owner of each UC object is checked before
+    any resume. The target is checked after it and before any delete. Aura is
+    kept unless ``delete_aura`` is True, which needs AURA_INSTANCE_ID and is
+    checked before anything else.
 
     When this teardown resumed the capacity, or tried to, and the capacity is
     not deleted by the end, the resume is undone once: after an escaping
@@ -650,6 +680,7 @@ def teardown_all(ctx: Context, *, delete_aura: bool = False) -> int:
     failed: list[str] = []
     skipped: list[str] = []
     target = _settings_target(child)
+    _require_owned_targets(child)
     attempted = _capacity_paused(child)
     resumed = False
     try:

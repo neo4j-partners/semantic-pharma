@@ -3,13 +3,19 @@
 The access connector replays the ARM fixtures, the workspace role calls replay
 the Fabric fixtures, and the UC objects use fakes. ``verify_workspace_id(s)``
 is stubbed: its own tests cover the id checks.
+
+``create`` and ``delete`` change a UC object only when its comment carries this
+deployment's marker and it points at the target in the settings. All three
+objects are checked before the first change.
 """
 
 from __future__ import annotations
 
+import copy
 import json
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from urllib.parse import urlsplit
@@ -23,13 +29,17 @@ from pharma_infra.core.context import Context, InfraError
 from pharma_infra.databricks import federation
 from pharma_load.azure_auth import AzureAuth
 from pharma_load.fabric_api import FabricApiError
+from pharma_settings import read_env_file
+from pharma_settings.ownership import DEPLOYMENT_ID_VAR, deployment_id, marker
 
 from ..azure_replay import Fixture, NoSleepReplay, StaticCredential, load_fixture
 from ..pharma_load.fabric_replay import BASE, WS, body, error_fx, fx
 from .conftest import Asker, ContextFactory, FakeShell
 
 SUB = "00000000-0000-0000-0000-000000000001"
+OURS = "0123456789abcdef0123456789abcdef"
 ENV = {
+    DEPLOYMENT_ID_VAR: OURS,
     "AZURE_SUBSCRIPTION_ID": SUB,
     "AZURE_RESOURCE_GROUP": "rg",
     "AZURE_LOCATION": "westus",
@@ -103,6 +113,45 @@ class FakeWorkspace:
     connections: FakeObjects = field(default_factory=lambda: FakeObjects("connection"))
     catalogs: FakeObjects = field(default_factory=lambda: FakeObjects("catalog"))
     statement_execution: FakeStatements = field(default_factory=FakeStatements)
+
+    def of(self, kind: str) -> tuple[FakeObjects, str]:
+        """The API and the default object name for ``kind``."""
+        return {
+            "credential": (self.storage_credentials, "onelake_supply_cred"),
+            "connection": (self.connections, "onelake_supply_demo"),
+            "catalog": (self.catalogs, "supply_demo"),
+        }[kind]
+
+    def add_owned(self, *kinds: str) -> None:
+        """Add objects of this deployment, as ``create`` makes them."""
+        for kind in kinds:
+            objects, name = self.of(kind)
+            objects.names.add(name)
+            objects.metadata[name] = copy.deepcopy(OWNED[kind])
+
+
+KINDS = ("credential", "connection", "catalog")
+OWNED: dict[str, dict[str, Any]] = {
+    "credential": {
+        "comment": f"Access connector {marker(OURS)}",
+        "azure_managed_identity": SimpleNamespace(access_connector_id=ARM),
+    },
+    "connection": {
+        "comment": marker(OURS),
+        "options": {"workspace": WS, "credential": "onelake_supply_cred"},
+    },
+    "catalog": {
+        "comment": marker(OURS),
+        "connection_name": "onelake_supply_demo",
+        "options": {"data_item": "lh-guid"},
+    },
+}
+
+
+def assert_untouched(workspace: FakeWorkspace) -> None:
+    for kind in KINDS:
+        assert workspace.of(kind)[0].calls == []
+    assert workspace.statement_execution.executed == []
 
 
 @pytest.fixture
@@ -189,13 +238,16 @@ def test_create_builds_every_object(
     assert creds.calls == [("create", "onelake_supply_cred")]
     assert creds.kwargs["azure_managed_identity"].access_connector_id == ARM
     assert creds.kwargs["comment"] == (
-        "Access connector for OneLake federation to SUPPLY_DEMO"
+        f"Access connector for OneLake federation to SUPPLY_DEMO {marker(OURS)}"
     )
     assert workspace.statement_execution.executed == [
         "CREATE CONNECTION onelake_supply_demo TYPE onelake\n"
-        f"OPTIONS (workspace '{WS}', credential 'onelake_supply_cred')",
+        f"OPTIONS (workspace '{WS}', credential 'onelake_supply_cred')\n"
+        f"COMMENT 'OneLake connection for catalog federation {marker(OURS)}'",
         "CREATE FOREIGN CATALOG IF NOT EXISTS supply_demo USING CONNECTION "
-        "onelake_supply_demo\nOPTIONS (data_item 'lh-guid', item_type 'Lakehouse', "
+        "onelake_supply_demo\n"
+        f"COMMENT 'Read-only OneLake federation catalog {marker(OURS)}'\n"
+        "OPTIONS (data_item 'lh-guid', item_type 'Lakehouse', "
         "create_volume_for_lakehouse_files 'false')",
     ]
     err = capsys.readouterr().err
@@ -215,33 +267,122 @@ def test_create_rejects_stale_fabric_ids_before_writes(
     assert workspace.statement_execution.executed == []
 
 
-@pytest.mark.parametrize("action", ["create", "delete"])
-@pytest.mark.parametrize("kind", ["connection", "catalog"])
-def test_existing_federation_with_a_different_target_is_untouched(
-    make_ctx: ContextFactory, workspace: FakeWorkspace, kind: str, action: str
+def test_the_first_create_saves_one_id_and_marks_every_object(
+    make_ctx: ContextFactory, workspace: FakeWorkspace, tmp_path: Path
 ) -> None:
-    if kind == "connection":
-        workspace.connections.names.add("onelake_supply_demo")
-        workspace.connections.metadata["onelake_supply_demo"] = {
-            "options": {
-                "workspace": "main-workspace",
-                "credential": "onelake_supply_cred",
-            }
-        }
-    else:
-        workspace.catalogs.names.add("supply_demo")
-        workspace.catalogs.metadata["supply_demo"] = {
-            "connection_name": "onelake_supply_demo",
-            "options": {"data_item": "main-lakehouse"},
-        }
+    env = {k: v for k, v in ENV.items() if k != DEPLOYMENT_ID_VAR}
+    fixtures = ("access_connector_get_404", "access_connector_create_lro", "role_add")
+    ctx, _ = over(make_ctx, workspace, *fixtures, env=env)
+    federation.run(ctx, "create")
+    own_id = deployment_id(read_env_file(tmp_path / ".env"))
+    assert own_id is not None
+    assert marker(own_id) in workspace.storage_credentials.kwargs["comment"]
+    executed = workspace.statement_execution.executed
+    assert [marker(own_id) in statement for statement in executed] == [True, True]
+
+
+OTHER_TARGETS: dict[str, tuple[str, dict[str, Any]]] = {
+    "credential connector": (
+        "credential",
+        {
+            "azure_managed_identity": SimpleNamespace(
+                access_connector_id=ARM.replace("/rg/", "/other-rg/")
+            )
+        },
+    ),
+    "connection workspace": (
+        "connection",
+        {"options": {"workspace": "other", "credential": "onelake_supply_cred"}},
+    ),
+    "connection credential": (
+        "connection",
+        {"options": {"workspace": WS, "credential": "other"}},
+    ),
+    "catalog connection": ("catalog", {"connection_name": "other"}),
+    "catalog lakehouse": ("catalog", {"options": {"data_item": "other"}}),
+}
+OTHER_MARKERS: dict[str, tuple[str, dict[str, Any]]] = {
+    f"{kind} marker": (kind, {"comment": marker("f" * 32)}) for kind in KINDS
+}
+NOT_OWNED = OTHER_TARGETS | OTHER_MARKERS
+
+
+@pytest.mark.parametrize("action", ["create", "delete"])
+@pytest.mark.parametrize(("kind", "change"), NOT_OWNED.values(), ids=NOT_OWNED)
+def test_one_object_that_is_not_ours_stops_every_change(
+    make_ctx: ContextFactory,
+    workspace: FakeWorkspace,
+    action: str,
+    kind: str,
+    change: dict[str, Any],
+) -> None:
+    workspace.add_owned(*KINDS)
+    objects, name = workspace.of(kind)
+    objects.metadata[name].update(change)
     ctx, transport = over(make_ctx, workspace)
-    with pytest.raises(InfraError, match=rf"Existing OneLake {kind}"):
+    with pytest.raises(InfraError, match=f"{kind} {name} does not belong"):
         federation.run(ctx, action)
     assert transport.received == []
-    assert workspace.catalogs.calls == []
-    assert workspace.connections.calls == []
-    assert workspace.storage_credentials.calls == []
-    assert workspace.statement_execution.executed == []
+    assert_untouched(workspace)
+
+
+UNCLEAR: dict[str, tuple[str, dict[str, Any]]] = {
+    **{f"{kind} without a marker": (kind, {"comment": None}) for kind in KINDS},
+    **{
+        f"{kind} with a cut marker": (kind, {"comment": marker(OURS)[:-1]})
+        for kind in KINDS
+    },
+    "credential without an identity": ("credential", {"azure_managed_identity": None}),
+    "connection without options": ("connection", {"options": None}),
+}
+
+
+@pytest.mark.parametrize("action", ["create", "delete"])
+@pytest.mark.parametrize(("kind", "change"), UNCLEAR.values(), ids=UNCLEAR)
+def test_one_object_with_an_unclear_owner_stops_every_change(
+    make_ctx: ContextFactory,
+    workspace: FakeWorkspace,
+    action: str,
+    kind: str,
+    change: dict[str, Any],
+) -> None:
+    workspace.add_owned(*KINDS)
+    objects, name = workspace.of(kind)
+    objects.metadata[name].update(change)
+    ctx, transport = over(make_ctx, workspace)
+    with pytest.raises(InfraError, match=f"Cannot tell whether .*{kind} {name} "):
+        federation.run(ctx, action)
+    assert transport.received == []
+    assert_untouched(workspace)
+
+
+@pytest.mark.parametrize(
+    "setting", [DEPLOYMENT_ID_VAR, "FABRIC_WORKSPACE_ID", "FABRIC_LAKEHOUSE_ID"]
+)
+def test_delete_cannot_tell_without_a_setting_that_the_check_needs(
+    make_ctx: ContextFactory, workspace: FakeWorkspace, setting: str
+) -> None:
+    workspace.add_owned(*KINDS)
+    env = {k: v for k, v in ENV.items() if k != setting}
+    ctx, transport = over(make_ctx, workspace, env=env)
+    with pytest.raises(InfraError, match=f"{setting} is not set"):
+        federation.run(ctx, "delete")
+    assert transport.received == []
+    assert_untouched(workspace)
+
+
+@pytest.mark.parametrize("action", ["create", "delete"])
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_failed_read_is_not_a_missing_object(
+    make_ctx: ContextFactory, workspace: FakeWorkspace, kind: str, action: str
+) -> None:
+    workspace.add_owned(*(k for k in KINDS if k != kind))
+    workspace.of(kind)[0].error = PermissionDenied("no access")
+    ctx, transport = over(make_ctx, workspace)
+    with pytest.raises(PermissionDenied):
+        federation.run(ctx, action)
+    assert transport.received == []
+    assert_untouched(workspace)
 
 
 def test_create_again_skips_existing_objects(
@@ -249,11 +390,7 @@ def test_create_again_skips_existing_objects(
     workspace: FakeWorkspace,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    workspace.storage_credentials.names.add("onelake_supply_cred")
-    workspace.connections.names.add("onelake_supply_demo")
-    workspace.connections.metadata["onelake_supply_demo"] = {
-        "options": {"workspace": WS, "credential": "onelake_supply_cred"}
-    }
+    workspace.add_owned("credential", "connection")
     fixtures = ("access_connector_get", "role_add_409", "roles_list")
     ctx, transport = over(make_ctx, workspace, *fixtures)
     federation.run(ctx, "create")
@@ -283,16 +420,6 @@ def test_create_uses_the_names_from_the_settings(
     assert "/accessConnectors/conn\n" in err
     assert "+ workspace storage-credentials create cred " in err
     assert "CREATE CONNECTION link TYPE onelake" in err
-
-
-def test_create_does_not_treat_a_refused_check_as_missing(
-    make_ctx: ContextFactory, workspace: FakeWorkspace
-) -> None:
-    workspace.storage_credentials.error = PermissionDenied("no access")
-    ctx, _ = over(make_ctx, workspace, "access_connector_get", "role_add")
-    with pytest.raises(PermissionDenied):
-        federation.run(ctx, "create")
-    assert workspace.storage_credentials.calls == []
 
 
 def test_show_prints_and_reports_each_object(
@@ -384,11 +511,7 @@ def test_an_arm_error_other_than_404_raises(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     # A catalog that delete would remove, so the empty calls check is real.
-    workspace.catalogs.names.add("supply_demo")
-    workspace.catalogs.metadata["supply_demo"] = {
-        "connection_name": "onelake_supply_demo",
-        "options": {"data_item": "lh-guid"},
-    }
+    workspace.add_owned("catalog")
     data = load_fixture("arm", "access_connector_get_404").model_dump(mode="json")
     data["response"]["status"] = 403
     data["response"]["body"] = {
@@ -416,7 +539,7 @@ def test_delete_rejects_a_mismatched_fabric_role_target(
     make_ctx: ContextFactory, workspace: FakeWorkspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     stale(monkeypatch, "verify_workspace_id")
-    workspace.storage_credentials.names.add("onelake_supply_cred")
+    workspace.add_owned("credential")
     ctx, transport = over(make_ctx, workspace, "access_connector_get", *FIND)
     with pytest.raises(InfraError, match="FABRIC_WORKSPACE_ID"):
         federation.run(ctx, "delete")
@@ -424,34 +547,16 @@ def test_delete_rejects_a_mismatched_fabric_role_target(
     assert workspace.storage_credentials.calls == []
 
 
-@pytest.mark.parametrize("with_ids", [True, False])
 def test_delete_removes_everything_in_order(
-    make_ctx: ContextFactory,
-    workspace: FakeWorkspace,
-    verified: list[str],
-    with_ids: bool,
+    make_ctx: ContextFactory, workspace: FakeWorkspace, verified: list[str]
 ) -> None:
-    workspace.storage_credentials.names.add("onelake_supply_cred")
-    workspace.connections.names.add("onelake_supply_demo")
-    workspace.catalogs.names.add("supply_demo")
-    env = ENV.copy()
-    if with_ids:
-        workspace.connections.metadata["onelake_supply_demo"] = {
-            "options": {"workspace": WS, "credential": "onelake_supply_cred"}
-        }
-        workspace.catalogs.metadata["supply_demo"] = {
-            "connection_name": "onelake_supply_demo",
-            "options": {"data_item": "lh-guid"},
-        }
-    else:
-        env.pop("FABRIC_WORKSPACE_ID")
-        env.pop("FABRIC_LAKEHOUSE_ID")
+    workspace.add_owned(*KINDS)
     fixtures = ("access_connector_get", *FIND, "roles_list", "role_delete", *DELETE)
     # SlowReplay holds the poll, so it is sent by now only if delete waited.
-    ctx, transport = over(make_ctx, workspace, *fixtures, env=env, replay=SlowReplay)
+    ctx, transport = over(make_ctx, workspace, *fixtures, replay=SlowReplay)
     federation.run(ctx, "delete")
     transport.assert_all_used()
-    assert verified == (["id"] if with_ids else [])
+    assert verified == ["id"]
     assert workspace.catalogs.calls == [("delete", "supply_demo", "force=True")]
     assert workspace.connections.calls == [("delete", "onelake_supply_demo")]
     assert workspace.storage_credentials.calls == [
@@ -490,11 +595,7 @@ def test_delete_keeps_the_role_when_the_workspace_is_gone(
 def test_delete_raises_when_the_workspace_read_fails(
     make_ctx: ContextFactory, workspace: FakeWorkspace
 ) -> None:
-    workspace.catalogs.names.add("supply_demo")
-    workspace.catalogs.metadata["supply_demo"] = {
-        "connection_name": "onelake_supply_demo",
-        "options": {"data_item": "lh-guid"},
-    }
+    workspace.add_owned("catalog")
     failed = error_fx("workspaces_list", 403, "InsufficientScopes")
     ctx, transport = over(make_ctx, workspace, "access_connector_get", failed)
     with pytest.raises(FabricApiError, match="403"):
@@ -528,6 +629,8 @@ def test_dry_run_builds_no_client_and_runs_nothing(
         assert federation.run(ctx, action) == 0
     assert shell.calls == []
     err = capsys.readouterr().err
+    checks = err.count("is not checked. If it exists, a live run requires")
+    assert checks == 2 * len(KINDS)
     connector = (
         "/subscriptions/<AZURE_SUBSCRIPTION_ID>/resourceGroups/<AZURE_RESOURCE_GROUP>"
         "/providers/Microsoft.Databricks/accessConnectors/pharma-onelake-connector"
