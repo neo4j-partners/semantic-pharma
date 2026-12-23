@@ -70,18 +70,18 @@ Task IDs stay stable for existing references. The stage headings give the order 
 
 - **0.10 is complete.** The [selection test](../../tests/pharma_eval/replacement/experiment/test_selection.py) tries all 126 combinations. Databricks accepts 31, Snowflake accepts 7 and the other 88 fail. Each valid schedule holds exactly the requested jobs. The test covers the manifest and the schedule. Stage 2A proves that the runner executes the same jobs.
 - **0.11 is complete.** A fresh clone at `c58d06d7` contains all four files, and every link between them works.
-- **0.13 is in progress.** GitHub [ruleset 30272891](https://github.com/neo4j-partners/semantic-pharma/rules/30272891) requires a PR and `Offline checks` on the working branch. Sandwright uses the same base. The [first hosted run](https://github.com/neo4j-partners/semantic-pharma/actions/runs/51212847154) on that branch passed all nine jobs and 5,765 tests. Two draft PRs test the rules. [PR 83](https://github.com/neo4j-partners/semantic-pharma/pull/83) must be blocked and [PR 84](https://github.com/neo4j-partners/semantic-pharma/pull/84) must pass. Close both unmerged.
+- **0.13 is in progress.** GitHub [ruleset 30272891](https://github.com/neo4j-partners/semantic-pharma/rules/30272891) requires a PR and `Offline checks` on the working branch. Sandwright uses the same base. The [hosted run](https://github.com/neo4j-partners/semantic-pharma/actions/runs/51212847154) after PR 82 merged, at `c58d06d7`, passed all nine jobs and 5,765 tests. Two draft PRs test the rules. [PR 83](https://github.com/neo4j-partners/semantic-pharma/pull/83) must be blocked and [PR 84](https://github.com/neo4j-partners/semantic-pharma/pull/84) must pass. Close both unmerged.
 - **0.14 waits for 0.13.** The [offline Q1 rehearsal](#offline-q1-rehearsal) names its commands.
 
 Start with the existing [schedule tests](../../tests/pharma_eval/replacement/experiment/test_experiment.py), [mixed-arm setup](../../tests/pharma_eval/replacement/test_candidate.py) and [pause, resume and replay test](../../tests/pharma_eval/replacement/rehearsal/test_section_cli.py). Keep the six-arm test as a regression check. Add a test for each new supported combination as the list grows.
 
 ### Offline Q1 rehearsal
 
-Task 0.14 runs these three parts in order from a clean worktree at the tag. They need no login and make no paid call. Choose new, empty output folders outside the worktree.
+Task 0.14 runs these three parts in order from a clean worktree at the tag. They need no login and make no paid call. Choose output folders outside the worktree that do not exist yet. Their parent folder must exist.
 
 1. **Q1 tests:** The tests run Q1 on simulated services.
 2. **Q1 data check:** The commands generate the dataset with seed 42, freeze the four Q1 tables and verify them. Record the slice digest and the four table hashes for R8 and R11.
-3. **Offline demo:** The commands run once, then pause, resume and replay a section. The demo uses a made-up question, so it checks the run process only.
+3. **Offline demo:** The commands run once, then pause, resume and replay a section. The demo uses made-up questions, so it checks the run process only.
 
 ```bash
 timeout 900 uv run pytest tests/pharma_eval/test_q1_slice.py tests/pharma_eval/replacement/test_live_q1.py tests/pharma_eval/replacement/test_live_q1_backends.py tests/pharma_eval/replacement/test_candidate_live.py tests/pharma_eval/replacement/gateway/test_q1.py < /dev/null
@@ -95,6 +95,8 @@ timeout 900 uv run pharma-candidate --output-dir <SECTION_FOLDER> --section init
 timeout 900 uv run pharma-candidate --output-dir <SECTION_FOLDER> --section resume < /dev/null
 timeout 900 uv run pharma-candidate --output-dir <SECTION_FOLDER> --section replay < /dev/null
 ```
+
+**Every command must exit 0.** The section commands can exit 0 with a wrong answer, so check their output too. The single run must print `"strict": 1`. The `init` step must print `"status": "paused"`. The `resume` and `replay` steps must print `"status": "complete"`.
 
 ## Stage 1: Contracts and clients
 
