@@ -459,7 +459,7 @@ The marker is this exact text, with the value of `PHARMA_DEPLOYMENT_ID` from `.e
 
 1. Check in Databricks that the object belongs to this deployment. Do not mark an object that someone else uses.
 2. Look at `PHARMA_DEPLOYMENT_ID` in `.env`. If it is empty, run `openssl rand -hex 16` and set the result there. Use the same value for every object.
-3. Add the marker to the end of the object's comment and keep the text that is there. The comment must hold exactly one marker.
+3. Add the marker to the end of the object's comment with the command below for its type. The comment must hold exactly one marker.
 4. Run the command again. It checks the marker before it changes anything.
 
 | Object | Where the marker goes | What must also match `.env` |
@@ -468,6 +468,37 @@ The marker is this exact text, with the value of `PHARMA_DEPLOYMENT_ID` from `.e
 | Storage credential `onelake_supply_cred` | Credential comment | The Access Connector in `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP` and `AZURE_ACCESS_CONNECTOR_NAME` |
 | Connection `onelake_supply_demo` | Connection comment | `FABRIC_WORKSPACE_ID` and `DATABRICKS_ONELAKE_CREDENTIAL` |
 | Foreign catalog `supply_demo` | Catalog comment | `DATABRICKS_ONELAKE_CONNECTION` and `FABRIC_LAKEHOUSE_ID` |
+
+**Not yet run live:** The commands below come from the Databricks docs. Nobody has run them on these objects yet. Read each comment again after you change it.
+
+First read the current comment. Each command prints it in the `comment` field.
+
+```bash
+databricks catalogs get pharma_demo --profile pharma-admin
+databricks catalogs get pharma_semantic --profile pharma-admin
+databricks catalogs get supply_demo --profile pharma-admin
+databricks connections get onelake_supply_demo --profile pharma-admin
+databricks storage-credentials get onelake_supply_cred --profile pharma-admin
+```
+
+A new comment replaces the whole old one. Put the current text in place of `<current comment>`, so that it stays. Leave the placeholder out when the object has no comment. In the SQL statements, write a single quote in that text as `\'`.
+
+Run these statements in the SQL editor for the three catalogs and the connection. You must own the object or have `MANAGE` on it. The syntax is in [COMMENT ON](https://learn.microsoft.com/en-us/azure/databricks/sql/language-manual/sql-ref-syntax-ddl-comment). That page covers catalogs in general and does not name foreign catalogs separately.
+
+```sql
+COMMENT ON CATALOG pharma_demo IS '<current comment> [semantic-pharma deployment=<PHARMA_DEPLOYMENT_ID>]';
+COMMENT ON CATALOG pharma_semantic IS '<current comment> [semantic-pharma deployment=<PHARMA_DEPLOYMENT_ID>]';
+COMMENT ON CATALOG supply_demo IS '<current comment> [semantic-pharma deployment=<PHARMA_DEPLOYMENT_ID>]';
+COMMENT ON CONNECTION onelake_supply_demo IS '<current comment> [semantic-pharma deployment=<PHARMA_DEPLOYMENT_ID>]';
+```
+
+`COMMENT ON` has no form for a storage credential, so use the Databricks CLI for that one. You must own the credential. A metastore admin who does not own it can change only its owner. The options are in [the storage-credentials commands](https://learn.microsoft.com/en-us/azure/databricks/dev-tools/cli/reference/storage-credentials-commands).
+
+```bash
+databricks storage-credentials update onelake_supply_cred \
+  --comment '<current comment> [semantic-pharma deployment=<PHARMA_DEPLOYMENT_ID>]' \
+  --profile pharma-admin
+```
 
 `teardown all` checks every object in this table before its first delete.
 
